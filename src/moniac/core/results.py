@@ -5,9 +5,12 @@ column per variable). The ``.sd`` accessor adds plotting and checks::
 
     df = model.run()
     df.sd.plot(["Population"])
+    df.sd.to_polars()          # the same table in polars
 
 Runs with many parameter values (sweeps, Monte Carlo, calibration
-populations) return an :class:`Ensemble`.
+populations) return an :class:`Ensemble`, a ``time × variable × run`` array:
+``np.asarray(ens)`` gives the array, ``for params, df in ens.runs():`` walks
+the runs and ``ens.to_long()`` gives a tidy table for pandas, seaborn or polars.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import html
 import numpy as np
 import pandas as pd
 
-from ..i18n import label
+from ..i18n import label, msg
 
 
 def _fmt(v) -> str:
@@ -25,6 +28,14 @@ def _fmt(v) -> str:
         return f"{float(v):g}"
     except (TypeError, ValueError):
         return str(v)
+
+
+def _polars():
+    try:
+        import polars as pl
+    except ImportError:
+        raise ImportError(msg("need_polars")) from None
+    return pl
 
 
 class Ensemble:
@@ -55,6 +66,34 @@ class Ensemble:
 
     def __contains__(self, name: str) -> bool:
         return name in self._pos
+
+    def __iter__(self):
+        """Iterate over the variable names, as a dictionary does; :meth:`runs` gives the runs."""
+        return iter(self.names)
+
+    @property
+    def shape(self) -> tuple[int, int, int]:
+        """``(times, variables, runs)``: the shape of :attr:`values`."""
+        return self.values.shape
+
+    def __array__(self, dtype=None, copy=None):
+        """``np.asarray(ensemble)`` is the ``time × variable × run`` array."""
+        out = self.values if dtype is None else self.values.astype(dtype, copy=False)
+        return out.copy() if copy else out
+
+    def runs(self):
+        """Iterate over the runs: ``for params, df in ens.runs(): ...``.
+
+        ``params`` is a Series with the values that set the run (its ``name`` is the
+        run number) and ``df`` is the run's result table, as :meth:`run` returns it.
+        """
+        for i in range(self.n_runs):
+            if len(self.params.columns):
+                params = self.params.iloc[i].copy()
+            else:
+                params = pd.Series(dtype=float)
+            params.name = i
+            yield params, self.run(i)
 
     def _index(self, name: str) -> int:
         try:
@@ -172,6 +211,23 @@ class Ensemble:
             frame = frame.merge(self.params.reset_index(), on="run", how="left")
         return frame
 
+    def to_polars(self):
+        """The long table of :meth:`to_long` as a polars DataFrame (needs ``polars``)."""
+        pl = _polars()
+        n_t, n_v, n_r = self.values.shape
+        cols = {
+            "run": np.tile(np.arange(n_r), n_t * n_v),
+            "time": np.repeat(self.times, n_v * n_r),
+            "variable": np.tile(np.repeat(np.array(self.names, dtype=object), n_r), n_t).tolist(),
+            "value": self.values.reshape(-1),
+        }
+        frame = pl.DataFrame(cols)
+        if len(self.params.columns):
+            params = {"run": np.arange(n_r)}
+            params.update({str(c): self.params[c].to_numpy() for c in self.params.columns})
+            frame = frame.join(pl.DataFrame(params), on="run", how="left")
+        return frame
+
     def varying(self) -> list[str]:
         """Parameters that differ between runs."""
         return [c for c in self.params.columns if self.params[c].nunique() > 1]
@@ -235,6 +291,22 @@ class SDAccessor:
     def units(self) -> dict:
         """Unit of every column that has one."""
         return dict(self._df.attrs.get("units", {}))
+
+    def to_long(self) -> pd.DataFrame:
+        """Tidy table with columns ``time, variable, value`` (for seaborn, plotnine, polars)."""
+        df = self._df
+        return (
+            df.rename_axis("time")
+            .reset_index()
+            .melt(id_vars="time", var_name="variable", value_name="value")
+        )
+
+    def to_polars(self):
+        """The table as a polars DataFrame, with time as the first column (needs ``polars``)."""
+        pl = _polars()
+        cols = {"time": self._df.index.to_numpy(dtype=float)}
+        cols.update({str(c): self._df[c].to_numpy() for c in self._df.columns})
+        return pl.DataFrame(cols)
 
     def at(self, time: float) -> pd.Series:
         """All variables at ``time`` (linear interpolation)."""

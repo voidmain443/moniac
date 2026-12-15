@@ -1,12 +1,12 @@
 """Language settings (``en`` / ``ko``) for messages, table headers and plot labels.
 
-The language is chosen, in order, from :func:`set_lang`, the ``MONIAC_LANG``
-environment variable, and the system locale (Korean locales give ``ko``).
+English is the default, whatever the system locale. :func:`set_lang` switches the
+language in a session, and the ``MONIAC_LANG`` environment variable (``MONIAC_LANG=ko``)
+sets it for every session.
 """
 
 from __future__ import annotations
 
-import locale
 import os
 
 SUPPORTED = ("en", "ko")
@@ -14,15 +14,8 @@ _lang: str | None = None
 
 
 def _detect() -> str:
-    env = os.environ.get("MONIAC_LANG", "")
-    if env[:2].lower() in SUPPORTED:
-        return env[:2].lower()
-    try:
-        loc = locale.getlocale()[0] or ""
-    except (ValueError, TypeError):
-        loc = ""
-    loc = loc or os.environ.get("LC_ALL", "") or os.environ.get("LANG", "")
-    return "ko" if loc.lower().startswith("ko") else "en"
+    code = os.environ.get("MONIAC_LANG", "")[:2].lower()
+    return code if code in SUPPORTED else "en"
 
 
 def get_lang() -> str:
@@ -43,7 +36,7 @@ def set_lang(lang: str) -> None:
 
 
 def pick(text: str | dict | None, lang: str | None = None) -> str | None:
-    """Pick the right language from a ``{"ko": ..., "en": ...}`` mapping.
+    """Pick the right language from an ``{"en": ..., "ko": ...}`` mapping.
 
     Plain strings are returned unchanged.
     """
@@ -141,6 +134,91 @@ MESSAGES: dict[str, dict[str, str]] = {
     "unknown_param": {
         "en": "'{name}' is not a constant, lookup or data variable of this model.{hint}",
         "ko": "'{name}'는 이 모델의 상수, 표(lookup), 데이터 변수가 아닙니다.{hint}",
+    },
+    # --- Python expressions (moniac.Variable, moniac.Expr) -------------------
+    "expr_bool": {
+        "en": "'{expr}' has no True/False value while the model is being built: it is computed at every time step of a run. Use mn.where(condition, a, b) instead of if/else, mn.minimum/mn.maximum instead of min/max, and & | ~ instead of and/or/not (with parentheses around each comparison).",
+        "ko": "'{expr}'는 모형을 만드는 동안에는 참·거짓 값이 없습니다. 이 식은 시뮬레이션의 매 시점에 계산됩니다. if/else 대신 mn.where(조건, a, b)를, min/max 대신 mn.minimum/mn.maximum을, and/or/not 대신 & | ~ 를 쓰십시오(비교식마다 괄호를 씌웁니다).",
+    },
+    "expr_number": {
+        "en": "'{expr}' is part of a model, not a number: run the model to get its values (m.run()), or use mn.exp, mn.log ... instead of the math module.",
+        "ko": "'{expr}'는 모형의 일부라서 아직 값이 없습니다. 값을 보려면 모형을 실행하고(m.run()), math 모듈 대신 mn.exp, mn.log 등을 쓰십시오.",
+    },
+    "expr_array": {
+        "en": "an array or list cannot be one equation; make one variable per element, for example with a for loop or a list comprehension",
+        "ko": "배열이나 리스트는 식 하나가 될 수 없습니다. for 문이나 리스트 컴프리헨션으로 원소마다 변수를 하나씩 만드십시오",
+    },
+    "expr_string": {
+        "en": "the text '{text}' cannot be combined with variables; write the expression with variables (m['name'] gives one), or pass the whole equation as one string",
+        "ko": "문자열 '{text}'는 변수와 섞어 쓸 수 없습니다. 변수로 식을 쓰거나(m['이름']으로 변수를 얻습니다) 식 전체를 문자열 하나로 넘기십시오",
+    },
+    "expr_operand": {
+        "en": "a {what} cannot be used in a model equation",
+        "ko": "{what} 값은 모형의 식에 쓸 수 없습니다",
+    },
+    "expr_nan": {
+        "en": "NaN cannot be used in a model equation",
+        "ko": "NaN은 모형의 식에 쓸 수 없습니다",
+    },
+    "expr_round": {
+        "en": "equations can only round to whole numbers; use mn.round(x) or mn.quantum(x, 0.01)",
+        "ko": "식에서는 정수로만 반올림할 수 있습니다. mn.round(x)나 mn.quantum(x, 0.01)을 쓰십시오",
+    },
+    "expr_numpy": {
+        "en": "numpy.{name} cannot be used on model variables; see the function table in the Python guide (mn.where, mn.minimum, mn.exp ...)",
+        "ko": "numpy.{name}는 모형 변수에 쓸 수 없습니다. 파이썬 가이드의 함수 표(mn.where, mn.minimum, mn.exp 등)를 보십시오",
+    },
+    "expr_order": {
+        "en": "order must be a whole number of at least 1, not {order}",
+        "ko": "order는 1 이상의 정수여야 합니다(받은 값: {order})",
+    },
+    "expr_not_name": {
+        "en": "'{expr}' is an expression, not a variable; give the variable itself or its name",
+        "ko": "'{expr}'는 식입니다. 변수나 변수 이름을 넘기십시오",
+    },
+    "no_variable": {
+        "en": "this model has no variable '{name}'.{hint}",
+        "ko": "이 모형에는 '{name}' 변수가 없습니다.{hint}",
+    },
+    "var_removed": {
+        "en": "variable '{name}' is no longer in its model",
+        "ko": "변수 '{name}'가 모형에서 삭제되었습니다",
+    },
+    "var_kind": {
+        "en": "'{name}' is a {kind}, not a {need}",
+        "ko": "'{name}'의 종류는 {kind}입니다. 이 속성은 {need}에만 있습니다",
+    },
+    "var_value": {
+        "en": "'{name}' is a {kind}; only constants have a value before the model runs",
+        "ko": "'{name}'의 종류는 {kind}입니다. 실행 전에 값이 있는 것은 상수뿐입니다",
+    },
+    "lookup_value": {
+        "en": "'{name}' is a table function: call it with an input, like {name}(x)",
+        "ko": "'{name}'는 표 함수입니다. {name}(x)처럼 입력값을 넣어 쓰십시오",
+    },
+    "lookup_empty": {
+        "en": "a table function needs points: [(x1, y1), (x2, y2), ...] or x=..., y=...",
+        "ko": "표 함수에는 점이 필요합니다: [(x1, y1), (x2, y2), ...] 또는 x=..., y=...",
+    },
+    "lookup_lengths": {
+        "en": "x and y have different lengths ({nx} and {ny})",
+        "ko": "x와 y의 길이가 다릅니다({nx}개와 {ny}개)",
+    },
+    "function_name": {
+        "en": "'{name}' cannot name a Python function in equations: use an identifier that is not a built-in function name",
+        "ko": "'{name}'는 식에서 부를 파이썬 함수의 이름으로 쓸 수 없습니다. 내장 함수와 겹치지 않는 식별자를 쓰십시오",
+    },
+    "function_clash": {
+        "en": "the Python function '{name}' has the same name as a variable of the model",
+        "ko": "파이썬 함수 '{name}'의 이름이 모형의 변수 이름과 같습니다",
+    },
+    "need_polars": {
+        "en": 'this needs polars: pip install "moniac[polars]"',
+        "ko": 'polars가 필요합니다: pip install "moniac[polars]"',
+    },
+    "function_save": {
+        "en": "this model calls the Python function(s) {names}, which a model file cannot hold; keep the model in a .py file or a notebook",
+        "ko": "이 모형은 파이썬 함수 {names}를 호출하는데, 모형 파일에는 파이썬 코드를 담을 수 없습니다. 모형을 .py 파일이나 노트북에 두십시오",
     },
     "ensemble_size": {
         "en": "parameter arrays must all have the same length (got {sizes})",

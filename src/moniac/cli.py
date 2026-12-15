@@ -65,7 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     from . import __version__
 
     parser = argparse.ArgumentParser(
-        prog="moniac", description="System dynamics models in a Markdown-like language."
+        prog="moniac",
+        description="Open, list and run moniac system dynamics models.",
     )
     parser.add_argument("--version", action="version", version=f"moniac {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -79,11 +80,15 @@ def main(argv: list[str] | None = None) -> int:
         help="port on 127.0.0.1 (default: 8765 or the next free one)",
     )
     p.add_argument("--no-browser", action="store_true", help="do not open a browser window")
-    p.add_argument("--lang", choices=["en", "ko"], help="language of the page")
+    p.add_argument(
+        "--lang", choices=["en", "ko"], help="language of the page (default: $MONIAC_LANG or en)"
+    )
     p.set_defaults(func=_studio)
 
     p = sub.add_parser("list", help="list the models in the built-in library")
-    p.add_argument("--lang", choices=["en", "ko"])
+    p.add_argument(
+        "--lang", choices=["en", "ko"], help="language of the list (default: $MONIAC_LANG or en)"
+    )
     p.set_defaults(func=_list)
 
     p = sub.add_parser("run", help="run a model and print the result as CSV")

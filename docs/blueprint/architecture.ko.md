@@ -19,18 +19,22 @@ moniac은 첫 공개판(0.1.0)에 필요한 기능과 시험을 갖췄다. 2026�
 낫다. 구조 정리와 문서 사이트 보강(T01, T02, T04)은 0.1.x에서 진행해도 사용자에게 보이는 API가
 바뀌지 않는다.
 
+그 뒤 0.1.0을 내기 전에 파이썬 API를 NumPy·pandas 방식으로 다시 설계했다. 이제 모형은 파이썬 변수와
+연산자로 만들고, 텍스트 문법은 모형 파일 형식(SD-Markdown)으로 남는다. 설계와 그 이유는
+[파이썬 API 설계](python-api.ko.md)에 있다.
+
 ## 1. 지금의 구조
 
 패키지는 네 층으로 나뉜다. 안쪽 층일수록 모형 문법, 파일, 그림, 브라우저 같은 바깥 형식을 모른다.
 
 | 층 | 패키지 | 맡은 일 |
 |---|---|---|
-| 도메인 | `core`의 `elements`, `expr`, `units`, `functions` | 변수와 식, 단위, 내장 함수의 규칙 |
+| 도메인 | `core`의 `elements`, `expr`, `symbolic`, `units`, `functions` | 변수와 식, 파이썬 식 객체, 단위, 내장 함수의 규칙 |
 | 실행 | `core`의 `compiler`, `integrator`, `model`과 `analysis`, `experiment` | 식을 NumPy 코드로 바꿔 적분하고 루프·균형점·보정·실험을 계산 |
 | 어댑터 | `dsl`, `io`, `data`, `library`, `viz`, `jupyter`, `cli`, `llm` | 모형 문법, Vensim 파일, 통계 API, 그림과 스튜디오, 주피터, 명령줄, Claude |
 | 외부 | numpy, scipy, pandas, matplotlib, `http.server`, IPython, anthropic | 수치 계산, 화면, 통신 |
 
-2026년 12월 15일 기준으로 46개 모듈, 10,325줄이고 시험은 167건이다.
+파이썬 API를 다시 설계한 뒤 기준으로 47개 모듈, 12,168줄이고 시험은 187건이다.
 
 모듈 첫머리의 import만 보면 의존 방향이 바르고 순환도 없다. `core`는 `errors`와 `i18n`만 부르고,
 `dsl`·`analysis`·`experiment`·`io`는 `core`를 향한다. 선택 의존성(IPython, ipywidgets, anthropic,
@@ -60,7 +64,7 @@ matplotlib, scipy)은 함수 안에서 부른다. 그래서 `import moniac`은 n
 
 ### 2.2 고칠 점
 
-`Model`이 도메인 객체와 사용자용 창구(파사드)를 겸한다. `core/model.py`(756줄)는 함수 안에서 바깥
+`Model`이 도메인 객체와 사용자용 창구(파사드)를 겸한다. `core/model.py`(911줄)는 함수 안에서 바깥
 계층 다섯 곳을 직접 부른다. 다만 주피터에서 `m.diagram()`, `m.studio()`처럼 점 하나로 이어 쓰는
 편의는 이 패키지의 장점이므로 메서드는 남긴다. 대신 바깥을 부르는 코드를 파사드 파일 하나
 (`core/_facade.py`)로 모은다. 나머지 `core` 모듈에는 import-linter 규칙을 걸어 CI에서 막는다(T04).

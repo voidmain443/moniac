@@ -6,8 +6,8 @@
 
 <p align="center">
   <strong>System dynamics for economists, in Python.</strong><br>
-  Write stock-and-flow models as Markdown, run them in Jupyter, test them against data,<br>
-  and watch them move in a studio that runs on your own computer.
+  Build stock-and-flow models from Python variables and operators, run them as NumPy ensembles,<br>
+  get pandas DataFrames back, and watch them move in a studio that runs on your own computer.
 </p>
 
 <p align="center">
@@ -33,21 +33,30 @@
 </p>
 
 moniac builds and explores system dynamics models: stocks, the flows between them and the
-feedback loops that drive them. A model is a Markdown file that reads like a paper and runs
-like code. Results come back as pandas DataFrames, so the rest of the Python data stack
-works as usual. It is made for economics, for thought experiments and for teaching, in
-English and Korean.
+feedback loops that drive them. A model is Python code. Variables are Python objects,
+equations are expressions written with them, runs are pandas DataFrames and ensembles are
+NumPy arrays, so `for` loops, NumPy, pandas, polars and matplotlib work on both sides of a
+model. Any model can also be saved as SD-Markdown, a plain-text document that reads like a
+paper and diffs cleanly in git. moniac is made for economics, for thought experiments and
+for teaching. English is the default language, and Korean is supported throughout.
 
-The project is in alpha, so the language and the API can still change before 1.0.
+The project is in alpha, so the API and the file format can still change before 1.0.
 
 ## Highlights
 
-- **Models are documents.** Markdown files with YAML front matter and `sd` code blocks:
-  they read well on GitHub, diff cleanly in git and run as they are. Vensim `.mdl` files
-  can be imported.
-- **Thought experiments in one line.** A list of parameter values runs as one vectorised
+- **Models are Python.** `m.stock`, `m.flow`, `m.aux` and `m.const` return variables, and
+  operators, NumPy functions and `mn.smooth`, `mn.delay` or `mn.where` turn them into
+  equations. Loops and functions build structure: an aging chain is a list comprehension, a
+  supply line a function you call twice.
+- **Results are the PyData stack.** A run is a pandas DataFrame with a `.sd` accessor, an
+  ensemble is a time × variable × run array, and both convert to polars. A variable is also
+  a string equal to its name, so `df[debt]` and `m.run({rate: 0.1})` work as they read.
+- **Thought experiments in one line.** An array of parameter values runs as one vectorised
   NumPy ensemble. Model files carry their own questions, and eleven published economics
   models come with them.
+- **Models are documents too.** Any model saves as Markdown with YAML front matter and an
+  `sd` code block: it reads well on GitHub, diffs cleanly in git and runs as it is. Vensim
+  `.mdl` files can be imported.
 - **See the structure and the dynamics.** Diagrams in the notation of Vensim and Stella,
   with polarities, delays and loop markers; a small graph of the run in every variable; a
   studio with sliders and a time player.
@@ -57,9 +66,11 @@ The project is in alpha, so the language and the API can still change before 1.0
   calibration with fit statistics, Monte Carlo and Latin hypercube sensitivity analysis,
   policy optimisation and backcasting to targets.
 - **For the classroom and the lab.** Any model becomes a decision game, played in Jupyter
-  by people, by a rule or by an LLM agent.
-- **English and Korean.** Labels, messages, charts, documentation and the library come in
-  both languages, and models can be written with Korean keywords and names.
+  by people, by a rule or by an LLM agent, and a `for` loop over a simulator plays it in
+  plain Python.
+- **Korean as well as English.** English is the default; `mn.set_lang("ko")` switches labels,
+  messages and charts to Korean. The documentation and the library come in both languages,
+  and models can use Korean names, in Python and in model files.
 
 ## Install
 
@@ -80,18 +91,18 @@ studio without installing. Python 3.11 or newer is required.
 Household debt grows with new loans and interest and shrinks with repayment:
 
 ```python
+import numpy as np
 import moniac as mn
 
-m = mn.parse("""
-stock debt = 100 [USD]                          # household debt
-flow borrowing: -> debt = new_loans [USD/year]
-flow interest:  -> debt = debt * interest_rate [USD/year]
-flow repayment: debt -> = debt / maturity [USD/year]
-const new_loans = 20 [USD/year]
-const interest_rate = 0.05 [1/year]
-const maturity = 10 [year]
-@sim stop=50 dt=0.25 time_unit=year
-""")
+m = mn.Model("household_debt", stop=50, dt=0.25, time_unit="year")
+debt = m.stock("debt", 100, unit="USD")
+new_loans = m.const("new_loans", 20, unit="USD/year")
+interest_rate = m.const("interest_rate", 0.05, unit="1/year")
+maturity = m.const("maturity", 10, unit="year")
+
+m.flow("borrowing", new_loans, target=debt, unit="USD/year")
+m.flow("interest", debt * interest_rate, target=debt, unit="USD/year")
+m.flow("repayment", debt / maturity, source=debt, unit="USD/year")
 
 df = m.run()        # pandas DataFrame indexed by time, one column per variable
 df.sd.plot()        # matplotlib chart with labels and units
@@ -100,13 +111,17 @@ m.loops()           # R1 debt → interest → debt, B1 debt → repayment → d
 m.equilibrium()     # debt settles at 400 = new_loans / (1/maturity − interest_rate)
 ```
 
-A thought experiment is one more line. A list of values runs as one vectorised ensemble,
+`debt * interest_rate` computes nothing yet: it records the equation. When the model runs,
+moniac checks the equations, puts them in order and compiles the whole model into one
+vectorised NumPy function.
+
+A thought experiment is one more line. An array of values runs as one vectorised ensemble,
 and the diagram can carry a run inside it:
 
 ```python
-runs = m.run({"interest_rate": [0.03, 0.06, 0.09, 0.12]})
-runs.plot("debt")
-m.diagram(run=m.run({"interest_rate": 0.08}), baseline=df)
+runs = m.run(interest_rate=np.array([0.03, 0.06, 0.09, 0.12]))
+runs.plot(debt)
+m.diagram(run=m.run(interest_rate=0.08), baseline=df)
 ```
 
 <table>
@@ -119,6 +134,42 @@ m.diagram(run=m.run({"interest_rate": 0.08}), baseline=df)
 At 3% and 6% debt levels off. At 12% the interest rate is above the repayment rate
 (1/maturity = 10%): the reinforcing loop R1 overpowers the balancing loop B1 and debt grows
 without limit.
+
+## Python around the model
+
+A model is Python, so the tools you already use work on it and around it:
+
+```python
+import matplotlib.pyplot as plt
+
+for rate in [0.03, 0.06, 0.09]:                # a sensitivity study is a for loop
+    plt.plot(m.run(interest_rate=rate)[debt], label=f"{rate:.0%}")
+plt.legend()
+
+runs.final(debt)                               # final values next to the parameters
+np.asarray(runs).shape                         # (times, variables, runs)
+df.sd.to_polars()                              # the run as a polars DataFrame
+
+sim = m.simulator()                            # step through a run, changing it on the way
+for t in sim:
+    if sim[debt] > 250 and sim[interest_rate] > 0.03:   # every variable has a value here
+        sim[interest_rate] = 0.03                       # a policy rule in plain Python
+```
+
+Structure can come from loops too. An aging chain of four cohorts:
+
+```python
+chain = mn.Model("aging_chain", stop=100)
+cohorts = [chain.stock(f"cohort_{i}", 250) for i in range(4)]
+chain.flow("births", 50, target=cohorts[0])
+for young, old in zip(cohorts, cohorts[1:]):
+    chain.flow(f"aging_{young}", young / 20, source=young, target=old)
+chain.flow("deaths", cohorts[-1] / 20, source=cohorts[-1])
+chain.run()[cohorts].plot()
+```
+
+`mn.vectorize` lets an equation call any Python function, such as a tax schedule written
+with `if`. The [Python guide](docs/en/python.md) covers the whole API.
 
 ## The studio
 
@@ -146,11 +197,13 @@ st.stop()
 
 In Jupyter, `m.explore()` puts the same sliders under a chart in the notebook.
 
-## Models are Markdown
+## Models as documents
 
-A model file holds YAML front matter for metadata and thought experiments, prose for
-readers, and `sd` blocks for the model. [`examples/household_debt.md`](examples/household_debt.md)
-is a complete one.
+`m.save("household_debt.md")` writes a model as SD-Markdown: YAML front matter for metadata
+and thought experiments, prose for readers, and an `sd` block for the model. The file reads
+well on GitHub, diffs cleanly in git and runs as it is. `mn.load` reads it back, and
+`mn.parse` reads the same text from a string. [`examples/household_debt.md`](examples/household_debt.md)
+is a complete one, with a question and a thought experiment:
 
 ````markdown
 ---
@@ -195,11 +248,13 @@ m.experiment("rate_hike").plot("debt")   # baseline and scenario, with the quest
 | `@sim start=0 stop=100 dt=0.25 method=rk4 time_unit=year` | Simulation settings. |
 | `# text` | A comment. After a definition it becomes the variable's documentation. |
 
-Expressions use Python-like arithmetic and Vensim built-ins such as `SMOOTH`, `DELAY3`,
-`DELAY_FIXED`, `STEP`, `PULSE`, `RAMP`, `TREND`, `IF_THEN_ELSE`, `XIDZ` and
-`RANDOM_NORMAL` (`mn.functions` lists all of them). Korean keywords work too: `저량`,
-`유량`, `보조`, `상수`, `표`, `자료`. The [language reference](docs/en/language.md) has
-every line form.
+In model files, equations use Python arithmetic and Vensim built-ins such as `SMOOTH`,
+`DELAY3`, `DELAY_FIXED`, `STEP`, `PULSE`, `RAMP`, `TREND`, `IF_THEN_ELSE`, `XIDZ` and
+`RANDOM_NORMAL` (`mn.functions` lists all of them). In Python the same functions are
+`mn.smooth`, `mn.delay`, `mn.delay_fixed`, `mn.step`, `mn.where` and so on; the
+[Python guide](docs/en/python.md) has the table. Korean keywords work too: `저량`, `유량`,
+`보조`, `상수`, `표`, `자료`. The [SD-Markdown reference](docs/en/language.md) has every
+line form.
 
 ## Thought experiments from the library
 
@@ -287,7 +342,7 @@ draft = llm.generate("A housing market where rising prices attract speculative b
 draft            # the model, checked and repaired until it parses, runs and passes the unit check
 ```
 
-`llm.generate` uses `claude-opus-5-5` by default and sends the language reference with the
+`llm.generate` uses `claude-opus-5-5` by default and sends the SD-Markdown reference with the
 most similar library models as examples; sign in with the Anthropic CLI (`ant auth login`)
 or set `ANTHROPIC_API_KEY`. In Jupyter, `%load_ext moniac` adds the `%%sd` and `%%cld` cell
 magics, and `mn.set_lang("ko")` switches labels, messages and charts to Korean.
@@ -296,9 +351,9 @@ magics, and `mn.set_lang("ko")` switches labels, messages and charts to Korean.
 
 | | |
 |---|---|
-| [Getting started](docs/en/getting-started.md) | Write a model, run it, change parameters, open the studio |
-| [The language](docs/en/language.md) | Every line form, function and setting |
-| [Python guide](docs/en/python.md) | Runs, ensembles, analysis, experiments, data and games from Python |
+| [Getting started](docs/en/getting-started.md) | Build a model, run it, change parameters, open the studio |
+| [Python guide](docs/en/python.md) | Models from variables, operators, NumPy functions and loops; runs, ensembles, analysis and games |
+| [SD-Markdown](docs/en/language.md) | The file format: every line form, function and setting |
 | [API reference](docs/en/reference.md) | Every function, class and method, with its parameters |
 | [Practice notebooks](examples/en) | Stocks and feedback; patterns, experiments and games; data, calibration and policy |
 | [Gallery](docs/en/gallery.md) | Every kind of chart and diagram, with the code that draws it |
@@ -311,8 +366,8 @@ magics, and `mn.set_lang("ko")` switches labels, messages and charts to Korean.
 [BPTK-Py](https://github.com/transentis/bptk_py) builds SD and agent-based models in
 Python, and the [EMA Workbench](https://github.com/quaquel/EMAworkbench) and
 [SALib](https://github.com/SALib/SALib) handle exploratory modelling and sensitivity
-analysis. moniac focuses on plain-text models, economics, thought experiments and
-teaching, and aims to work alongside these tools.
+analysis. moniac focuses on models written as Python code and plain text, on economics,
+thought experiments and teaching, and aims to work alongside these tools.
 
 ## Contributing, citing, licence
 

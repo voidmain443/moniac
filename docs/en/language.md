@@ -1,4 +1,10 @@
-# Language reference
+# SD-Markdown reference
+
+SD-Markdown is the text format of moniac's model files. Python code builds the same models
+from variables and operators, as the [Python guide](python.md) shows; `m.save()` writes any
+model as SD-Markdown and `mn.load()` reads it back. The text format suits the places where
+a model is read without Python: a pull request, a page on GitHub, the appendix of a paper
+or the reply of a language model.
 
 An SD-Markdown model is either plain model code or a Markdown document that contains
 model code in fenced `sd` blocks. `mn.parse(text)` and `mn.load(path)` accept both.

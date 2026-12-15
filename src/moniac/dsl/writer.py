@@ -50,7 +50,7 @@ def to_text(model, settings: bool = True) -> str:
             parts.append(f"time_unit={model.time_unit}")
         out.append("@sim " + " ".join(parts))
     for kind in _ORDER:
-        group = [e for e in model if e.kind == kind]
+        group = [e for e in model.elements.values() if e.kind == kind]
         if not group:
             continue
         if out:

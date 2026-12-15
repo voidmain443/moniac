@@ -3,7 +3,14 @@
 A :class:`Simulator` advances a model a few steps at a time and lets you
 change constants between steps — the basis for decision games, policy
 experiments with people in the loop, and agents (rules, RL, LLMs) that make
-decisions inside a running model.
+decisions inside a running model. A ``for`` loop over a simulator steps
+through the run, so a decision rule is ordinary Python::
+
+    sim = model.simulator()
+    for t in sim:
+        if sim["inventory"] < 200:
+            sim["order_rate"] = 80
+    df = sim.history
 """
 
 from __future__ import annotations
@@ -13,6 +20,8 @@ import pandas as pd
 
 from ..core import functions as F
 from ..core.integrator import FIXED_STEP, Stepper
+from ..core.model import _time_function
+from ..core.symbolic import as_name
 from ..errors import SimulationError
 
 
@@ -26,7 +35,11 @@ class Simulator:
         sim.set(tax_rate=0.3)      # a policy change at t = 10
         sim.run_to_end()           # the whole run, as a result table
 
-    ``params`` and the time settings work as in :meth:`Model.run`.
+    Iterating steps through the run: ``for t in sim:`` gives the current time,
+    and the next turn of the loop advances one step (:meth:`steps` takes other
+    intervals). ``sim["x"]`` reads a variable now and ``sim["rate"] = 0.3``
+    changes a constant from now on. ``params`` and the time settings work as in
+    :meth:`Model.run`.
     """
 
     def __init__(
@@ -92,16 +105,57 @@ class Simulator:
         return dict(zip(self.comp.record_names, self._rows[-1]))
 
     def __getitem__(self, name: str) -> float:
-        return self.state[name]
+        """Current value of the variable ``name`` (a name or a variable), constants included."""
+        key = as_name(name)
+        row = self.state
+        if key in row:
+            return row[key]
+        if key in self._dynamic:
+            return float(self._dynamic[key](self.time))
+        if key in self._values:
+            return float(self._values[key])
+        self.model[key]  # an unknown name raises KeyError with the closest names
+        raise KeyError(key)
 
-    def set(self, **params) -> Simulator:
-        """Change constants from the current time onwards."""
+    def __setitem__(self, name, value) -> None:
+        """``sim["rate"] = 0.3`` is ``sim.set(rate=0.3)``."""
+        self.set({name: value})
+
+    def __iter__(self):
+        """``for t in sim:`` steps through the run one ``dt`` per turn (see :meth:`steps`)."""
+        return self.steps()
+
+    def steps(self, every: float | None = None):
+        """Iterate over the run, advancing between the turns of a ``for`` loop.
+
+        Yields the current time first, then advances ``every`` time units (one
+        ``dt`` by default) before each later turn, and stops after the stop time.
+        Read and change the run inside the loop with ``sim[...]``.
+        """
+        while True:
+            yield float(self.time)
+            if self.done:
+                return
+            before = self.time
+            if every is None:
+                self.step(1)
+            else:
+                self.advance(every)
+            if self.time <= before:
+                return
+
+    def set(self, params=None, /, **kwargs) -> Simulator:
+        """Change constants from the current time onwards: ``sim.set(tax_rate=0.3)``.
+
+        A value can also be a function of time or a pandas Series, as in :meth:`Model.run`.
+        """
+        params = {as_name(k): v for k, v in {**dict(params or {}), **kwargs}.items()}
         for name, value in params.items():
             e = self.model.elements.get(name)
             if e is None or e.kind != "const":
                 raise SimulationError(f"'{name}' is not a constant of this model")
-            if callable(value):
-                self._dynamic[name] = value
+            if callable(value) or isinstance(value, (pd.Series, pd.DataFrame)):
+                self._dynamic[name] = _time_function(value, name)
             else:
                 self._values[name] = float(value)
                 self._dynamic.pop(name, None)

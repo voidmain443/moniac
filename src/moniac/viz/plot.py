@@ -14,6 +14,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from ..core.symbolic import plain
 from ..i18n import label, msg, unit_text
 from .style import INK, INK_SECONDARY, PALETTE, SURFACE, ensure_font, style_axes, sync_fonts
 
@@ -110,6 +111,8 @@ def plot(
     sharing one axis (no dual axes). ``reference`` adds dashed reference lines,
     e.g. ``{"equilibrium": 100}``.
     """
+    columns = plain(columns)
+    labels = plain(labels)
     plt = _plt()
     names = _names(df, columns)
     shown = [_display(df, n, labels) for n in names]
@@ -199,6 +202,7 @@ def plot_phase(
     figsize=None,
 ):
     """Plot ``y`` against ``x`` (a trajectory in state space)."""
+    x, y, labels = plain(x), plain(y), plain(labels)
     plt = _plt()
     xl, yl = _display(df, x, labels), _display(df, y, labels)
     ensure_font(title, xl, yl)
@@ -249,6 +253,7 @@ def plot_compare(
     legend_title: str | None = None,
 ):
     """One variable across scenarios: ``{"baseline": df1, "policy": df2}``."""
+    column = plain(column)
     plt = _plt()
     names = list(results)
     ensure_font(title, ylabel, column, *names)
@@ -291,6 +296,7 @@ def plot_ensemble(
     color_slot: int = 0,
 ):
     """Fan chart: median line with central bands across runs (e.g. 50% and 90%)."""
+    name = plain(name)
     plt = _plt()
     shown = (ens.meta.get("labels") or {}).get(name, name)
     ensure_font(title, shown)
@@ -327,6 +333,7 @@ def plot_fit(
     figsize=None,
 ):
     """Simulated lines against observed points, one panel per variable."""
+    columns = plain(columns)
     plt = _plt()
     cols = (
         list(columns)

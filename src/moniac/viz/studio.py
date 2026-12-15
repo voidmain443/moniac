@@ -113,7 +113,7 @@ class Studio:
                     if n in self.defaults and isinstance(v, (int, float)):
                         tried.setdefault(n, []).append(float(v))
         self.ranges = {
-            n: slider_range(v, model[n].unit, also=tried.get(n, ()))
+            n: slider_range(v, model.elements[n].unit, also=tried.get(n, ()))
             for n, v in self.defaults.items()
         }
         self.baseline = self.run({})
@@ -215,8 +215,8 @@ class Studio:
         ]
         flows = {
             f: {
-                "source": m[f].source if m[f].source in m.elements else None,
-                "target": m[f].target if m[f].target in m.elements else None,
+                "source": m.elements[f].source if m.elements[f].source in m.elements else None,
+                "target": m.elements[f].target if m.elements[f].target in m.elements else None,
             }
             for f in m.flows
         }

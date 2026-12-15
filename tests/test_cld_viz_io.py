@@ -226,3 +226,16 @@ def test_unit_words_follow_the_language():
         assert unit_text("units/week") == "units/week"
     finally:
         mn.set_lang("en")
+
+
+def test_english_is_the_default_whatever_the_locale(monkeypatch):
+    from moniac import i18n
+
+    monkeypatch.delenv("MONIAC_LANG", raising=False)
+    monkeypatch.setenv("LANG", "ko_KR.UTF-8")
+    monkeypatch.setenv("LC_ALL", "ko_KR.UTF-8")
+    assert i18n._detect() == "en"
+    monkeypatch.setenv("MONIAC_LANG", "ko")
+    assert i18n._detect() == "ko"
+    monkeypatch.setenv("MONIAC_LANG", "fr")
+    assert i18n._detect() == "en"

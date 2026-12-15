@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>경제학자를 위한 파이썬 시스템 다이내믹스 패키지</strong><br>
-  저량-유량 모형을 마크다운으로 쓰고, 주피터에서 실행하고, 자료와 비교한다.<br>
+  저량-유량 모형을 파이썬 변수와 연산자로 만들고, NumPy 앙상블로 실행하고, pandas 표로 받는다.<br>
   내 컴퓨터에서 띄운 스튜디오에서는 모형이 움직이는 모습을 볼 수 있다.
 </p>
 
@@ -33,19 +33,29 @@
 </p>
 
 moniac은 저량과 유량, 그리고 그 사이의 피드백 루프로 이루어진 시스템 다이내믹스 모형을
-만들고 탐색하는 패키지다. 모형은 논문처럼 읽히고 코드처럼 실행되는 마크다운 파일이다. 결과는
-pandas DataFrame으로 나오므로 파이썬 데이터 분석 도구를 그대로 이어 쓰면 된다. 경제학 연구와
-사고실험, 수업을 염두에 두고 만들었으며 한국어와 영어를 함께 지원한다.
+만들고 탐색하는 패키지다. 모형은 파이썬 코드다. 변수는 파이썬 객체이고 식은 그 변수로 쓴 파이썬
+식이며, 실행 결과는 pandas DataFrame으로, 앙상블은 NumPy 배열로 나온다. 그래서 모형을 만들 때도
+결과를 다룰 때도 `for` 문과 NumPy, pandas, polars, matplotlib을 그대로 활용할 수 있다. 어떤 모형이든
+SD-Markdown 문서로 저장할 수 있으며, 이 문서는 논문처럼 읽히고 git으로 변경 내역을 비교하기 좋다.
+경제학 연구와 사고실험, 수업을 염두에 두고 만들었다. 기본 언어는 영어이고 한국어도 모든 기능에서
+지원한다.
 
-아직 알파 단계라서 1.0 전까지 문법과 API가 바뀔 수 있다.
+아직 알파 단계라서 1.0 전까지 API와 파일 형식이 바뀔 수 있다.
 
 ## 주요 기능
 
-- 모형은 마크다운 문서다. YAML 머리말과 `sd` 코드 블록으로 이루어져 GitHub에서 문서로 읽히고,
-  git으로 변경 내역을 비교할 수 있으며, 파일 그대로 실행된다. Vensim `.mdl` 파일도 가져올 수 있다.
-- 사고실험은 한 줄이면 된다. 매개변수 값을 목록으로 넘기면 벡터화된 NumPy 앙상블 하나로
+- 모형은 파이썬 코드다. `m.stock`, `m.flow`, `m.aux`, `m.const`가 변수를 돌려주고, 연산자와
+  NumPy 함수, `mn.smooth`, `mn.delay`, `mn.where` 같은 함수가 변수를 식으로 엮는다. 구조도 반복문과
+  함수로 만든다. 노화 사슬은 리스트 컴프리헨션 한 줄이고, 공급선은 두 번 부르는 함수 하나다.
+- 결과는 파이썬 데이터 도구로 다룬다. 실행 결과는 `.sd` 접근자가 붙은 pandas DataFrame이고,
+  앙상블은 시간 × 변수 × 실행 배열이며, 둘 다 polars로 바꿀 수 있다. 변수는 자기 이름과 같은
+  문자열이기도 해서 `df[부채]`, `m.run({금리: 0.1})`이 읽히는 그대로 동작한다.
+- 사고실험은 한 줄이면 된다. 매개변수 값을 배열로 넘기면 벡터화된 NumPy 앙상블 하나로
   실행한다. 모형 파일에 질문과 실험을 함께 적어 둘 수 있고, 논문으로 발표된 경제 모형 11개에는
   사고실험이 딸려 있다.
+- 모형은 마크다운 문서로도 저장된다. YAML 머리말과 `sd` 코드 블록으로 이루어진 문서라서 GitHub에서
+  읽히고, git으로 변경 내역을 비교할 수 있으며, 파일 그대로 실행된다. Vensim `.mdl` 파일도 가져올
+  수 있다.
 - 구조와 동태를 함께 본다. Vensim, Stella와 같은 표기법으로 구조도를 그리고 극성, 지연, 루프를
   표시한다. 변수마다 실행 결과의 작은 그래프를 넣을 수 있고, 스튜디오에서는 슬라이더와 시간
   재생으로 모형을 움직여 본다.
@@ -55,9 +65,10 @@ pandas DataFrame으로 나오므로 파이썬 데이터 분석 도구를 그대�
   적합 통계를 곁들인 보정, 몬테카를로와 라틴 하이퍼큐브 민감도 분석, 정책 최적화, 목표에서
   거꾸로 경로를 찾는 백캐스팅을 모든 모형에 적용할 수 있다.
 - 수업과 실험에 활용할 수 있다. 어떤 모형이든 의사결정 게임으로 바꿔 주피터에서 사람이 직접 결정하거나
-  규칙이나 LLM 에이전트에게 맡길 수 있다.
-- 한국어와 영어를 함께 지원한다. 이름표, 메시지, 그래프, 문서, 라이브러리가 두 언어로 제공되고,
-  모형도 한국어 키워드와 한글 변수명으로 쓸 수 있다.
+  규칙이나 LLM 에이전트에게 맡길 수 있고, 시뮬레이터를 `for` 문으로 돌리면 평범한 파이썬 코드가
+  결정을 내린다.
+- 기본 언어는 영어이고, `mn.set_lang("ko")`를 실행하면 이름표, 메시지, 그래프가 한국어로 바뀐다.
+  문서와 라이브러리도 두 언어로 제공되며, 파이썬 코드와 모형 파일 모두 한글 변수명을 쓸 수 있다.
 
 ## 설치
 
@@ -76,24 +87,23 @@ uvx moniac studio bathtub         # 설치하지 않고 스튜디오 열어 보�
 
 ## 빠르게 시작하기
 
-가계 부채는 신규 대출과 이자로 늘고 상환으로 준다. 한국어 키워드와 한글 변수명으로 그대로
-쓸 수 있다.
+가계 부채는 신규 대출과 이자로 늘고 상환으로 준다. 파이썬 변수 이름도 한글로 쓸 수 있다.
 
 ```python
+import numpy as np
 import moniac as mn
 
 mn.set_lang("ko")   # 이름표, 메시지, 그래프 글자를 한국어로
 
-m = mn.parse("""
-저량 부채 = 100 [만원]                        # 가계 부채
-유량 신규_대출: -> 부채 = 대출_규모 [만원/년]
-유량 이자: -> 부채 = 부채 * 금리 [만원/년]
-유량 상환: 부채 -> = 부채 / 만기 [만원/년]
-상수 대출_규모 = 20 [만원/년]
-상수 금리 = 0.05 [1/년]
-상수 만기 = 10 [년]
-@sim stop=50 dt=0.25 time_unit=년
-""")
+m = mn.Model("가계부채", stop=50, dt=0.25, time_unit="년")
+부채 = m.stock("부채", 100, unit="만원")
+대출_규모 = m.const("대출_규모", 20, unit="만원/년")
+금리 = m.const("금리", 0.05, unit="1/년")
+만기 = m.const("만기", 10, unit="년")
+
+m.flow("신규_대출", 대출_규모, target=부채, unit="만원/년")
+m.flow("이자", 부채 * 금리, target=부채, unit="만원/년")
+m.flow("상환", 부채 / 만기, source=부채, unit="만원/년")
 
 df = m.run()        # 시간을 인덱스로 하는 pandas DataFrame
 df.sd.plot()        # 이름표와 단위가 붙은 matplotlib 그래프
@@ -102,13 +112,16 @@ m.loops()           # R1 부채 → 이자 → 부채, B1 부채 → 상환 → 
 m.equilibrium()     # 부채는 400 = 대출_규모 / (1/만기 − 금리)에서 멈춘다
 ```
 
-사고실험은 한 줄을 더 쓰면 된다. 값을 목록으로 주면 벡터화된 앙상블 하나로 실행되고, 구조도
+`부채 * 금리`를 쓰는 순간에는 아무것도 계산하지 않고 식만 기록한다. 모형을 실행하면 moniac이
+식을 검사하고 계산 순서를 정한 뒤, 모형 전체를 벡터화된 NumPy 함수 하나로 만든다.
+
+사고실험은 한 줄을 더 쓰면 된다. 값을 배열로 주면 벡터화된 앙상블 하나로 실행되고, 구조도
 안에 실행 결과를 함께 그릴 수도 있다.
 
 ```python
-runs = m.run({"금리": [0.03, 0.06, 0.09, 0.12]})
-runs.plot("부채")
-m.diagram(run=m.run({"금리": 0.08}), baseline=df)
+runs = m.run(금리=np.array([0.03, 0.06, 0.09, 0.12]))
+runs.plot(부채)
+m.diagram(run=m.run(금리=0.08), baseline=df)
 ```
 
 <table>
@@ -121,6 +134,42 @@ m.diagram(run=m.run({"금리": 0.08}), baseline=df)
 금리가 3%와 6%일 때 부채는 일정한 수준에서 멈춘다. 반면 금리가 12%면 상환 비율 10%(1/만기)보다
 높아진다. 이자가 만드는 강화 루프 R1이 상환이 만드는 균형 루프 B1보다 강해져 부채가 끝없이
 늘어난다.
+
+## 모형 바깥은 평범한 파이썬
+
+모형이 파이썬 코드이므로 평소에 쓰던 도구를 모형에도, 결과에도 그대로 쓴다.
+
+```python
+import matplotlib.pyplot as plt
+
+for r in [0.03, 0.06, 0.09]:                   # 민감도 분석은 for 문 하나
+    plt.plot(m.run(금리=r)[부채], label=f"{r:.0%}")
+plt.legend()
+
+runs.final(부채)                               # 실행별 최종값과 매개변수
+np.asarray(runs).shape                         # (시점 수, 변수 수, 실행 수)
+df.sd.to_polars()                              # 결과를 polars DataFrame으로
+
+sim = m.simulator()                            # 실행을 한 단계씩 진행하며 바꾸기
+for t in sim:
+    if sim[부채] > 250 and sim[금리] > 0.03:   # 반복문 안에서는 모든 변수에 값이 있다
+        sim[금리] = 0.03                       # 평범한 파이썬으로 쓴 정책 규칙
+```
+
+구조도 반복문으로 만든다. 아래는 연령층 네 개로 된 노화 사슬이다.
+
+```python
+사슬 = mn.Model("노화_사슬", stop=100)
+연령층 = [사슬.stock(f"연령층_{i}", 250) for i in range(4)]
+사슬.flow("출생", 50, target=연령층[0])
+for 아래층, 위층 in zip(연령층, 연령층[1:]):
+    사슬.flow(f"노화_{아래층}", 아래층 / 20, source=아래층, target=위층)
+사슬.flow("사망", 연령층[-1] / 20, source=연령층[-1])
+사슬.run()[연령층].plot()
+```
+
+`mn.vectorize`를 쓰면 `if`로 쓴 세율표 같은 파이썬 함수를 식 안에서 부를 수 있다. API 전체는
+[파이썬 가이드](docs/ko/python.md)에 있다.
 
 ## 스튜디오
 
@@ -146,10 +195,13 @@ st.stop()
 
 주피터에서는 `m.explore()`가 같은 슬라이더를 노트북의 그래프 아래에 붙인다.
 
-## 모형은 마크다운 문서다
+## 모형 파일
 
-모형 파일의 YAML 머리말에는 메타데이터와 사고실험을, 본문에는 설명을, `sd` 블록에는 모형을
-쓴다. 완성된 예는 [`examples/household_debt.md`](examples/household_debt.md)에 있다.
+`m.save("가계부채.md")`는 모형을 SD-Markdown 문서로 저장한다. YAML 머리말에는 메타데이터와
+사고실험을, 본문에는 설명을, `sd` 블록에는 모형을 담는다. 이 파일은 GitHub에서 읽히고, git으로
+변경 내역을 비교할 수 있으며, 파일 그대로 실행된다. `mn.load`가 파일을 다시 읽고, `mn.parse`는
+같은 텍스트를 문자열에서 읽는다. 질문과 사고실험까지 갖춘 완성된 예는
+[`examples/household_debt.md`](examples/household_debt.md)에 있다.
 
 ````markdown
 ---
@@ -192,10 +244,11 @@ m.experiment("rate_hike").plot("부채")   # 기준 시나리오와 비교 시�
 | `@sim start=0 stop=100 dt=0.25 method=rk4 time_unit=년` | 시뮬레이션 설정. |
 | `# 설명` | 주석. 정의 뒤에 쓰면 그 변수의 설명이 된다. |
 
-식에는 파이썬과 같은 사칙연산과 Vensim 내장 함수(`SMOOTH`, `DELAY3`, `DELAY_FIXED`, `STEP`,
-`PULSE`, `RAMP`, `TREND`, `IF_THEN_ELSE`, `XIDZ`, `RANDOM_NORMAL` 등)를 쓴다. 전체 목록은
-`mn.functions`에 있다. 영어 키워드(`stock`, `flow`, `aux`, `const`, `lookup`, `data`)와 한국어
-키워드는 한 모형 안에서 섞어 써도 된다. 모든 줄 형식은 [언어 레퍼런스](docs/ko/language.md)에 있다.
+모형 파일의 식에는 파이썬과 같은 사칙연산과 Vensim 내장 함수(`SMOOTH`, `DELAY3`, `DELAY_FIXED`,
+`STEP`, `PULSE`, `RAMP`, `TREND`, `IF_THEN_ELSE`, `XIDZ`, `RANDOM_NORMAL` 등)를 쓴다. 전체 목록은
+`mn.functions`에 있다. 파이썬에서는 같은 함수를 `mn.smooth`, `mn.delay`, `mn.delay_fixed`,
+`mn.step`, `mn.where` 같은 이름으로 부르며, 대응표는 [파이썬 가이드](docs/ko/python.md)에 있다. 영어 키워드(`stock`, `flow`, `aux`, `const`, `lookup`, `data`)와 한국어
+키워드는 한 모형 안에서 섞어 써도 된다. 모든 줄 형식은 [SD-Markdown 레퍼런스](docs/ko/language.md)에 있다.
 
 ## 라이브러리의 사고실험
 
@@ -273,7 +326,7 @@ game.history    # 시뮬레이션 경로 전체(DataFrame)
 
 ```python
 m = mn.load("model.mdl")      # Vensim 가져오기: 방정식, INTEG, 표 함수, 제어 설정
-print(m.to_markdown())        # 같은 모형을 SD 마크다운 문서로 출력
+print(m.to_markdown())        # 같은 모형을 SD-Markdown 문서로 출력
 ```
 
 ```python
@@ -283,7 +336,7 @@ draft = llm.generate("가격이 오르면 투기 수요가 몰리는 주택 시�
 draft            # 파싱, 실행, 단위 검사를 통과할 때까지 고친 모형
 ```
 
-`llm.generate`는 기본으로 `claude-opus-5-5`를 쓰고, 문법 설명과 함께 라이브러리에서 가장
+`llm.generate`는 기본으로 `claude-opus-5-5`를 쓰고, SD-Markdown 레퍼런스와 함께 라이브러리에서 가장
 비슷한 모형을 예시로 보낸다. Anthropic CLI로
 로그인(`ant auth login`)하거나 `ANTHROPIC_API_KEY`를 설정하면 된다. 주피터에서 `%load_ext moniac`을 실행하면 `%%sd`와 `%%cld` 셀 매직을 쓸 수 있다.
 
@@ -291,9 +344,9 @@ draft            # 파싱, 실행, 단위 검사를 통과할 때까지 고친 �
 
 | 문서 | 내용 |
 |---|---|
-| [시작하기](docs/ko/getting-started.md) | 모형 쓰기와 실행, 매개변수 바꾸기, 스튜디오 열기 |
-| [모형 언어](docs/ko/language.md) | 모든 줄 형식, 함수, 설정 |
-| [파이썬 가이드](docs/ko/python.md) | 파이썬에서 하는 실행, 앙상블, 분석, 실험, 데이터, 게임 |
+| [시작하기](docs/ko/getting-started.md) | 모형 만들기와 실행, 매개변수 바꾸기, 스튜디오 열기 |
+| [파이썬 가이드](docs/ko/python.md) | 변수, 연산자, NumPy 함수, 반복문으로 모형 만들기와 실행, 앙상블, 분석, 게임 |
+| [SD-Markdown](docs/ko/language.md) | 모형 파일 형식의 모든 줄 형식, 함수, 설정 |
 | [API 레퍼런스](docs/ko/reference.md) | 모든 함수·클래스·메서드와 인자 |
 | [실습 노트북](examples/ko) | 저량과 피드백, 패턴·사고실험·게임, 자료·보정·정책 분석 |
 | [시각화 예제](docs/ko/gallery.md) | 그래프와 구조도의 종류별 예제와 코드 |
@@ -305,8 +358,9 @@ draft            # 파싱, 실행, 단위 검사를 통과할 때까지 고친 �
 [PySD](https://github.com/SDXorg/pysd)는 Vensim과 XMILE 모형을 파이썬에서 실행하고,
 [BPTK-Py](https://github.com/transentis/bptk_py)는 파이썬으로 SD 모형과 행위자 기반 모형을
 만든다. [EMA Workbench](https://github.com/quaquel/EMAworkbench)와
-[SALib](https://github.com/SALib/SALib)는 탐색적 모델링과 민감도 분석에 쓰인다. moniac은 텍스트
-모형, 경제학, 사고실험, 교육에 집중하고, 이 도구들과 함께 쓰는 것을 목표로 한다.
+[SALib](https://github.com/SALib/SALib)는 탐색적 모델링과 민감도 분석을 맡는다. 반면 moniac은
+파이썬 코드와 텍스트로 작성하는 모형, 경제학, 사고실험, 교육에 집중하며, 이 도구들과 함께 활용되는
+것을 목표로 한다.
 
 ## 기여, 인용, 라이선스
 

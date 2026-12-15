@@ -15,6 +15,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from ..core.symbolic import plain
 from ..data.timeutil import time_values
 
 
@@ -63,6 +64,7 @@ def _observed_frame(observed) -> pd.DataFrame:
 
 def fit_table(simulated: pd.DataFrame, observed, columns=None) -> pd.DataFrame:
     """Fit statistics per variable: simulation interpolated at the data times."""
+    columns = plain(columns)
     obs = _observed_frame(observed)
     cols = (
         list(columns) if columns is not None else [c for c in obs.columns if c in simulated.columns]
@@ -85,6 +87,8 @@ def dt_test(
     Returns the largest change relative to each variable's range; ``ok`` is
     True when it stays below ``tolerance``.
     """
+    columns = plain(columns)
+    params = plain(params)
     base = model.run(params, **run_kwargs)
     dt = base.attrs.get("dt", model.dt)
     fine = model.run(
@@ -113,6 +117,7 @@ def extreme_conditions(
     ``cases`` maps a case name to parameter overrides. By default every
     constant is set to 0 and to ``factor`` times its value.
     """
+    cases = plain(cases)
     if cases is None:
         cases = {}
         for name, value in model.params.items():

@@ -15,6 +15,7 @@ import html
 import numpy as np
 import pandas as pd
 
+from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import pick
 
@@ -39,6 +40,7 @@ class ExperimentResult:
 
     def table(self, columns=None, at="final") -> pd.DataFrame:
         """Scenario × variable table of final values (or values at a time)."""
+        columns = plain(columns)
         first = next(iter(self.results.values()))
         cols = (
             list(columns)
@@ -61,6 +63,7 @@ class ExperimentResult:
 
     def plot(self, column: str | None = None, **kwargs):
         """One variable across the scenarios (default: the first watched one)."""
+        column = plain(column)
         from ..viz.plot import plot_compare
 
         column = column or (
@@ -97,6 +100,8 @@ class Experiment:
 
     def add(self, name: str, params: dict | None = None, **kw_params) -> Experiment:
         """Add a scenario: constants to change, as a dict or as keywords."""
+        params = plain(params)
+        kw_params = plain(kw_params)
         self.scenarios[name] = {**(params or {}), **kw_params}
         return self
 

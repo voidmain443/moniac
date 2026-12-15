@@ -1,51 +1,300 @@
 # Python guide
 
-This page shows how to use moniac from Python, in the order of a typical study: get a
-model, run it, read the results, vary the parameters, analyse the model, run experiments
-and save your work. Every example on this page runs as written; a test executes them. The
+In moniac a model is Python code. Variables are Python objects, equations are Python
+expressions built from them, and results are pandas tables, so NumPy, pandas, polars and
+matplotlib work on both sides of a model. This page goes through the API in the order of a
+study: write a model, run it, read the results, vary the parameters, analyse the model and
+save it. Every example runs as written; a test executes them. The
 [API reference](reference.md) lists every function with all of its parameters, and the
-[language reference](language.md) explains the model files.
+[SD-Markdown reference](language.md) describes the text format of model files.
+
+| You write | You get |
+|---|---|
+| `m.stock(...)`, `m.flow(...)`, `m.aux(...)`, `m.const(...)` | a `Variable`, usable in equations and as a name |
+| `a * b`, `np.exp(a)`, `mn.where(a > b, a, b)`, `mn.smooth(a, 4)` | an `Expr`, the equation moniac stores |
+| `m.run()` | a pandas `DataFrame`, one column per variable |
+| `m.run(rate=[0.1, 0.2, 0.3])` | an `Ensemble`, a time × variable × run array |
+| `for t in m.simulator(): ...` | a run you step through, changing it as it goes |
 
 ```python
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
 import moniac as mn
 ```
 
-`import moniac` loads only NumPy, pandas and the model language. The analysis tools, the
-charts and the data connectors load the first time you use them, so the import stays fast.
+`import moniac` loads NumPy and pandas only. The analysis tools, the charts and the data
+connectors load the first time you use them, so the import stays fast.
 
-## Get a model
+## A first model
 
-A model comes from the library, from a file, from text, or from Python code.
+`mn.Model` holds the variables and the time settings. Each method that adds a variable
+returns it, and Python operators on variables write the equations:
 
 ```python
-solow = mn.load("solow_growth")   # a model from the built-in library
-mn.library.names()                # the ids of every library model
+m = mn.Model("bathtub", stop=60, dt=0.25, time_unit="minute")
+
+water = m.stock("water", 50, unit="L")
+drain_time = m.const("drain_time", 10, unit="minute")
+inflow = m.flow("inflow", 5, target=water, unit="L/minute")
+drain = m.flow("drain", water / drain_time, source=water, unit="L/minute")
+
+df = m.run()     # a pandas DataFrame: one row per time, one column per variable
+df.sd.plot()     # the stocks
 ```
 
-`mn.load("my_model.md")` reads a model file and `mn.load("model.mdl")` converts a Vensim
-file. `mn.parse` reads the same language from a string:
+A flow drains its `source` stock and fills its `target` stock; leave one out for a flow
+that comes from outside the model or leaves it. `water / drain_time` computes nothing yet.
+It records the equation, and when the model runs moniac checks every equation, puts them
+in order and generates one vectorised NumPy function for the whole model.
+
+## Variables
+
+`stock`, `flow`, `aux`, `const` and `data` return a `mn.Variable`, which knows its
+definition:
 
 ```python
-inventory = mn.parse("""
+drain                    # <flow drain: water -> = water / drain_time [L/minute]>
+drain.equation           # 'water / drain_time'
+drain.source             # water, the stock it drains
+water.inflows, water.outflows
+drain_time.value         # 10.0: the current value of a constant
+```
+
+A variable is also a string, its name, so it works wherever a name does: as a column of a
+result, as a key of a dictionary, as a label in a chart:
+
+```python
+df[water].iloc[-1]                     # the same as df["water"]
+df[[water, drain]].head()
+m.run({drain_time: 5})[water].iloc[-1]
+```
+
+A model read from a file gives its variables by name, the way a DataFrame gives its
+columns:
+
+```python
+solow = mn.load("solow_growth")        # a model from the built-in library
+k = solow["k"]                         # or solow.k
+s, y = solow["saving_rate", "y"]
+[v.name for v in solow]                # iterating over a model gives every variable
+```
+
+`solow.k` works for every name that is not also a method or setting of `Model` (such as
+`run` or `stop`); `solow["k"]` always works.
+
+## Equations are expressions
+
+Arithmetic operators, comparisons and the functions in `mn` build equations. The math
+functions take NumPy's names, and NumPy's own functions accept variables too. Here a copy
+of the Solow model gets a few new variables:
+
+```python
+growth = solow.copy("growth")                       # solow itself stays as it is
+k, y, s = growth["k", "y", "saving_rate"]
+growth.aux("output_capital_ratio", y / k, unit="1/year")
+growth.aux("log_capital", np.log(k), unit="1")
+growth.aux("capped_saving", mn.minimum(s * y, 0.5), unit=y.unit)
+```
+
+Conditions combine with `&`, `|` and `~`, as in NumPy and pandas, with parentheses around
+each comparison. `mn.where` picks one of two values (Vensim `IF THEN ELSE`):
+
+```python
+boom = (y > 1.5) & (mn.time > 20)
+growth.aux("bonus_rate", mn.where(boom, 0.05, 0.0), unit="1")
+```
+
+An equation has no value while the model is being built: it is computed at every step of
+a run. Python's `if`, `and`, `min` and `max` need a value at once, so they raise an error
+that names the function to use instead:
+
+```python
+try:
+    if y > 1.5:
+        pass
+except TypeError as error:
+    print(error)    # 'y > 1.5' has no True/False value while the model is being built ...
+```
+
+A Python function with any logic can still run inside a model: see
+[Python functions in equations](#python-functions-in-equations).
+
+Every Vensim function has a Python name. Math functions take NumPy's name where NumPy has
+one; the others take the Vensim name in lower case.
+
+| Vensim | moniac | NumPy |
+|---|---|---|
+| `IF THEN ELSE(c, a, b)` | `mn.where(c, a, b)` | `np.where` |
+| `a :AND: b`, `a :OR: b`, `:NOT: a` | `a & b`, `a \| b`, `~a` | `np.logical_and` ... |
+| `MIN(a, b)`, `MAX(a, b)` | `mn.minimum(a, b)`, `mn.maximum(a, b)` | `np.minimum`, `np.maximum` |
+| `ABS`, `EXP`, `LN`, `LOG10`, `SQRT` | `abs(x)`, `mn.exp`, `mn.log`, `mn.log10`, `mn.sqrt` | `np.abs`, `np.exp`, `np.log` ... |
+| `LOG(x, base)` | `mn.log(x, base)` | |
+| `SIN`, `COS`, `TAN`, `ARCSIN`, `ARCCOS`, `ARCTAN`, `TANH` | `mn.sin` ... `mn.tanh` | `np.sin` ... |
+| `INTEGER(x)`, `ROUND(x)`, `SIGN(x)` | `mn.trunc(x)`, `round(x)`, `mn.sign(x)` | `np.trunc`, `np.round`, `np.sign` |
+| `MODULO(a, b)`, `POWER(a, b)` | `a % b`, `a ** b` | `np.mod`, `np.power` |
+| `XIDZ(a, b, x)`, `ZIDZ(a, b)`, `QUANTUM(x, q)` | `mn.xidz`, `mn.zidz`, `mn.quantum` | |
+| `WITH LOOKUP(x, ((0, 1), ...))` | `mn.interp(x, xs, ys)` | `np.interp` |
+| `Time`, `TIME STEP` | `mn.time`, `mn.time_step` | |
+| `STEP`, `PULSE`, `RAMP`, `PULSE TRAIN` | `mn.step(height, start)`, `mn.pulse(start, width)`, `mn.ramp(slope, start, end)`, `mn.pulse_train` | |
+| `RANDOM UNIFORM`, `RANDOM NORMAL`, `PINK NOISE` | `mn.random_uniform(low, high)`, `mn.random_normal(mean, sd)`, `mn.pink_noise` | |
+| `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN` | `mn.smooth(x, time, order=1, initial=None)` | |
+| `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN` | `mn.delay(x, time, order=1, initial=None)` | |
+| `DELAY FIXED`, `TREND`, `FORECAST`, `INITIAL`, `NPV`, `SAMPLE IF TRUE` | `mn.delay_fixed`, `mn.trend`, `mn.forecast`, `mn.initial`, `mn.npv`, `mn.sample_if_true` | |
+
+`str()` of an expression is the equation moniac stores, spelled as in Vensim:
+
+```python
+str(mn.smooth(y, 3, order=3))          # 'SMOOTH3(y, 3)'
+str(np.maximum(s * y - 0.1, 0))        # 'MAX(saving_rate * y - 0.1, 0)'
+```
+
+Called with plain numbers or arrays, the math functions compute the result at once, as
+NumPy does: `mn.minimum(np.array([1, 5]), 3)` is `array([1, 3])`.
+
+## Delays and smoothing
+
+`mn.smooth` and `mn.delay` add the hidden stocks of an information delay and a material
+delay. This shop smooths its demand forecast over four weeks and receives its orders
+through a three-week, third-order supply line. Without a correction for goods already on
+order it overshoots and oscillates, the classic result of the stock management problem:
+
+```python
+shop = mn.Model("shop", stop=60, dt=0.25, time_unit="week")
+demand = shop.aux("demand", 100 + mn.step(20, 5), unit="units/week")
+forecast_time = shop.const("forecast_time", 4, unit="week")
+expected = shop.aux("expected_demand", mn.smooth(demand, forecast_time), unit="units/week")
+inventory = shop.stock("inventory", 400, unit="units")
+coverage = shop.const("coverage", 4, unit="week")
+adjustment = shop.const("adjustment_time", 2, unit="week")
+lead_time = shop.const("lead_time", 3, unit="week")
+orders = shop.aux(
+    "orders",
+    mn.maximum(expected + (coverage * expected - inventory) / adjustment, 0),
+    unit="units/week",
+)
+shop.flow("arrivals", mn.delay(orders, lead_time, order=3), target=inventory, unit="units/week")
+shop.flow("sales", demand, source=inventory, unit="units/week")
+shop.check()                     # [] means no unit or structure problems
+shop.run().sd.plot()
+```
+
+## Table functions
+
+A table function (a Vensim lookup) maps one value to another through points. `m.lookup`
+returns it, and calling it with a variable writes it into an equation:
+
+```python
+effect = growth.lookup("effect_of_output", x=[0, 1, 2, 3], y=[0.6, 1.0, 1.2, 1.3])
+growth.aux("confidence", effect(y), unit="1")
+effect(1.5)                      # 1.1: called with a number, the table answers at once
+```
+
+`m.lookup` also takes `[(x1, y1), (x2, y2), ...]` or a pandas Series whose index holds the
+x values. Between points the output is linear, and outside the table it is held flat. For
+a table used in one equation only, `mn.interp(y, [0, 1, 2], [0.6, 1.0, 1.2])` (or
+`np.interp`) writes it in place.
+
+## Loops build structure
+
+Because a model is Python code, loops, comprehensions and functions build its structure.
+An aging chain of four cohorts:
+
+```python
+chain = mn.Model("aging_chain", stop=100, time_unit="year")
+residence = chain.const("residence_time", 20, unit="year")
+cohorts = [chain.stock(f"cohort_{i}", 250, unit="people") for i in range(4)]
+
+chain.flow("births", 50, target=cohorts[0], unit="people/year")
+for i, (younger, older) in enumerate(zip(cohorts, cohorts[1:])):
+    chain.flow(f"aging_{i}", younger / residence, source=younger, target=older, unit="people/year")
+chain.flow("deaths", cohorts[-1] / residence, source=cohorts[-1], unit="people/year")
+population = chain.aux("population", sum(cohorts), unit="people")
+
+chain.run()[cohorts].plot()      # pandas draws the four cohorts
+```
+
+NumPy arrays of variables work element by element: `np.array(cohorts, dtype=object) / 20`
+is an array of four expressions. A function that adds variables is a building block that
+can be used again, in this model or another:
+
+```python
+def pipeline(m, name, rate, transit_time):
+    """Goods that take transit_time on average to arrive (a first-order material delay)."""
+    in_transit = m.stock(f"{name}_in_transit", rate * transit_time)
+    m.flow(f"{name}_shipped", rate, target=in_transit)
+    return m.flow(f"{name}_received", in_transit / transit_time, source=in_transit)
+
+
+trade = mn.Model("trade", stop=30)
+shipped = trade.aux("shipments", 10 + mn.step(5, 5))
+received = pipeline(trade, "goods", shipped, trade.const("transit_time", 4))
+trade.run()[[shipped, received]].plot()
+```
+
+## Python functions in equations
+
+Some rules are easier to write as Python than as one expression: a tax schedule, a
+decision rule with branches, a call into another library. `mn.vectorize`, named after
+`numpy.vectorize`, wraps a Python function so equations can call it. The function receives
+plain numbers at every time step, so `if`, `for` and `min` work inside it:
+
+```python
+@mn.vectorize
+def income_tax(income):
+    """Two brackets: 6% up to 1,200 and 15% above."""
+    if income <= 1200:
+        return 0.06 * income
+    return 72 + 0.15 * (income - 1200)
+
+
+econ = mn.Model("tax", stop=10)
+income = econ.const("income", 2000)
+econ.aux("tax", income_tax(income))
+econ.aux("disposable_income", income - income_tax(income))
+
+income_tax(2000)                                   # 192.0: test the rule on its own
+econ.run(income=[1000, 2000, 4000]).final("tax")   # once per run in an ensemble
+```
+
+A Python function runs slower than a built-in one. A model that calls one cannot be saved
+to a model file either, because the file holds no Python code; keep such a model in a
+`.py` file or a notebook.
+
+## Models from files
+
+SD-Markdown is moniac's file format: a Markdown document with the model code in `sd`
+blocks, readable without Python. `mn.load` reads a file or a library model and `mn.parse`
+reads the same text from a string. Both give the same `Model` that Python code builds:
+
+```python
+mn.library.names()                     # the ids of every library model
+stocks = mn.parse("""
 stock inventory = 100 [units]
 flow production: -> inventory = (target - inventory) / adjustment_time [units/week]
 const target = 150 [units]
 const adjustment_time = 4 [week]
 @sim stop=30 dt=0.25 time_unit=week
 """)
+stocks["production"].equation         # '(target - inventory) / adjustment_time'
 ```
 
-In Python, every method that adds an element returns the model, so the calls can be
-chained:
+`mn.load("my_model.md")` reads a model file and `mn.load("model.mdl")` converts a Vensim
+file. Any model can be saved as a file:
 
 ```python
-bathtub = (
-    mn.Model("bathtub", stop=60, dt=0.25, time_unit="minute")
-    .stock("water", 50, unit="L")
-    .flow("inflow", 5, target="water", unit="L/minute")
-    .flow("drain", "water / drain_time", source="water", unit="L/minute")
-    .const("drain_time", 10, unit="minute")
-)
+m.save("bathtub.md")             # a Markdown document: front matter and an sd block
+print(m.to_markdown())
+```
+
+The saved file is the same text you write by hand, so it can go into git, be reviewed and be
+read again by anyone. A model read from a file can be extended in Python:
+
+```python
+tub = mn.load("bathtub.md")
+tub.aux("fill_ratio", tub.water / 100, unit="1")
+tub.run()["fill_ratio"].iloc[-1]
 ```
 
 ## Look inside a model
@@ -55,8 +304,8 @@ available as data:
 
 ```python
 solow.variables()     # one row per variable: kind, equation, unit, description
-solow.stocks          # ['k']
-solow.constants       # the parameters
+solow.stocks          # ['k']: the names of the stocks
+solow.constants       # the names of the parameters
 solow.params          # their current values
 solow.units           # the unit of every variable
 solow.label("k", "ko")  # the Korean label from the model file
@@ -76,76 +325,103 @@ solow.run(stop=300, dt=0.5, method="rk4")  # other time settings for this run on
 solow.check()                              # unit and structure problems; [] means none
 ```
 
-The time settings come from the model file (`@sim` or the `time:` front matter).
-`method` is `"euler"`, `"rk2"` or `"rk4"`. The result keeps the units, labels and
-parameters of the run in `df.attrs`.
+The time settings come from `mn.Model(...)` or from the model file. `method` is
+`"euler"`, `"rk2"` or `"rk4"`. The result keeps the units, labels and parameters of the run
+in `df.attrs`.
 
-## Read and plot the results
+## Results are pandas tables
 
 The `.sd` accessor adds system dynamics helpers to every result table:
 
 ```python
-df.sd.plot()                          # the stocks
-df.sd.plot(["y", "consumption"])      # chosen variables
-df.sd.phase("k", "y")                 # one variable against another
-df.sd.at(42.5)                        # every variable at t = 42.5, interpolated
+df.sd.plot()                           # the stocks
+df.sd.plot([y, "consumption"])         # chosen variables, by variable or by name
+df.sd.phase(k, y)                      # one variable against another
+df.sd.at(42.5)                         # every variable at t = 42.5, interpolated
 df.sd.units()
 ```
 
-`mn.plot` draws the same charts with more options, such as reference lines. Variables with
-different units go into separate panels instead of sharing one axis:
+Everything else is pandas, NumPy or matplotlib as usual:
 
 ```python
-mn.plot(df, ["k", "k_star"], reference={"steady state": df["k_star"].iloc[-1]})
+fig, ax = plt.subplots()
+ax.plot(df.index, df[k], label="capital per worker")
+ax.axhline(df["k_star"].iloc[-1], linestyle="--", label="steady state")
+ax.set_xlabel(df.sd.time_label())
+ax.legend()
+
+df[[k, y]].describe()
+df.to_numpy()                # the plain array
+df.sd.to_long().head()       # time, variable, value: a tidy table for seaborn or plotnine
+df.sd.to_polars()            # the same table in polars (pip install "moniac[polars]")
 ```
 
-Call `mn.set_lang("ko")` to label charts and messages in Korean. `mn.use_korean_font()`
-finds a font that can draw Hangul.
+`mn.plot` draws the `.sd` charts with more options, such as reference lines. Variables
+with different units go into separate panels instead of sharing one axis:
+
+```python
+mn.plot(df, [k, "k_star"], reference={"steady state": df["k_star"].iloc[-1]})
+```
+
+English is the default language. Call `mn.set_lang("ko")`, or set the environment variable
+`MONIAC_LANG=ko`, to label charts and messages in Korean. `mn.use_korean_font()` finds a font
+that can draw Hangul.
 
 ## Change parameters
 
-Parameters passed to `run()` apply to that run only; `set()` changes the model's default
-values.
+Constants given to `run()` apply to that run only, by name or keyed by the variable.
+`set()` changes the model's default values:
 
 ```python
-solow.run({"saving_rate": 0.3})                       # one run with another value
+solow.run(saving_rate=0.3)                            # one run with another value
+solow.run({s: 0.3})                                   # the same, keyed by the variable
 thrifty = solow.copy("thrifty").set(saving_rate=0.3)  # a variant with a new default
 thrifty.params["saving_rate"]
+```
+
+A `for` loop over values is a sensitivity study:
+
+```python
+fig, ax = plt.subplots()
+for rate in [0.1, 0.2, 0.3, 0.4]:
+    run = solow.run(saving_rate=rate)
+    ax.plot(run.index, run["consumption"], label=f"s = {rate}")
+ax.legend()
 ```
 
 A parameter can change over time. Pass a function of time or a pandas Series:
 
 ```python
-policy = solow.run({"saving_rate": lambda t: 0.2 if t < 50 else 0.3})
+policy = solow.run(saving_rate=lambda t: 0.2 if t < 50 else 0.3)
 policy["k"].iloc[-1]
 ```
 
-A `data` variable is read from a time series at every step:
+A `data` variable reads a time series at every step:
 
 ```python
-import pandas as pd
+store = mn.Model("store", stop=10, time_unit="week")
+sales_data = store.data("demand", unit="units/week")
+on_hand = store.stock("stock_on_hand", 100, unit="units")
+store.flow("deliveries", 20, target=on_hand, unit="units/week")
+store.flow("sales", sales_data, source=on_hand, unit="units/week")
 
-shop = mn.parse("""
-data demand [units/week]
-stock stock_on_hand = 100 [units]
-flow deliveries: -> stock_on_hand = 20 [units/week]
-flow sales: stock_on_hand -> = demand [units/week]
-@sim stop=10 time_unit=week
-""")
-demand = pd.Series([20, 20, 30, 30, 30], index=[0, 2, 4, 6, 10])
-shop.run(data={"demand": demand})["stock_on_hand"].iloc[-1]
+weekly = pd.Series([20, 20, 30, 30, 30], index=[0, 2, 4, 6, 10])
+store.run(data={sales_data: weekly})[on_hand].iloc[-1]
 ```
 
 ## Run many at once
 
-A list of values runs an ensemble: every run in one vectorised pass. The result is an
-`Ensemble`:
+An array of values runs an ensemble, every run in one vectorised pass, as NumPy
+broadcasting does. The result is an `Ensemble`, a time × variable × run array:
 
 ```python
-runs = solow.run({"saving_rate": [0.1, 0.2, 0.3, 0.4]})
-runs.final("consumption")      # the final values, next to the parameters
-runs.plot("consumption")       # one line per run
-runs.run(2)                    # the third run as an ordinary table
+runs = solow.run(saving_rate=np.linspace(0.1, 0.4, 4))
+runs.final("consumption")                 # the final values, next to the parameters
+runs.plot("consumption")                  # one line per run
+np.asarray(runs).shape                    # (times, variables, runs)
+
+for params, run in runs.runs():           # every run as an ordinary table
+    print(f"s = {params['saving_rate']:.1f}: consumption {run['consumption'].iloc[-1]:.3f}")
 ```
 
 `monte_carlo` draws the parameters from distributions. Each distribution is
@@ -154,7 +430,7 @@ runs.run(2)                    # the third run as an ordinary table
 
 ```python
 mc = solow.monte_carlo(
-    {"saving_rate": ("uniform", 0.15, 0.35), "depreciation": ("normal", 0.05, 0.005)},
+    {s: ("uniform", 0.15, 0.35), "depreciation": ("normal", 0.05, 0.005)},
     n=500,
 )
 mc.quantiles("y").iloc[-1]                     # 5%, 25%, 50%, 75%, 95% at the end
@@ -162,10 +438,60 @@ mc.probability("y", lambda v: v > 2)            # share of runs that end above 2
 mc.sensitivity("y")                            # rank correlation with each parameter
 mc.plot("y")                                   # a fan chart
 mc.to_long().head()                            # tidy table for pandas or seaborn
+mc.to_polars().head()                          # the same table in polars
 ```
 
 `sweep` runs one parameter over a range, and `mn.sample` returns the parameter sets
 without running the model.
+
+## Step through a run
+
+A `Simulator` is a run you advance yourself. A `for` loop over it steps through the run,
+so a policy is ordinary Python, with `if`, `max` and anything else, because inside the
+loop every variable has a value:
+
+```python
+sim = solow.simulator()
+for t in sim:                    # one dt per turn of the loop
+    if t == 50:
+        sim[s] = 0.3             # a policy change at t = 50
+sim.history[k].iloc[-1]
+sim.changes                      # the log of changes
+```
+
+`sim.steps(every=1)` takes one turn per time unit. Here a rule places the orders in the
+stock management model every week:
+
+```python
+beer = mn.load("stock_management")
+sim = beer.simulator()
+sim["use_manual_orders"] = 1
+for week in sim.steps(every=1):
+    gap = 12 - sim["net_inventory"]
+    sim["manual_orders"] = max(0, sim["customer_demand"] + gap / 2)
+sim.history["total_cost"].iloc[-1]
+```
+
+A `DecisionGame` runs the same kind of rule, or a person, or a language model, one period
+at a time and keeps the score:
+
+```python
+game = mn.DecisionGame.from_model(mn.load("stock_management"))
+game.observation()             # what the player sees
+
+
+def anchor_and_adjust(obs, t):
+    gap = 12 - obs["net_inventory"]
+    return max(0, obs["customer_demand"] + gap / 2)
+
+
+game.play(anchor_and_adjust)   # the rule plays every round
+game.score                     # total cost: lower is better
+game.log.head()                # one row per round
+```
+
+In Jupyter, `game.widget()` lets you play it yourself, and `mn.llm.LLMAgent` lets Claude
+play it.
 
 ## Structure: loops and diagrams
 
@@ -229,35 +555,30 @@ result.plot("consumption")
 ex = mn.Experiment(solow, stop=200)
 ex.add("baseline").add("thrifty", saving_rate=0.35).add("spendthrift", saving_rate=0.1)
 result = ex.run()
-result.table(["k", "consumption"])
+result.table([k, "consumption"])
 result["thrifty"].tail()     # the run of one scenario
 ```
 
 ## Fit the model to data
 
 `calibrate` estimates constants by fitting the model to observed data. Here a logistic
-model is fitted to Korea's population, 1960–2024 (the file ships with the repository):
+model of Korea's population is fitted to the census series for 1960–2024, which ships with
+the repository. The data column and the stock share the name `population`:
 
 ```python
 data = pd.read_csv("examples/data/korea_population.csv", index_col="year")
 
-population = mn.parse("""
-stock population = initial_population [people]
-flow net_growth: -> population = growth_rate * population * (1 - population / capacity) [people/year]
-const initial_population = 25e6 [people]
-const growth_rate = 0.03 [1/year]
-const capacity = 55e6 [people]
-@sim start=1960 stop=2024 dt=0.25 time_unit=year
-""")
+korea = mn.Model("korea", start=1960, stop=2024, dt=0.25, time_unit="year")
+initial = korea.const("initial_population", 25e6, unit="people")
+rate = korea.const("growth_rate", 0.03, unit="1/year")
+capacity = korea.const("capacity", 55e6, unit="people")
+people = korea.stock("population", initial, unit="people")
+korea.flow(
+    "net_growth", rate * people * (1 - people / capacity), target=people, unit="people/year"
+)
 
 fit = mn.calibrate(
-    population,
-    data,
-    {
-        "growth_rate": (0.005, 0.1),
-        "capacity": (30e6, 100e6),
-        "initial_population": (20e6, 30e6),
-    },
+    korea, data, {rate: (0.005, 0.1), capacity: (30e6, 100e6), initial: (20e6, 30e6)}
 )
 fit.params             # the estimates
 fit.stats              # RMSE, MAPE, R² and Theil's inequality statistics
@@ -273,7 +594,7 @@ need a free key in `ECOS_API_KEY` or `KOSIS_API_KEY`:
 
 ```python
 gdp = mn.data.fred("GDPC1")                          # US real GDP
-korea = mn.data.worldbank("SP.POP.TOTL", "KOR")      # population of Korea
+korea_population = mn.data.worldbank("SP.POP.TOTL", "KOR")
 base_rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")
 ```
 
@@ -285,7 +606,7 @@ of the result table or as a string such as `"final:consumption"`, `"mean:unemplo
 Solow model finds the golden rule, a saving rate equal to the capital share:
 
 ```python
-best = mn.optimize(solow, "final:consumption", {"saving_rate": (0.05, 0.9)}, maximize=True)
+best = mn.optimize(solow, "final:consumption", {s: (0.05, 0.9)}, maximize=True)
 best.params["saving_rate"], solow.params["capital_share"]
 ```
 
@@ -308,37 +629,6 @@ mn.dt_test(solow)              # rerun with half the time step: are the results 
 mn.extreme_conditions(solow)   # extreme parameter values: NaN, infinity or negative stocks?
 ```
 
-## Step by step, and decision games
-
-A `Simulator` advances a run a few steps at a time, so a policy can change in the middle:
-
-```python
-sim = solow.simulator()
-sim.advance(50)                # the first 50 years
-sim.set(saving_rate=0.3)       # a policy change at t = 50
-history = sim.run_to_end()
-sim.changes
-```
-
-A `DecisionGame` asks for one decision per period, from a person, a rule or a language
-model. The stock management model ships with a game:
-
-```python
-game = mn.DecisionGame.from_model(mn.load("stock_management"))
-game.observation()             # what the player sees
-
-def anchor_and_adjust(obs, t):
-    gap = 12 - obs["net_inventory"]
-    return max(0, obs["customer_demand"] + gap / 2)
-
-game.play(anchor_and_adjust)   # the rule plays every round
-game.score                     # total cost: lower is better
-game.log.head()                # one row per round
-```
-
-In Jupyter, `game.widget()` lets you play it yourself, and `mn.llm.LLMAgent` lets Claude
-play it.
-
 ## Draft a model with Claude
 
 `mn.llm.generate` asks Claude for a model, then parses, runs and unit-checks the reply and
@@ -353,21 +643,10 @@ draft.problems           # [] when the model parsed, ran and passed the unit che
 draft.model.loops()
 ```
 
-## Save your work
-
-```python
-bathtub.save("bathtub.md")       # a Markdown document: front matter and an sd block
-print(bathtub.to_markdown())
-mn.load("bathtub.md").run().tail()
-```
-
-The saved file is the same language you write by hand, so it can go into git, be reviewed
-and be read again by anyone.
-
 ## Jupyter
 
-`%load_ext moniac` adds two cell magics. `%%sd` turns a cell into a model, and `%%cld`
-into a causal loop diagram:
+`%load_ext moniac` adds two cell magics. `%%sd` turns a cell of SD-Markdown into a model,
+and `%%cld` into a causal loop diagram:
 
 ```text
 %load_ext moniac

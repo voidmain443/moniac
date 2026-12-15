@@ -118,34 +118,39 @@ G1 = [
         "비율 s를 투자한다면, 투자가 만드는 강화 루프와 감가상각이 만드는 균형 루프가 같은 "
         "저량에 작용한다.",
     ),
+    md(
+        "A model is Python code. Each method adds one variable and returns it, and arithmetic "
+        "on the variables writes the equations; nothing is computed until the model runs.",
+        "모형은 파이썬 코드다. 메서드 하나가 변수 하나를 더하고 그 변수를 돌려주며, 변수로 쓴 "
+        "계산식이 방정식이 된다. 계산은 모형을 실행할 때 한꺼번에 일어난다.",
+    ),
     code(
-        'k = mn.parse("""\n'
-        "stock capital = 100 [USD]                     # capital stock\n"
-        "flow investment: -> capital = saving_rate * output [USD/year]\n"
-        "flow depreciation: capital -> = capital * depreciation_rate [USD/year]\n"
-        "aux output = productivity * capital [USD/year]\n"
-        "const saving_rate = 0.2 [1]\n"
-        "const productivity = 0.25 [1/year]\n"
-        "const depreciation_rate = 0.05 [1/year]\n"
-        "@sim stop=50 dt=0.25 time_unit=year\n"
-        '""")\n'
+        'k = mn.Model("capital", stop=50, dt=0.25, time_unit="year")\n'
+        'capital = k.stock("capital", 100, unit="USD", doc="capital stock")\n'
+        'saving_rate = k.const("saving_rate", 0.2, unit="1")\n'
+        'productivity = k.const("productivity", 0.25, unit="1/year")\n'
+        'depreciation_rate = k.const("depreciation_rate", 0.05, unit="1/year")\n'
+        'output = k.aux("output", productivity * capital, unit="USD/year")\n'
+        'k.flow("investment", saving_rate * output, target=capital, unit="USD/year")\n'
+        'k.flow("depreciation", capital * depreciation_rate, source=capital, unit="USD/year")\n'
         "k.check()",
-        'k = mn.parse("""\n'
-        "저량 자본 = 100 [억원]                         # 자본 스톡\n"
-        "유량 투자: -> 자본 = 저축률 * 산출 [억원/년]\n"
-        "유량 감가상각: 자본 -> = 자본 * 감가상각률 [억원/년]\n"
-        "보조 산출 = 생산성 * 자본 [억원/년]\n"
-        "상수 저축률 = 0.2 [1]\n"
-        "상수 생산성 = 0.25 [1/년]\n"
-        "상수 감가상각률 = 0.05 [1/년]\n"
-        "@sim stop=50 dt=0.25 time_unit=년\n"
-        '""")\n'
+        'k = mn.Model("자본_축적", stop=50, dt=0.25, time_unit="년")\n'
+        '자본 = k.stock("자본", 100, unit="억원", doc="자본 스톡")\n'
+        '저축률 = k.const("저축률", 0.2, unit="1")\n'
+        '생산성 = k.const("생산성", 0.25, unit="1/년")\n'
+        '감가상각률 = k.const("감가상각률", 0.05, unit="1/년")\n'
+        '산출 = k.aux("산출", 생산성 * 자본, unit="억원/년")\n'
+        'k.flow("투자", 저축률 * 산출, target=자본, unit="억원/년")\n'
+        'k.flow("감가상각", 자본 * 감가상각률, source=자본, unit="억원/년")\n'
         "k.check()",
     ),
     md(
-        "An empty list means that every equation has consistent units. Next, the feedback "
-        "loops and the stock-and-flow diagram:",
-        "빈 목록은 모든 식의 단위가 맞는다는 뜻이다. 이어서 피드백 루프와 저량-유량도를 본다.",
+        "An empty list means that every equation has consistent units. `print(k.to_markdown())` "
+        "shows the same model as an SD-Markdown document, the format of model files. Next, the "
+        "feedback loops and the stock-and-flow diagram:",
+        "빈 목록은 모든 식의 단위가 맞는다는 뜻이다. `print(k.to_markdown())`을 실행하면 같은 "
+        "모형을 모형 파일 형식인 SD-Markdown 문서로 볼 수 있다. 이어서 피드백 루프와 저량-유량도를 "
+        "본다.",
     ),
     code("k.loops()"),
     code("k.diagram()"),
@@ -156,8 +161,8 @@ G1 = [
         "저축률을 바꿔 본다.",
     ),
     code(
-        'k.run({"saving_rate": [0.1, 0.2, 0.3]}).plot("capital");',
-        'k.run({"저축률": [0.1, 0.2, 0.3]}).plot("자본");',
+        "k.run(saving_rate=[0.1, 0.2, 0.3]).plot(capital);",
+        "k.run(저축률=[0.1, 0.2, 0.3]).plot(자본);",
     ),
     md(
         "At s = 0.3 the reinforcing loop is stronger and capital grows by s·A − δ = 2.5% a "
@@ -179,8 +184,8 @@ G1 = [
         "강화 루프 R1이 우세해지는 모습이 구조도 안에 보인다.",
     ),
     code(
-        'k.diagram(run=k.run({"saving_rate": 0.3}), baseline=k.run())',
-        'k.diagram(run=k.run({"저축률": 0.3}), baseline=k.run())',
+        "k.diagram(run=k.run(saving_rate=0.3), baseline=k.run())",
+        "k.diagram(run=k.run(저축률=0.3), baseline=k.run())",
     ),
     md(
         "## 4. Causal loop diagrams\n\n"
@@ -226,13 +231,13 @@ G1 = [
         "1. In the bathtub experiment, how many minutes after the faucet opens is the water "
         'within 5% of the new steady state? Check with `res["open_faucet"]`.\n'
         "2. Rewrite the capital model with diminishing returns, "
-        "`output = productivity * capital ^ 0.3`, and compare the three saving rates again.\n"
+        "`productivity * capital ** 0.3`, and compare the three saving rates again.\n"
         "3. Add house prices to the causal loop diagram: income raises house prices, house "
         "prices raise household debt, and debt service lowers consumption. Which loops appear?",
         "## 질문\n\n"
         "1. 욕조 실험에서 수도꼭지를 연 뒤 몇 분이 지나야 물의 양이 새 정상 상태의 5% 안으로 "
         '들어오나? `res["open_faucet"]`로 확인한다.\n'
-        "2. 자본 모형을 수확 체감이 있는 식(`산출 = 생산성 * 자본 ^ 0.3`)으로 바꾸고 저축률 세 "
+        "2. 자본 모형의 산출을 수확 체감이 있는 식(`생산성 * 자본 ** 0.3`)으로 바꾸고 저축률 세 "
         "가지를 다시 비교한다.\n"
         "3. 인과지도에 주택 가격을 더한다. 소득이 주택 가격을 올리고, 주택 가격이 가계 부채를 "
         "늘리며, 원리금 상환이 소비를 줄인다. 어떤 루프가 생기나?",
@@ -297,37 +302,38 @@ G2 = [
     md(
         "## 2. Delays\n\n"
         "Delays are the most common source of oscillation. moniac has information delays "
-        "(`SMOOTH`), material delays (`DELAY1`, `DELAY3`) and a pipeline delay "
-        "(`DELAY_FIXED`). Their responses to a step in the input differ.",
+        "(`mn.smooth`, Vensim's `SMOOTH`), material delays (`mn.delay`, Vensim's `DELAY1` and "
+        "`DELAY3`) and a pipeline delay (`mn.delay_fixed`, Vensim's `DELAY FIXED`). Their "
+        "responses to a step in the input differ.",
         "## 2. 지연\n\n"
-        "진동은 대부분 지연에서 생긴다. moniac에는 정보 지연(`SMOOTH`), 물질 지연(`DELAY1`, "
-        "`DELAY3`), 고정 지연(`DELAY_FIXED`)이 있다. 입력이 계단처럼 바뀔 때 각 지연의 반응은 "
-        "다르다.",
+        "진동은 대부분 지연에서 생긴다. moniac에는 정보 지연(`mn.smooth`, Vensim의 `SMOOTH`), "
+        "물질 지연(`mn.delay`, Vensim의 `DELAY1`·`DELAY3`), 고정 지연(`mn.delay_fixed`, Vensim의 "
+        "`DELAY FIXED`)이 있다. 입력이 계단처럼 바뀔 때 각 지연의 반응은 다르다.",
     ),
     code(
-        'd = mn.parse("""\n'
-        "aux input = 10 + STEP(10, 2)\n"
-        "aux smooth = SMOOTH(input, 4)\n"
-        "aux delay3 = DELAY3(input, 4)\n"
-        "aux pipeline = DELAY_FIXED(input, 4, 10)\n"
-        "@sim stop=16 dt=0.0625\n"
-        '""")\n'
-        'mn.plot(d.run(), ["input", "smooth", "delay3", "pipeline"]);',
-        'd = mn.parse("""\n'
-        "보조 입력 = 10 + STEP(10, 2)\n"
-        "보조 지수평활 = SMOOTH(입력, 4)\n"
-        "보조 지연_3차 = DELAY3(입력, 4)\n"
-        "보조 고정_지연 = DELAY_FIXED(입력, 4, 10)\n"
-        "@sim stop=16 dt=0.0625\n"
-        '""")\n'
-        'mn.plot(d.run(), ["입력", "지수평활", "지연_3차", "고정_지연"]);',
+        'd = mn.Model("delays", stop=16, dt=0.0625)\n'
+        'step_input = d.aux("input", 10 + mn.step(10, 2))\n'
+        "responses = [\n"
+        '    d.aux("smooth", mn.smooth(step_input, 4)),\n'
+        '    d.aux("delay3", mn.delay(step_input, 4, order=3)),\n'
+        '    d.aux("pipeline", mn.delay_fixed(step_input, 4, 10)),\n'
+        "]\n"
+        "mn.plot(d.run(), [step_input, *responses]);",
+        'd = mn.Model("지연", stop=16, dt=0.0625)\n'
+        '입력 = d.aux("입력", 10 + mn.step(10, 2))\n'
+        "반응 = [\n"
+        '    d.aux("지수평활", mn.smooth(입력, 4)),\n'
+        '    d.aux("지연_3차", mn.delay(입력, 4, order=3)),\n'
+        '    d.aux("고정_지연", mn.delay_fixed(입력, 4, 10)),\n'
+        "]\n"
+        "mn.plot(d.run(), [입력, *반응]);",
     ),
     md(
-        "`SMOOTH` responds at once and approaches the new value exponentially. `DELAY3` "
-        "starts slowly and gives an S-shaped response with the same average delay of 4. "
-        "`DELAY_FIXED` passes the step on exactly 4 time units later.",
-        "`SMOOTH`는 곧바로 반응해 새 값으로 지수적으로 다가간다. `DELAY3`는 천천히 반응하기 "
-        "시작해 S자 모양을 그리며, 평균 지연은 똑같이 4다. `DELAY_FIXED`는 계단을 정확히 4만큼 "
+        "`smooth` responds at once and approaches the new value exponentially. The "
+        "third-order `delay` starts slowly and gives an S-shaped response with the same "
+        "average delay of 4. `delay_fixed` passes the step on exactly 4 time units later.",
+        "`smooth`는 곧바로 반응해 새 값으로 지수적으로 다가간다. 3차 `delay`는 천천히 반응하기 "
+        "시작해 S자 모양을 그리며, 평균 지연은 똑같이 4다. `delay_fixed`는 계단을 정확히 4만큼 "
         "늦게 전달한다.",
     ),
     md(
@@ -544,23 +550,21 @@ G3 = [
         "남은 여유에도 비례한다.",
     ),
     code(
-        'pop = mn.parse("""\n'
-        "stock population = initial_population [people]\n"
-        "flow net_growth: -> population = growth_rate * population * (1 - population / capacity) [people/year]\n"
-        "const initial_population = 25e6 [people]\n"
-        "const growth_rate = 0.03 [1/year]\n"
-        "const capacity = 55e6 [people]\n"
-        "@sim start=1960 stop=2024 dt=0.25 time_unit=year\n"
-        '""")\n'
+        'pop = mn.Model("korea", start=1960, stop=2024, dt=0.25, time_unit="year")\n'
+        'initial = pop.const("initial_population", 25e6, unit="people")\n'
+        'rate = pop.const("growth_rate", 0.03, unit="1/year")\n'
+        'capacity = pop.const("capacity", 55e6, unit="people")\n'
+        'people = pop.stock("population", initial, unit="people")\n'
+        "pop.flow(\n"
+        '    "net_growth", rate * people * (1 - people / capacity), target=people, unit="people/year"\n'
+        ")\n"
         "pop.loops()",
-        'pop = mn.parse("""\n'
-        "저량 인구 = 초기_인구 [명]\n"
-        "유량 순증가: -> 인구 = 성장률 * 인구 * (1 - 인구 / 수용_한계) [명/년]\n"
-        "상수 초기_인구 = 25e6 [명]\n"
-        "상수 성장률 = 0.03 [1/년]\n"
-        "상수 수용_한계 = 55e6 [명]\n"
-        "@sim start=1960 stop=2024 dt=0.25 time_unit=년\n"
-        '""")\n'
+        'pop = mn.Model("한국_인구", start=1960, stop=2024, dt=0.25, time_unit="년")\n'
+        '초기_인구 = pop.const("초기_인구", 25e6, unit="명")\n'
+        '성장률 = pop.const("성장률", 0.03, unit="1/년")\n'
+        '수용_한계 = pop.const("수용_한계", 55e6, unit="명")\n'
+        '인구 = pop.stock("인구", 초기_인구, unit="명")\n'
+        'pop.flow("순증가", 성장률 * 인구 * (1 - 인구 / 수용_한계), target=인구, unit="명/년")\n'
         "pop.loops()",
     ),
     md(
@@ -582,17 +586,11 @@ G3 = [
         "최소제곱법으로 찾는다.",
     ),
     code(
-        "fit = mn.calibrate(pop, data, {\n"
-        '    "growth_rate": (0.005, 0.1),\n'
-        '    "capacity": (30e6, 100e6),\n'
-        '    "initial_population": (20e6, 30e6),\n'
-        "})\n"
+        "fit = mn.calibrate(pop, data, {rate: (0.005, 0.1), capacity: (30e6, 100e6), "
+        "initial: (20e6, 30e6)})\n"
         "fit",
-        "fit = mn.calibrate(pop, data, {\n"
-        '    "성장률": (0.005, 0.1),\n'
-        '    "수용_한계": (30e6, 100e6),\n'
-        '    "초기_인구": (20e6, 30e6),\n'
-        "})\n"
+        "fit = mn.calibrate(pop, data, {성장률: (0.005, 0.1), 수용_한계: (30e6, 100e6), "
+        "초기_인구: (20e6, 30e6)})\n"
         "fit",
     ),
     code("fit.plot();"),
@@ -618,25 +616,25 @@ G3 = [
         "proj = pop.copy()\n"
         "proj.set(**fit.params)\n"
         "ens = proj.monte_carlo({\n"
-        '    "growth_rate": ("normal", fit.params["growth_rate"], 0.004),\n'
-        '    "capacity": ("normal", fit.params["capacity"], 2e6),\n'
+        '    rate: ("normal", fit.params[rate], 0.004),\n'
+        '    capacity: ("normal", fit.params[capacity], 2e6),\n'
         "}, n=300, stop=2060)\n"
-        'ax = ens.plot("population")\n'
-        'ax.plot(data.index, data["population"], "o", markersize=3, color="#191919", label="World Bank")\n'
+        "ax = ens.plot(people)\n"
+        'ax.plot(data.index, data[people], "o", markersize=3, color="#191919", label="World Bank")\n'
         "ax.legend(frameon=False);",
         "proj = pop.copy()\n"
         "proj.set(**fit.params)\n"
         "ens = proj.monte_carlo({\n"
-        '    "성장률": ("normal", fit.params["성장률"], 0.004),\n'
-        '    "수용_한계": ("normal", fit.params["수용_한계"], 2e6),\n'
+        '    성장률: ("normal", fit.params[성장률], 0.004),\n'
+        '    수용_한계: ("normal", fit.params[수용_한계], 2e6),\n'
         "}, n=300, stop=2060)\n"
-        'ax = ens.plot("인구")\n'
-        'ax.plot(data.index, data["인구"], "o", markersize=3, color="#191919", label="세계은행")\n'
+        "ax = ens.plot(인구)\n"
+        'ax.plot(data.index, data[인구], "o", markersize=3, color="#191919", label="세계은행")\n'
         "ax.legend(frameon=False);",
     ),
     code(
-        'ens.quantiles("population").loc[[2030, 2040, 2060]]',
-        'ens.quantiles("인구").loc[[2030, 2040, 2060]]',
+        "ens.quantiles(people).loc[[2030, 2040, 2060]]",
+        "ens.quantiles(인구).loc[[2030, 2040, 2060]]",
     ),
     md(
         "## 5. Validation\n\n"
@@ -655,9 +653,9 @@ G3 = [
     code("mn.extreme_conditions(proj)"),
     md(
         "`extreme_conditions` sets every constant to 0 and to ten times its value. A capacity of "
-        "0 divides by zero; `XIDZ(population, capacity, 1)` would make the equation robust.",
+        "0 divides by zero; `mn.xidz(people, capacity, 1)` would make the equation robust.",
         "`extreme_conditions`는 상수를 하나씩 0과 원래 값의 10배로 바꿔 실행한다. 수용 한계가 "
-        "0이면 0으로 나누게 된다. `XIDZ(인구, 수용_한계, 1)`을 쓰면 식이 이런 극단값에도 "
+        "0이면 0으로 나누게 된다. `mn.xidz(인구, 수용_한계, 1)`을 쓰면 식이 이런 극단값에도 "
         "견딘다.",
     ),
     md(

@@ -3,9 +3,11 @@ message: "If you use moniac in your research, please cite it as below."
 type: software
 title: "moniac: system dynamics for economists"
 abstract: >-
-  A Python package for writing stock-and-flow models in a Markdown-like
-  language, simulating them in Jupyter, testing them against data, and
-  running thought experiments and decision games for experimental economics.
+  A Python package for building stock-and-flow models from Python variables
+  and NumPy-style expressions, simulating them in Jupyter with pandas results,
+  testing them against data, and running thought experiments and decision
+  games for experimental economics. Models can also be saved as SD-Markdown
+  documents.
 authors:
   - name: "The moniac contributors"
 version: 0.1.0.dev0

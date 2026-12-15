@@ -3,15 +3,15 @@
 A CLD is the qualitative first step: which variables push which, and in
 which direction. Write one link per line::
 
-    금리 -> 투자 (-)
-    투자 -> 소득 (+)
-    소득 -> 소비 (+)
-    소비 -> 소득 (+)
-    소득 -> 금리 (+, delay)
+    interest_rate -> investment (-)
+    investment -> income (+)
+    income -> consumption (+)
+    consumption -> income (+)
+    income -> interest_rate (+, delay)
 
 Polarity may be written ``(+)``, ``(-)``, ``+``, ``-`` or ``: +``. Add
-``delay``, ``지연`` or ``||`` to mark a delay. Names may contain spaces.
-Lines starting with ``#`` are comments.
+``delay``, ``||`` or the Korean ``지연`` to mark a delay. Names may contain spaces
+and may be Korean. Lines starting with ``#`` are comments.
 
 :func:`cld` returns a :class:`CLD` that lists its loops (R = reinforcing,
 B = balancing) and draws itself as a Mermaid diagram in Jupyter.

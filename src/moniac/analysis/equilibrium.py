@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
+from ..core.symbolic import plain
 from ..errors import SimulationError
 from ..i18n import get_lang, msg
 
@@ -111,6 +112,8 @@ def equilibrium(
     ``guess`` gives starting values for some stocks (default: the initial
     values). Time-dependent inputs are evaluated at ``t`` (default: start).
     """
+    guess = plain(guess)
+    params = plain(params)
     from scipy.optimize import root
 
     comp = model.compiled

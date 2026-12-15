@@ -1,0 +1,1104 @@
+"""Model variables as Python objects, so equations are written in Python.
+
+:meth:`Model.stock <moniac.Model.stock>`, :meth:`~moniac.Model.flow`,
+:meth:`~moniac.Model.aux`, :meth:`~moniac.Model.const` and :meth:`~moniac.Model.data`
+return a :class:`Variable`. Python operators on variables build an :class:`Expr`
+instead of computing a number, the way ``pl.col("a") * 2`` builds a polars
+expression::
+
+    m = mn.Model("bathtub", stop=60)
+    water = m.stock("water", 50)
+    drain_time = m.const("drain_time", 10)
+    m.flow("drain", water / drain_time, source=water)
+
+The model keeps every expression as equation text (``water / drain_time``), so a
+model built in Python runs, draws and saves exactly like one read from a file.
+
+NumPy functions work on variables too (``np.exp(k)``, ``np.where(c, a, b)``), and
+the functions here (:func:`where`, :func:`smooth`, :func:`step` ...) give every
+system dynamics built-in a Python name. Called with plain numbers or arrays, the
+math functions compute the result at once, as NumPy does.
+"""
+
+from __future__ import annotations
+
+import ast
+import functools
+import inspect
+import keyword
+import math
+import numbers
+from collections.abc import Callable, Iterable, Mapping
+
+import numpy as np
+
+from ..i18n import msg
+from . import functions as F
+
+_NOFUNCS: dict = {}
+
+
+# --------------------------------------------------------------------------
+# turning Python values into equation nodes
+# --------------------------------------------------------------------------
+
+
+def _number(value: float | int) -> ast.expr:
+    """A literal node; negative numbers get an explicit minus so ``(-2) ** 2`` prints right."""
+    if value < 0 or (value == 0 and math.copysign(1.0, value) < 0):
+        return ast.UnaryOp(op=ast.USub(), operand=ast.Constant(-value))
+    return ast.Constant(value)
+
+
+def _merge(a: dict, b: dict) -> dict:
+    if not b:
+        return a
+    if not a:
+        return b
+    return {**a, **b}
+
+
+def _node(value) -> tuple[ast.expr, dict]:
+    """Equation node and Python functions for one operand."""
+    if isinstance(value, Expr):
+        return value._node, value._funcs
+    if isinstance(value, Lookup):
+        raise TypeError(msg("lookup_value", name=value.name))
+    if isinstance(value, (bool, np.bool_)):
+        return ast.Constant(int(value)), _NOFUNCS
+    if isinstance(value, numbers.Integral):
+        return _number(int(value)), _NOFUNCS
+    if isinstance(value, numbers.Real):
+        v = float(value)
+        if math.isnan(v):
+            raise ValueError(msg("expr_nan"))
+        return _number(v), _NOFUNCS
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        return _node(value.item())
+    if isinstance(value, (np.ndarray, list, tuple)):
+        raise TypeError(msg("expr_array"))
+    if isinstance(value, str):
+        raise TypeError(msg("expr_string", text=value))
+    raise TypeError(msg("expr_operand", what=type(value).__name__))
+
+
+def _symbolic(*values) -> bool:
+    return any(isinstance(v, Expr) for v in values)
+
+
+def _broadcast(values) -> bool:
+    """True when an operand is an array, so an operation makes one expression per element."""
+    return any(isinstance(v, np.ndarray) and v.ndim > 0 for v in values)
+
+
+def _call(fname: str, *args) -> Expr:
+    nodes, funcs = [], _NOFUNCS
+    for a in args:
+        node, f = _node(a)
+        nodes.append(node)
+        funcs = _merge(funcs, f)
+    return Expr(ast.Call(func=ast.Name(id=fname, ctx=ast.Load()), args=nodes, keywords=[]), funcs)
+
+
+def _binop(a, b, op: ast.operator) -> Expr:
+    na, fa = _node(a)
+    nb, fb = _node(b)
+    return Expr(ast.BinOp(left=na, op=op, right=nb), _merge(fa, fb))
+
+
+def _compare(a, b, op: ast.cmpop) -> Condition:
+    na, fa = _node(a)
+    nb, fb = _node(b)
+    return Condition(ast.Compare(left=na, ops=[op], comparators=[nb]), _merge(fa, fb))
+
+
+def _object_scalar(value) -> np.ndarray:
+    out = np.empty((), dtype=object)
+    out[()] = value
+    return out
+
+
+def _elementwise(fn: Callable, args) -> np.ndarray:
+    """Apply an expression builder to every element of array operands (NumPy broadcasting)."""
+    arrays = [a if isinstance(a, np.ndarray) else _object_scalar(a) for a in args]
+    return np.frompyfunc(fn, len(args), 1)(*arrays)
+
+
+# --------------------------------------------------------------------------
+# expressions
+# --------------------------------------------------------------------------
+
+
+class Expr:
+    """An equation built from model variables with Python operators.
+
+    ``+ - * / // % **``, unary minus and ``abs()`` give arithmetic; ``< <= > >= == !=``
+    give conditions; ``&``, ``|`` and ``~`` combine conditions (``and``, ``or`` and
+    ``not`` cannot be overloaded in Python). NumPy functions such as ``np.exp`` and
+    ``np.where`` also accept expressions. ``str(expr)`` is the equation text.
+
+    An expression has no value until the model runs, so ``if expr:``, ``float(expr)``
+    and Python's ``min``/``max`` raise an error that names the function to use instead.
+    """
+
+    def __init__(self, node: ast.expr, funcs: dict | None = None):
+        self._node = node
+        self._funcs = funcs or _NOFUNCS
+
+    # text ------------------------------------------------------------------
+    def __str__(self) -> str:
+        return ast.unparse(self._node)
+
+    def __repr__(self) -> str:
+        return f"Expr({self})"
+
+    def __format__(self, spec: str) -> str:
+        return format(str(self), spec)
+
+    # arithmetic ------------------------------------------------------------
+    def __add__(self, other):
+        return _binop(self, other, ast.Add())
+
+    def __radd__(self, other):
+        if isinstance(other, numbers.Number) and not isinstance(other, bool) and other == 0:
+            return self  # sum() starts from 0
+        return _binop(other, self, ast.Add())
+
+    def __sub__(self, other):
+        return _binop(self, other, ast.Sub())
+
+    def __rsub__(self, other):
+        return _binop(other, self, ast.Sub())
+
+    def __mul__(self, other):
+        return _binop(self, other, ast.Mult())
+
+    def __rmul__(self, other):
+        return _binop(other, self, ast.Mult())
+
+    def __truediv__(self, other):
+        return _binop(self, other, ast.Div())
+
+    def __rtruediv__(self, other):
+        return _binop(other, self, ast.Div())
+
+    def __floordiv__(self, other):
+        return _binop(self, other, ast.FloorDiv())
+
+    def __rfloordiv__(self, other):
+        return _binop(other, self, ast.FloorDiv())
+
+    def __mod__(self, other):
+        return _binop(self, other, ast.Mod())
+
+    def __rmod__(self, other):
+        return _binop(other, self, ast.Mod())
+
+    def __pow__(self, other):
+        return _binop(self, other, ast.Pow())
+
+    def __rpow__(self, other):
+        return _binop(other, self, ast.Pow())
+
+    def __neg__(self):
+        return Expr(ast.UnaryOp(op=ast.USub(), operand=self._node), self._funcs)
+
+    def __pos__(self):
+        return self
+
+    def __abs__(self):
+        return _call("ABS", self)
+
+    def __round__(self, ndigits=None):
+        if ndigits not in (None, 0):
+            raise TypeError(msg("expr_round"))
+        return _call("ROUND", self)
+
+    def __trunc__(self):
+        return _call("INTEGER", self)
+
+    # conditions ------------------------------------------------------------
+    def __lt__(self, other):
+        return _compare(self, other, ast.Lt())
+
+    def __le__(self, other):
+        return _compare(self, other, ast.LtE())
+
+    def __gt__(self, other):
+        return _compare(self, other, ast.Gt())
+
+    def __ge__(self, other):
+        return _compare(self, other, ast.GtE())
+
+    def __eq__(self, other):
+        if isinstance(other, str):
+            return NotImplemented
+        return _compare(self, other, ast.Eq())
+
+    def __ne__(self, other):
+        if isinstance(other, str):
+            return NotImplemented
+        return _compare(self, other, ast.NotEq())
+
+    __hash__ = object.__hash__
+
+    def __and__(self, other):
+        return _call("AND", self, other)
+
+    def __rand__(self, other):
+        return _call("AND", other, self)
+
+    def __or__(self, other):
+        return _call("OR", self, other)
+
+    def __ror__(self, other):
+        return _call("OR", other, self)
+
+    def __invert__(self):
+        return _call("NOT", self)
+
+    # no value while building -----------------------------------------------
+    def __bool__(self):
+        raise TypeError(msg("expr_bool", expr=str(self)))
+
+    def __float__(self):
+        raise TypeError(msg("expr_number", expr=str(self)))
+
+    def __int__(self):
+        raise TypeError(msg("expr_number", expr=str(self)))
+
+    # NumPy -----------------------------------------------------------------
+    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        rule = _UFUNCS.get(ufunc)
+        if method != "__call__" or rule is None or kwargs.get("out") is not None:
+            name = ufunc.__name__ if method == "__call__" else f"{ufunc.__name__}.{method}"
+            raise TypeError(msg("expr_numpy", name=name))
+        if _broadcast(inputs):
+            return _elementwise(rule, inputs)
+        return rule(*inputs)
+
+    def __array_function__(self, func, types, args, kwargs):
+        impl = _ARRAY_FUNCTIONS.get(func)
+        if impl is None:
+            raise TypeError(msg("expr_numpy", name=getattr(func, "__name__", str(func))))
+        return impl(*args, **kwargs)
+
+
+class Condition(Expr):
+    """The result of a comparison, for :func:`where` and ``& | ~``.
+
+    Comparing two model variables with ``==`` or ``!=`` also answers the plain
+    Python question "is this the same variable?" when it is used as ``True``/``False``,
+    so variables work in lists (``x in [a, b]``) and as dictionary keys.
+    """
+
+    def __init__(self, node: ast.expr, funcs: dict | None = None, truth: bool | None = None):
+        super().__init__(node, funcs)
+        self._truth = truth
+
+    def __bool__(self):
+        if self._truth is None:
+            raise TypeError(msg("expr_bool", expr=str(self)))
+        return self._truth
+
+
+# --------------------------------------------------------------------------
+# variables
+# --------------------------------------------------------------------------
+
+
+class Variable(Expr, str):
+    """A model variable (stock, flow, auxiliary, constant or data).
+
+    The model methods :meth:`~moniac.Model.stock`, :meth:`~moniac.Model.flow`,
+    :meth:`~moniac.Model.aux`, :meth:`~moniac.Model.const` and
+    :meth:`~moniac.Model.data` return one; ``m["name"]`` and ``m.name`` return the
+    variable of a model read from a file.
+
+    A variable is also a string, its name, so it works wherever a name does: as a
+    column of a result (``df[rate]``), a dictionary key (``m.run(params={rate: 0.3})``)
+    or a chart label. Arithmetic operators build expressions instead of joining text.
+
+    Attributes
+    ----------
+    name:
+        The variable's name.
+    model:
+        The :class:`~moniac.Model` it belongs to.
+    """
+
+    def __new__(cls, model, name: str):
+        return str.__new__(cls, name)
+
+    def __init__(self, model, name: str):
+        Expr.__init__(self, ast.Name(id=name, ctx=ast.Load()))
+        self.name = name
+        self.model = model
+
+    def __reduce__(self):
+        return (type(self), (self.model, self.name))
+
+    def __bool__(self) -> bool:
+        return True  # a reference to a variable, like a non-empty name
+
+    # behaves like its name in dicts, sets, `in` checks and table columns ---
+    def __hash__(self) -> int:
+        return str.__hash__(self)
+
+    def __eq__(self, other):
+        if isinstance(other, str) and not isinstance(other, Variable):
+            return self.name == str(other)
+        out = _compare(self, other, ast.Eq())
+        if isinstance(other, Variable):
+            out._truth = self._same(other)
+        return out
+
+    def __ne__(self, other):
+        if isinstance(other, str) and not isinstance(other, Variable):
+            return self.name != str(other)
+        out = _compare(self, other, ast.NotEq())
+        if isinstance(other, Variable):
+            out._truth = not self._same(other)
+        return out
+
+    def _same(self, other: Variable) -> bool:
+        return self.name == other.name and self.model is other.model
+
+    # what the model says about it -----------------------------------------
+    @property
+    def element(self):
+        """The :class:`~moniac.core.elements.Element` that defines this variable."""
+        try:
+            return self.model.elements[self.name]
+        except KeyError:
+            raise KeyError(msg("var_removed", name=self.name)) from None
+
+    @property
+    def kind(self) -> str:
+        """``"stock"``, ``"flow"``, ``"aux"``, ``"const"`` or ``"data"``."""
+        return self.element.kind
+
+    @property
+    def unit(self) -> str | None:
+        """The unit given in the definition (None if there is none)."""
+        return self.element.unit
+
+    @property
+    def doc(self):
+        """The description given in the definition."""
+        return self.element.doc
+
+    @property
+    def equation(self) -> str:
+        """The equation text: the initial value of a stock, the formula of a flow or auxiliary."""
+        return self.element.describe()
+
+    @property
+    def source(self) -> Variable | None:
+        """For a flow: the stock it drains, or None when it comes from outside the model."""
+        return self._ref(self._flow().source)
+
+    @property
+    def target(self) -> Variable | None:
+        """For a flow: the stock it fills, or None when it leaves the model."""
+        return self._ref(self._flow().target)
+
+    @property
+    def inflows(self) -> list[Variable]:
+        """For a stock: the flows that fill it."""
+        return [self._ref(n) for n in self._wiring()[0]]
+
+    @property
+    def outflows(self) -> list[Variable]:
+        """For a stock: the flows that drain it."""
+        return [self._ref(n) for n in self._wiring()[1]]
+
+    def _flow(self):
+        e = self.element
+        if e.kind != "flow":
+            raise AttributeError(msg("var_kind", name=self.name, kind=e.kind, need="flow"))
+        return e
+
+    def _wiring(self) -> tuple[list[str], list[str]]:
+        e = self.element
+        if e.kind != "stock":
+            raise AttributeError(msg("var_kind", name=self.name, kind=e.kind, need="stock"))
+        ins, outs = list(e.inflows), list(e.outflows)
+        for f in self.model.elements.values():
+            if f.kind == "flow" and f.target == self.name and f.name not in ins:
+                ins.append(f.name)
+            if f.kind == "flow" and f.source == self.name and f.name not in outs:
+                outs.append(f.name)
+        return ins, outs
+
+    def _ref(self, name: str | None):
+        if name is None:
+            return None
+        if name in self.model.elements:
+            return self.model._handle(name)
+        return name
+
+    @property
+    def value(self) -> float:
+        """Current value of a constant (computed constants are evaluated)."""
+        if self.kind != "const":
+            raise TypeError(msg("var_value", name=self.name, kind=self.kind))
+        return self.model.params[self.name]
+
+    def __repr__(self) -> str:
+        from ..dsl.writer import definition_line
+
+        try:
+            return f"<{definition_line(self.element)}>"
+        except KeyError:
+            return f"<removed variable {self.name!r}>"
+
+
+class Lookup(str):
+    """A table function (Vensim lookup). Call it with an input to use it in an equation::
+
+        effect = m.lookup("effect", [(0, 1.0), (1, 0.8), (2, 0.2)])
+        m.aux("births", population * birth_rate * effect(density))
+
+    Like a :class:`Variable` it is also its name, so it works as a key of ``params``.
+
+    Attributes
+    ----------
+    name:
+        The table function's name.
+    model:
+        The :class:`~moniac.Model` it belongs to.
+    """
+
+    def __new__(cls, model, name: str):
+        return str.__new__(cls, name)
+
+    def __init__(self, model, name: str):
+        self.name = name
+        self.model = model
+
+    def __reduce__(self):
+        return (type(self), (self.model, self.name))
+
+    def _no_math(self, *_):
+        raise TypeError(msg("lookup_value", name=self.name))
+
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _no_math
+    __truediv__ = __rtruediv__ = __pow__ = __rpow__ = __neg__ = _no_math
+
+    def __call__(self, x) -> Expr:
+        if not isinstance(x, Expr) and not _broadcast((x,)):
+            return F.LookupTable(self.points, self.model.elements[self.name].extrapolate)(x)
+        if _broadcast((x,)):
+            return _elementwise(self, (x,))
+        return _call(self.name, x)
+
+    @property
+    def points(self) -> tuple[tuple[float, float], ...]:
+        """The ``(x, y)`` points of the table."""
+        return tuple(self.model.elements[self.name].points or ())
+
+    @property
+    def x(self) -> np.ndarray:
+        """Input values of the points."""
+        return np.array([p[0] for p in self.points])
+
+    @property
+    def y(self) -> np.ndarray:
+        """Output values of the points."""
+        return np.array([p[1] for p in self.points])
+
+    def __hash__(self) -> int:
+        return str.__hash__(self)
+
+    def __eq__(self, other):
+        if isinstance(other, Lookup):
+            return self.name == other.name and self.model is other.model
+        if isinstance(other, str):
+            return self.name == str(other)
+        return NotImplemented
+
+    def __ne__(self, other):
+        out = self.__eq__(other)
+        return out if out is NotImplemented else not out
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        from ..dsl.writer import definition_line
+
+        try:
+            return f"<{definition_line(self.model.elements[self.name])}>"
+        except KeyError:
+            return f"<removed table function {self.name!r}>"
+
+
+def as_name(value) -> str:
+    """The variable name for a :class:`Variable`, a :class:`Lookup` or a string."""
+    if isinstance(value, (Variable, Lookup)):
+        return value.name
+    if isinstance(value, str):
+        return value
+    if isinstance(value, Expr):
+        raise TypeError(msg("expr_not_name", expr=str(value)))
+    raise TypeError(msg("expr_operand", what=type(value).__name__))
+
+
+def plain(value):
+    """``value`` with every :class:`Variable` or :class:`Lookup` in it replaced by its name.
+
+    Walks dictionaries (keys and values), lists and tuples; anything else is returned
+    as it is. Public functions call this first, so variables work wherever names do.
+    """
+    if isinstance(value, (Variable, Lookup)):
+        return value.name
+    if isinstance(value, Mapping):
+        return {plain(k): plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(plain(v) for v in value)
+    return value
+
+
+def as_names(values) -> list[str] | None:
+    """:func:`as_name` for one value or a list of them (None stays None)."""
+    if values is None:
+        return None
+    if isinstance(values, (str, Variable, Lookup)):
+        return [as_name(values)]
+    return [as_name(v) for v in values]
+
+
+# --------------------------------------------------------------------------
+# Python functions inside equations
+# --------------------------------------------------------------------------
+
+
+class vectorize:
+    """Use a Python function inside model equations, as :class:`numpy.vectorize` does.
+
+    The function receives plain numbers at every time step, so it can use ``if``,
+    ``for``, ``min`` and anything else Python offers::
+
+        @mn.vectorize
+        def income_tax(income):
+            if income <= 1200:
+                return 0.06 * income
+            return 72 + 0.15 * (income - 1200)
+
+        m.aux("tax", income_tax(income))
+
+    Called with model variables it returns an :class:`Expr`; called with numbers it
+    simply runs, so it can be tested on its own. In ensemble runs it is called once
+    per run. A model that uses one cannot be saved to a model file, because the
+    function lives in Python.
+    """
+
+    def __init__(self, fn: Callable, *, name: str | None = None):
+        if not callable(fn):
+            raise TypeError(msg("expr_operand", what=type(fn).__name__))
+        self.fn = fn
+        self.name = name or getattr(fn, "__name__", "")
+        if (
+            not self.name.isidentifier()
+            or keyword.iskeyword(self.name)
+            or self.name.startswith("_")
+            or F.canonical(self.name) is not None
+        ):
+            raise ValueError(msg("function_name", name=self.name))
+        try:
+            sig = inspect.signature(fn)
+            params = list(sig.parameters.values())
+            if any(p.kind is p.VAR_POSITIONAL for p in params):
+                self.arity: tuple[int, int | None] = (0, None)
+            else:
+                positional = [
+                    p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+                ]
+                required = [p for p in positional if p.default is p.empty]
+                self.arity = (len(required), len(positional))
+        except (TypeError, ValueError):
+            self.arity = (0, None)
+        functools.update_wrapper(self, fn)
+
+    def __call__(self, *args):
+        if _symbolic(*args):
+            out = _call(self.name, *args)
+            out._funcs = _merge(out._funcs, {self.name: self})
+            return out
+        return self.fn(*args)
+
+    def evaluate(self, *args):
+        """Run the function at simulation time: floats for one run, arrays for an ensemble."""
+        if _broadcast(args):
+            return np.vectorize(self.fn, otypes=[float])(*args)
+        return float(self.fn(*args))
+
+    def __repr__(self) -> str:
+        return f"<moniac.vectorize {self.name}>"
+
+
+# --------------------------------------------------------------------------
+# functions (NumPy names where NumPy has one, else the Vensim name in lower case)
+# --------------------------------------------------------------------------
+
+
+def _pure(fname: str, *args):
+    if _symbolic(*args):
+        if _broadcast(args):
+            return _elementwise(lambda *xs: _call(fname, *xs), args)
+        return _call(fname, *args)
+    return F.BUILTINS[fname].fn(*args)
+
+
+def where(condition, x, y):
+    """``x`` where ``condition`` holds, otherwise ``y`` (Vensim ``IF THEN ELSE``)."""
+    return _pure("IF_THEN_ELSE", condition, x, y)
+
+
+def minimum(x, y, *more):
+    """The smaller value (Vensim ``MIN``). Python's ``min()`` cannot compare expressions."""
+    return _pure("MIN", x, y, *more)
+
+
+def maximum(x, y, *more):
+    """The larger value (Vensim ``MAX``). Python's ``max()`` cannot compare expressions."""
+    return _pure("MAX", x, y, *more)
+
+
+def clip(x, lower, upper):
+    """``x`` limited to the range from ``lower`` to ``upper``."""
+    if _symbolic(x, lower, upper):
+        return minimum(maximum(x, lower), upper)
+    return np.clip(x, lower, upper)
+
+
+def exp(x):
+    """e to the power ``x`` (Vensim ``EXP``)."""
+    return _pure("EXP", x)
+
+
+def log(x, base=None):
+    """Natural logarithm (Vensim ``LN``), or the logarithm to ``base`` (Vensim ``LOG``)."""
+    if base is None:
+        return _pure("LN", x)
+    return _pure("LOG", x, base)
+
+
+def log10(x):
+    """Base-10 logarithm (Vensim ``LOG10``)."""
+    return _pure("LOG10", x)
+
+
+def sqrt(x):
+    """Square root (Vensim ``SQRT``)."""
+    return _pure("SQRT", x)
+
+
+def sin(x):
+    """Sine of ``x`` in radians."""
+    return _pure("SIN", x)
+
+
+def cos(x):
+    """Cosine of ``x`` in radians."""
+    return _pure("COS", x)
+
+
+def tan(x):
+    """Tangent of ``x`` in radians."""
+    return _pure("TAN", x)
+
+
+def arcsin(x):
+    """Inverse sine."""
+    return _pure("ARCSIN", x)
+
+
+def arccos(x):
+    """Inverse cosine."""
+    return _pure("ARCCOS", x)
+
+
+def arctan(x):
+    """Inverse tangent."""
+    return _pure("ARCTAN", x)
+
+
+def tanh(x):
+    """Hyperbolic tangent."""
+    return _pure("TANH", x)
+
+
+def sign(x):
+    """-1, 0 or 1 by the sign of ``x``."""
+    return _pure("SIGN", x)
+
+
+def trunc(x):
+    """``x`` without its fractional part (Vensim ``INTEGER``)."""
+    return _pure("INTEGER", x)
+
+
+def _round(x):
+    """``x`` rounded to the nearest whole number (Vensim ``ROUND``)."""
+    return _pure("ROUND", x)
+
+
+def _abs(x):
+    """Absolute value (Vensim ``ABS``); ``abs(x)`` works too."""
+    return _pure("ABS", x)
+
+
+def quantum(x, q):
+    """``x`` rounded down to a multiple of ``q`` (Vensim ``QUANTUM``)."""
+    return _pure("QUANTUM", x, q)
+
+
+def xidz(a, b, x):
+    """``a / b``, or ``x`` when ``b`` is zero (Vensim ``XIDZ``)."""
+    return _pure("XIDZ", a, b, x)
+
+
+def zidz(a, b):
+    """``a / b``, or 0 when ``b`` is zero (Vensim ``ZIDZ``)."""
+    return _pure("ZIDZ", a, b)
+
+
+def interp(x, xp, fp=None):
+    """Table function written in place (Vensim ``WITH LOOKUP``), like :func:`numpy.interp`.
+
+    ``interp(x, [0, 1, 2], [1.0, 0.8, 0.2])`` or ``interp(x, [(0, 1.0), (1, 0.8), (2, 0.2)])``.
+    The output is held flat outside the table.
+    """
+    points = _points(xp, fp)
+    if not _symbolic(x):
+        return F.LookupTable(points)(x)
+    node, funcs = _node(x)
+    table = ast.Tuple(
+        elts=[ast.Tuple(elts=[_number(px), _number(py)], ctx=ast.Load()) for px, py in points],
+        ctx=ast.Load(),
+    )
+    return Expr(
+        ast.Call(func=ast.Name(id="WITH_LOOKUP", ctx=ast.Load()), args=[node, table], keywords=[]),
+        funcs,
+    )
+
+
+def _points(xp, fp=None) -> list[tuple[float, float]]:
+    """``(x, y)`` pairs from pairs, from ``x`` and ``y`` sequences or from a pandas Series."""
+    if fp is None and hasattr(xp, "index") and hasattr(xp, "to_numpy"):
+        fp, xp = xp.to_numpy(dtype=float), np.asarray(xp.index, dtype=float)
+    if fp is None and isinstance(xp, Mapping):
+        xp = list(xp.items())
+    if fp is None:
+        points = [(float(a), float(b)) for a, b in xp]
+    else:
+        xs, ys = np.asarray(xp, dtype=float).ravel(), np.asarray(fp, dtype=float).ravel()
+        if len(xs) != len(ys):
+            raise ValueError(msg("lookup_lengths", nx=len(xs), ny=len(ys)))
+        points = list(zip(xs.tolist(), ys.tolist()))
+    if not points:
+        raise ValueError(msg("lookup_empty"))
+    if any(math.isnan(a) or math.isnan(b) for a, b in points):
+        raise ValueError(msg("expr_nan"))
+    return sorted(points)
+
+
+# time ---------------------------------------------------------------------
+
+#: The simulation clock (Vensim ``Time``).
+time = Expr(ast.Name(id="time", ctx=ast.Load()))
+
+#: The integration step ``dt`` (Vensim ``TIME STEP``).
+time_step = Expr(ast.Name(id="TIME_STEP", ctx=ast.Load()))
+
+
+def step(height, start):
+    """0 before ``start``, then ``height`` (Vensim ``STEP``)."""
+    return _call("STEP", height, start)
+
+
+def pulse(start, width):
+    """1 from ``start`` for ``width`` time units, else 0 (Vensim ``PULSE``)."""
+    return _call("PULSE", start, width)
+
+
+def ramp(slope, start, end=None):
+    """0 until ``start``, then rising by ``slope`` per time unit until ``end`` (Vensim ``RAMP``)."""
+    if end is None:
+        return _call("RAMP", slope, start)
+    return _call("RAMP", slope, start, end)
+
+
+def pulse_train(start, width, interval, end):
+    """Pulses of ``width`` every ``interval`` from ``start`` until ``end`` (Vensim ``PULSE TRAIN``)."""
+    return _call("PULSE_TRAIN", start, width, interval, end)
+
+
+# random numbers -----------------------------------------------------------
+
+
+def random_uniform(low, high, seed=0):
+    """A new uniform random number every step (Vensim ``RANDOM UNIFORM``)."""
+    return _call("RANDOM_UNIFORM", low, high, seed)
+
+
+def random_normal(mean, sd, *, low=-math.inf, high=math.inf, seed=0):
+    """A new normal random number every step, cut to ``[low, high]`` (Vensim ``RANDOM NORMAL``)."""
+    return _call("RANDOM_NORMAL", low, high, mean, sd, seed)
+
+
+def pink_noise(mean, sd, correlation_time, seed=0):
+    """Autocorrelated (first-order smoothed) noise (Vensim ``PINK NOISE``)."""
+    return _call("PINK_NOISE", mean, sd, correlation_time, seed)
+
+
+# stateful functions (they add hidden stocks) ------------------------------
+
+
+def _order(order) -> int:
+    if isinstance(order, bool) or not isinstance(order, numbers.Integral) or order < 1:
+        raise ValueError(msg("expr_order", order=order))
+    return int(order)
+
+
+def smooth(x, time, *, order=1, initial=None):
+    """Exponential smoothing of ``x`` over ``time`` (Vensim ``SMOOTH``, ``SMOOTH3``, ``SMOOTHN``).
+
+    ``order=3`` gives a third-order smooth. ``initial`` sets the starting value
+    (default: the input's starting value), as Vensim ``SMOOTHI`` does.
+    """
+    n = _order(order)
+    if n in (1, 3):
+        name = "SMOOTH" if n == 1 else "SMOOTH3"
+        if initial is None:
+            return _call(name, x, time)
+        return _call(name + "I", x, time, initial)
+    return _call("SMOOTHN", x, time, x if initial is None else initial, n)
+
+
+def delay(x, time, *, order=1, initial=None):
+    """Material delay of ``x`` with average delay ``time`` (Vensim ``DELAY1``, ``DELAY3``, ``DELAYN``).
+
+    The output starts at the input's starting value unless ``initial`` is given.
+    ``order=3`` gives the third-order delay Vensim calls ``DELAY3``.
+    """
+    n = _order(order)
+    if n in (1, 3):
+        name = f"DELAY{n}"
+        if initial is None:
+            return _call(name, x, time)
+        return _call(name + "I", x, time, initial)
+    return _call("DELAYN", x, time, x if initial is None else initial, n)
+
+
+def delay_fixed(x, time, initial):
+    """``x`` exactly ``time`` time units ago; ``initial`` before that (Vensim ``DELAY FIXED``)."""
+    return _call("DELAY_FIXED", x, time, initial)
+
+
+def trend(x, time, initial=0):
+    """Fractional growth rate of ``x``, averaged over ``time`` (Vensim ``TREND``)."""
+    return _call("TREND", x, time, initial)
+
+
+def forecast(x, time, horizon):
+    """``x`` extrapolated ``horizon`` time units ahead from its trend (Vensim ``FORECAST``)."""
+    return _call("FORECAST", x, time, horizon)
+
+
+def initial(x):
+    """The value ``x`` had at the start of the run (Vensim ``INITIAL``)."""
+    return _call("INITIAL", x)
+
+
+def npv(stream, rate, initial=0, factor=1):
+    """Net present value of ``stream`` discounted at ``rate`` (Vensim ``NPV``)."""
+    return _call("NPV", stream, rate, initial, factor)
+
+
+def sample_if_true(condition, x, initial):
+    """``x`` sampled whenever ``condition`` holds, held otherwise (Vensim ``SAMPLE IF TRUE``)."""
+    return _call("SAMPLE_IF_TRUE", condition, x, initial)
+
+
+# exported under the NumPy names
+round = _round
+abs = _abs
+round.__name__ = round.__qualname__ = "round"
+abs.__name__ = abs.__qualname__ = "abs"
+
+
+# --------------------------------------------------------------------------
+# NumPy dispatch tables
+# --------------------------------------------------------------------------
+
+
+def _binop_rule(op: type[ast.operator]):
+    return lambda a, b: _binop(a, b, op())
+
+
+def _cmp_rule(op: type[ast.cmpop]):
+    return lambda a, b: _compare(a, b, op())
+
+
+def _call_rule(fname: str):
+    return lambda *xs: _call(fname, *xs)
+
+
+_UFUNCS: dict = {
+    np.add: _binop_rule(ast.Add),
+    np.subtract: _binop_rule(ast.Sub),
+    np.multiply: _binop_rule(ast.Mult),
+    np.divide: _binop_rule(ast.Div),
+    np.floor_divide: _binop_rule(ast.FloorDiv),
+    np.remainder: _binop_rule(ast.Mod),
+    np.power: _binop_rule(ast.Pow),
+    np.float_power: _binop_rule(ast.Pow),
+    np.less: _cmp_rule(ast.Lt),
+    np.less_equal: _cmp_rule(ast.LtE),
+    np.greater: _cmp_rule(ast.Gt),
+    np.greater_equal: _cmp_rule(ast.GtE),
+    np.equal: _cmp_rule(ast.Eq),
+    np.not_equal: _cmp_rule(ast.NotEq),
+    np.negative: lambda x: -_as_expr(x),
+    np.positive: lambda x: x,
+    np.absolute: _call_rule("ABS"),
+    np.fabs: _call_rule("ABS"),
+    np.exp: _call_rule("EXP"),
+    np.log: _call_rule("LN"),
+    np.log10: _call_rule("LOG10"),
+    np.log2: lambda x: _call("LOG", x, 2),
+    np.expm1: lambda x: _call("EXP", x) - 1,
+    np.log1p: lambda x: _call("LN", 1 + _as_expr(x)),
+    np.sqrt: _call_rule("SQRT"),
+    np.square: lambda x: _binop(x, 2, ast.Pow()),
+    np.reciprocal: lambda x: _binop(1, x, ast.Div()),
+    np.sin: _call_rule("SIN"),
+    np.cos: _call_rule("COS"),
+    np.tan: _call_rule("TAN"),
+    np.arcsin: _call_rule("ARCSIN"),
+    np.arccos: _call_rule("ARCCOS"),
+    np.arctan: _call_rule("ARCTAN"),
+    np.tanh: _call_rule("TANH"),
+    np.sign: _call_rule("SIGN"),
+    np.trunc: _call_rule("INTEGER"),
+    np.rint: _call_rule("ROUND"),
+    np.maximum: _call_rule("MAX"),
+    np.fmax: _call_rule("MAX"),
+    np.minimum: _call_rule("MIN"),
+    np.fmin: _call_rule("MIN"),
+    np.logical_and: _call_rule("AND"),
+    np.logical_or: _call_rule("OR"),
+    np.logical_not: _call_rule("NOT"),
+}
+
+
+def _as_expr(x) -> Expr:
+    if isinstance(x, Expr):
+        return x
+    node, funcs = _node(x)
+    return Expr(node, funcs)
+
+
+def _np_round(a, decimals=0, out=None):
+    if decimals != 0 or out is not None:
+        raise TypeError(msg("expr_round"))
+    return _round(a)
+
+
+def _np_clip(a, a_min=None, a_max=None, out=None, **kwargs):
+    lo = a_min if a_min is not None else kwargs.get("min")
+    hi = a_max if a_max is not None else kwargs.get("max")
+    if out is not None:
+        raise TypeError(msg("expr_numpy", name="clip(out=...)"))
+    if lo is None:
+        return minimum(a, hi)
+    if hi is None:
+        return maximum(a, lo)
+    return clip(a, lo, hi)
+
+
+def _np_where(condition, x=None, y=None):
+    if x is None or y is None:
+        raise TypeError(msg("expr_numpy", name="where(condition)"))
+    return where(condition, x, y)
+
+
+def _np_interp(x, xp, fp, left=None, right=None, period=None):
+    if left is not None or right is not None or period is not None:
+        raise TypeError(msg("expr_numpy", name="interp(left=, right=, period=)"))
+    return interp(x, xp, fp)
+
+
+_ARRAY_FUNCTIONS: dict = {
+    np.where: _np_where,
+    np.clip: _np_clip,
+    np.round: _np_round,
+    np.interp: _np_interp,
+}
+if hasattr(np, "around"):
+    _ARRAY_FUNCTIONS[np.around] = _np_round
+
+
+def functions_used(values: Iterable) -> dict:
+    """Python functions (:class:`vectorize`) referenced by any of ``values``."""
+    out: dict = {}
+    for v in values:
+        if isinstance(v, Expr) and v._funcs:
+            out.update(v._funcs)
+    return out
+
+
+__all__ = [
+    "Expr",
+    "Condition",
+    "Variable",
+    "Lookup",
+    "as_name",
+    "as_names",
+    "vectorize",
+    "where",
+    "minimum",
+    "maximum",
+    "clip",
+    "abs",
+    "exp",
+    "log",
+    "log10",
+    "sqrt",
+    "sin",
+    "cos",
+    "tan",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "tanh",
+    "sign",
+    "trunc",
+    "round",
+    "quantum",
+    "xidz",
+    "zidz",
+    "interp",
+    "time",
+    "time_step",
+    "step",
+    "pulse",
+    "ramp",
+    "pulse_train",
+    "random_uniform",
+    "random_normal",
+    "pink_noise",
+    "smooth",
+    "delay",
+    "delay_fixed",
+    "trend",
+    "forecast",
+    "initial",
+    "npv",
+    "sample_if_true",
+]

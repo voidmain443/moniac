@@ -208,14 +208,14 @@ def _recover_flows(model: Model) -> None:
     candidates: dict[str, list[tuple[str, int]]] = {}
     convertible: dict[str, list[tuple[str, int]]] = {}
     for s in model.stocks:
-        e = model[s]
+        e = model.elements[s]
         if e.net is None:
             continue
         try:
             terms = list(_signed_terms(parse_expr(e.net, s)))
         except (ValueError, Exception):
             continue
-        if not all(n in model.elements and model[n].kind == "aux" for n, _ in terms):
+        if not all(n in model.elements and model.elements[n].kind == "aux" for n, _ in terms):
             continue
         convertible[s] = terms
         for n, sg in terms:
@@ -236,12 +236,12 @@ def _recover_flows(model: Model) -> None:
                 changed = True
     for s, terms in convertible.items():
         for n, sg in terms:
-            e = model[n]
+            e = model.elements[n]
             if e.kind == "aux":
                 e.kind = "flow"
             if sg > 0:
                 e.target = s
             else:
                 e.source = s
-        model[s].net = None
+        model.elements[s].net = None
     model._compiled = None

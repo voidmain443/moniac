@@ -67,7 +67,7 @@ class _Evaluator:
     def __init__(self, model):
         self.model = model
         self.comp = model.compiled
-        self.ns_base = F.namespace()
+        self.ns_base = self.comp.namespace()
         for name, table in self.comp.lookups.items():
             self.ns_base["_lk_" + name] = table
 

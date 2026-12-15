@@ -8,12 +8,13 @@ import numpy as np
 import pandas as pd
 
 from ..core.results import Ensemble
+from ..core.symbolic import as_name, plain
 
 
 def sweep(model, param: str, values, **run_kwargs) -> Ensemble:
     """Run once for every value of ``param``."""
     arr = np.asarray(list(values), dtype=float)
-    return model.run({param: arr}, **run_kwargs)
+    return model.run({as_name(param): arr}, **run_kwargs)
 
 
 def _ppf(spec, u: np.ndarray) -> np.ndarray:
@@ -53,7 +54,7 @@ def sample(dists: Mapping, n: int, seed: int | None = 0, method: str = "lhs") ->
     """
     rng = np.random.default_rng(seed)
     cols = {}
-    for name, spec in dists.items():
+    for name, spec in plain(dict(dists)).items():
         if method == "lhs":
             u = (rng.permutation(n) + rng.uniform(size=n)) / n
         else:
@@ -76,6 +77,7 @@ def monte_carlo(
     model (``RANDOM_NORMAL``, ``PINK_NOISE``...), which draw independently
     for every run.
     """
+    dists = plain(dists)
     if dists:
         samples = sample(dists, n, seed=seed, method=sampling)
         ens = model.run(

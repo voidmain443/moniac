@@ -25,7 +25,7 @@ jupyter lab examples/ko
 |---|---|---|
 | 1 | 시스템 다이내믹스 소개 | 이 사이트, [모형 라이브러리](library.md) |
 | 2 | 미래 예측, 불확실성, 백캐스팅 | `mn.backcast`, `monte_carlo` |
-| 3 | 모형 파일, 인터페이스, 변수 | SD 마크다운 문서, `mn.parse`, `mn.load`, 주피터. `.mdl` 파일은 `mn.read_vensim` |
+| 3 | 모형 파일, 인터페이스, 변수 | SD-Markdown 문서, `mn.parse`, `mn.load`, 주피터. `.mdl` 파일은 `mn.read_vensim` |
 | 4 | 인과지도 | `mn.cld`, `%%cld` 매직, `m.loops()` |
 | 5 | 저량-유량도 | `저량`·`유량`(`stock`·`flow`) 줄, `m.diagram()`, `@sim` 설정 |
 | 6 | 미적분, 정상 상태, 단위 | `INTEG`, `m.equilibrium()`, `[...]` 안의 단위, `m.check()` |
@@ -52,6 +52,6 @@ m = draft.model
 m.loops()
 ```
 
-`llm.generate`는 언어 레퍼런스와 가장 비슷한 라이브러리 모형 두 개를 Claude에게 보낸다. 그 뒤
+`llm.generate`는 SD-Markdown 레퍼런스와 가장 비슷한 라이브러리 모형 두 개를 Claude에게 보낸다. 그 뒤
 답으로 받은 모형을 파싱·실행하고 단위를 검사해, 문제가 남아 있으면 그 내용을 다시 보내 수정하게
 한다. 먼저 `ant auth login`으로 로그인하거나 `ANTHROPIC_API_KEY`를 설정해야 한다.

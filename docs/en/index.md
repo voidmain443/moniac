@@ -2,9 +2,11 @@
 
 System dynamics for economists, in Python.
 
-moniac is a Python package for building stock-and-flow models in a short, Markdown-like
-language and running them in Jupyter. Results are pandas tables and matplotlib charts, so
-models sit next to the data analysis they are meant to explain.
+moniac is a Python package for building stock-and-flow models and running them in
+Jupyter. A model is Python code: variables are objects, equations are expressions written
+with operators and NumPy functions, runs are pandas tables and ensembles are NumPy arrays.
+Models therefore sit next to the data analysis they are meant to explain, and any model
+can be saved as a plain-text document.
 
 ![The moniac studio playing the stock management model of the beer game](assets/studio.gif)
 
@@ -14,20 +16,20 @@ moniac studio bathtub     # open a library model in the studio
 ```
 
 ```python
+import numpy as np
 import moniac as mn
 
-m = mn.parse("""
-stock debt = 100 [USD]
-flow borrowing: -> debt = new_loans [USD/year]
-flow interest:  -> debt = debt * interest_rate [USD/year]
-flow repayment: debt -> = debt / maturity [USD/year]
-const new_loans = 20 [USD/year]
-const interest_rate = 0.05 [1/year]
-const maturity = 10 [year]
-@sim stop=50 dt=0.25 time_unit=year
-""")
+m = mn.Model("household_debt", stop=50, dt=0.25, time_unit="year")
+debt = m.stock("debt", 100, unit="USD")
+new_loans = m.const("new_loans", 20, unit="USD/year")
+interest_rate = m.const("interest_rate", 0.05, unit="1/year")
+maturity = m.const("maturity", 10, unit="year")
 
-m.run({"interest_rate": [0.03, 0.06, 0.09, 0.12]}).plot("debt")
+m.flow("borrowing", new_loans, target=debt, unit="USD/year")
+m.flow("interest", debt * interest_rate, target=debt, unit="USD/year")
+m.flow("repayment", debt / maturity, source=debt, unit="USD/year")
+
+m.run(interest_rate=np.array([0.03, 0.06, 0.09, 0.12])).plot(debt)
 ```
 
 The last line is a thought experiment: four interest rates run as one vectorised
@@ -38,9 +40,9 @@ than the balancing repayment loop and debt grows without limit.
 
 | Task | Where to start |
 |---|---|
-| Write a model and run it | [Getting started](getting-started.md) |
-| Look up the syntax and the built-in functions | [Language reference](language.md) |
-| Use moniac from Python: runs, analysis, experiments | [Python guide](python.md), [API reference](reference.md) |
+| Build a model and run it | [Getting started](getting-started.md) |
+| Write models with Python: variables, operators, NumPy functions, loops | [Python guide](python.md), [API reference](reference.md) |
+| Read and write model files | [SD-Markdown reference](language.md) |
 | Run thought experiments on published economics models | [Model library](library.md) |
 | Work through hands-on exercises | [Practice guides](guides.md) |
 | See every kind of chart and diagram | [Gallery](gallery.md) |
@@ -51,12 +53,14 @@ than the balancing repayment loop and debt grows without limit.
 
 ## Design choices
 
-- A model is a text file. It can be reviewed in a pull request, diffed, rendered on GitHub
-  and generated or repaired by an LLM.
+- A model is Python code, built the way NumPy builds arrays and pandas builds tables.
+  `for` loops and functions build structure, and the PyData stack works on the results.
+- Any model is also a text file. It can be reviewed in a pull request, diffed, rendered on
+  GitHub and generated or repaired by an LLM.
 - Every library model cites its source and has a test that reproduces a published or
   analytic result.
-- English and Korean are both first-class: messages, labels, charts, the library and these
-  pages exist in both languages.
+- English is the default language, and Korean is supported throughout: `mn.set_lang("ko")`
+  switches messages, labels and charts, and the library and these pages have Korean versions.
 - moniac works alongside PySD, the EMA Workbench and SALib rather than replacing them.
 
 moniac is released under the MIT licence. The name comes from MONIAC, the hydraulic

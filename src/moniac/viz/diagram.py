@@ -108,7 +108,7 @@ def model_diagram(
             ids[name] = f"n{len(ids)}"
         return ids[name]
 
-    for e in model:
+    for e in model.elements.values():
         if e.kind == "const" and not constants:
             continue
         nid = node_id(e.name)
@@ -127,7 +127,7 @@ def model_diagram(
             lines.append(f"  {nid}({text}):::aux")
     clouds = itertools.count()
     for f in model.flows:
-        e = model[f]
+        e = model.elements[f]
         fid = ids[f]
         if e.source:
             lines.append(f"  {ids[e.source]} === {fid}")
@@ -153,7 +153,7 @@ def model_diagram(
         for src in sources:
             if src not in ids or src == target or target not in ids:
                 continue
-            if model[target].kind == "stock" and model[target].net is None:
+            if model.elements[target].kind == "stock" and model.elements[target].net is None:
                 continue
             lab = sign.get((src, target))
             arrow = f"-.->|{_q(lab)}|" if lab else "-.->"

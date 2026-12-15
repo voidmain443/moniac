@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from ..core.symbolic import plain
 from ..data.timeutil import time_values
 from ..errors import ModelError
 from .validation import fit_table
@@ -123,6 +124,9 @@ def calibrate(
         (global; all candidates of a generation run as one ensemble) or
         ``"nelder-mead"``.
     """
+    params = plain(params)
+    targets = plain(targets)
+    weights = plain(weights)
     from scipy import optimize
 
     obs = data.to_frame(data.name or "value") if isinstance(data, pd.Series) else data.copy()

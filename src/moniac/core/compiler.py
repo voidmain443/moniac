@@ -93,6 +93,8 @@ class CompiledModel:
 
     def __init__(self, model):
         self.model = model
+        # Python functions the equations call (moniac.vectorize), by name
+        self.functions: dict = dict(getattr(model, "_functions", None) or {})
         self.nodes: dict[str, Node] = {}
         self.lookups: dict[str, F.LookupTable] = {}
         self.user_trees: dict[str, ast.AST] = {}
@@ -136,6 +138,9 @@ class CompiledModel:
                 self._reject_stateful(init, e.name)
                 self._add(Node(e.name, "stock", init=init))
         self._wire(elements)
+        for fname in self.functions:
+            if fname in elements:
+                raise ModelError(msg("function_clash", name=fname))
         self._validate()
         self.stock_names = [n for n, v in self.nodes.items() if v.kind == "stock"] + [
             n for n, v in self.nodes.items() if v.kind == "hstock"
@@ -430,6 +435,17 @@ class CompiledModel:
                             )
                         continue
                     up = F.canonical(fname)
+                    if up is None and fname in self.functions:
+                        lo, hi = self.functions[fname].arity
+                        n = len(call.args)
+                        if n < lo or (hi is not None and n > hi):
+                            expected = (
+                                str(lo) if hi == lo else f"{lo}–{hi if hi is not None else '…'}"
+                            )
+                            raise EquationError(
+                                msg("arity", name=fname, expected=expected, got=n, owner=owner)
+                            )
+                        continue
                     if up is None:
                         if fname in self.nodes:
                             raise ModelError(msg("not_a_function", name=fname, owner=owner))
@@ -593,12 +609,19 @@ class CompiledModel:
         fn = self._factories.get(key)
         if fn is None:
             src = self.source(key)
-            namespace = F.namespace()
+            namespace = self.namespace()
             exec(compile(src, f"<moniac model {self.model.name!r}>", "exec"), namespace)  # noqa: S102
             fn = namespace["__factory"]
             self._factories[key] = fn
             self.sources[key] = src
         return fn
+
+    def namespace(self) -> dict:
+        """Globals for generated code: the built-ins and the model's Python functions."""
+        ns = F.namespace()
+        for name, fn in self.functions.items():
+            ns["_U_" + name] = fn.evaluate
+        return ns
 
 
 class _CodeGen(ast.NodeTransformer):
@@ -618,6 +641,8 @@ class _CodeGen(ast.NodeTransformer):
         args = [self.visit(a) for a in node.args]
         if fname in self.comp.lookups:
             return ast.Call(func=_name("_lk_" + fname), args=args, keywords=[])
+        if fname in self.comp.functions and F.canonical(fname) is None:
+            return ast.Call(func=_name("_U_" + fname), args=args, keywords=[])
         up = F.canonical(fname)
         b = F.BUILTINS[up]
         if b.kind == "time":

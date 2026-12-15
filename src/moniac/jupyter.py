@@ -9,9 +9,9 @@
     @sim stop=60 dt=0.25
 
     %%cld rates
-    금리 -> 투자 (-)
-    투자 -> 소득 (+)
-    소득 -> 금리 (+, delay)
+    interest_rate -> investment (-)
+    investment -> income (+)
+    income -> interest_rate (+, delay)
 
 ``%%sd NAME`` stores the model in the notebook variable ``NAME`` (default
 ``model``); ``--run`` also runs it and plots the stocks, ``--diagram`` shows

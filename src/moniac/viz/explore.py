@@ -17,6 +17,7 @@ from __future__ import annotations
 import html
 import math
 
+from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import label, msg, pick
 from .plot import _dimensionless, _display, _plt, _time_label, _with_unit
@@ -72,6 +73,8 @@ class Explorer:
     """
 
     def __init__(self, model, params=None, watch=None, *, ranges=None, steps=100, **run_kwargs):
+        params = plain(params)
+        watch = plain(watch)
         self.model = model
         numbers = {
             n: e.value
@@ -128,7 +131,11 @@ class Explorer:
     # ------------------------------------------------------------------
     def set(self, **values) -> Explorer:
         """Change constants and redraw, as moving their sliders would."""
-        bad = [k for k in values if k not in self.model.elements or self.model[k].kind != "const"]
+        bad = [
+            k
+            for k in values
+            if k not in self.model.elements or self.model.elements[k].kind != "const"
+        ]
         if bad:
             raise ModelError(msg("explore_not_constant", names=", ".join(bad)))
         self.values.update({k: float(v) for k, v in values.items()})

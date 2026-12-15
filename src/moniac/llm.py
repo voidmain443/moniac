@@ -101,7 +101,7 @@ DELAY_FIXED(x, delay, init), TREND(x, avg_time, init_trend), FORECAST(x, avg_tim
 NPV(stream, rate, init, factor), INITIAL(x), SAMPLE_IF_TRUE(cond, x, init),
 PINK_NOISE(mean, sd, corr_time, seed). Use them directly in an equation; do not nest them.
 
-Front matter keys: `title`, `description` (both may be `{{ko: ..., en: ...}}`), `time`
+Front matter keys: `title`, `description` (both may be `{{en: ..., ko: ...}}`), `time`
 (`{{start, stop, dt, unit}}`), `method`, `references` (list of citations), and
 `experiments`: a list of thought experiments, each with `id`, `question`,
 `params` (constant overrides) and `watch` (variables to compare).

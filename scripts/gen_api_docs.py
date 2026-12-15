@@ -30,8 +30,8 @@ HEADER = {
 Every function, class and method of moniac's public Python API, with its signature and
 the description from its docstring. The page is generated from the code by
 `scripts/gen_api_docs.py`, so it matches the version it was built from. For a
-walk-through, start with the [Python guide](python.md); the model language has its own
-[reference](language.md).
+walk-through, start with the [Python guide](python.md); model files have their own
+[SD-Markdown reference](language.md).
 
 `mn` stands for `import moniac as mn`. Methods are listed by class: `Model.run` is called
 as `m.run(...)` on a model `m`, and `df.sd` is the accessor on the result table that
@@ -42,8 +42,8 @@ as `m.run(...)` on a model `m`, and `df.sd` is the accessor on the result table 
 moniac의 공개 파이썬 API를 함수·클래스·메서드별로 모두 싣고, 항목마다 시그니처와
 docstring 설명을 붙였다. 이 페이지는 `scripts/gen_api_docs.py`가 코드에서 만들기 때문에
 빌드한 버전과 내용이 같다. 설명은 코드의 docstring을 옮긴 것이라 영어로 두었다.
-처음이라면 [파이썬 가이드](python.md)부터 읽고, 모형 문법은 [언어 레퍼런스](language.md)에서
-찾으면 된다.
+처음이라면 [파이썬 가이드](python.md)부터 읽고, 모형 파일 형식은
+[SD-Markdown 레퍼런스](language.md)에서 찾으면 된다.
 
 `mn`은 `import moniac as mn`을 뜻한다. 메서드는 클래스별로 적었다. `Model.run`은 모형
 `m`에서 `m.run(...)`으로 부르고, `df.sd`는 `m.run()`이 돌려준 결과 표에 붙는 접근자다.
@@ -53,32 +53,16 @@ docstring 설명을 붙였다. 이 페이지는 `scripts/gen_api_docs.py`가 코
 # (anchor, titles, introductions, entries). An entry is (shown name, import path).
 SECTIONS = [
     (
-        "files",
-        {"en": "Loading and saving", "ko": "불러오기와 저장"},
-        {
-            "en": "Models come from the library, from files or from text, and are saved as "
-            "Markdown documents.",
-            "ko": "모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서로 저장한다.",
-        },
-        [
-            ("mn.load", "moniac.load"),
-            ("mn.parse", "moniac.parse"),
-            ("mn.parse_file", "moniac.parse_file"),
-            ("mn.read_vensim", "moniac.io.vensim.read_vensim"),
-            ("Model.save", "moniac.Model.save"),
-            ("Model.to_markdown", "moniac.Model.to_markdown"),
-            ("Model.to_text", "moniac.Model.to_text"),
-            ("Model.from_text", "moniac.Model.from_text"),
-            ("Model.from_file", "moniac.Model.from_file"),
-        ],
-    ),
-    (
         "model",
         {"en": "Building and inspecting a model", "ko": "모형 만들기와 살펴보기"},
         {
-            "en": "Every method that adds or changes an element returns the model, so calls "
-            "can be chained.",
-            "ko": "요소를 더하거나 바꾸는 메서드는 모두 모형을 돌려주므로 이어서 호출할 수 있다.",
+            "en": "`stock`, `flow`, `aux`, `const`, `lookup` and `data` add a variable to the "
+            "model and return it; `set` and `copy` return a model. A model gives its variables "
+            'by name, `m["k"]`, `m["k", "y"]` or `m.k`, and iterating over it gives every '
+            "variable.",
+            "ko": "`stock`, `flow`, `aux`, `const`, `lookup`, `data`는 모형에 변수를 더하고 그 "
+            "변수를 돌려주며, `set`과 `copy`는 모형을 돌려준다. 모형에서 변수를 꺼낼 때는 "
+            '`m["k"]`, `m["k", "y"]`, `m.k`처럼 쓰고, 모형을 순회하면 모든 변수가 나온다.',
         },
         [
             ("mn.Model", "moniac.Model"),
@@ -107,6 +91,113 @@ SECTIONS = [
             ("Model.variables", "moniac.Model.variables"),
             ("Model.summary", "moniac.Model.summary"),
             ("Model.source", "moniac.Model.source"),
+            ("Model.functions", "moniac.Model.functions"),
+        ],
+    ),
+    (
+        "variables",
+        {"en": "Variables and equations", "ko": "변수와 식"},
+        {
+            "en": "Operators on variables build an `Expr`, and comparisons a `Condition`; "
+            "moniac stores `str(expr)` as the equation. A variable is also a `str` equal to its "
+            "name, so it works as a column name, a dictionary key or a chart label.",
+            "ko": "변수에 연산자를 쓰면 `Expr`가, 비교 연산자를 쓰면 `Condition`이 만들어지고, "
+            "moniac은 `str(expr)`을 식으로 저장한다. 변수는 자기 이름과 같은 `str`이기도 해서 "
+            "열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다.",
+        },
+        [
+            ("mn.Variable", "moniac.Variable"),
+            ("Variable.kind", "moniac.core.symbolic.Variable.kind"),
+            ("Variable.equation", "moniac.core.symbolic.Variable.equation"),
+            ("Variable.unit", "moniac.core.symbolic.Variable.unit"),
+            ("Variable.doc", "moniac.core.symbolic.Variable.doc"),
+            ("Variable.value", "moniac.core.symbolic.Variable.value"),
+            ("Variable.source", "moniac.core.symbolic.Variable.source"),
+            ("Variable.target", "moniac.core.symbolic.Variable.target"),
+            ("Variable.inflows", "moniac.core.symbolic.Variable.inflows"),
+            ("Variable.outflows", "moniac.core.symbolic.Variable.outflows"),
+            ("Variable.element", "moniac.core.symbolic.Variable.element"),
+            ("mn.Expr", "moniac.Expr"),
+            ("mn.Condition", "moniac.Condition"),
+            ("mn.Lookup", "moniac.Lookup"),
+            ("Lookup.points", "moniac.core.symbolic.Lookup.points"),
+            ("mn.vectorize", "moniac.vectorize"),
+            ("vectorize.evaluate", "moniac.core.symbolic.vectorize.evaluate"),
+        ],
+    ),
+    (
+        "functions",
+        {"en": "Functions for equations", "ko": "식에 쓰는 함수"},
+        {
+            "en": "Called with variables, these functions build an equation; the math "
+            "functions called with numbers or arrays compute at once, as NumPy does. NumPy's "
+            "own functions (`np.exp`, `np.maximum`, `np.where` ...) accept variables too. The "
+            "[Python guide](python.md) maps every Vensim function to its name here.",
+            "ko": "변수를 넣으면 식을 만들고, 수학 함수에 숫자나 배열을 넣으면 NumPy처럼 그 "
+            "자리에서 계산한다. `np.exp`, `np.maximum`, `np.where` 같은 NumPy 함수에도 변수를 "
+            "넣을 수 있다. Vensim 함수와의 대응표는 [파이썬 가이드](python.md)에 있다.",
+        },
+        [
+            ("mn.where", "moniac.where"),
+            ("mn.minimum", "moniac.minimum"),
+            ("mn.maximum", "moniac.maximum"),
+            ("mn.clip", "moniac.clip"),
+            ("mn.exp", "moniac.exp"),
+            ("mn.log", "moniac.log"),
+            ("mn.log10", "moniac.log10"),
+            ("mn.sqrt", "moniac.sqrt"),
+            ("mn.sin", "moniac.sin"),
+            ("mn.cos", "moniac.cos"),
+            ("mn.tan", "moniac.tan"),
+            ("mn.arcsin", "moniac.arcsin"),
+            ("mn.arccos", "moniac.arccos"),
+            ("mn.arctan", "moniac.arctan"),
+            ("mn.tanh", "moniac.tanh"),
+            ("mn.sign", "moniac.sign"),
+            ("mn.trunc", "moniac.trunc"),
+            ("mn.round", "moniac.round"),
+            ("mn.abs", "moniac.abs"),
+            ("mn.quantum", "moniac.quantum"),
+            ("mn.xidz", "moniac.xidz"),
+            ("mn.zidz", "moniac.zidz"),
+            ("mn.interp", "moniac.interp"),
+            ("mn.time", "moniac.time"),
+            ("mn.time_step", "moniac.time_step"),
+            ("mn.step", "moniac.step"),
+            ("mn.pulse", "moniac.pulse"),
+            ("mn.ramp", "moniac.ramp"),
+            ("mn.pulse_train", "moniac.pulse_train"),
+            ("mn.random_uniform", "moniac.random_uniform"),
+            ("mn.random_normal", "moniac.random_normal"),
+            ("mn.pink_noise", "moniac.pink_noise"),
+            ("mn.smooth", "moniac.smooth"),
+            ("mn.delay", "moniac.delay"),
+            ("mn.delay_fixed", "moniac.delay_fixed"),
+            ("mn.trend", "moniac.trend"),
+            ("mn.forecast", "moniac.forecast"),
+            ("mn.initial", "moniac.initial"),
+            ("mn.npv", "moniac.npv"),
+            ("mn.sample_if_true", "moniac.sample_if_true"),
+        ],
+    ),
+    (
+        "files",
+        {"en": "Loading and saving", "ko": "불러오기와 저장"},
+        {
+            "en": "Models come from the library, from files or from text, and are saved as "
+            "Markdown documents.",
+            "ko": "모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서로 저장한다.",
+        },
+        [
+            ("mn.load", "moniac.load"),
+            ("mn.parse", "moniac.parse"),
+            ("mn.parse_file", "moniac.parse_file"),
+            ("mn.read_vensim", "moniac.io.vensim.read_vensim"),
+            ("Model.save", "moniac.Model.save"),
+            ("Model.to_markdown", "moniac.Model.to_markdown"),
+            ("Model.to_text", "moniac.Model.to_text"),
+            ("Model.from_text", "moniac.Model.from_text"),
+            ("Model.from_file", "moniac.Model.from_file"),
         ],
     ),
     (
@@ -139,8 +230,12 @@ SECTIONS = [
             ("df.sd.units", "moniac.core.results.SDAccessor.units"),
             ("df.sd.fit", "moniac.core.results.SDAccessor.fit"),
             ("df.sd.time_label", "moniac.core.results.SDAccessor.time_label"),
+            ("df.sd.to_long", "moniac.core.results.SDAccessor.to_long"),
+            ("df.sd.to_polars", "moniac.core.results.SDAccessor.to_polars"),
             ("mn.Ensemble", "moniac.Ensemble"),
             ("Ensemble.n_runs", "moniac.Ensemble.n_runs"),
+            ("Ensemble.shape", "moniac.Ensemble.shape"),
+            ("Ensemble.runs", "moniac.Ensemble.runs"),
             ("Ensemble.run", "moniac.Ensemble.run"),
             ("Ensemble.mean", "moniac.Ensemble.mean"),
             ("Ensemble.quantiles", "moniac.Ensemble.quantiles"),
@@ -151,6 +246,7 @@ SECTIONS = [
             ("Ensemble.varying", "moniac.Ensemble.varying"),
             ("Ensemble.run_labels", "moniac.Ensemble.run_labels"),
             ("Ensemble.to_long", "moniac.Ensemble.to_long"),
+            ("Ensemble.to_polars", "moniac.Ensemble.to_polars"),
             ("Ensemble.plot", "moniac.Ensemble.plot"),
         ],
     ),
@@ -235,6 +331,7 @@ SECTIONS = [
             ("Simulator.time", "moniac.experiment.simulator.Simulator.time"),
             ("Simulator.done", "moniac.experiment.simulator.Simulator.done"),
             ("Simulator.state", "moniac.experiment.simulator.Simulator.state"),
+            ("Simulator.steps", "moniac.experiment.simulator.Simulator.steps"),
             ("Simulator.set", "moniac.experiment.simulator.Simulator.set"),
             ("Simulator.step", "moniac.experiment.simulator.Simulator.step"),
             ("Simulator.advance", "moniac.experiment.simulator.Simulator.advance"),
@@ -370,6 +467,17 @@ RESULT_CLASSES = {
     "BackcastResult",
     "ExperimentResult",
     "GenerationResult",
+    "Variable",
+    "Expr",
+    "Condition",
+    "Lookup",
+}
+
+# Values (not functions) in the API, with the description the page shows for them.
+VALUES = {
+    "moniac.time": "The simulation time (Vensim ``Time``), for use in equations: "
+    "``mn.where(mn.time > 10, a, b)``.",
+    "moniac.time_step": "The time step of the run (Vensim ``TIME STEP``), for use in equations.",
 }
 
 SECTION_NAMES = ("Parameters", "Returns", "Attributes", "Raises", "Notes", "Examples")
@@ -497,6 +605,9 @@ def markdown(doc: str) -> list[str]:
 def entry(shown: str, path: str) -> list[str]:
     obj = resolve(path)
     out = [f"### `{shown}`", ""]
+    if path in VALUES:
+        out += ["```python", f"{shown}  # {type(obj).__name__}", "```", ""]
+        return out + markdown(VALUES[path]) + [""]
     if inspect.ismodule(obj):
         doc = inspect.getdoc(obj)
     elif isinstance(obj, property):

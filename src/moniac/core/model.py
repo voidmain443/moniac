@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import difflib
 import html
 import math
+import numbers
 import warnings
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -20,33 +22,66 @@ from .elements import Element, normalize_name
 from .expr import is_number
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
+from .symbolic import Expr, Lookup, Variable, as_name, functions_used
 
 Number = int | float
 
+#: Keyword arguments of :meth:`Model.run` that are not constants.
+RUN_OPTIONS = (
+    "params",
+    "start",
+    "stop",
+    "dt",
+    "saveper",
+    "method",
+    "seed",
+    "data",
+    "include_constants",
+    "replicates",
+)
+
 
 def _equation_text(value) -> str:
-    if isinstance(value, bool):
+    """Equation text for a number, an :class:`Expr` or a string."""
+    if isinstance(value, (bool, np.bool_)):
         raise ModelError("booleans are not valid equations")
-    if isinstance(value, (int, float, np.integer, np.floating)):
+    if isinstance(value, Expr):
+        return str(value)
+    if isinstance(value, Lookup):
+        raise TypeError(msg("lookup_value", name=value.name))
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
+    if isinstance(value, numbers.Integral):
+        return str(int(value))
+    if isinstance(value, numbers.Real):
         return repr(float(value))
+    if isinstance(value, (np.ndarray, list, tuple)):
+        raise TypeError(msg("expr_array"))
     return str(value).strip()
+
+
+def _name(value) -> str:
+    """Element name from a string or a variable."""
+    return normalize_name(as_name(value))
 
 
 class Model:
     """A system dynamics model.
 
-    Build it from text (:func:`moniac.parse`), from a file
-    (:func:`moniac.load`), or in Python::
+    Build it in Python: every builder method returns a :class:`~moniac.Variable`, and
+    Python operators on variables write the equations::
 
-        m = (
-            Model("population", stop=100, dt=0.25, time_unit="year")
-            .stock("Population", 1000, unit="people")
-            .flow("births", "Population * birth_rate", target="Population", unit="people/year")
-            .flow("deaths", "Population / lifetime", source="Population", unit="people/year")
-            .const("birth_rate", 0.03, unit="1/year")
-            .const("lifetime", 70, unit="year")
-        )
+        m = mn.Model("population", stop=100, dt=0.25, time_unit="year")
+        population = m.stock("population", 1000, unit="people")
+        birth_rate = m.const("birth_rate", 0.03, unit="1/year")
+        lifetime = m.const("lifetime", 70, unit="year")
+        m.flow("births", population * birth_rate, target=population, unit="people/year")
+        m.flow("deaths", population / lifetime, source=population, unit="people/year")
         df = m.run()
+
+    A model read from a file (:func:`moniac.load`) or from text (:func:`moniac.parse`)
+    is the same object; ``m["population"]`` or ``m.population`` gives its variables.
+    Iterating over a model gives its variables in the order they were defined.
     """
 
     def __init__(
@@ -79,122 +114,165 @@ class Model:
         if description is not None:
             self.meta["description"] = description
         self._elements: dict[str, Element] = {}
+        self._functions: dict = {}
         self._compiled: CompiledModel | None = None
 
     # ------------------------------------------------------------------
     # construction
     # ------------------------------------------------------------------
-    def _put(self, element: Element) -> Model:
+    def _put(self, element: Element, *values) -> Model:
         element.name = normalize_name(element.name)
+        self._functions.update(functions_used(values))
         self._elements[element.name] = element
         self._compiled = None
         return self
 
-    def add(self, element: Element) -> Model:
+    def _handle(self, name: str) -> Variable | Lookup:
+        if self._elements[name].kind == "lookup":
+            return Lookup(self, name)
+        return Variable(self, name)
+
+    def add(self, element: Element) -> Variable | Lookup:
         """Add a ready-made :class:`Element` (replaces one with the same name)."""
-        return self._put(element)
+        self._put(element)
+        return self._handle(element.name)
 
     def stock(
         self,
         name: str,
-        initial: Number | str = 0.0,
+        initial: Number | Expr | str = 0.0,
         *,
         unit: str | None = None,
         doc: str | None = None,
-        inflows: Iterable[str] = (),
-        outflows: Iterable[str] = (),
-        net: str | None = None,
+        inflows: Iterable[str | Variable] = (),
+        outflows: Iterable[str | Variable] = (),
+        net: Expr | str | None = None,
         label: str | dict | None = None,
-    ) -> Model:
-        """Add a stock (level). Its rate is the sum of connected flows, or ``net``."""
-        return self._put(
+    ) -> Variable:
+        """Add a stock (level) and return it.
+
+        ``initial`` is a number or an expression of constants. The stock changes by
+        the flows that name it as ``target`` (inflows) or ``source`` (outflows);
+        ``inflows=``/``outflows=`` attach flows from this side instead. ``net=``
+        gives the rate of change directly, like Vensim ``INTEG(net, initial)``.
+        """
+        self._put(
             Element(
                 name,
                 "stock",
                 equation=_equation_text(initial),
                 unit=unit,
                 doc=doc,
-                inflows=[normalize_name(f) for f in inflows],
-                outflows=[normalize_name(f) for f in outflows],
-                net=None if net is None else str(net),
+                inflows=[_name(f) for f in inflows],
+                outflows=[_name(f) for f in outflows],
+                net=None if net is None else _equation_text(net),
                 label=label,
-            )
+            ),
+            initial,
+            net,
         )
+        return self._handle(normalize_name(name))
 
     def flow(
         self,
         name: str,
-        equation: Number | str,
+        equation: Number | Expr | str,
         *,
-        source: str | None = None,
-        target: str | None = None,
+        source: str | Variable | None = None,
+        target: str | Variable | None = None,
         unit: str | None = None,
         doc: str | None = None,
         label: str | dict | None = None,
-    ) -> Model:
-        """Add a flow from ``source`` to ``target`` (stock names; None is a cloud)."""
-        return self._put(
+    ) -> Variable:
+        """Add a flow from the stock ``source`` to the stock ``target`` and return it.
+
+        Leave ``source`` out for a flow that comes from outside the model and
+        ``target`` out for one that leaves it.
+        """
+        self._put(
             Element(
                 name,
                 "flow",
                 equation=_equation_text(equation),
-                source=normalize_name(source) if source else None,
-                target=normalize_name(target) if target else None,
+                source=_name(source) if source is not None else None,
+                target=_name(target) if target is not None else None,
                 unit=unit,
                 doc=doc,
                 label=label,
-            )
+            ),
+            equation,
         )
+        return self._handle(normalize_name(name))
 
     def aux(
         self,
         name: str,
-        equation: Number | str,
+        equation: Number | Expr | str,
         *,
         unit: str | None = None,
         doc: str | None = None,
         label: str | dict | None = None,
-    ) -> Model:
-        """Add an auxiliary variable computed from other variables every step."""
-        return self._put(
-            Element(name, "aux", equation=_equation_text(equation), unit=unit, doc=doc, label=label)
+    ) -> Variable:
+        """Add an auxiliary variable, computed from other variables at every step, and return it."""
+        self._put(
+            Element(
+                name, "aux", equation=_equation_text(equation), unit=unit, doc=doc, label=label
+            ),
+            equation,
         )
+        return self._handle(normalize_name(name))
 
     def const(
         self,
         name: str,
-        value: Number | str,
+        value: Number | Expr | str,
         *,
         unit: str | None = None,
         doc: str | None = None,
         label: str | dict | None = None,
-    ) -> Model:
-        """Add a constant (parameter). ``value`` may be a number or an expression of other constants."""
-        if isinstance(value, str) and not is_number(value):
-            return self._put(
-                Element(name, "const", equation=value.strip(), unit=unit, doc=doc, label=label)
-            )
-        return self._put(
-            Element(name, "const", value=float(value), unit=unit, doc=doc, label=label)
-        )
+    ) -> Variable:
+        """Add a constant (parameter) and return it.
+
+        ``value`` is a number, or an expression of other constants that is computed
+        again whenever they change.
+        """
+        text = _equation_text(value)
+        if is_number(text):
+            element = Element(name, "const", value=float(text), unit=unit, doc=doc, label=label)
+        else:
+            element = Element(name, "const", equation=text, unit=unit, doc=doc, label=label)
+        self._put(element, value)
+        return self._handle(normalize_name(name))
 
     def lookup(
         self,
         name: str,
-        points,
+        points=None,
         *,
+        x=None,
+        y=None,
         unit: str | None = None,
         doc: str | None = None,
         extrapolate: bool = False,
         label: str | dict | None = None,
-    ) -> Model:
-        """Add a table function. ``points`` is ``[(x1, y1), (x2, y2), ...]``."""
-        pts = tuple((float(x), float(y)) for x, y in points)
-        return self._put(
+    ) -> Lookup:
+        """Add a table function and return it; call the result to use it in an equation.
+
+        Give the points as ``[(x1, y1), (x2, y2), ...]``, as ``x=`` and ``y=``
+        sequences, or as a pandas Series (index = x). Between points the output is
+        interpolated linearly; outside them it is held flat unless ``extrapolate=True``.
+        """
+        from .symbolic import _points
+
+        if points is None and x is None:
+            raise TypeError(msg("lookup_empty"))
+        pts = tuple(_points(points, None) if points is not None else _points(x, y))
+        self._put(
             Element(
                 name, "lookup", points=pts, unit=unit, doc=doc, extrapolate=extrapolate, label=label
             )
         )
+        return self._handle(normalize_name(name))
 
     def data(
         self,
@@ -204,35 +282,47 @@ class Model:
         unit: str | None = None,
         doc: str | None = None,
         label: str | dict | None = None,
-    ) -> Model:
-        """Add an exogenous input read from a time series (interpolated in time)."""
-        return self._put(Element(name, "data", series=series, unit=unit, doc=doc, label=label))
+    ) -> Variable:
+        """Add an input read from a time series (a pandas Series, interpolated in time).
 
-    def remove(self, name: str) -> Model:
-        """Delete an element by name."""
-        del self._elements[normalize_name(name)]
+        Leave ``series`` out to supply it later with ``run(data=...)``.
+        """
+        self._put(Element(name, "data", series=series, unit=unit, doc=doc, label=label))
+        return self._handle(normalize_name(name))
+
+    def remove(self, name: str | Variable) -> Model:
+        """Delete a variable."""
+        del self._elements[_name(name)]
         self._compiled = None
         return self
 
-    def set(self, **values) -> Model:
-        """Change default constant values: ``model.set(birth_rate=0.04)``."""
-        for name, value in values.items():
+    def set(self, values: Mapping | None = None, /, **kwargs) -> Model:
+        """Change the default value of constants: ``m.set(birth_rate=0.04)``.
+
+        A number replaces the value; an expression of other constants makes the
+        constant a computed one. Keys of ``values`` may be variables.
+        """
+        for raw, value in {**dict(values or {}), **kwargs}.items():
+            name = _name(raw)
             e = self._elements.get(name)
             if e is None or e.kind != "const":
                 raise ModelError(msg("unknown_param", name=name, hint=""))
-            if isinstance(value, str) and not is_number(value):
-                e.value, e.equation = None, value
+            self._functions.update(functions_used([value]))
+            text = _equation_text(value)
+            if not is_number(text):
+                e.value, e.equation = None, text
                 self._compiled = None
             else:
                 if e.value is None:
                     self._compiled = None
-                e.value, e.equation = float(value), None
+                e.value, e.equation = float(text), None
         return self
 
     def copy(self, name: str | None = None) -> Model:
         """Independent copy of the model (optionally renamed)."""
         new = copy.copy(self)
         new._elements = {k: copy.deepcopy(v) for k, v in self._elements.items()}
+        new._functions = dict(self._functions)
         new.meta = copy.deepcopy(self.meta)
         new._compiled = None
         if name:
@@ -247,14 +337,44 @@ class Model:
         """Every element by name, in the order they were defined."""
         return self._elements
 
-    def __getitem__(self, name: str) -> Element:
-        return self._elements[name]
+    def __getitem__(self, key):
+        """The variable called ``key``; a tuple of names gives a tuple of variables."""
+        if isinstance(key, tuple):
+            return tuple(self[k] for k in key)
+        name = as_name(key)
+        if name not in self._elements:
+            options = difflib.get_close_matches(name, list(self._elements), n=3, cutoff=0.6)
+            hint = msg("did_you_mean", options=", ".join(repr(o) for o in options))
+            raise KeyError(msg("no_variable", name=name, hint=hint if options else ""))
+        return self._handle(name)
 
-    def __contains__(self, name: str) -> bool:
-        return name in self._elements
+    def __getattr__(self, name: str):
+        # Variables are also attributes (``m.population``), as columns are in pandas.
+        # Methods and settings win when a name is both.
+        elements = self.__dict__.get("_elements")
+        if name.startswith("_") or elements is None or name not in elements:
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+        return self._handle(name)
+
+    def __dir__(self):
+        return [*super().__dir__(), *(n for n in self._elements if n.isidentifier())]
+
+    def __contains__(self, name) -> bool:
+        try:
+            return as_name(name) in self._elements
+        except TypeError:
+            return False
 
     def __iter__(self):
-        return iter(self._elements.values())
+        return (self._handle(n) for n in list(self._elements))
+
+    def __len__(self) -> int:
+        return len(self._elements)
+
+    @property
+    def functions(self) -> dict:
+        """Python functions (:class:`~moniac.vectorize`) the equations call, by name."""
+        return dict(self._functions)
 
     def names(self, kind: str | None = None) -> list[str]:
         """Element names, optionally of one kind: ``"stock"``, ``"flow"``, ``"aux"``,
@@ -298,7 +418,7 @@ class Model:
             env = {**out}
             for name in comp.const_order:
                 code = comp.code(comp.nodes[name].expr)
-                ns = F.namespace()
+                ns = comp.namespace()
                 ns.update({"v_" + k: v for k, v in env.items()})
                 ns.update(
                     {
@@ -435,9 +555,13 @@ class Model:
         return to_markdown(self)
 
     def save(self, path) -> None:
-        """Save as a Markdown model file (``.md``)."""
-        from pathlib import Path
+        """Save as a Markdown model file (``.md``).
 
+        A model whose equations call Python functions (:class:`~moniac.vectorize`)
+        cannot be saved, because a model file holds no Python code.
+        """
+        if self._functions:
+            raise ModelError(msg("function_save", names=", ".join(sorted(self._functions))))
         Path(path).write_text(self.to_markdown(), encoding="utf-8")
 
     # ------------------------------------------------------------------
@@ -466,13 +590,14 @@ class Model:
         sizes: dict[str, int] = {}
         varied: dict[str, np.ndarray] = {}
         for raw_name, val in (params or {}).items():
-            name = normalize_name(raw_name) if isinstance(raw_name, str) else raw_name
+            name = normalize_name(as_name(raw_name))
             e = self._elements.get(name)
             if e is None or e.kind not in ("const", "lookup", "data"):
                 hint = comp._hint(
-                    str(raw_name), self.names("const") + self.lookup_names + self.names("data")
+                    name,
+                    self.names("const") + self.lookup_names + self.names("data") + [*RUN_OPTIONS],
                 )
-                raise ModelError(msg("unknown_param", name=raw_name, hint=hint))
+                raise ModelError(msg("unknown_param", name=name, hint=hint))
             if e.kind == "lookup":
                 lookups[name] = (
                     val if isinstance(val, F.LookupTable) else F.LookupTable(val, e.extrapolate)
@@ -521,16 +646,22 @@ class Model:
         data=None,
         include_constants: bool = False,
         replicates: int | None = None,
+        **overrides,
     ):
         """Simulate the model.
+
+        ``m.run(saving_rate=0.3)`` runs with one constant changed, so a ``for`` loop
+        over values is a sweep; an array value (``saving_rate=np.linspace(0.1, 0.4, 7)``)
+        runs all of them at once and returns an :class:`Ensemble`.
 
         Parameters
         ----------
         params:
-            Overrides for constants, lookups and data variables. A number
-            replaces a constant; a list or array runs an *ensemble* (one run per
-            value, all in one vectorised pass); a :class:`pandas.Series` or a
-            function of time makes the constant time-varying.
+            Overrides for constants, lookups and data variables, keyed by name or by
+            variable. A number replaces a constant; a list or array runs an
+            *ensemble* (one run per value, all in one vectorised pass); a
+            :class:`pandas.Series` or a function of time makes the constant
+            time-varying.
         start, stop, dt, saveper, method:
             Override the model's time settings. ``method`` is ``"euler"``,
             ``"rk2"`` or ``"rk4"``.
@@ -544,6 +675,9 @@ class Model:
         replicates:
             Run this many copies at once (useful with random functions, which
             then draw independently for every copy). Returns an Ensemble.
+        **overrides:
+            Constants by name, the same as ``params`` (``m.run(saving_rate=0.3)``).
+            A constant whose name is one of the options above goes in ``params``.
 
         Returns
         -------
@@ -554,6 +688,8 @@ class Model:
         method = (method or self.method or "euler").lower()
         if method not in METHODS:
             raise SimulationError(f"unknown method {method!r}; use one of {METHODS}")
+        if overrides:
+            params = {**{as_name(k): v for k, v in (params or {}).items()}, **overrides}
         values, dynamic, lookups, size, varied = self._inputs(params, data)
         if replicates is not None:
             if size is not None and size != int(replicates):
@@ -709,11 +845,11 @@ class Model:
 
         return equilibrium(self, **kwargs)
 
-    def sweep(self, param: str, values, **kwargs) -> Ensemble:
+    def sweep(self, param: str | Variable, values, **kwargs) -> Ensemble:
         """Run once per value of ``param`` (vectorised)."""
         from ..analysis.sensitivity import sweep
 
-        return sweep(self, param, values, **kwargs)
+        return sweep(self, as_name(param), values, **kwargs)
 
     def monte_carlo(self, dists: Mapping | None = None, n: int = 200, **kwargs) -> Ensemble:
         """Monte Carlo runs with parameters drawn from ``dists``."""

@@ -1,19 +1,22 @@
-"""moniac — system dynamics for economists.
+"""moniac: system dynamics for economists, written in Python.
 
-Write stock-flow models in a Markdown-like language, simulate them in
-Jupyter, and test them against data::
+Variables are Python objects and equations are Python expressions, so a model is
+ordinary code that works with loops, functions, NumPy, pandas and matplotlib::
 
     import moniac as mn
 
-    m = mn.parse('''
-    stock Population = 1000 [people]
-    flow births: -> Population = Population * birth_rate [people/year]
-    flow deaths: Population -> = Population / lifetime [people/year]
-    const birth_rate = 0.03 [1/year]
-    const lifetime = 70 [year]
-    ''')
-    df = m.run(stop=50)
+    m = mn.Model("population", stop=50, time_unit="year")
+    population = m.stock("population", 1000, unit="people")
+    birth_rate = m.const("birth_rate", 0.03, unit="1/year")
+    lifetime = m.const("lifetime", 70, unit="year")
+    m.flow("births", population * birth_rate, target=population, unit="people/year")
+    m.flow("deaths", population / lifetime, source=population, unit="people/year")
+
+    df = m.run()                 # a pandas DataFrame, one column per variable
     df.sd.plot()
+
+Models can also be read from SD-Markdown files (:func:`load`, :func:`parse`), a
+plain-text format for sharing models; both routes give the same :class:`Model`.
 
 The name honours MONIAC, the hydraulic computer Bill Phillips built in 1949
 to simulate a national economy with water flowing between tanks.
@@ -25,6 +28,53 @@ from ._version import __version__
 from .core.functions import PUBLIC_FUNCTIONS as functions
 from .core.model import Model
 from .core.results import Ensemble
+from .core.symbolic import (
+    Condition,
+    Expr,
+    Lookup,
+    Variable,
+    abs,
+    arccos,
+    arcsin,
+    arctan,
+    clip,
+    cos,
+    delay,
+    delay_fixed,
+    exp,
+    forecast,
+    initial,
+    interp,
+    log,
+    log10,
+    maximum,
+    minimum,
+    npv,
+    pink_noise,
+    pulse,
+    pulse_train,
+    quantum,
+    ramp,
+    random_normal,
+    random_uniform,
+    round,
+    sample_if_true,
+    sign,
+    sin,
+    smooth,
+    sqrt,
+    step,
+    tan,
+    tanh,
+    time,
+    time_step,
+    trend,
+    trunc,
+    vectorize,
+    where,
+    xidz,
+    zidz,
+)
 from .dsl.parser import parse, parse_file
 from .errors import (
     AlgebraicLoopError,
@@ -38,16 +88,114 @@ from .errors import (
 )
 from .i18n import get_lang, set_lang
 
+#: Functions for equations, by group (the Python guide has the full table).
+FUNCTION_GROUPS = {
+    "math": [
+        "where",
+        "minimum",
+        "maximum",
+        "clip",
+        "abs",
+        "exp",
+        "log",
+        "log10",
+        "sqrt",
+        "sin",
+        "cos",
+        "tan",
+        "arcsin",
+        "arccos",
+        "arctan",
+        "tanh",
+        "sign",
+        "trunc",
+        "round",
+        "quantum",
+        "xidz",
+        "zidz",
+        "interp",
+    ],
+    "time": [
+        "time",
+        "time_step",
+        "step",
+        "pulse",
+        "ramp",
+        "pulse_train",
+    ],
+    "random": [
+        "random_uniform",
+        "random_normal",
+        "pink_noise",
+    ],
+    "memory": [
+        "smooth",
+        "delay",
+        "delay_fixed",
+        "trend",
+        "forecast",
+        "initial",
+        "npv",
+        "sample_if_true",
+    ],
+}
+
 __all__ = [
     "__version__",
     "Model",
+    "Variable",
+    "Lookup",
+    "Expr",
+    "Condition",
     "Ensemble",
+    "vectorize",
+    "where",
+    "minimum",
+    "maximum",
+    "clip",
+    "abs",
+    "exp",
+    "log",
+    "log10",
+    "sqrt",
+    "sin",
+    "cos",
+    "tan",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "tanh",
+    "sign",
+    "trunc",
+    "round",
+    "quantum",
+    "xidz",
+    "zidz",
+    "interp",
+    "time",
+    "time_step",
+    "step",
+    "pulse",
+    "ramp",
+    "pulse_train",
+    "random_uniform",
+    "random_normal",
+    "pink_noise",
+    "smooth",
+    "delay",
+    "delay_fixed",
+    "trend",
+    "forecast",
+    "initial",
+    "npv",
+    "sample_if_true",
     "parse",
     "parse_file",
     "load",
     "set_lang",
     "get_lang",
     "functions",
+    "FUNCTION_GROUPS",
     "MoniacError",
     "ParseError",
     "EquationError",

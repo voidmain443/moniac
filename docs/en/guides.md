@@ -53,6 +53,6 @@ m = draft.model
 m.loops()
 ```
 
-`llm.generate` sends the language reference and the two most similar library models to
+`llm.generate` sends the SD-Markdown reference and the two most similar library models to
 Claude, then parses, runs and unit-checks the reply and sends any problems back for repair.
 Sign in with `ant auth login` or set `ANTHROPIC_API_KEY` first.

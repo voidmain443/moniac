@@ -281,7 +281,7 @@ class Layout:
         self.hints: dict[str, tuple[str, str]] = {}
         self.center = center
         values = values or {}
-        for e in model:
+        for e in model.elements.values():
             if e.kind == "const" and not constants:
                 continue
             label = display_label(model, e.name, lang)
@@ -338,7 +338,11 @@ class Layout:
                 n = self.nodes[f]
                 n.x, n.y, n.placed = 160.0 + 260.0 * i, 0.0, True
             return
-        s2s = [f for f in flows if m[f].source in self.nodes and m[f].target in self.nodes]
+        s2s = [
+            f
+            for f in flows
+            if m.elements[f].source in self.nodes and m.elements[f].target in self.nodes
+        ]
         parent = {s: s for s in stocks}
 
         def find(a):
@@ -348,7 +352,7 @@ class Layout:
             return a
 
         for f in s2s:
-            a, b = find(m[f].source), find(m[f].target)
+            a, b = find(m.elements[f].source), find(m.elements[f].target)
             if a != b:
                 parent[b] = a
         groups: dict[str, list[str]] = {}
@@ -383,7 +387,7 @@ class Layout:
         succ = {s: [] for s in group}
         indeg = {s: 0 for s in group}
         for f in s2s:
-            a, b = m[f].source, m[f].target
+            a, b = m.elements[f].source, m.elements[f].target
             if a in succ and b not in succ[a]:
                 succ[a].append(b)
                 indeg[b] += 1
@@ -403,7 +407,7 @@ class Layout:
         cloud_in = {s: [] for s in seq}
         cloud_out = {s: [] for s in seq}
         for f in flows:
-            a, b = m[f].source, m[f].target
+            a, b = m.elements[f].source, m.elements[f].target
             a_in, b_in = a in at, b in at
             if a_in and b_in:
                 if at[b] == at[a] + 1 and at[b] not in chain:
@@ -476,7 +480,7 @@ class Layout:
                     else:
                         bottom_ext = max(bottom_ext, ext + 10)
         for k, f in enumerate(routed):
-            a, b = m[f].source, m[f].target
+            a, b = m.elements[f].source, m.elements[f].target
             fy = bottom_ext + 40 + 44 * k
             pos[f] = ((pos[a][0] + pos[b][0]) / 2, fy, "h")
         if routed:
@@ -498,8 +502,8 @@ class Layout:
         sides: dict[tuple[str, str], list[tuple[float, str]]] = {}
         for f in flows:
             v = self.nodes[f]
-            a = m[f].source if m[f].source in self.nodes else None
-            b = m[f].target if m[f].target in self.nodes else None
+            a = m.elements[f].source if m.elements[f].source in self.nodes else None
+            b = m.elements[f].target if m.elements[f].target in self.nodes else None
             sa = sb = None
             if a and b:
                 A, B = self.nodes[a], self.nodes[b]
@@ -1400,7 +1404,7 @@ def model_links(model, *, polarity: bool = True) -> list[dict]:
             sign = {}
     rows = []
     trees = [(t, tree, "info") for t, tree in comp.user_trees.items() if t in model.elements]
-    for e in model:
+    for e in model.elements.values():
         if (e.kind == "stock" or (e.kind == "const" and e.value is None)) and e.equation:
             try:
                 tree = parse_expr(e.equation, e.name)
@@ -1546,6 +1550,7 @@ class _CLDModel:
         from ..core.elements import Element
 
         self._els = [Element(n, "aux") for n in names]
+        self.elements = {e.name: e for e in self._els}
         self.stocks, self.flows = [], []
 
     def __iter__(self):

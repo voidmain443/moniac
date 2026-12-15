@@ -3,91 +3,15 @@
 moniac의 공개 파이썬 API를 함수·클래스·메서드별로 모두 싣고, 항목마다 시그니처와
 docstring 설명을 붙였다. 이 페이지는 `scripts/gen_api_docs.py`가 코드에서 만들기 때문에
 빌드한 버전과 내용이 같다. 설명은 코드의 docstring을 옮긴 것이라 영어로 두었다.
-처음이라면 [파이썬 가이드](python.md)부터 읽고, 모형 문법은 [언어 레퍼런스](language.md)에서
-찾으면 된다.
+처음이라면 [파이썬 가이드](python.md)부터 읽고, 모형 파일 형식은
+[SD-Markdown 레퍼런스](language.md)에서 찾으면 된다.
 
 `mn`은 `import moniac as mn`을 뜻한다. 메서드는 클래스별로 적었다. `Model.run`은 모형
 `m`에서 `m.run(...)`으로 부르고, `df.sd`는 `m.run()`이 돌려준 결과 표에 붙는 접근자다.
 
-## 불러오기와 저장 { #files }
-
-모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서로 저장한다.
-
-### `mn.load`
-
-```python
-mn.load(name_or_path) -> Model
-```
-
-Load a model file (`.md`/`.sd`/`.mdl`) or a model from the built-in library.
-
-### `mn.parse`
-
-```python
-mn.parse(text: str, name: str | None = None) -> Model
-```
-
-Read a model from moniac text or a Markdown document.
-
-### `mn.parse_file`
-
-```python
-mn.parse_file(path) -> Model
-```
-
-Read a model from a `.md` / `.sd` file.
-
-### `mn.read_vensim`
-
-```python
-mn.read_vensim(path_or_text, name: str | None = None) -> Model
-```
-
-Convert a Vensim `.mdl` file (path or text) into a `Model`.
-
-### `Model.save`
-
-```python
-Model.save(path) -> None
-```
-
-Save as a Markdown model file (`.md`).
-
-### `Model.to_markdown`
-
-```python
-Model.to_markdown() -> str
-```
-
-A literate Markdown document with front matter and an `sd` block.
-
-### `Model.to_text`
-
-```python
-Model.to_text() -> str
-```
-
-The model in the moniac language (equations only).
-
-### `Model.from_text`
-
-```python
-Model.from_text(text: str, name: str | None = None) -> Model
-```
-
-Same as `moniac.parse`.
-
-### `Model.from_file`
-
-```python
-Model.from_file(path) -> Model
-```
-
-Same as `moniac.parse_file`.
-
 ## 모형 만들기와 살펴보기 { #model }
 
-요소를 더하거나 바꾸는 메서드는 모두 모형을 돌려주므로 이어서 호출할 수 있다.
+`stock`, `flow`, `aux`, `const`, `lookup`, `data`는 모형에 변수를 더하고 그 변수를 돌려주며, `set`과 `copy`는 모형을 돌려준다. 모형에서 변수를 꺼낼 때는 `m["k"]`, `m["k", "y"]`, `m.k`처럼 쓰고, 모형을 순회하면 모든 변수가 나온다.
 
 ### `mn.Model`
 
@@ -109,101 +33,120 @@ mn.Model(
 
 A system dynamics model.
 
-Build it from text (`moniac.parse`), from a file
-(`moniac.load`), or in Python:
+Build it in Python: every builder method returns a `Variable`, and
+Python operators on variables write the equations:
 
 ```python
-m = (
-    Model("population", stop=100, dt=0.25, time_unit="year")
-    .stock("Population", 1000, unit="people")
-    .flow("births", "Population * birth_rate", target="Population", unit="people/year")
-    .flow("deaths", "Population / lifetime", source="Population", unit="people/year")
-    .const("birth_rate", 0.03, unit="1/year")
-    .const("lifetime", 70, unit="year")
-)
+m = mn.Model("population", stop=100, dt=0.25, time_unit="year")
+population = m.stock("population", 1000, unit="people")
+birth_rate = m.const("birth_rate", 0.03, unit="1/year")
+lifetime = m.const("lifetime", 70, unit="year")
+m.flow("births", population * birth_rate, target=population, unit="people/year")
+m.flow("deaths", population / lifetime, source=population, unit="people/year")
 df = m.run()
 ```
+
+A model read from a file (`moniac.load`) or from text (`moniac.parse`)
+is the same object; `m["population"]` or `m.population` gives its variables.
+Iterating over a model gives its variables in the order they were defined.
 
 ### `Model.stock`
 
 ```python
 Model.stock(
     name: str,
-    initial: Number | str = 0.0,
+    initial: Number | Expr | str = 0.0,
     *,
     unit: str | None = None,
     doc: str | None = None,
-    inflows: Iterable[str] = (),
-    outflows: Iterable[str] = (),
-    net: str | None = None,
+    inflows: Iterable[str | Variable] = (),
+    outflows: Iterable[str | Variable] = (),
+    net: Expr | str | None = None,
     label: str | dict | None = None,
-) -> Model
+) -> Variable
 ```
 
-Add a stock (level). Its rate is the sum of connected flows, or `net`.
+Add a stock (level) and return it.
+
+`initial` is a number or an expression of constants. The stock changes by
+the flows that name it as `target` (inflows) or `source` (outflows);
+`inflows=`/`outflows=` attach flows from this side instead. `net=`
+gives the rate of change directly, like Vensim `INTEG(net, initial)`.
 
 ### `Model.flow`
 
 ```python
 Model.flow(
     name: str,
-    equation: Number | str,
+    equation: Number | Expr | str,
     *,
-    source: str | None = None,
-    target: str | None = None,
+    source: str | Variable | None = None,
+    target: str | Variable | None = None,
     unit: str | None = None,
     doc: str | None = None,
     label: str | dict | None = None,
-) -> Model
+) -> Variable
 ```
 
-Add a flow from `source` to `target` (stock names; None is a cloud).
+Add a flow from the stock `source` to the stock `target` and return it.
+
+Leave `source` out for a flow that comes from outside the model and
+`target` out for one that leaves it.
 
 ### `Model.aux`
 
 ```python
 Model.aux(
     name: str,
-    equation: Number | str,
+    equation: Number | Expr | str,
     *,
     unit: str | None = None,
     doc: str | None = None,
     label: str | dict | None = None,
-) -> Model
+) -> Variable
 ```
 
-Add an auxiliary variable computed from other variables every step.
+Add an auxiliary variable, computed from other variables at every step, and return it.
 
 ### `Model.const`
 
 ```python
 Model.const(
     name: str,
-    value: Number | str,
+    value: Number | Expr | str,
     *,
     unit: str | None = None,
     doc: str | None = None,
     label: str | dict | None = None,
-) -> Model
+) -> Variable
 ```
 
-Add a constant (parameter). `value` may be a number or an expression of other constants.
+Add a constant (parameter) and return it.
+
+`value` is a number, or an expression of other constants that is computed
+again whenever they change.
 
 ### `Model.lookup`
 
 ```python
 Model.lookup(
     name: str,
-    points,
+    points=None,
     *,
+    x=None,
+    y=None,
     unit: str | None = None,
     doc: str | None = None,
     extrapolate: bool = False,
     label: str | dict | None = None,
-) -> Model
+) -> Lookup
 ```
 
-Add a table function. `points` is `[(x1, y1), (x2, y2), ...]`.
+Add a table function and return it; call the result to use it in an equation.
+
+Give the points as `[(x1, y1), (x2, y2), ...]`, as `x=` and `y=`
+sequences, or as a pandas Series (index = x). Between points the output is
+interpolated linearly; outside them it is held flat unless `extrapolate=True`.
 
 ### `Model.data`
 
@@ -215,15 +158,17 @@ Model.data(
     unit: str | None = None,
     doc: str | None = None,
     label: str | dict | None = None,
-) -> Model
+) -> Variable
 ```
 
-Add an exogenous input read from a time series (interpolated in time).
+Add an input read from a time series (a pandas Series, interpolated in time).
+
+Leave `series` out to supply it later with `run(data=...)`.
 
 ### `Model.add`
 
 ```python
-Model.add(element: Element) -> Model
+Model.add(element: Element) -> Variable | Lookup
 ```
 
 Add a ready-made `Element` (replaces one with the same name).
@@ -231,18 +176,21 @@ Add a ready-made `Element` (replaces one with the same name).
 ### `Model.remove`
 
 ```python
-Model.remove(name: str) -> Model
+Model.remove(name: str | Variable) -> Model
 ```
 
-Delete an element by name.
+Delete a variable.
 
 ### `Model.set`
 
 ```python
-Model.set(**values) -> Model
+Model.set(values: Mapping | None = None, /, **kwargs) -> Model
 ```
 
-Change default constant values: `model.set(birth_rate=0.04)`.
+Change the default value of constants: `m.set(birth_rate=0.04)`.
+
+A number replaces the value; an expression of other constants makes the
+constant a computed one. Keys of `values` may be variables.
 
 ### `Model.copy`
 
@@ -373,6 +321,606 @@ Model.source() -> str
 
 The Python code generated for this model (for learning and debugging).
 
+### `Model.functions`
+
+```python
+Model.functions  # property -> dict
+```
+
+Python functions (`vectorize`) the equations call, by name.
+
+## 변수와 식 { #variables }
+
+변수에 연산자를 쓰면 `Expr`가, 비교 연산자를 쓰면 `Condition`이 만들어지고, moniac은 `str(expr)`을 식으로 저장한다. 변수는 자기 이름과 같은 `str`이기도 해서 열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다.
+
+### `mn.Variable`
+
+A model variable (stock, flow, auxiliary, constant or data).
+
+The model methods `stock`, `flow`,
+`aux`, `const` and
+`data` return one; `m["name"]` and `m.name` return the
+variable of a model read from a file.
+
+A variable is also a string, its name, so it works wherever a name does: as a
+column of a result (`df[rate]`), a dictionary key (`m.run(params={rate: 0.3})`)
+or a chart label. Arithmetic operators build expressions instead of joining text.
+
+**Attributes**
+
+- `name`: The variable's name.
+- `model`: The `Model` it belongs to.
+
+### `Variable.kind`
+
+```python
+Variable.kind  # property -> str
+```
+
+`"stock"`, `"flow"`, `"aux"`, `"const"` or `"data"`.
+
+### `Variable.equation`
+
+```python
+Variable.equation  # property -> str
+```
+
+The equation text: the initial value of a stock, the formula of a flow or auxiliary.
+
+### `Variable.unit`
+
+```python
+Variable.unit  # property -> str | None
+```
+
+The unit given in the definition (None if there is none).
+
+### `Variable.doc`
+
+```python
+Variable.doc  # property
+```
+
+The description given in the definition.
+
+### `Variable.value`
+
+```python
+Variable.value  # property -> float
+```
+
+Current value of a constant (computed constants are evaluated).
+
+### `Variable.source`
+
+```python
+Variable.source  # property -> Variable | None
+```
+
+For a flow: the stock it drains, or None when it comes from outside the model.
+
+### `Variable.target`
+
+```python
+Variable.target  # property -> Variable | None
+```
+
+For a flow: the stock it fills, or None when it leaves the model.
+
+### `Variable.inflows`
+
+```python
+Variable.inflows  # property -> list[Variable]
+```
+
+For a stock: the flows that fill it.
+
+### `Variable.outflows`
+
+```python
+Variable.outflows  # property -> list[Variable]
+```
+
+For a stock: the flows that drain it.
+
+### `Variable.element`
+
+```python
+Variable.element  # property
+```
+
+The `Element` that defines this variable.
+
+### `mn.Expr`
+
+An equation built from model variables with Python operators.
+
+`+ - * / // % **`, unary minus and `abs()` give arithmetic; `< <= > >= == !=`
+give conditions; `&`, `|` and `~` combine conditions (`and`, `or` and
+`not` cannot be overloaded in Python). NumPy functions such as `np.exp` and
+`np.where` also accept expressions. `str(expr)` is the equation text.
+
+An expression has no value until the model runs, so `if expr:`, `float(expr)`
+and Python's `min`/`max` raise an error that names the function to use instead.
+
+### `mn.Condition`
+
+The result of a comparison, for `where` and `& | ~`.
+
+Comparing two model variables with `==` or `!=` also answers the plain
+Python question "is this the same variable?" when it is used as `True`/`False`,
+so variables work in lists (`x in [a, b]`) and as dictionary keys.
+
+### `mn.Lookup`
+
+A table function (Vensim lookup). Call it with an input to use it in an equation:
+
+```python
+effect = m.lookup("effect", [(0, 1.0), (1, 0.8), (2, 0.2)])
+m.aux("births", population * birth_rate * effect(density))
+```
+
+Like a `Variable` it is also its name, so it works as a key of `params`.
+
+**Attributes**
+
+- `name`: The table function's name.
+- `model`: The `Model` it belongs to.
+
+### `Lookup.points`
+
+```python
+Lookup.points  # property -> tuple[tuple[float, float], ...]
+```
+
+The `(x, y)` points of the table.
+
+### `mn.vectorize`
+
+```python
+mn.vectorize(fn: Callable, *, name: str | None = None)
+```
+
+Use a Python function inside model equations, as `numpy.vectorize` does.
+
+The function receives plain numbers at every time step, so it can use `if`,
+`for`, `min` and anything else Python offers:
+
+```python
+@mn.vectorize
+def income_tax(income):
+    if income <= 1200:
+        return 0.06 * income
+    return 72 + 0.15 * (income - 1200)
+
+m.aux("tax", income_tax(income))
+```
+
+Called with model variables it returns an `Expr`; called with numbers it
+simply runs, so it can be tested on its own. In ensemble runs it is called once
+per run. A model that uses one cannot be saved to a model file, because the
+function lives in Python.
+
+### `vectorize.evaluate`
+
+```python
+vectorize.evaluate(*args)
+```
+
+Run the function at simulation time: floats for one run, arrays for an ensemble.
+
+## 식에 쓰는 함수 { #functions }
+
+변수를 넣으면 식을 만들고, 수학 함수에 숫자나 배열을 넣으면 NumPy처럼 그 자리에서 계산한다. `np.exp`, `np.maximum`, `np.where` 같은 NumPy 함수에도 변수를 넣을 수 있다. Vensim 함수와의 대응표는 [파이썬 가이드](python.md)에 있다.
+
+### `mn.where`
+
+```python
+mn.where(condition, x, y)
+```
+
+`x` where `condition` holds, otherwise `y` (Vensim `IF THEN ELSE`).
+
+### `mn.minimum`
+
+```python
+mn.minimum(x, y, *more)
+```
+
+The smaller value (Vensim `MIN`). Python's `min()` cannot compare expressions.
+
+### `mn.maximum`
+
+```python
+mn.maximum(x, y, *more)
+```
+
+The larger value (Vensim `MAX`). Python's `max()` cannot compare expressions.
+
+### `mn.clip`
+
+```python
+mn.clip(x, lower, upper)
+```
+
+`x` limited to the range from `lower` to `upper`.
+
+### `mn.exp`
+
+```python
+mn.exp(x)
+```
+
+e to the power `x` (Vensim `EXP`).
+
+### `mn.log`
+
+```python
+mn.log(x, base=None)
+```
+
+Natural logarithm (Vensim `LN`), or the logarithm to `base` (Vensim `LOG`).
+
+### `mn.log10`
+
+```python
+mn.log10(x)
+```
+
+Base-10 logarithm (Vensim `LOG10`).
+
+### `mn.sqrt`
+
+```python
+mn.sqrt(x)
+```
+
+Square root (Vensim `SQRT`).
+
+### `mn.sin`
+
+```python
+mn.sin(x)
+```
+
+Sine of `x` in radians.
+
+### `mn.cos`
+
+```python
+mn.cos(x)
+```
+
+Cosine of `x` in radians.
+
+### `mn.tan`
+
+```python
+mn.tan(x)
+```
+
+Tangent of `x` in radians.
+
+### `mn.arcsin`
+
+```python
+mn.arcsin(x)
+```
+
+Inverse sine.
+
+### `mn.arccos`
+
+```python
+mn.arccos(x)
+```
+
+Inverse cosine.
+
+### `mn.arctan`
+
+```python
+mn.arctan(x)
+```
+
+Inverse tangent.
+
+### `mn.tanh`
+
+```python
+mn.tanh(x)
+```
+
+Hyperbolic tangent.
+
+### `mn.sign`
+
+```python
+mn.sign(x)
+```
+
+-1, 0 or 1 by the sign of `x`.
+
+### `mn.trunc`
+
+```python
+mn.trunc(x)
+```
+
+`x` without its fractional part (Vensim `INTEGER`).
+
+### `mn.round`
+
+```python
+mn.round(x)
+```
+
+`x` rounded to the nearest whole number (Vensim `ROUND`).
+
+### `mn.abs`
+
+```python
+mn.abs(x)
+```
+
+Absolute value (Vensim `ABS`); `abs(x)` works too.
+
+### `mn.quantum`
+
+```python
+mn.quantum(x, q)
+```
+
+`x` rounded down to a multiple of `q` (Vensim `QUANTUM`).
+
+### `mn.xidz`
+
+```python
+mn.xidz(a, b, x)
+```
+
+`a / b`, or `x` when `b` is zero (Vensim `XIDZ`).
+
+### `mn.zidz`
+
+```python
+mn.zidz(a, b)
+```
+
+`a / b`, or 0 when `b` is zero (Vensim `ZIDZ`).
+
+### `mn.interp`
+
+```python
+mn.interp(x, xp, fp=None)
+```
+
+Table function written in place (Vensim `WITH LOOKUP`), like `numpy.interp`.
+
+`interp(x, [0, 1, 2], [1.0, 0.8, 0.2])` or `interp(x, [(0, 1.0), (1, 0.8), (2, 0.2)])`.
+The output is held flat outside the table.
+
+### `mn.time`
+
+```python
+mn.time  # Expr
+```
+
+The simulation time (Vensim `Time`), for use in equations: `mn.where(mn.time > 10, a, b)`.
+
+### `mn.time_step`
+
+```python
+mn.time_step  # Expr
+```
+
+The time step of the run (Vensim `TIME STEP`), for use in equations.
+
+### `mn.step`
+
+```python
+mn.step(height, start)
+```
+
+0 before `start`, then `height` (Vensim `STEP`).
+
+### `mn.pulse`
+
+```python
+mn.pulse(start, width)
+```
+
+1 from `start` for `width` time units, else 0 (Vensim `PULSE`).
+
+### `mn.ramp`
+
+```python
+mn.ramp(slope, start, end=None)
+```
+
+0 until `start`, then rising by `slope` per time unit until `end` (Vensim `RAMP`).
+
+### `mn.pulse_train`
+
+```python
+mn.pulse_train(start, width, interval, end)
+```
+
+Pulses of `width` every `interval` from `start` until `end` (Vensim `PULSE TRAIN`).
+
+### `mn.random_uniform`
+
+```python
+mn.random_uniform(low, high, seed=0)
+```
+
+A new uniform random number every step (Vensim `RANDOM UNIFORM`).
+
+### `mn.random_normal`
+
+```python
+mn.random_normal(mean, sd, *, low=-inf, high=inf, seed=0)
+```
+
+A new normal random number every step, cut to `[low, high]` (Vensim `RANDOM NORMAL`).
+
+### `mn.pink_noise`
+
+```python
+mn.pink_noise(mean, sd, correlation_time, seed=0)
+```
+
+Autocorrelated (first-order smoothed) noise (Vensim `PINK NOISE`).
+
+### `mn.smooth`
+
+```python
+mn.smooth(x, time, *, order=1, initial=None)
+```
+
+Exponential smoothing of `x` over `time` (Vensim `SMOOTH`, `SMOOTH3`, `SMOOTHN`).
+
+`order=3` gives a third-order smooth. `initial` sets the starting value
+(default: the input's starting value), as Vensim `SMOOTHI` does.
+
+### `mn.delay`
+
+```python
+mn.delay(x, time, *, order=1, initial=None)
+```
+
+Material delay of `x` with average delay `time` (Vensim `DELAY1`, `DELAY3`, `DELAYN`).
+
+The output starts at the input's starting value unless `initial` is given.
+`order=3` gives the third-order delay Vensim calls `DELAY3`.
+
+### `mn.delay_fixed`
+
+```python
+mn.delay_fixed(x, time, initial)
+```
+
+`x` exactly `time` time units ago; `initial` before that (Vensim `DELAY FIXED`).
+
+### `mn.trend`
+
+```python
+mn.trend(x, time, initial=0)
+```
+
+Fractional growth rate of `x`, averaged over `time` (Vensim `TREND`).
+
+### `mn.forecast`
+
+```python
+mn.forecast(x, time, horizon)
+```
+
+`x` extrapolated `horizon` time units ahead from its trend (Vensim `FORECAST`).
+
+### `mn.initial`
+
+```python
+mn.initial(x)
+```
+
+The value `x` had at the start of the run (Vensim `INITIAL`).
+
+### `mn.npv`
+
+```python
+mn.npv(stream, rate, initial=0, factor=1)
+```
+
+Net present value of `stream` discounted at `rate` (Vensim `NPV`).
+
+### `mn.sample_if_true`
+
+```python
+mn.sample_if_true(condition, x, initial)
+```
+
+`x` sampled whenever `condition` holds, held otherwise (Vensim `SAMPLE IF TRUE`).
+
+## 불러오기와 저장 { #files }
+
+모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서로 저장한다.
+
+### `mn.load`
+
+```python
+mn.load(name_or_path) -> Model
+```
+
+Load a model file (`.md`/`.sd`/`.mdl`) or a model from the built-in library.
+
+### `mn.parse`
+
+```python
+mn.parse(text: str, name: str | None = None) -> Model
+```
+
+Read a model from moniac text or a Markdown document.
+
+### `mn.parse_file`
+
+```python
+mn.parse_file(path) -> Model
+```
+
+Read a model from a `.md` / `.sd` file.
+
+### `mn.read_vensim`
+
+```python
+mn.read_vensim(path_or_text, name: str | None = None) -> Model
+```
+
+Convert a Vensim `.mdl` file (path or text) into a `Model`.
+
+### `Model.save`
+
+```python
+Model.save(path) -> None
+```
+
+Save as a Markdown model file (`.md`).
+
+A model whose equations call Python functions (`vectorize`)
+cannot be saved, because a model file holds no Python code.
+
+### `Model.to_markdown`
+
+```python
+Model.to_markdown() -> str
+```
+
+A literate Markdown document with front matter and an `sd` block.
+
+### `Model.to_text`
+
+```python
+Model.to_text() -> str
+```
+
+The model in the moniac language (equations only).
+
+### `Model.from_text`
+
+```python
+Model.from_text(text: str, name: str | None = None) -> Model
+```
+
+Same as `moniac.parse`.
+
+### `Model.from_file`
+
+```python
+Model.from_file(path) -> Model
+```
+
+Same as `moniac.parse_file`.
+
 ## 실행과 점검 { #run }
 
 `run`은 시간을 인덱스로 하는 pandas DataFrame을 돌려준다. 매개변수에 값을 여러 개 주면 `Ensemble`을 돌려준다.
@@ -392,19 +940,25 @@ Model.run(
     data=None,
     include_constants: bool = False,
     replicates: int | None = None,
+    **overrides,
 )
 ```
 
 Simulate the model.
 
+`m.run(saving_rate=0.3)` runs with one constant changed, so a `for` loop
+over values is a sweep; an array value (`saving_rate=np.linspace(0.1, 0.4, 7)`)
+runs all of them at once and returns an `Ensemble`.
+
 **Parameters**
 
-- `params`: Overrides for constants, lookups and data variables. A number replaces a constant; a list or array runs an *ensemble* (one run per value, all in one vectorised pass); a `pandas.Series` or a function of time makes the constant time-varying.
+- `params`: Overrides for constants, lookups and data variables, keyed by name or by variable. A number replaces a constant; a list or array runs an *ensemble* (one run per value, all in one vectorised pass); a `pandas.Series` or a function of time makes the constant time-varying.
 - `start`, `stop`, `dt`, `saveper`, `method`: Override the model's time settings. `method` is `"euler"`, `"rk2"` or `"rk4"`.
 - `seed`: Seed for random functions (runs with the same seed are identical).
 - `data`: A DataFrame or dict of Series for `data` variables.
 - `include_constants`: Add a column for every constant to a single run's table (the values are also in `df.attrs["params"]`).
 - `replicates`: Run this many copies at once (useful with random functions, which then draw independently for every copy). Returns an Ensemble.
+- `**overrides`: Constants by name, the same as `params` (`m.run(saving_rate=0.3)`). A constant whose name is one of the options above goes in `params`.
 
 **Returns**
 
@@ -471,6 +1025,22 @@ df.sd.time_label() -> str
 
 Axis label for time, with the time unit: `"time (year)"`.
 
+### `df.sd.to_long`
+
+```python
+df.sd.to_long() -> pd.DataFrame
+```
+
+Tidy table with columns `time, variable, value` (for seaborn, plotnine, polars).
+
+### `df.sd.to_polars`
+
+```python
+df.sd.to_polars()
+```
+
+The table as a polars DataFrame, with time as the first column (needs `polars`).
+
 ### `mn.Ensemble`
 
 ```python
@@ -492,6 +1062,25 @@ Ensemble.n_runs  # property -> int
 ```
 
 Number of runs (also `len(ensemble)`).
+
+### `Ensemble.shape`
+
+```python
+Ensemble.shape  # property -> tuple[int, int, int]
+```
+
+`(times, variables, runs)`: the shape of `values`.
+
+### `Ensemble.runs`
+
+```python
+Ensemble.runs()
+```
+
+Iterate over the runs: `for params, df in ens.runs(): ...`.
+
+`params` is a Series with the values that set the run (its `name` is the
+run number) and `df` is the run's result table, as `run` returns it.
 
 ### `Ensemble.run`
 
@@ -581,6 +1170,14 @@ Ensemble.to_long() -> pd.DataFrame
 ```
 
 Long table: `run, time, variable, value` (plus parameter columns).
+
+### `Ensemble.to_polars`
+
+```python
+Ensemble.to_polars()
+```
+
+The long table of `to_long` as a polars DataFrame (needs `polars`).
 
 ### `Ensemble.plot`
 
@@ -812,7 +1409,7 @@ What `equilibrium` found.
 ### `Model.sweep`
 
 ```python
-Model.sweep(param: str, values, **kwargs) -> Ensemble
+Model.sweep(param: str | Variable, values, **kwargs) -> Ensemble
 ```
 
 Run once per value of `param` (vectorised).
@@ -1152,7 +1749,11 @@ sim.set(tax_rate=0.3)      # a policy change at t = 10
 sim.run_to_end()           # the whole run, as a result table
 ```
 
-`params` and the time settings work as in `Model.run`.
+Iterating steps through the run: `for t in sim:` gives the current time,
+and the next turn of the loop advances one step (`steps` takes other
+intervals). `sim["x"]` reads a variable now and `sim["rate"] = 0.3`
+changes a constant from now on. `params` and the time settings work as in
+`Model.run`.
 
 ### `Simulator.time`
 
@@ -1178,13 +1779,27 @@ Simulator.state  # property -> dict
 
 Current value of every recorded variable.
 
+### `Simulator.steps`
+
+```python
+Simulator.steps(every: float | None = None)
+```
+
+Iterate over the run, advancing between the turns of a `for` loop.
+
+Yields the current time first, then advances `every` time units (one
+`dt` by default) before each later turn, and stops after the stop time.
+Read and change the run inside the loop with `sim[...]`.
+
 ### `Simulator.set`
 
 ```python
-Simulator.set(**params) -> Simulator
+Simulator.set(params=None, /, **kwargs) -> Simulator
 ```
 
-Change constants from the current time onwards.
+Change constants from the current time onwards: `sim.set(tax_rate=0.3)`.
+
+A value can also be a function of time or a pandas Series, as in `Model.run`.
 
 ### `Simulator.step`
 
@@ -1725,9 +2340,9 @@ flow drain: water -> = water / 10 [L/min]
 @sim stop=60 dt=0.25
 
 %%cld rates
-금리 -> 투자 (-)
-투자 -> 소득 (+)
-소득 -> 금리 (+, delay)
+interest_rate -> investment (-)
+investment -> income (+)
+income -> interest_rate (+, delay)
 ```
 
 `%%sd NAME` stores the model in the notebook variable `NAME` (default

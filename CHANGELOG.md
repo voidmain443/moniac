@@ -10,6 +10,20 @@ First public preview (0.1.0).
 
 ### Added
 
+- Python API in the style of NumPy and pandas: `Model.stock`, `flow`, `aux`, `const`,
+  `lookup` and `data` return variables, and operators, comparisons and NumPy ufuncs on
+  variables build the equations (`Expr`, `Condition`). Every Vensim function has a
+  Python name: NumPy's where NumPy has one (`mn.where`, `mn.minimum`, `mn.exp`), the
+  Vensim name in lower case otherwise (`mn.smooth`, `mn.delay`, `mn.step`), with
+  `order=` and `initial=` for the variants. A variable is also a string equal to its
+  name, so it indexes results and keys parameters; `m["k"]` and `m.k` give the
+  variables of a model read from a file; loops and functions build structure; and
+  `mn.vectorize` lets equations call Python functions.
+- Results for the PyData stack: `run(**params)` keyword overrides; an `Ensemble` works
+  as a NumPy array (`np.asarray(ens)`, `ens.shape`) and iterates over its runs with
+  `runs()`; `to_polars()` on results and ensembles (extra `polars`) and
+  `df.sd.to_long()`. `for t in model.simulator()` steps through a run, `sim[x]` reads
+  any variable, constants included, and `sim[x] = value` changes a constant.
 - SD-Markdown: models as Markdown documents with YAML front matter and `sd` code
   blocks; Vensim-style `INTEG` lines and control settings; Korean keywords.
 - Engine: safe expression compiler (AST whitelist) generating vectorised NumPy code;
@@ -94,6 +108,11 @@ First public preview (0.1.0).
 
 ### Changed
 
+- English is the default language whatever the system locale. `mn.set_lang("ko")`, the
+  `MONIAC_LANG=ko` environment variable or `--lang ko` switch messages, labels and the
+  studio to Korean.
+- Library models and `examples/household_debt.md` put English before Korean in their front
+  matter, headings and prose, and the example uses English units.
 - `DataSourceError`, `LLMError` and `StudioError` are now `MoniacError`s as well.
 - `mn.load("missing.md")` raises `FileNotFoundError` instead of looking for a library
   model, and the `moniac` command prints one line instead of a traceback, with exit

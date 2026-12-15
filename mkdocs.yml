@@ -2,7 +2,7 @@
 # (Material for MkDocs 9.x also reads this file). The Korean site is
 # mkdocs.ko.yml; it builds into site/ko/. Neither config uses plugins.
 site_name: moniac
-site_description: System dynamics for economists, in Python and Markdown
+site_description: System dynamics for economists, in Python
 docs_dir: docs/en
 site_dir: site
 site_url: https://voidmain443.github.io/moniac/
@@ -35,8 +35,8 @@ theme:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
-  - The language: language.md
   - Python guide: python.md
+  - SD-Markdown: language.md
   - Model library: library.md
   - Practice guides: guides.md
   - Gallery: gallery.md

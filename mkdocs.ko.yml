@@ -2,7 +2,7 @@
 # after the English site (Material for MkDocs 9.x also reads this file).
 # It builds into site/ko/, inside the English site. Neither config uses plugins.
 site_name: moniac
-site_description: 경제학을 위한 시스템 다이내믹스, 파이썬과 마크다운으로
+site_description: 경제학을 위한 파이썬 시스템 다이내믹스
 docs_dir: docs/ko
 site_dir: site/ko
 site_url: https://voidmain443.github.io/moniac/ko/
@@ -35,8 +35,8 @@ theme:
 nav:
   - 처음: index.md
   - 시작하기: getting-started.md
-  - 모형 언어: language.md
   - 파이썬 가이드: python.md
+  - SD-Markdown: language.md
   - 모형 라이브러리: library.md
   - 실습 가이드: guides.md
   - 시각화 예제: gallery.md

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from ..core.symbolic import plain
 from ..errors import ModelError
 
 
@@ -116,6 +117,7 @@ def optimize(
     ``"final:GDP"``, ``"mean:unemployment"``, ``"max:debt_ratio"``,
     ``"sum:cost"`` (time integral) or ``"at:2050:CO2"``.
     """
+    params = plain(params)
     from scipy import optimize as so
 
     f, fv = _parse_objective(objective)
@@ -266,13 +268,15 @@ def backcast(
         Penalty on changes between consecutive knot values (relative to the
         bounds); larger values give smoother paths.
     """
+    targets = plain(targets)
+    controls = plain(controls)
     from scipy import optimize as so
 
     run_kwargs = dict(run_kwargs or {})
     goal = _targets(model, targets)
     names = list(controls)
     for n in names:
-        if n not in model.elements or model[n].kind != "const":
+        if n not in model.elements or model.elements[n].kind != "const":
             raise ModelError(f"control '{n}' must be a constant of the model")
     k = 1 if knots is None else len(knots)
     knot_t = None if knots is None else np.asarray(knots, dtype=float)

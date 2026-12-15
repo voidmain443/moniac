@@ -1,30 +1,273 @@
 # 파이썬 가이드
 
-이 페이지는 파이썬에서 moniac을 사용하는 방법을 연구 순서대로 보여 준다. 모형을 가져와 실행하고,
-결과를 읽고, 매개변수를 바꾸고, 분석과 실험을 한 뒤 저장하는 순서다. 이 페이지의 예제는 쓴 그대로
-실행되며, 테스트가 실제로 돌려 본다. 함수별 인자는 모두 [API 레퍼런스](reference.md)에 있고,
-모형 파일의 문법은 [언어 레퍼런스](language.md)에 있다.
+moniac에서 모형은 파이썬 코드다. 변수는 파이썬 객체이고, 식은 그 변수로 쓴 파이썬 식이며, 결과는
+pandas 표다. 그래서 모형을 만들 때도 결과를 다룰 때도 NumPy, pandas, polars, matplotlib을 그대로
+활용할 수 있다.
+
+이 페이지는 연구 순서를 따라 API를 소개한다. 모형을 쓰고 실행한 뒤 결과를 읽고, 매개변수를
+바꾸고, 모형을 분석하고 저장하는 순서다. 예제는 모두 쓴 그대로 실행되며, 테스트가 실제로 돌려 본다.
+함수별 인자는 모두 [API 레퍼런스](reference.md)에 있고, 모형 파일의 텍스트 형식은
+[SD-Markdown 레퍼런스](language.md)에서 설명한다.
+
+| 이렇게 쓰면 | 돌려받는 것 |
+|---|---|
+| `m.stock(...)`, `m.flow(...)`, `m.aux(...)`, `m.const(...)` | 식에도 쓰고 이름으로도 쓰는 `Variable` |
+| `a * b`, `np.exp(a)`, `mn.where(a > b, a, b)`, `mn.smooth(a, 4)` | moniac이 저장하는 식인 `Expr` |
+| `m.run()` | 변수마다 열이 하나인 pandas `DataFrame` |
+| `m.run(rate=[0.1, 0.2, 0.3])` | 시간 × 변수 × 실행 배열인 `Ensemble` |
+| `for t in m.simulator(): ...` | 한 단계씩 진행하며 중간에 바꿀 수 있는 실행 |
 
 ```python
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
 import moniac as mn
+
+mn.set_lang("ko")   # 메시지와 차트의 이름표를 한국어로
 ```
 
-`import moniac`은 NumPy, pandas, 모형 언어만 불러온다. 분석 도구와 차트, 데이터 커넥터는 처음
-사용할 때 불러오므로 import가 빠르다.
+moniac의 기본 언어는 영어여서, 한국어 메시지와 이름표를 보려면 위처럼 `mn.set_lang("ko")`를
+먼저 실행한다. 환경 변수 `MONIAC_LANG=ko`를 설정하면 모든 세션이 한국어로 시작한다.
 
-## 모형 가져오기
+`import moniac`은 NumPy와 pandas만 불러온다. 분석 도구와 차트, 데이터 커넥터는 처음 사용할 때
+불러오므로 import가 빠르다.
 
-모형은 라이브러리, 파일, 텍스트, 파이썬 코드에서 가져올 수 있다.
+## 첫 모형
+
+`mn.Model`은 변수와 시간 설정을 담는다. 변수를 더하는 메서드는 그 변수를 돌려주고, 변수에 파이썬
+연산자를 쓰면 식이 된다. 이름은 한국어로 써도 된다.
 
 ```python
-solow = mn.load("solow_growth")   # 내장 라이브러리의 모형
-mn.library.names()                # 라이브러리 모형의 id 목록
+욕조 = mn.Model("욕조", stop=60, dt=0.25, time_unit="분")
+
+물 = 욕조.stock("물", 50, unit="L")
+배수_시간 = 욕조.const("배수_시간", 10, unit="분")
+유입 = 욕조.flow("유입", 5, target=물, unit="L/분")
+배수 = 욕조.flow("배수", 물 / 배수_시간, source=물, unit="L/분")
+
+df = 욕조.run()   # pandas DataFrame: 시점마다 한 행, 변수마다 한 열
+df.sd.plot()      # 저량
 ```
 
-`mn.load("내_모형.md")`는 모형 파일을 읽고, `mn.load("model.mdl")`은 Vensim 파일을 변환한다.
-`mn.parse`는 같은 문법을 문자열에서 읽는다. 키워드와 변수 이름은 한국어로 써도 된다.
+유량은 `source` 저량에서 빠져나가 `target` 저량으로 들어간다. 모형 밖에서 들어오거나 모형 밖으로
+나가는 유량은 한쪽을 비워 둔다. `물 / 배수_시간`을 쓰는 순간에는 아무것도 계산하지 않고 식만
+기록한다. 모형을 실행하면 moniac이 모든 식을 검사하고 계산 순서를 정한 뒤, 모형 전체를 계산하는
+NumPy 함수 하나를 만든다.
+
+## 변수
+
+`stock`, `flow`, `aux`, `const`, `data`는 `mn.Variable`을 돌려준다. 변수는 자기 정의를 알고 있다.
 
 ```python
+배수                     # <flow 배수: 물 -> = 물 / 배수_시간 [L/분]>
+배수.equation            # '물 / 배수_시간'
+배수.source              # 물: 이 유량이 빼내는 저량
+물.inflows, 물.outflows
+배수_시간.value          # 10.0: 상수의 현재 값
+```
+
+변수는 자기 이름과 같은 문자열이기도 하다. 그래서 결과 표의 열 이름, 딕셔너리의 키, 차트의 이름표처럼
+이름이 들어갈 자리라면 어디든 넣을 수 있다.
+
+```python
+df[물].iloc[-1]                       # df["물"]과 같다
+df[[물, 배수]].head()
+욕조.run({배수_시간: 5})[물].iloc[-1]
+```
+
+파일에서 읽은 모형은 DataFrame이 열을 꺼내 주듯 이름으로 변수를 꺼내 준다.
+
+```python
+solow = mn.load("solow_growth")        # 내장 라이브러리의 모형
+k = solow["k"]                         # solow.k로 써도 된다
+s, y = solow["saving_rate", "y"]
+[v.name for v in solow]                # 모형을 순회하면 모든 변수가 나온다
+```
+
+`solow.k`처럼 점으로 꺼내는 방식은 `run`이나 `stop`처럼 `Model`의 메서드·설정과 이름이 겹치지 않는
+변수에만 가능하다. 반면 `solow["k"]`는 이름과 관계없이 항상 가능하다.
+
+## 식 쓰기
+
+산술 연산자, 비교 연산자, `mn`의 함수로 식을 만든다. 수학 함수는 NumPy의 이름을 따르고, NumPy 함수에
+변수를 넣어도 된다. 아래에서는 솔로 모형의 사본에 변수 몇 개를 더한다.
+
+```python
+growth = solow.copy("growth")                       # 원래 solow는 그대로 남는다
+k, y, s = growth["k", "y", "saving_rate"]
+growth.aux("output_capital_ratio", y / k, unit="1/year")
+growth.aux("log_capital", np.log(k), unit="1")
+growth.aux("capped_saving", mn.minimum(s * y, 0.5), unit=y.unit)
+```
+
+조건은 NumPy, pandas와 마찬가지로 `&`, `|`, `~`로 묶고, 비교식마다 괄호를 친다. 두 값 가운데 하나를
+고를 때는 `mn.where`를 쓴다(Vensim의 `IF THEN ELSE`).
+
+```python
+boom = (y > 1.5) & (mn.time > 20)
+growth.aux("bonus_rate", mn.where(boom, 0.05, 0.0), unit="1")
+```
+
+식은 모형을 만드는 동안에는 값이 없고, 실행하는 동안 매 단계 계산된다. 반면 파이썬의 `if`, `and`,
+`min`, `max`는 그 자리에서 값이 필요하다. 그래서 식에 넣으면 오류가 나고, 오류 메시지가 대신 사용할
+함수를 알려 준다.
+
+```python
+try:
+    if y > 1.5:
+        pass
+except TypeError as error:
+    print(error)    # 'y > 1.5'는 모형을 만드는 동안에는 참·거짓 값이 없습니다 ...
+```
+
+분기가 많은 규칙은 파이썬 함수로 작성해 모형 안에서 실행할 수도 있다. 아래 '식 안의 파이썬 함수' 절에서
+다룬다.
+
+Vensim 함수는 모두 파이썬 이름이 있다. 수학 함수는 NumPy에 같은 함수가 있으면 NumPy의 이름을 따르고,
+나머지는 Vensim 이름을 소문자로 쓴다.
+
+| Vensim | moniac | NumPy |
+|---|---|---|
+| `IF THEN ELSE(c, a, b)` | `mn.where(c, a, b)` | `np.where` |
+| `a :AND: b`, `a :OR: b`, `:NOT: a` | `a & b`, `a \| b`, `~a` | `np.logical_and` ... |
+| `MIN(a, b)`, `MAX(a, b)` | `mn.minimum(a, b)`, `mn.maximum(a, b)` | `np.minimum`, `np.maximum` |
+| `ABS`, `EXP`, `LN`, `LOG10`, `SQRT` | `abs(x)`, `mn.exp`, `mn.log`, `mn.log10`, `mn.sqrt` | `np.abs`, `np.exp`, `np.log` ... |
+| `LOG(x, base)` | `mn.log(x, base)` | |
+| `SIN`, `COS`, `TAN`, `ARCSIN`, `ARCCOS`, `ARCTAN`, `TANH` | `mn.sin` ... `mn.tanh` | `np.sin` ... |
+| `INTEGER(x)`, `ROUND(x)`, `SIGN(x)` | `mn.trunc(x)`, `round(x)`, `mn.sign(x)` | `np.trunc`, `np.round`, `np.sign` |
+| `MODULO(a, b)`, `POWER(a, b)` | `a % b`, `a ** b` | `np.mod`, `np.power` |
+| `XIDZ(a, b, x)`, `ZIDZ(a, b)`, `QUANTUM(x, q)` | `mn.xidz`, `mn.zidz`, `mn.quantum` | |
+| `WITH LOOKUP(x, ((0, 1), ...))` | `mn.interp(x, xs, ys)` | `np.interp` |
+| `Time`, `TIME STEP` | `mn.time`, `mn.time_step` | |
+| `STEP`, `PULSE`, `RAMP`, `PULSE TRAIN` | `mn.step(height, start)`, `mn.pulse(start, width)`, `mn.ramp(slope, start, end)`, `mn.pulse_train` | |
+| `RANDOM UNIFORM`, `RANDOM NORMAL`, `PINK NOISE` | `mn.random_uniform(low, high)`, `mn.random_normal(mean, sd)`, `mn.pink_noise` | |
+| `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN` | `mn.smooth(x, time, order=1, initial=None)` | |
+| `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN` | `mn.delay(x, time, order=1, initial=None)` | |
+| `DELAY FIXED`, `TREND`, `FORECAST`, `INITIAL`, `NPV`, `SAMPLE IF TRUE` | `mn.delay_fixed`, `mn.trend`, `mn.forecast`, `mn.initial`, `mn.npv`, `mn.sample_if_true` | |
+
+식에 `str()`을 쓰면 moniac이 저장하는 식이 나오며, 표기는 Vensim을 따른다.
+
+```python
+str(mn.smooth(y, 3, order=3))          # 'SMOOTH3(y, 3)'
+str(np.maximum(s * y - 0.1, 0))        # 'MAX(saving_rate * y - 0.1, 0)'
+```
+
+수학 함수에 보통의 숫자나 배열을 넣으면 NumPy처럼 그 자리에서 결과를 계산한다. 예를 들어
+`mn.minimum(np.array([1, 5]), 3)`은 `array([1, 3])`이다.
+
+## 지연과 평활
+
+`mn.smooth`는 정보 지연을, `mn.delay`는 물질 지연을 숨은 저량으로 만든다. 아래 가게는 수요 예측을 4주에
+걸쳐 평활하고, 주문한 물건은 3주짜리 3차 지연을 거쳐 들어온다. 이미 주문해 둔 물량을 주문량에 반영하지
+않기 때문에 재고가 목표를 넘어섰다가 진동한다. 재고 관리 문제에서 잘 알려진 결과다.
+
+```python
+가게 = mn.Model("가게", stop=60, dt=0.25, time_unit="주")
+수요 = 가게.aux("수요", 100 + mn.step(20, 5), unit="개/주")
+예측_시간 = 가게.const("예측_시간", 4, unit="주")
+예상_수요 = 가게.aux("예상_수요", mn.smooth(수요, 예측_시간), unit="개/주")
+재고 = 가게.stock("재고", 400, unit="개")
+보유_기간 = 가게.const("보유_기간", 4, unit="주")
+조정_시간 = 가게.const("조정_시간", 2, unit="주")
+조달_기간 = 가게.const("조달_기간", 3, unit="주")
+주문 = 가게.aux(
+    "주문",
+    mn.maximum(예상_수요 + (보유_기간 * 예상_수요 - 재고) / 조정_시간, 0),
+    unit="개/주",
+)
+가게.flow("입고", mn.delay(주문, 조달_기간, order=3), target=재고, unit="개/주")
+가게.flow("판매", 수요, source=재고, unit="개/주")
+가게.check()                     # 단위·구조 문제가 없으면 []
+가게.run().sd.plot()
+```
+
+## 표 함수
+
+표 함수(Vensim의 lookup)는 점들을 이어 한 값을 다른 값으로 바꾼다. `m.lookup`이 표 함수를 돌려주고,
+여기에 변수를 넣어 부르면 식이 된다.
+
+```python
+effect = growth.lookup("effect_of_output", x=[0, 1, 2, 3], y=[0.6, 1.0, 1.2, 1.3])
+growth.aux("confidence", effect(y), unit="1")
+effect(1.5)                      # 1.1: 숫자를 넣으면 그 자리에서 값을 돌려준다
+```
+
+`m.lookup`에는 `[(x1, y1), (x2, y2), ...]`나, 인덱스에 x 값을 둔 pandas Series를 넘겨도 된다. 점 사이는
+직선으로 잇고, 표의 범위 밖에서는 끝점의 값을 유지한다. 식 하나에서만 사용하는 표라면
+`mn.interp(y, [0, 1, 2], [0.6, 1.0, 1.2])`(또는 `np.interp`)로 식 안에 바로 적어도 된다.
+
+## 반복문으로 구조 만들기
+
+모형이 파이썬 코드이므로 반복문, 컴프리헨션, 함수로 구조를 만들 수 있다. 아래는 연령층 네 개로 된 노화
+사슬이다.
+
+```python
+사슬 = mn.Model("노화_사슬", stop=100, time_unit="년")
+체류_시간 = 사슬.const("체류_시간", 20, unit="년")
+연령층 = [사슬.stock(f"연령층_{i}", 250, unit="명") for i in range(4)]
+
+사슬.flow("출생", 50, target=연령층[0], unit="명/년")
+for i, (아래층, 위층) in enumerate(zip(연령층, 연령층[1:])):
+    사슬.flow(f"노화_{i}", 아래층 / 체류_시간, source=아래층, target=위층, unit="명/년")
+사슬.flow("사망", 연령층[-1] / 체류_시간, source=연령층[-1], unit="명/년")
+인구 = 사슬.aux("인구", sum(연령층), unit="명")
+
+사슬.run()[연령층].plot()        # pandas가 연령층 네 개를 그린다
+```
+
+또한 변수를 담은 NumPy 배열은 원소별로 계산된다. `np.array(연령층, dtype=object) / 20`은 식 네 개를 담은
+배열이다. 변수를 더하는 함수를 만들어 두면 이 모형에서든 다른 모형에서든 부품처럼 다시 쓸 수 있다.
+
+```python
+def 운송(m, 이름, 출하량, 운송_시간):
+    """평균 운송_시간이 걸려 도착하는 물건(1차 물질 지연)."""
+    운송중 = m.stock(f"{이름}_운송중", 출하량 * 운송_시간)
+    m.flow(f"{이름}_출하", 출하량, target=운송중)
+    return m.flow(f"{이름}_도착", 운송중 / 운송_시간, source=운송중)
+
+
+무역 = mn.Model("무역", stop=30)
+출하량 = 무역.aux("출하량", 10 + mn.step(5, 5))
+도착 = 운송(무역, "상품", 출하량, 무역.const("운송_시간", 4))
+무역.run()[[출하량, 도착]].plot()
+```
+
+## 식 안의 파이썬 함수
+
+누진 세율표나 분기가 많은 의사결정 규칙, 다른 라이브러리를 부르는 계산처럼 식 하나로 표현하기 어려운
+규칙도 있다. `mn.vectorize`는 `numpy.vectorize`에서 이름을 딴 데코레이터로, 파이썬 함수를 식 안에서 부를 수
+있게 감싼다. 함수는 매 시간 단계에 보통의 숫자를 받으므로 안에서 `if`, `for`, `min`을 그대로 사용할 수 있다.
+
+```python
+@mn.vectorize
+def 소득세(소득):
+    """1,200까지는 6%, 넘는 부분에는 15%를 매기는 두 구간 세율."""
+    if 소득 <= 1200:
+        return 0.06 * 소득
+    return 72 + 0.15 * (소득 - 1200)
+
+
+경제 = mn.Model("세금", stop=10)
+소득 = 경제.const("소득", 2000)
+경제.aux("세금", 소득세(소득))
+경제.aux("가처분소득", 소득 - 소득세(소득))
+
+소득세(2000)                                     # 192.0: 규칙만 따로 시험
+경제.run(소득=[1000, 2000, 4000]).final("세금")  # 앙상블에서는 실행마다 한 번씩
+```
+
+다만 파이썬 함수는 내장 함수보다 느리다. 또 모형 파일에는 파이썬 코드를 담을 수 없어서, 파이썬 함수를 부르는
+모형은 파일로 저장하지 못한다. 이런 모형은 `.py` 파일이나 노트북에 둔다.
+
+## 파일에서 모형 읽기
+
+SD-Markdown은 moniac의 파일 형식이다. 모형 코드를 `sd` 블록에 담은 마크다운 문서라서 파이썬 없이도
+읽힌다. `mn.load`는 파일이나 라이브러리 모형을 읽고, `mn.parse`는 같은 텍스트를 문자열에서 읽는다. 둘 다
+파이썬 코드로 만든 것과 같은 `Model`을 돌려주며, 키워드와 변수 이름은 한국어로 써도 된다.
+
+```python
+mn.library.names()                     # 라이브러리 모형의 id 목록
 재고_모형 = mn.parse("""
 저량 재고 = 100 [개]
 유량 생산: -> 재고 = (목표_재고 - 재고) / 조정_시간 [개/주]
@@ -32,19 +275,24 @@ mn.library.names()                # 라이브러리 모형의 id 목록
 상수 조정_시간 = 4 [주]
 @sim stop=30 dt=0.25 time_unit=주
 """)
+재고_모형["생산"].equation            # '(목표_재고 - 재고) / 조정_시간'
 ```
 
-파이썬 코드로 만들 수도 있는데, 요소를 더하는 메서드가 모두 모형을 돌려주므로 호출을 이어서 쓰면
-된다.
+`mn.load("내_모형.md")`는 모형 파일을 읽고, `mn.load("model.mdl")`은 Vensim 파일을 변환한다. 어떤
+모형이든 파일로 저장할 수 있다.
 
 ```python
-욕조 = (
-    mn.Model("욕조", stop=60, dt=0.25, time_unit="분")
-    .stock("물", 50, unit="L")
-    .flow("유입", 5, target="물", unit="L/분")
-    .flow("배수", "물 / 배수_시간", source="물", unit="L/분")
-    .const("배수_시간", 10, unit="분")
-)
+욕조.save("욕조.md")             # 머리말과 sd 블록이 있는 마크다운 문서
+print(욕조.to_markdown())
+```
+
+저장한 파일은 손으로 쓰는 형식과 같아서 git에 넣어 리뷰할 수 있고, 누구든 다시 읽을 수 있다. 파일에서
+읽은 모형에 파이썬으로 변수를 더할 수도 있다.
+
+```python
+새_욕조 = mn.load("욕조.md")
+새_욕조.aux("채움_비율", 새_욕조.물 / 100, unit="1")
+새_욕조.run()["채움_비율"].iloc[-1]
 ```
 
 ## 모형 살펴보기
@@ -53,8 +301,8 @@ mn.library.names()                # 라이브러리 모형의 id 목록
 
 ```python
 solow.variables()       # 변수마다 한 줄: 종류, 식, 단위, 설명
-solow.stocks            # ['k']
-solow.constants         # 매개변수 이름
+solow.stocks            # ['k']: 저량의 이름
+solow.constants         # 매개변수의 이름
 solow.params            # 매개변수의 현재 값
 solow.units             # 변수별 단위
 solow.label("k", "ko")  # 모형 파일에 적힌 한국어 이름표
@@ -73,73 +321,98 @@ solow.run(stop=300, dt=0.5, method="rk4")  # 이번 실행에만 다른 시간 �
 solow.check()                              # 단위·구조 문제 목록. 문제가 없으면 []
 ```
 
-시간 설정은 모형 파일의 `@sim` 줄이나 머리말의 `time:`에서 온다. `method`는 `"euler"`, `"rk2"`,
-`"rk4"` 가운데 하나다. 결과 표의 `df.attrs`에는 그 실행의 단위, 이름표, 매개변수가 들어 있다.
+시간 설정은 `mn.Model(...)`의 인자나 모형 파일에서 온다. `method`는 `"euler"`, `"rk2"`, `"rk4"` 가운데
+하나다. 결과 표의 `df.attrs`에는 그 실행의 단위, 이름표, 매개변수가 들어 있다.
 
-## 결과 읽기와 그리기
+## 결과 표 다루기
 
 결과 표에는 `.sd` 접근자가 붙어 있어 시스템 다이내믹스용 도구를 바로 쓸 수 있다.
 
 ```python
-df.sd.plot()                          # 저량
-df.sd.plot(["y", "consumption"])      # 고른 변수
-df.sd.phase("k", "y")                 # 한 변수에 대한 다른 변수의 궤적
-df.sd.at(42.5)                        # t = 42.5에서 모든 변수의 값(선형 보간)
+df.sd.plot()                           # 저량
+df.sd.plot([y, "consumption"])         # 고른 변수. 변수로도 이름으로도 고를 수 있다
+df.sd.phase(k, y)                      # 한 변수에 대한 다른 변수의 궤적
+df.sd.at(42.5)                         # t = 42.5에서 모든 변수의 값(선형 보간)
 df.sd.units()
 ```
 
-`mn.plot`은 같은 차트를 기준선 같은 선택지와 함께 그린다. 단위가 다른 변수는 패널을 나눠 그린다.
+그 밖의 작업은 평소처럼 pandas, NumPy, matplotlib으로 한다.
 
 ```python
-mn.plot(df, ["k", "k_star"], reference={"균형점": df["k_star"].iloc[-1]})
+mn.use_korean_font()         # 한글을 그릴 수 있는 글꼴을 matplotlib에 설정
+fig, ax = plt.subplots()
+ax.plot(df.index, df[k], label="1인당 자본")
+ax.axhline(df["k_star"].iloc[-1], linestyle="--", label="균형점")
+ax.set_xlabel(df.sd.time_label())
+ax.legend()
+
+df[[k, y]].describe()
+df.to_numpy()                # NumPy 배열
+df.sd.to_long().head()       # time, variable, value 세 열의 긴 표(seaborn, plotnine용)
+df.sd.to_polars()            # 같은 표를 polars로(pip install "moniac[polars]")
 ```
 
-`mn.set_lang("ko")`를 부르면 차트와 메시지가 한국어로 나온다. `mn.use_korean_font()`는 한글을
-그릴 수 있는 글꼴을 찾아 matplotlib에 설정한다.
+`mn.plot`은 `.sd`의 차트를 기준선 같은 선택지와 함께 그린다. 단위가 다른 변수는 패널을 나눠 그린다.
+
+```python
+mn.plot(df, [k, "k_star"], reference={"균형점": df["k_star"].iloc[-1]})
+```
 
 ## 매개변수 바꾸기
 
-`run()`에 넘긴 매개변수는 그 실행에만 적용되고, `set()`은 모형의 기본값을 바꾼다.
+`run()`에 넘긴 상수 값은 그 실행에만 적용된다. 이름으로 넘겨도 되고 변수를 키로 써도 된다. 모형의
+기본값을 바꿀 때는 `set()`을 쓴다.
 
 ```python
-solow.run({"saving_rate": 0.3})                       # 값 하나를 바꾼 실행
+solow.run(saving_rate=0.3)                            # 값 하나를 바꾼 실행
+solow.run({s: 0.3})                                   # 같은 실행을 변수 키로
 thrifty = solow.copy("thrifty").set(saving_rate=0.3)  # 기본값을 바꾼 사본
 thrifty.params["saving_rate"]
+```
+
+값을 `for` 문으로 돌리면 그대로 민감도 분석이 된다.
+
+```python
+fig, ax = plt.subplots()
+for rate in [0.1, 0.2, 0.3, 0.4]:
+    run = solow.run(saving_rate=rate)
+    ax.plot(run.index, run["consumption"], label=f"s = {rate}")
+ax.legend()
 ```
 
 매개변수를 시간에 따라 바꾸려면 시간의 함수나 pandas Series를 넘긴다.
 
 ```python
-policy = solow.run({"saving_rate": lambda t: 0.2 if t < 50 else 0.3})
+policy = solow.run(saving_rate=lambda t: 0.2 if t < 50 else 0.3)
 policy["k"].iloc[-1]
 ```
 
-`자료`(data) 변수는 실행하는 동안 매 단계 시계열에서 값을 읽는다.
+자료(`data`) 변수는 실행하는 동안 매 단계 시계열에서 값을 읽는다.
 
 ```python
-import pandas as pd
+매장 = mn.Model("매장", stop=10, time_unit="주")
+수요_자료 = 매장.data("수요", unit="개/주")
+보유_재고 = 매장.stock("보유_재고", 100, unit="개")
+매장.flow("입고", 20, target=보유_재고, unit="개/주")
+매장.flow("판매", 수요_자료, source=보유_재고, unit="개/주")
 
-가게 = mn.parse("""
-자료 수요 [개/주]
-저량 보유_재고 = 100 [개]
-유량 입고: -> 보유_재고 = 20 [개/주]
-유량 판매: 보유_재고 -> = 수요 [개/주]
-@sim stop=10 time_unit=주
-""")
-수요 = pd.Series([20, 20, 30, 30, 30], index=[0, 2, 4, 6, 10])
-가게.run(data={"수요": 수요})["보유_재고"].iloc[-1]
+주간_수요 = pd.Series([20, 20, 30, 30, 30], index=[0, 2, 4, 6, 10])
+매장.run(data={수요_자료: 주간_수요})[보유_재고].iloc[-1]
 ```
 
 ## 여러 번 한꺼번에 실행하기
 
-값의 목록을 넘기면 앙상블을 실행한다. 모든 실행을 벡터 연산 한 번으로 계산하며, 결과는
-`Ensemble`이다.
+값의 배열을 넘기면 앙상블을 실행한다. NumPy의 브로드캐스팅처럼 모든 실행을 벡터 연산 한 번으로
+계산하며, 결과는 시간 × 변수 × 실행 배열인 `Ensemble`이다.
 
 ```python
-runs = solow.run({"saving_rate": [0.1, 0.2, 0.3, 0.4]})
-runs.final("consumption")      # 실행별 최종값과 그 매개변수
-runs.plot("consumption")       # 실행마다 선 하나
-runs.run(2)                    # 세 번째 실행을 보통의 결과 표로
+runs = solow.run(saving_rate=np.linspace(0.1, 0.4, 4))
+runs.final("consumption")                 # 실행별 최종값과 그 매개변수
+runs.plot("consumption")                  # 실행마다 선 하나
+np.asarray(runs).shape                    # (시점 수, 변수 수, 실행 수)
+
+for params, run in runs.runs():           # 실행마다 보통의 결과 표 하나
+    print(f"s = {params['saving_rate']:.1f}: 소비 {run['consumption'].iloc[-1]:.3f}")
 ```
 
 `monte_carlo`는 분포에서 매개변수를 뽑는다. 분포는 `("uniform", 하한, 상한)`,
@@ -148,7 +421,7 @@ runs.run(2)                    # 세 번째 실행을 보통의 결과 표로
 
 ```python
 mc = solow.monte_carlo(
-    {"saving_rate": ("uniform", 0.15, 0.35), "depreciation": ("normal", 0.05, 0.005)},
+    {s: ("uniform", 0.15, 0.35), "depreciation": ("normal", 0.05, 0.005)},
     n=500,
 )
 mc.quantiles("y").iloc[-1]                     # 마지막 시점의 5%, 25%, 50%, 75%, 95% 분위수
@@ -156,10 +429,57 @@ mc.probability("y", lambda v: v > 2)            # 최종값이 2를 넘는 실�
 mc.sensitivity("y")                            # 매개변수별 순위 상관계수
 mc.plot("y")                                   # 부채꼴 차트
 mc.to_long().head()                            # pandas나 seaborn에 넘기기 좋은 긴 표
+mc.to_polars().head()                          # 같은 표를 polars로
 ```
 
-한편 `sweep`은 매개변수 하나를 여러 값으로 실행하고, `mn.sample`은 모형을 돌리지 않고 매개변수
-조합만 뽑는다.
+`sweep`은 매개변수 하나를 여러 값으로 실행하고, `mn.sample`은 모형을 돌리지 않고 매개변수 조합만 뽑는다.
+
+## 한 단계씩 실행하기
+
+`Simulator`는 직접 진행하는 실행이다. `for` 문으로 순회하면 한 단계씩 나아간다. 반복문 안에서는 모든
+변수에 값이 있으므로 `if`, `max` 같은 보통의 파이썬 문법으로 정책을 쓸 수 있다.
+
+```python
+sim = solow.simulator()
+for t in sim:                    # 반복 한 번에 dt 한 칸
+    if t == 50:
+        sim[s] = 0.3             # t = 50에 정책 변경
+sim.history[k].iloc[-1]
+sim.changes                      # 바꾼 기록
+```
+
+`sim.steps(every=1)`은 시간 단위 하나마다 한 번씩 돈다. 아래에서는 재고 관리 모형의 주문량을 규칙이
+매주 정한다.
+
+```python
+beer = mn.load("stock_management")
+sim = beer.simulator()
+sim["use_manual_orders"] = 1
+for week in sim.steps(every=1):
+    gap = 12 - sim["net_inventory"]
+    sim["manual_orders"] = max(0, sim["customer_demand"] + gap / 2)
+sim.history["total_cost"].iloc[-1]
+```
+
+`DecisionGame`은 같은 규칙이나 사람, 언어 모형의 결정을 기간마다 하나씩 받아 진행하고 점수를 매긴다.
+
+```python
+game = mn.DecisionGame.from_model(mn.load("stock_management"))
+game.observation()             # 참가자가 보는 값
+
+
+def anchor_and_adjust(obs, t):
+    gap = 12 - obs["net_inventory"]
+    return max(0, obs["customer_demand"] + gap / 2)
+
+
+game.play(anchor_and_adjust)   # 규칙이 모든 회차를 진행
+game.score                     # 누적 비용. 낮을수록 좋다
+game.log.head()                # 회차마다 한 행
+```
+
+주피터에서는 `game.widget()`으로 직접 해 볼 수 있고, `mn.llm.LLMAgent`를 쓰면 Claude가 게임을
+진행한다.
 
 ## 구조: 루프와 그림
 
@@ -206,8 +526,8 @@ eq.eigenvalues
 
 ## 사고실험
 
-모형 파일에는 사고실험을 정의해 둘 수 있다. 질문, 바꿀 매개변수, 지켜볼 변수를 적어 두면 기준
-실행과 나란히 비교한다.
+모형 파일에는 사고실험을 정의해 둘 수 있다. 질문, 바꿀 매개변수, 지켜볼 변수를 적어 두면 기준 실행과
+나란히 비교한다.
 
 ```python
 [e["id"] for e in solow.experiments]
@@ -223,35 +543,30 @@ result.plot("consumption")
 ex = mn.Experiment(solow, stop=200)
 ex.add("baseline").add("thrifty", saving_rate=0.35).add("spendthrift", saving_rate=0.1)
 result = ex.run()
-result.table(["k", "consumption"])
+result.table([k, "consumption"])
 result["thrifty"].tail()     # 시나리오 하나의 실행 결과
 ```
 
 ## 데이터에 맞추기
 
-`calibrate`는 관측 자료에 맞도록 상수를 추정한다. 아래 예는 로지스틱 모형을 1960~2024년 한국
-인구에 맞춘다. 자료 파일은 저장소에 들어 있다.
+`calibrate`는 관측 자료에 맞도록 상수를 추정한다. 아래 예는 한국 인구의 로지스틱 모형을 1960~2024년
+인구 자료에 맞춘다. 자료 파일은 저장소에 들어 있고, 자료의 열 이름과 저량의 이름이 `population`으로
+같다.
 
 ```python
 data = pd.read_csv("examples/data/korea_population.csv", index_col="year")
 
-population = mn.parse("""
-stock population = initial_population [people]
-flow net_growth: -> population = growth_rate * population * (1 - population / capacity) [people/year]
-const initial_population = 25e6 [people]
-const growth_rate = 0.03 [1/year]
-const capacity = 55e6 [people]
-@sim start=1960 stop=2024 dt=0.25 time_unit=year
-""")
+korea = mn.Model("korea", start=1960, stop=2024, dt=0.25, time_unit="year")
+initial = korea.const("initial_population", 25e6, unit="people")
+rate = korea.const("growth_rate", 0.03, unit="1/year")
+capacity = korea.const("capacity", 55e6, unit="people")
+people = korea.stock("population", initial, unit="people")
+korea.flow(
+    "net_growth", rate * people * (1 - people / capacity), target=people, unit="people/year"
+)
 
 fit = mn.calibrate(
-    population,
-    data,
-    {
-        "growth_rate": (0.005, 0.1),
-        "capacity": (30e6, 100e6),
-        "initial_population": (20e6, 30e6),
-    },
+    korea, data, {rate: (0.005, 0.1), capacity: (30e6, 100e6), initial: (20e6, 30e6)}
 )
 fit.params             # 추정값
 fit.stats              # RMSE, MAPE, R², 타일 불일치 통계량
@@ -266,7 +581,7 @@ fit.plot()             # 추정한 실행과 자료
 
 ```python
 gdp = mn.data.fred("GDPC1")                          # 미국 실질 GDP
-korea = mn.data.worldbank("SP.POP.TOTL", "KOR")      # 한국 인구
+korea_population = mn.data.worldbank("SP.POP.TOTL", "KOR")         # 한국 인구
 base_rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # 한국은행 기준금리
 ```
 
@@ -277,7 +592,7 @@ base_rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # 한�
 문자열로 준다. 솔로 모형에서 장기 소비를 최대화하면 저축률이 자본소득분배율과 같아지는 황금률이 나온다.
 
 ```python
-best = mn.optimize(solow, "final:consumption", {"saving_rate": (0.05, 0.9)}, maximize=True)
+best = mn.optimize(solow, "final:consumption", {s: (0.05, 0.9)}, maximize=True)
 best.params["saving_rate"], solow.params["capital_share"]
 ```
 
@@ -300,37 +615,6 @@ mn.dt_test(solow)              # 시간 간격을 절반으로 줄여도 결과�
 mn.extreme_conditions(solow)   # 극단적인 매개변수에서 NaN, 무한대, 음수 저량이 나오는지
 ```
 
-## 한 단계씩 실행하기와 의사결정 게임
-
-`Simulator`는 실행을 몇 단계씩 진행하므로 중간에 정책을 바꿀 수 있다.
-
-```python
-sim = solow.simulator()
-sim.advance(50)                # 처음 50년
-sim.set(saving_rate=0.3)       # t = 50에 정책 변경
-history = sim.run_to_end()
-sim.changes
-```
-
-`DecisionGame`은 기간마다 의사결정을 하나씩 받으며, 결정은 사람·규칙·언어 모형 누구든 내릴 수
-있다. 예를 들어 재고 관리 모형에는 게임 설정이 들어 있다.
-
-```python
-game = mn.DecisionGame.from_model(mn.load("stock_management"))
-game.observation()             # 참가자가 보는 값
-
-def anchor_and_adjust(obs, t):
-    gap = 12 - obs["net_inventory"]
-    return max(0, obs["customer_demand"] + gap / 2)
-
-game.play(anchor_and_adjust)   # 규칙이 모든 회차를 진행
-game.score                     # 누적 비용. 낮을수록 좋다
-game.log.head()                # 회차마다 한 행
-```
-
-주피터에서는 `game.widget()`으로 직접 해 볼 수 있고, `mn.llm.LLMAgent`를 쓰면 Claude가 게임을
-진행한다.
-
 ## Claude로 모형 초안 만들기
 
 `mn.llm.generate`는 Claude에게 모형을 요청한 뒤, 답을 읽고 실행하고 단위를 검사한다. 문제가 남으면
@@ -345,20 +629,10 @@ draft.problems           # 모형을 읽고 실행하고 단위 검사를 통과
 draft.model.loops()
 ```
 
-## 저장하기
-
-```python
-욕조.save("욕조.md")             # 머리말과 sd 블록이 있는 마크다운 문서
-print(욕조.to_markdown())
-mn.load("욕조.md").run().tail()
-```
-
-저장한 파일은 손으로 쓰는 문법과 같으므로 git에 넣어 리뷰할 수 있고, 누구든 다시 읽을 수 있다.
-
 ## 주피터
 
-`%load_ext moniac`을 실행하면 셀 매직 두 개가 생긴다. `%%sd`는 셀을 모형으로, `%%cld`는 셀을
-인과지도로 읽는다.
+`%load_ext moniac`을 실행하면 셀 매직 두 개가 생긴다. `%%sd`는 SD-Markdown 셀을 모형으로, `%%cld`는
+셀을 인과지도로 읽는다.
 
 ```text
 %load_ext moniac
@@ -370,8 +644,8 @@ mn.load("욕조.md").run().tail()
 @sim stop=60 dt=0.25
 ```
 
-`--run`을 붙이면 모형을 실행해 저량을 그리고, `--diagram`을 붙이면 구조도를 그린다. 슬라이더와
-게임에 필요한 추가 패키지는 `pip install "moniac[jupyter]"`로 설치한다.
+`--run`을 붙이면 모형을 실행해 저량을 그리고, `--diagram`을 붙이면 구조도를 그린다. 슬라이더와 게임에
+필요한 추가 패키지는 `pip install "moniac[jupyter]"`로 설치한다.
 
 ## 명령줄
 
@@ -393,7 +667,7 @@ moniac이 정의한 오류는 모두 `mn.MoniacError`를 상속하고, 메시지
 try:
     mn.parse("stock x = y [units]").run()
 except mn.MoniacError as error:
-    print(type(error).__name__, error)   # UndefinedNameError 'y' is not defined (used in 'x').
+    print(type(error).__name__, error)   # UndefinedNameError 정의되지 않은 이름 'y' (사용 위치: 'x').
 ```
 
 오류 클래스 전체는 [API 레퍼런스](reference.md#errors)에 있다.
