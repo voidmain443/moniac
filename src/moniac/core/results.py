@@ -47,6 +47,7 @@ class Ensemble:
     # ------------------------------------------------------------------
     @property
     def n_runs(self) -> int:
+        """Number of runs (also ``len(ensemble)``)."""
         return self.values.shape[2]
 
     def __len__(self) -> int:
@@ -82,6 +83,7 @@ class Ensemble:
         return df
 
     def mean(self, name: str) -> pd.Series:
+        """Mean of ``name`` across runs at every time."""
         return pd.Series(
             self.values[:, self._index(name), :].mean(axis=1),
             index=pd.Index(self.times, name="time"),
@@ -231,6 +233,7 @@ class SDAccessor:
         return plot_phase(self._df, x, y, **kwargs)
 
     def units(self) -> dict:
+        """Unit of every column that has one."""
         return dict(self._df.attrs.get("units", {}))
 
     def at(self, time: float) -> pd.Series:
@@ -251,6 +254,7 @@ class SDAccessor:
         return fit_table(self._df, observed, columns)
 
     def time_label(self) -> str:
+        """Axis label for time, with the time unit: ``"time (year)"``."""
         unit = self._df.attrs.get("time_unit")
         base = label("time")
         return f"{base} ({unit})" if unit else base

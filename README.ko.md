@@ -13,16 +13,18 @@
 <p align="center">
   <a href="#설치"><img alt="파이썬 3.11 이상" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white"></a>
   <a href="CHANGELOG.md"><img alt="상태: 알파" src="https://img.shields.io/badge/%EC%83%81%ED%83%9C-%EC%95%8C%ED%8C%8C-f47230"></a>
+  <a href="https://github.com/voidmain443/moniac/actions/workflows/ci.yml"><img alt="테스트" src="https://github.com/voidmain443/moniac/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT 라이선스" src="https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-MIT-2ea44f"></a>
-  <a href="docs/ko/index.md"><img alt="한국어와 영어 문서" src="https://img.shields.io/badge/%EB%AC%B8%EC%84%9C-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English-257de0"></a>
+  <a href="https://voidmain443.github.io/moniac/ko/"><img alt="한국어와 영어 문서" src="https://img.shields.io/badge/%EB%AC%B8%EC%84%9C-%ED%95%9C%EA%B5%AD%EC%96%B4%20%C2%B7%20English-257de0"></a>
 </p>
 
 <p align="center">
-  <a href="docs/ko/getting-started.md"><b>시작하기</b></a> ·
-  <a href="docs/ko/gallery.md">시각화 예제</a> ·
-  <a href="docs/ko/library.md">모형 라이브러리</a> ·
+  <a href="https://voidmain443.github.io/moniac/ko/getting-started/"><b>시작하기</b></a> ·
+  <a href="https://voidmain443.github.io/moniac/ko/python/">파이썬 가이드</a> ·
+  <a href="https://voidmain443.github.io/moniac/ko/reference/">API 레퍼런스</a> ·
+  <a href="https://voidmain443.github.io/moniac/ko/gallery/">시각화 예제</a> ·
+  <a href="https://voidmain443.github.io/moniac/ko/library/">모형 라이브러리</a> ·
   <a href="examples/ko">실습 노트북</a> ·
-  <a href="docs/ko/roadmap.md">로드맵</a> ·
   <a href="README.md">English</a>
 </p>
 
@@ -66,8 +68,11 @@ pip install "moniac[all]"         # Claude로 모형 초안을 쓰기 위한 Ant
 uvx moniac studio bathtub         # 설치하지 않고 스튜디오 열어 보기
 ```
 
-아직 PyPI에 올리지 않았다. 첫 배포 전까지는 저장소를 내려받아 `uv pip install -e ".[all]"`나
-`pip install -e ".[all]"`로 설치한다. 파이썬 3.11 이상이 필요하다.
+아직 PyPI에 올리지 않았다. 첫 배포 전까지는 GitHub에서 바로 설치한다.
+`pip install "moniac @ git+https://github.com/voidmain443/moniac"`를 실행하고, uv 프로젝트에서는
+`uv add "moniac @ git+https://github.com/voidmain443/moniac"`를 쓴다. 설치하지 않고 스튜디오만 열어 보려면
+`uvx --from git+https://github.com/voidmain443/moniac moniac studio bathtub`를 실행한다. 파이썬 3.11 이상이
+필요하다.
 
 ## 빠르게 시작하기
 
@@ -288,6 +293,8 @@ draft            # 파싱, 실행, 단위 검사를 통과할 때까지 고친 �
 |---|---|
 | [시작하기](docs/ko/getting-started.md) | 모형 쓰기와 실행, 매개변수 바꾸기, 스튜디오 열기 |
 | [모형 언어](docs/ko/language.md) | 모든 줄 형식, 함수, 설정 |
+| [파이썬 가이드](docs/ko/python.md) | 파이썬에서 하는 실행, 앙상블, 분석, 실험, 데이터, 게임 |
+| [API 레퍼런스](docs/ko/reference.md) | 모든 함수·클래스·메서드와 인자 |
 | [실습 노트북](examples/ko) | 저량과 피드백, 패턴·사고실험·게임, 자료·보정·정책 분석 |
 | [시각화 예제](docs/ko/gallery.md) | 그래프와 구조도의 종류별 예제와 코드 |
 | [모형 라이브러리](docs/ko/library.md) | 내장 모형 11개와 사고실험 |

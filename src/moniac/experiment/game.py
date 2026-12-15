@@ -26,6 +26,26 @@ from .simulator import Simulator
 
 
 class DecisionGame:
+    """A model in which one constant is decided every ``period`` by a person or a program.
+
+    Parameters
+    ----------
+    decision:
+        The constant that each round sets.
+    observe:
+        Variables shown to the player (default: the stocks).
+    period, horizon:
+        Time between decisions, and the stop time (default: the model's).
+    switch:
+        A constant set to 1 for the game, to turn the model's own rule off.
+    score:
+        A function of the history that scores the game.
+    params, seed, title:
+        Constants for the game, the seed for random functions, a title.
+
+    :meth:`from_model` reads all of these from a model file's ``game:`` section.
+    """
+
     def __init__(
         self,
         model,
@@ -76,13 +96,16 @@ class DecisionGame:
 
     @property
     def time(self) -> float:
+        """The current time."""
         return self.sim.time
 
     @property
     def done(self) -> bool:
+        """True once the game has reached its horizon."""
         return self.sim.done
 
     def observation(self) -> dict:
+        """The observed variables now: ``{name: value}``."""
         state = self.sim.state
         return {name: state[name] for name in self.observe}
 
@@ -120,6 +143,7 @@ class DecisionGame:
 
     @property
     def score(self) -> float | None:
+        """The score so far (None when the game has no score)."""
         return None if self.score_fn is None else float(self.score_fn(self.history))
 
     # ------------------------------------------------------------------

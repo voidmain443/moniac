@@ -17,6 +17,18 @@ from ..errors import SimulationError
 
 
 class Simulator:
+    """A run you advance yourself, changing constants on the way.
+
+    ::
+
+        sim = model.simulator()
+        sim.advance(10)            # ten time units
+        sim.set(tax_rate=0.3)      # a policy change at t = 10
+        sim.run_to_end()           # the whole run, as a result table
+
+    ``params`` and the time settings work as in :meth:`Model.run`.
+    """
+
     def __init__(
         self,
         model,
@@ -66,10 +78,12 @@ class Simulator:
     # ------------------------------------------------------------------
     @property
     def time(self) -> float:
+        """The current time."""
         return self.stepper.time
 
     @property
     def done(self) -> bool:
+        """True once the run has reached its stop time."""
         return self.time >= self.ctx.t1 - self.ctx.half_dt
 
     @property
@@ -115,12 +129,14 @@ class Simulator:
         return self.step(max(n, 0))
 
     def run_to_end(self) -> pd.DataFrame:
+        """Advance to the stop time and return :attr:`history`."""
         while not self.done:
             self.step(1000)
         return self.history
 
     @property
     def history(self) -> pd.DataFrame:
+        """The run so far, as a result table."""
         df = pd.DataFrame(
             self._rows,
             index=pd.Index(self._times, name="time"),

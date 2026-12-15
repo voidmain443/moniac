@@ -35,6 +35,7 @@ def _parse(line: str, flags: tuple[str, ...]) -> argparse.Namespace:
 
 
 def load_ipython_extension(ipython) -> None:
+    """Register the ``%%sd`` and ``%%cld`` cell magics (``%load_ext moniac``)."""
     from IPython.core.magic import Magics, cell_magic, magics_class
     from IPython.display import display
 
@@ -78,4 +79,4 @@ def load_ipython_extension(ipython) -> None:
 
 
 def unload_ipython_extension(ipython) -> None:  # pragma: no cover - nothing to clean up
-    pass
+    """Nothing to undo: the magics stay registered until the kernel restarts."""

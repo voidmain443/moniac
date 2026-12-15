@@ -5,9 +5,9 @@ site_name: moniac
 site_description: 경제학을 위한 시스템 다이내믹스, 파이썬과 마크다운으로
 docs_dir: docs/ko
 site_dir: site/ko
-# site_url: set this when the GitHub Pages address is known; it fills sitemap.xml
-# and the canonical links. The language links below are relative to the site root,
-# so they work at any address, including https://<owner>.github.io/<repo>/.
+site_url: https://voidmain443.github.io/moniac/ko/
+# The language links below are relative to the site root, so a local build and a
+# fork's site work too.
 use_directory_urls: true
 
 theme:
@@ -36,9 +36,11 @@ nav:
   - 처음: index.md
   - 시작하기: getting-started.md
   - 모형 언어: language.md
+  - 파이썬 가이드: python.md
   - 모형 라이브러리: library.md
   - 실습 가이드: guides.md
   - 시각화 예제: gallery.md
+  - API 레퍼런스: reference.md
   - 로드맵: roadmap.md
 
 markdown_extensions:

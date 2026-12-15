@@ -5,9 +5,9 @@ site_name: moniac
 site_description: System dynamics for economists, in Python and Markdown
 docs_dir: docs/en
 site_dir: site
-# site_url: set this when the GitHub Pages address is known; it fills sitemap.xml
-# and the canonical links. The language links below are relative to the site root,
-# so they work at any address, including https://<owner>.github.io/<repo>/.
+site_url: https://voidmain443.github.io/moniac/
+# The language links below are relative to the site root, so a local build and a
+# fork's site work too.
 use_directory_urls: true
 
 theme:
@@ -36,9 +36,11 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - The language: language.md
+  - Python guide: python.md
   - Model library: library.md
   - Practice guides: guides.md
   - Gallery: gallery.md
+  - API reference: reference.md
   - Roadmap: roadmap.md
 
 markdown_extensions:

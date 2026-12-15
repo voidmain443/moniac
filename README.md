@@ -13,16 +13,18 @@
 <p align="center">
   <a href="#install"><img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white"></a>
   <a href="CHANGELOG.md"><img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-f47230"></a>
+  <a href="https://github.com/voidmain443/moniac/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/voidmain443/moniac/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2ea44f"></a>
-  <a href="docs/en/index.md"><img alt="Documentation in English and Korean" src="https://img.shields.io/badge/docs-English%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-257de0"></a>
+  <a href="https://voidmain443.github.io/moniac/"><img alt="Documentation in English and Korean" src="https://img.shields.io/badge/docs-English%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-257de0"></a>
 </p>
 
 <p align="center">
-  <a href="docs/en/getting-started.md"><b>Get started</b></a> ·
-  <a href="docs/en/gallery.md">Gallery</a> ·
-  <a href="docs/en/library.md">Model library</a> ·
+  <a href="https://voidmain443.github.io/moniac/getting-started/"><b>Get started</b></a> ·
+  <a href="https://voidmain443.github.io/moniac/python/">Python guide</a> ·
+  <a href="https://voidmain443.github.io/moniac/reference/">API reference</a> ·
+  <a href="https://voidmain443.github.io/moniac/gallery/">Gallery</a> ·
+  <a href="https://voidmain443.github.io/moniac/library/">Model library</a> ·
   <a href="examples/en">Notebooks</a> ·
-  <a href="docs/en/roadmap.md">Roadmap</a> ·
   <a href="README.ko.md">한국어</a>
 </p>
 
@@ -68,8 +70,10 @@ pip install "moniac[all]"         # + the Anthropic SDK for drafting models with
 uvx moniac studio bathtub         # try the studio without installing anything
 ```
 
-moniac is not on PyPI yet. Until the first release, clone the repository and run
-`uv pip install -e ".[all]"` or `pip install -e ".[all]"`. Python 3.11 or newer is required.
+moniac is not on PyPI yet. Until the first release, install it straight from GitHub:
+`pip install "moniac @ git+https://github.com/voidmain443/moniac"`, or `uv add "moniac @ git+https://github.com/voidmain443/moniac"` in a uv
+project. `uvx --from git+https://github.com/voidmain443/moniac moniac studio bathtub` tries the
+studio without installing. Python 3.11 or newer is required.
 
 ## Quick start
 
@@ -294,6 +298,8 @@ magics, and `mn.set_lang("ko")` switches labels, messages and charts to Korean.
 |---|---|
 | [Getting started](docs/en/getting-started.md) | Write a model, run it, change parameters, open the studio |
 | [The language](docs/en/language.md) | Every line form, function and setting |
+| [Python guide](docs/en/python.md) | Runs, ensembles, analysis, experiments, data and games from Python |
+| [API reference](docs/en/reference.md) | Every function, class and method, with its parameters |
 | [Practice notebooks](examples/en) | Stocks and feedback; patterns, experiments and games; data, calibration and policy |
 | [Gallery](docs/en/gallery.md) | Every kind of chart and diagram, with the code that draws it |
 | [Model library](docs/en/library.md) | The eleven models and their thought experiments |

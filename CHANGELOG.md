@@ -64,6 +64,18 @@ First public preview (0.1.0).
   load on first use (`mn.calibrate`, `mn.plot_ensemble`, ...).
 - Documentation sites in English and Korean (`mkdocs.yml`, `mkdocs.ko.yml`, built with
   Zensical) and a generator for the library pages (`scripts/gen_library_docs.py`).
+- A Python guide in English and Korean (`docs/*/python.md`) that walks through a study
+  from Python: models, runs, results, ensembles, loops and diagrams, equilibria,
+  experiments, calibration, policy search, validation, simulators, games, Jupyter and
+  the command line. Its examples run in the tests.
+- An API reference (`docs/*/reference.md`) generated from the docstrings by
+  `scripts/gen_api_docs.py`; a test fails when it is stale. Every public function,
+  class and method now has a docstring, and `moniac.llm` and `moniac.library` declare
+  `__all__`.
+- Project addresses on PyPI (documentation, repository, issues, changelog). The PyPI
+  page shows the README with absolute links and images, rewritten at build time by
+  `hatch-fancy-pypi-readme`; GitHub keeps the relative ones. The documentation sites
+  know their address (`site_url`), which fills the sitemaps and canonical links.
 - CI, documentation and release workflows; the release publishes to PyPI through
   trusted publishing after installing the built wheel outside the source tree, can
   publish to TestPyPI first when run by hand, and creates the GitHub release. Dependabot

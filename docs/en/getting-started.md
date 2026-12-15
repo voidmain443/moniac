@@ -6,7 +6,8 @@
 pip install "moniac[jupyter]"
 ```
 
-Until the first PyPI release, clone the repository and run `pip install -e ".[all]"`.
+Until the first PyPI release, install from GitHub:
+`pip install "moniac[jupyter] @ git+https://github.com/voidmain443/moniac"`.
 moniac needs Python 3.11 or newer. The core depends only on NumPy, pandas, SciPy,
 matplotlib and PyYAML.
 
@@ -114,6 +115,8 @@ variable names. Charts pick an installed Korean font automatically.
 ## Next steps
 
 - [Language reference](language.md): every line form, function and setting
+- [Python guide](python.md): runs, ensembles, analysis, experiments, data and games
+  from Python, and the [API reference](reference.md) with every parameter
 - [Model library](library.md): eleven economics and finance models with thought experiments
 - [Practice guides](guides.md): notebooks that follow the course of a system dynamics textbook
 - [Gallery](gallery.md): every kind of chart and diagram, with the code that draws it, and the studio

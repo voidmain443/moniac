@@ -56,6 +56,7 @@ class CLD:
 
     @classmethod
     def from_text(cls, text: str, title: str | None = None) -> CLD:
+        """Read a diagram from text; same as :func:`moniac.cld`."""
         from .parser import split_document
 
         front, numbered, cld_blocks, had_fences = split_document(text)
@@ -96,6 +97,7 @@ class CLD:
     # ------------------------------------------------------------------
     @property
     def variables(self) -> list[str]:
+        """Variable names in the order they first appear."""
         out = []
         for link in self.links:
             for n in (link["source"], link["target"]):
@@ -104,9 +106,11 @@ class CLD:
         return out
 
     def table(self) -> pd.DataFrame:
+        """The links: source, target, polarity and whether they are delayed."""
         return pd.DataFrame(self.links, columns=["source", "target", "polarity", "delayed"])
 
     def loops(self) -> pd.DataFrame:
+        """Feedback loops with their polarity (R = reinforcing, B = balancing)."""
         from ..analysis.loops import loops_from_links
 
         frame = loops_from_links(self.table())

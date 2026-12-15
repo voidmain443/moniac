@@ -20,6 +20,11 @@ from ..i18n import pick
 
 
 class ExperimentResult:
+    """The runs of an experiment, one result table per scenario.
+
+    ``result["policy"]`` is one table; iterating gives the scenario names.
+    """
+
     def __init__(self, results: dict, question: str | None = None, watch=None, model=None):
         self.results = results
         self.question = question
@@ -55,6 +60,7 @@ class ExperimentResult:
         return pd.DataFrame(rows).T
 
     def plot(self, column: str | None = None, **kwargs):
+        """One variable across the scenarios (default: the first watched one)."""
         from ..viz.plot import plot_compare
 
         column = column or (
@@ -73,7 +79,16 @@ class ExperimentResult:
 
 
 class Experiment:
-    """A set of named scenarios run on the same model."""
+    """A set of named scenarios run on the same model.
+
+    ::
+
+        ex = mn.Experiment(model, stop=50)
+        ex.add("baseline").add("policy", tax_rate=0.3)
+        ex.run().table()
+
+    Keywords given here go to every :meth:`Model.run`.
+    """
 
     def __init__(self, model, **run_kwargs):
         self.model = model
@@ -81,10 +96,12 @@ class Experiment:
         self.scenarios: dict[str, dict] = {}
 
     def add(self, name: str, params: dict | None = None, **kw_params) -> Experiment:
+        """Add a scenario: constants to change, as a dict or as keywords."""
         self.scenarios[name] = {**(params or {}), **kw_params}
         return self
 
     def run(self, **run_kwargs) -> ExperimentResult:
+        """Run every scenario and return an :class:`ExperimentResult`."""
         kwargs = {**self.run_kwargs, **run_kwargs}
         results = {
             name: self.model.run(params or None, **kwargs)

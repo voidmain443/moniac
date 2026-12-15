@@ -24,6 +24,22 @@ _LABELS = {
 
 @dataclass
 class EquilibriumResult:
+    """What :func:`equilibrium` found.
+
+    Attributes
+    ----------
+    success, residual:
+        Whether a steady state was found, and the largest net flow left there.
+    stocks, values:
+        Stock values at the steady state, and every variable there.
+    eigenvalues, jacobian:
+        The linearisation around the steady state.
+    stability:
+        A sentence such as ``"stable, damped oscillation"``.
+    period:
+        Period of the oscillation in time units, when the eigenvalues are complex.
+    """
+
     success: bool
     stocks: pd.Series
     values: pd.Series

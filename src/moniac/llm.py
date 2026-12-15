@@ -36,6 +36,17 @@ from dataclasses import dataclass, field
 
 from .errors import MoniacError
 
+__all__ = [
+    "GenerationResult",
+    "LLMAgent",
+    "LLMError",
+    "extract",
+    "generate",
+    "retrieve",
+    "system_prompt",
+    "validate",
+]
+
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -269,6 +280,20 @@ def _text(response) -> str:
 
 @dataclass
 class GenerationResult:
+    """What :func:`generate` returned.
+
+    Attributes
+    ----------
+    model:
+        The parsed :class:`~moniac.Model`, or None when the text never parsed.
+    text:
+        The model document from the last reply.
+    problems:
+        Problems :func:`validate` still finds (empty when ``ok``).
+    rounds:
+        Number of replies used.
+    """
+
     model: object | None
     text: str
     problems: list[str]

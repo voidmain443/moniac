@@ -15,14 +15,18 @@ import pandas as pd
 
 from ..i18n import pick
 
+__all__ = ["catalog", "load", "names", "path", "read"]
+
 MODELS_DIR = Path(__file__).parent / "models"
 
 
 def names() -> list[str]:
+    """Ids of the library models, sorted."""
     return sorted(p.stem for p in MODELS_DIR.glob("*.md"))
 
 
 def path(name: str) -> Path:
+    """Path of a library model file; suggests close names for a typo."""
     p = MODELS_DIR / f"{name}.md"
     if not p.exists():
         options = difflib.get_close_matches(name, names(), n=3, cutoff=0.5)
@@ -37,6 +41,7 @@ def read(name: str) -> str:
 
 
 def load(name: str):
+    """A library model as a :class:`~moniac.Model` (also ``mn.load(name)``)."""
     from ..dsl.parser import parse_file
 
     return parse_file(path(name))

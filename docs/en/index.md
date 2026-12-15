@@ -40,6 +40,7 @@ than the balancing repayment loop and debt grows without limit.
 |---|---|
 | Write a model and run it | [Getting started](getting-started.md) |
 | Look up the syntax and the built-in functions | [Language reference](language.md) |
+| Use moniac from Python: runs, analysis, experiments | [Python guide](python.md), [API reference](reference.md) |
 | Run thought experiments on published economics models | [Model library](library.md) |
 | Work through hands-on exercises | [Practice guides](guides.md) |
 | See every kind of chart and diagram | [Gallery](gallery.md) |

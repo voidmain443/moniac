@@ -18,6 +18,24 @@ _PENALTY = 1e6
 
 @dataclass
 class CalibrationResult:
+    """What :func:`calibrate` found.
+
+    Attributes
+    ----------
+    params:
+        The estimates, ``{name: value}``.
+    success, message, nfev:
+        Whether the optimiser converged, its message and the number of model runs.
+    cost:
+        The final value of the (normalised) sum of squared errors.
+    stats:
+        Fit statistics per target variable (``fit_table``).
+    simulated, observed:
+        The run with the estimates and the data it was fitted to.
+    model, method, bounds:
+        The model, the optimiser and the bounds used.
+    """
+
     params: dict
     success: bool
     cost: float
@@ -31,6 +49,7 @@ class CalibrationResult:
     bounds: dict = field(default_factory=dict)
 
     def plot(self, **kwargs):
+        """Simulated lines against the data points, one panel per target."""
         from ..viz.plot import plot_fit
 
         return plot_fit(self.simulated, self.observed, list(self.stats.index), **kwargs)

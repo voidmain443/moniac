@@ -6,8 +6,8 @@
 pip install "moniac[jupyter]"
 ```
 
-첫 PyPI 배포 전까지는 저장소를 내려받아 `pip install -e ".[all]"`로 설치한다. 파이썬 3.11 이상이
-필요하며, 핵심 기능은 NumPy, pandas, SciPy, matplotlib, PyYAML에만 의존한다.
+첫 PyPI 배포 전까지는 GitHub에서 `pip install "moniac[jupyter] @ git+https://github.com/voidmain443/moniac"`로
+설치한다. 파이썬 3.11 이상이 필요하며, 핵심 기능은 NumPy, pandas, SciPy, matplotlib, PyYAML에만 의존한다.
 
 ## 모형 쓰기
 
@@ -112,6 +112,8 @@ mn.set_lang("ko")     # 메시지, 그래프 글자, 라이브러리 이름표�
 ## 다음 단계
 
 - [언어 레퍼런스](language.md): 모든 줄 형식, 함수, 설정
+- [파이썬 가이드](python.md): 파이썬에서 하는 실행, 앙상블, 분석, 실험, 데이터, 게임과
+  모든 인자를 담은 [API 레퍼런스](reference.md)
 - [모형 라이브러리](library.md): 사고실험이 딸린 경제·금융 모형 11개
 - [실습 가이드](guides.md): 시스템 다이내믹스 교재의 순서를 따르는 노트북
 - [시각화 예제](gallery.md): 결과 종류별 그래프와 구조도를 그리는 코드, 스튜디오 소개

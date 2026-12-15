@@ -16,10 +16,13 @@ BLOCK = re.compile(r"^```python\n(.*?)^```", re.DOTALL | re.MULTILINE)
 NEEDS_OUTSIDE = ("mn.data.", "llm.generate", "LLMAgent(", ".widget(")
 READER_FILE = re.compile(r"load\(\"[^\"]+\.(md|mdl)\"\)")
 
+# The API reference shows signatures, not runnable code; it is checked by gen_api_docs.py.
 PAGES = [
     "README.md",
     "README.ko.md",
-    *sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs").glob("*/*.md")),
+    *sorted(
+        str(p.relative_to(ROOT)) for p in (ROOT / "docs").glob("*/*.md") if p.name != "reference.md"
+    ),
 ]
 
 
@@ -46,6 +49,17 @@ def test_library_pages_are_up_to_date():
     import sys
 
     script = ROOT / "scripts" / "gen_library_docs.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--check"], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_api_reference_is_up_to_date():
+    import subprocess
+    import sys
+
+    script = ROOT / "scripts" / "gen_api_docs.py"
     result = subprocess.run(
         [sys.executable, str(script), "--check"], capture_output=True, text=True
     )

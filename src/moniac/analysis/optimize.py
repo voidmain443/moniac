@@ -71,6 +71,18 @@ def _parse_objective(objective):
 
 @dataclass
 class OptimizeResult:
+    """What :func:`optimize` found.
+
+    Attributes
+    ----------
+    params, value:
+        The best constants and the objective there.
+    run:
+        The run with those constants.
+    success, message, nfev:
+        Whether the optimiser converged, its message and the number of model runs.
+    """
+
     params: dict
     value: float
     run: pd.DataFrame
@@ -158,6 +170,20 @@ def optimize(
 
 @dataclass
 class BackcastResult:
+    """What :func:`backcast` found.
+
+    Attributes
+    ----------
+    controls:
+        ``{name: value}`` for a constant policy, or a table of values at the knots.
+    run:
+        The run with that policy.
+    achieved:
+        One row per target: variable, time, target, value reached and the gap.
+    success, message:
+        Whether the optimiser converged, and its message.
+    """
+
     controls: dict | pd.DataFrame
     run: pd.DataFrame
     achieved: pd.DataFrame
@@ -165,6 +191,7 @@ class BackcastResult:
     message: str
 
     def plot(self, columns=None, **kwargs):
+        """The run with the policy, with the targets as diamonds."""
         from ..viz.plot import plot
 
         cols = columns or list(dict.fromkeys(self.achieved["variable"]))

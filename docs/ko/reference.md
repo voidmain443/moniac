@@ -1,0 +1,1754 @@
+# API 레퍼런스
+
+moniac의 공개 파이썬 API를 함수·클래스·메서드별로 모두 싣고, 항목마다 시그니처와
+docstring 설명을 붙였다. 이 페이지는 `scripts/gen_api_docs.py`가 코드에서 만들기 때문에
+빌드한 버전과 내용이 같다. 설명은 코드의 docstring을 옮긴 것이라 영어로 두었다.
+처음이라면 [파이썬 가이드](python.md)부터 읽고, 모형 문법은 [언어 레퍼런스](language.md)에서
+찾으면 된다.
+
+`mn`은 `import moniac as mn`을 뜻한다. 메서드는 클래스별로 적었다. `Model.run`은 모형
+`m`에서 `m.run(...)`으로 부르고, `df.sd`는 `m.run()`이 돌려준 결과 표에 붙는 접근자다.
+
+## 불러오기와 저장 { #files }
+
+모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서로 저장한다.
+
+### `mn.load`
+
+```python
+mn.load(name_or_path) -> Model
+```
+
+Load a model file (`.md`/`.sd`/`.mdl`) or a model from the built-in library.
+
+### `mn.parse`
+
+```python
+mn.parse(text: str, name: str | None = None) -> Model
+```
+
+Read a model from moniac text or a Markdown document.
+
+### `mn.parse_file`
+
+```python
+mn.parse_file(path) -> Model
+```
+
+Read a model from a `.md` / `.sd` file.
+
+### `mn.read_vensim`
+
+```python
+mn.read_vensim(path_or_text, name: str | None = None) -> Model
+```
+
+Convert a Vensim `.mdl` file (path or text) into a `Model`.
+
+### `Model.save`
+
+```python
+Model.save(path) -> None
+```
+
+Save as a Markdown model file (`.md`).
+
+### `Model.to_markdown`
+
+```python
+Model.to_markdown() -> str
+```
+
+A literate Markdown document with front matter and an `sd` block.
+
+### `Model.to_text`
+
+```python
+Model.to_text() -> str
+```
+
+The model in the moniac language (equations only).
+
+### `Model.from_text`
+
+```python
+Model.from_text(text: str, name: str | None = None) -> Model
+```
+
+Same as `moniac.parse`.
+
+### `Model.from_file`
+
+```python
+Model.from_file(path) -> Model
+```
+
+Same as `moniac.parse_file`.
+
+## 모형 만들기와 살펴보기 { #model }
+
+요소를 더하거나 바꾸는 메서드는 모두 모형을 돌려주므로 이어서 호출할 수 있다.
+
+### `mn.Model`
+
+```python
+mn.Model(
+    name: str = 'model',
+    *,
+    start: Number = 0.0,
+    stop: Number = 100.0,
+    dt: Number = 1.0,
+    saveper: Number | None = None,
+    method: str = 'euler',
+    time_unit: str | None = None,
+    title: str | dict | None = None,
+    description: str | dict | None = None,
+    meta: dict | None = None,
+)
+```
+
+A system dynamics model.
+
+Build it from text (`moniac.parse`), from a file
+(`moniac.load`), or in Python:
+
+```python
+m = (
+    Model("population", stop=100, dt=0.25, time_unit="year")
+    .stock("Population", 1000, unit="people")
+    .flow("births", "Population * birth_rate", target="Population", unit="people/year")
+    .flow("deaths", "Population / lifetime", source="Population", unit="people/year")
+    .const("birth_rate", 0.03, unit="1/year")
+    .const("lifetime", 70, unit="year")
+)
+df = m.run()
+```
+
+### `Model.stock`
+
+```python
+Model.stock(
+    name: str,
+    initial: Number | str = 0.0,
+    *,
+    unit: str | None = None,
+    doc: str | None = None,
+    inflows: Iterable[str] = (),
+    outflows: Iterable[str] = (),
+    net: str | None = None,
+    label: str | dict | None = None,
+) -> Model
+```
+
+Add a stock (level). Its rate is the sum of connected flows, or `net`.
+
+### `Model.flow`
+
+```python
+Model.flow(
+    name: str,
+    equation: Number | str,
+    *,
+    source: str | None = None,
+    target: str | None = None,
+    unit: str | None = None,
+    doc: str | None = None,
+    label: str | dict | None = None,
+) -> Model
+```
+
+Add a flow from `source` to `target` (stock names; None is a cloud).
+
+### `Model.aux`
+
+```python
+Model.aux(
+    name: str,
+    equation: Number | str,
+    *,
+    unit: str | None = None,
+    doc: str | None = None,
+    label: str | dict | None = None,
+) -> Model
+```
+
+Add an auxiliary variable computed from other variables every step.
+
+### `Model.const`
+
+```python
+Model.const(
+    name: str,
+    value: Number | str,
+    *,
+    unit: str | None = None,
+    doc: str | None = None,
+    label: str | dict | None = None,
+) -> Model
+```
+
+Add a constant (parameter). `value` may be a number or an expression of other constants.
+
+### `Model.lookup`
+
+```python
+Model.lookup(
+    name: str,
+    points,
+    *,
+    unit: str | None = None,
+    doc: str | None = None,
+    extrapolate: bool = False,
+    label: str | dict | None = None,
+) -> Model
+```
+
+Add a table function. `points` is `[(x1, y1), (x2, y2), ...]`.
+
+### `Model.data`
+
+```python
+Model.data(
+    name: str,
+    series=None,
+    *,
+    unit: str | None = None,
+    doc: str | None = None,
+    label: str | dict | None = None,
+) -> Model
+```
+
+Add an exogenous input read from a time series (interpolated in time).
+
+### `Model.add`
+
+```python
+Model.add(element: Element) -> Model
+```
+
+Add a ready-made `Element` (replaces one with the same name).
+
+### `Model.remove`
+
+```python
+Model.remove(name: str) -> Model
+```
+
+Delete an element by name.
+
+### `Model.set`
+
+```python
+Model.set(**values) -> Model
+```
+
+Change default constant values: `model.set(birth_rate=0.04)`.
+
+### `Model.copy`
+
+```python
+Model.copy(name: str | None = None) -> Model
+```
+
+Independent copy of the model (optionally renamed).
+
+### `Model.params`
+
+```python
+Model.params  # property -> dict[str, float]
+```
+
+Current constant values (computed constants are evaluated).
+
+### `Model.stocks`
+
+```python
+Model.stocks  # property -> list[str]
+```
+
+Names of the stocks.
+
+### `Model.flows`
+
+```python
+Model.flows  # property -> list[str]
+```
+
+Names of the flows.
+
+### `Model.auxiliaries`
+
+```python
+Model.auxiliaries  # property -> list[str]
+```
+
+Names of the auxiliary variables.
+
+### `Model.constants`
+
+```python
+Model.constants  # property -> list[str]
+```
+
+Names of the constants.
+
+### `Model.lookup_names`
+
+```python
+Model.lookup_names  # property -> list[str]
+```
+
+Names of the table functions.
+
+### `Model.names`
+
+```python
+Model.names(kind: str | None = None) -> list[str]
+```
+
+Element names, optionally of one kind: `"stock"`, `"flow"`, `"aux"`,
+`"const"`, `"lookup"` or `"data"`.
+
+### `Model.elements`
+
+```python
+Model.elements  # property -> dict[str, Element]
+```
+
+Every element by name, in the order they were defined.
+
+### `Model.units`
+
+```python
+Model.units  # property -> dict[str, str]
+```
+
+Unit of every element that has one.
+
+### `Model.title`
+
+```python
+Model.title  # property -> str
+```
+
+Title from the front matter in the current language, else the name.
+
+### `Model.description`
+
+```python
+Model.description  # property -> str | None
+```
+
+Description from the front matter in the current language.
+
+### `Model.label`
+
+```python
+Model.label(name: str, lang: str | None = None) -> str
+```
+
+Display label for a variable in the current language.
+
+### `Model.variables`
+
+```python
+Model.variables() -> pd.DataFrame
+```
+
+Table of all elements: kind, equation, unit and description.
+
+### `Model.summary`
+
+```python
+Model.summary() -> str
+```
+
+One line with the number of stocks, flows, auxiliaries and constants.
+
+### `Model.source`
+
+```python
+Model.source() -> str
+```
+
+The Python code generated for this model (for learning and debugging).
+
+## 실행과 점검 { #run }
+
+`run`은 시간을 인덱스로 하는 pandas DataFrame을 돌려준다. 매개변수에 값을 여러 개 주면 `Ensemble`을 돌려준다.
+
+### `Model.run`
+
+```python
+Model.run(
+    params: Mapping | None = None,
+    *,
+    start: Number | None = None,
+    stop: Number | None = None,
+    dt: Number | None = None,
+    saveper: Number | None = None,
+    method: str | None = None,
+    seed: int | None = 0,
+    data=None,
+    include_constants: bool = False,
+    replicates: int | None = None,
+)
+```
+
+Simulate the model.
+
+**Parameters**
+
+- `params`: Overrides for constants, lookups and data variables. A number replaces a constant; a list or array runs an *ensemble* (one run per value, all in one vectorised pass); a `pandas.Series` or a function of time makes the constant time-varying.
+- `start`, `stop`, `dt`, `saveper`, `method`: Override the model's time settings. `method` is `"euler"`, `"rk2"` or `"rk4"`.
+- `seed`: Seed for random functions (runs with the same seed are identical).
+- `data`: A DataFrame or dict of Series for `data` variables.
+- `include_constants`: Add a column for every constant to a single run's table (the values are also in `df.attrs["params"]`).
+- `replicates`: Run this many copies at once (useful with random functions, which then draw independently for every copy). Returns an Ensemble.
+
+**Returns**
+
+pandas.DataFrame for a single run, `Ensemble` when any parameter
+is an array.
+
+### `Model.check`
+
+```python
+Model.check(units: bool = True)
+```
+
+Structural and unit checks; returns a list of issues (empty is good).
+
+## 실행 결과 { #results }
+
+한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 `Ensemble`이다.
+
+### `df.sd.plot`
+
+```python
+df.sd.plot(columns=None, **kwargs)
+```
+
+Line chart of the chosen columns (all stocks by default).
+
+### `df.sd.phase`
+
+```python
+df.sd.phase(x: str, y: str, **kwargs)
+```
+
+Phase plot: `y` against `x`.
+
+### `df.sd.at`
+
+```python
+df.sd.at(time: float) -> pd.Series
+```
+
+All variables at `time` (linear interpolation).
+
+### `df.sd.units`
+
+```python
+df.sd.units() -> dict
+```
+
+Unit of every column that has one.
+
+### `df.sd.fit`
+
+```python
+df.sd.fit(observed: pd.DataFrame | pd.Series, columns=None) -> pd.DataFrame
+```
+
+Fit statistics (RMSE, MAPE, Theil decomposition) against data.
+
+### `df.sd.time_label`
+
+```python
+df.sd.time_label() -> str
+```
+
+Axis label for time, with the time unit: `"time (year)"`.
+
+### `mn.Ensemble`
+
+```python
+mn.Ensemble(
+    times,
+    names,
+    values,
+    params: pd.DataFrame | None = None,
+    meta: dict | None = None,
+)
+```
+
+Many runs of one model, stored as a `time × variable × run` array.
+
+### `Ensemble.n_runs`
+
+```python
+Ensemble.n_runs  # property -> int
+```
+
+Number of runs (also `len(ensemble)`).
+
+### `Ensemble.run`
+
+```python
+Ensemble.run(i: int) -> pd.DataFrame
+```
+
+One member as an ordinary result table.
+
+### `Ensemble.mean`
+
+```python
+Ensemble.mean(name: str) -> pd.Series
+```
+
+Mean of `name` across runs at every time.
+
+### `Ensemble.quantiles`
+
+```python
+Ensemble.quantiles(name: str, q=(0.05, 0.25, 0.5, 0.75, 0.95)) -> pd.DataFrame
+```
+
+Quantiles across runs at every time (columns are the quantiles).
+
+### `Ensemble.at`
+
+```python
+Ensemble.at(time: float, name: str | None = None)
+```
+
+Values at `time` (linear interpolation) for every run.
+
+### `Ensemble.final`
+
+```python
+Ensemble.final(name: str | None = None)
+```
+
+Final values of every run, next to the parameters that produced them.
+
+### `Ensemble.probability`
+
+```python
+Ensemble.probability(name: str, predicate, at: str | float = 'final') -> float
+```
+
+Share of runs for which `predicate(value)` is true.
+
+`at` is `"final"`, `"min"`, `"max"` or a time.
+
+### `Ensemble.sensitivity`
+
+```python
+Ensemble.sensitivity(
+    name: str,
+    at: str | float = 'final',
+    method: str = 'spearman',
+) -> pd.Series
+```
+
+Correlation between each varied parameter and the output.
+
+`method`: `"spearman"` (rank), `"pearson"` or `"src"`
+(standardised regression coefficients).
+
+### `Ensemble.varying`
+
+```python
+Ensemble.varying() -> list[str]
+```
+
+Parameters that differ between runs.
+
+### `Ensemble.run_labels`
+
+```python
+Ensemble.run_labels() -> list[str]
+```
+
+A label per run: the value when one parameter varies, else `"a=1, b=2"`.
+
+### `Ensemble.to_long`
+
+```python
+Ensemble.to_long() -> pd.DataFrame
+```
+
+Long table: `run, time, variable, value` (plus parameter columns).
+
+### `Ensemble.plot`
+
+```python
+Ensemble.plot(name: str, kind: str = 'auto', **kwargs)
+```
+
+One line per run for small sweeps (up to 8 runs), otherwise a fan chart.
+
+`kind="lines"` or `kind="fan"` forces the form.
+
+## 구조와 그림 { #structure }
+
+피드백 루프, 인과 연결, 저량·유량 그림, 스튜디오, 인과 지도를 다룬다.
+
+### `Model.loops`
+
+```python
+Model.loops(**kwargs) -> pd.DataFrame
+```
+
+Feedback loops with their polarity (R = reinforcing, B = balancing).
+
+### `Model.links`
+
+```python
+Model.links(**kwargs) -> pd.DataFrame
+```
+
+Causal links with their polarity.
+
+### `Model.diagram`
+
+```python
+Model.diagram(
+    kind: str = 'sfd',
+    *,
+    style: str = 'sketch',
+    run=None,
+    baseline=None,
+    positions=None,
+    lang: str | None = None,
+    **kwargs,
+)
+```
+
+Stock-and-flow (`"sfd"`) or causal loop (`"cld"`) diagram.
+
+The default `style="sketch"` draws the model in system dynamics notation as
+SVG: stocks as boxes, flows as pipes with valves, curved links marked with
+their polarity, and R/B markers for the feedback loops. `run=` (a result,
+or `True` to run the model) puts a small graph of each variable's behaviour
+into the diagram and `baseline=` adds a second run in grey. A layout saved
+from `studio` is used when there is one. `style="mermaid"` gives the
+Mermaid text diagram (`direction=`, `constants=`, `polarity=`).
+
+### `Model.studio`
+
+```python
+Model.studio(
+    *,
+    port: int | None = None,
+    open_browser: bool = True,
+    lang: str | None = None,
+    **kwargs,
+)
+```
+
+Open the model in moniac studio, a page served from this computer.
+
+The page shows the stock-and-flow diagram with a slider on every constant
+and a small graph in every variable; moving a slider re-runs the model at
+once, and a time player fills the stocks and runs the flows. Returns the
+running `moniac.viz.studio.Studio`: `.url` is its address,
+`.show()` embeds it in a local notebook and `.stop()` ends it. Other
+keywords go to `run`.
+
+### `Model.explore`
+
+```python
+Model.explore(params=None, watch=None, **kwargs)
+```
+
+Sliders for constants that re-run the model and redraw it (Jupyter).
+
+`params` names the constants to put on sliders (default: every constant
+with a number value, up to 12) and `watch` the variables to draw
+(default: the stocks, up to 4). `ranges={"name": (min, max)}` overrides
+a slider's range; other keywords go to `run`. The run with the
+default values stays on the chart in grey. See
+`moniac.viz.explore.Explorer`.
+
+### `mn.loops`
+
+```python
+mn.loops(
+    model,
+    params=None,
+    samples: int = 7,
+    max_loops: int = 5000,
+    run_kwargs: dict | None = None,
+) -> pd.DataFrame
+```
+
+Feedback loops: id (R1, B1 ...), polarity, length, variables and path.
+
+### `mn.links`
+
+```python
+mn.links(
+    model,
+    params=None,
+    samples: int = 7,
+    run_kwargs: dict | None = None,
+) -> pd.DataFrame
+```
+
+Every causal link `source → target` with its polarity.
+
+Columns: `source, target, polarity, delayed, kind` where kind is
+`"flow"` (flow → stock) or `"info"` (information link).
+
+### `mn.cld`
+
+```python
+mn.cld(text: str, title: str | None = None) -> CLD
+```
+
+Read a causal loop diagram from text (see module docs for the syntax).
+
+### `mn.CLD`
+
+```python
+mn.CLD(links: list[dict] | None = None, title: str | None = None)
+```
+
+A causal loop diagram: named variables joined by signed links.
+
+### `CLD.from_model`
+
+```python
+CLD.from_model(model, **kwargs) -> CLD
+```
+
+The causal structure of a quantitative model (constants left out).
+
+### `CLD.from_text`
+
+```python
+CLD.from_text(text: str, title: str | None = None) -> CLD
+```
+
+Read a diagram from text; same as `moniac.cld`.
+
+### `CLD.variables`
+
+```python
+CLD.variables  # property -> list[str]
+```
+
+Variable names in the order they first appear.
+
+### `CLD.table`
+
+```python
+CLD.table() -> pd.DataFrame
+```
+
+The links: source, target, polarity and whether they are delayed.
+
+### `CLD.loops`
+
+```python
+CLD.loops() -> pd.DataFrame
+```
+
+Feedback loops with their polarity (R = reinforcing, B = balancing).
+
+### `CLD.diagram`
+
+```python
+CLD.diagram(*, style: str = 'sketch', positions=None, **kwargs)
+```
+
+The diagram: variables on a circle with curved signed links and loop markers
+(`style="sketch"`, SVG), or Mermaid text (`style="mermaid"`).
+
+## 분석 { #analysis }
+
+정상상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 첫 인자로 받는 함수의 줄임이다.
+
+### `Model.equilibrium`
+
+```python
+Model.equilibrium(**kwargs)
+```
+
+Find a steady state and classify its stability.
+
+### `mn.equilibrium`
+
+```python
+mn.equilibrium(
+    model,
+    guess: dict | None = None,
+    params: dict | None = None,
+    t: float | None = None,
+    tol: float = 1e-10,
+) -> EquilibriumResult
+```
+
+Find stock values where every net flow is zero, then classify stability.
+
+`guess` gives starting values for some stocks (default: the initial
+values). Time-dependent inputs are evaluated at `t` (default: start).
+
+### `EquilibriumResult`
+
+What `equilibrium` found.
+
+**Attributes**
+
+- `success`, `residual`: Whether a steady state was found, and the largest net flow left there.
+- `stocks`, `values`: Stock values at the steady state, and every variable there.
+- `eigenvalues`, `jacobian`: The linearisation around the steady state.
+- `stability`: A sentence such as `"stable, damped oscillation"`.
+- `period`: Period of the oscillation in time units, when the eigenvalues are complex.
+
+### `Model.sweep`
+
+```python
+Model.sweep(param: str, values, **kwargs) -> Ensemble
+```
+
+Run once per value of `param` (vectorised).
+
+### `mn.sweep`
+
+```python
+mn.sweep(model, param: str, values, **run_kwargs) -> Ensemble
+```
+
+Run once for every value of `param`.
+
+### `Model.monte_carlo`
+
+```python
+Model.monte_carlo(dists: Mapping | None = None, n: int = 200, **kwargs) -> Ensemble
+```
+
+Monte Carlo runs with parameters drawn from `dists`.
+
+### `mn.monte_carlo`
+
+```python
+mn.monte_carlo(
+    model,
+    dists: Mapping | None = None,
+    n: int = 200,
+    seed: int | None = 0,
+    sampling: str = 'lhs',
+    **run_kwargs,
+) -> Ensemble
+```
+
+`n` runs with parameters drawn from `dists`.
+
+With no `dists` the runs differ only through random functions in the
+model (`RANDOM_NORMAL`, `PINK_NOISE`...), which draw independently
+for every run.
+
+### `mn.sample`
+
+```python
+mn.sample(
+    dists: Mapping,
+    n: int,
+    seed: int | None = 0,
+    method: str = 'lhs',
+) -> pd.DataFrame
+```
+
+Draw `n` parameter sets. `method`: `"lhs"` (Latin hypercube) or `"random"`.
+
+Each distribution is `("uniform", lo, hi)`, `("normal", mean, sd)`,
+`("lognormal", mu, sigma)`, `("triangular", lo, mode, hi)`,
+`("choice", [values])` or a frozen `scipy.stats` distribution.
+
+### `mn.calibrate`
+
+```python
+mn.calibrate(
+    model,
+    data,
+    params: dict,
+    *,
+    targets: dict | None = None,
+    weights: dict | None = None,
+    normalize: bool = True,
+    method: str = 'least_squares',
+    seed: int | None = 0,
+    maxiter: int | None = None,
+    popsize: int = 15,
+    run_kwargs: dict | None = None,
+) -> CalibrationResult
+```
+
+Estimate constants by fitting the model to data.
+
+**Parameters**
+
+- `data`: DataFrame (or Series) indexed by time — numbers in model time or dates (converted to decimal years).
+- `params`: `{"name": (low, high)}` or `(low, high, start)`.
+- `targets`: `{"model_variable": "data_column"}`; by default every data column that is also a model variable.
+- `weights`: Relative weight per target variable.
+- `normalize`: Divide each target's errors by the standard deviation of its data so series of different scale count equally.
+- `method`: `"least_squares"` (local, fast), `"differential_evolution"` (global; all candidates of a generation run as one ensemble) or `"nelder-mead"`.
+
+### `CalibrationResult`
+
+What `calibrate` found.
+
+**Attributes**
+
+- `params`: The estimates, `{name: value}`.
+- `success`, `message`, `nfev`: Whether the optimiser converged, its message and the number of model runs.
+- `cost`: The final value of the (normalised) sum of squared errors.
+- `stats`: Fit statistics per target variable (`fit_table`).
+- `simulated`, `observed`: The run with the estimates and the data it was fitted to.
+- `model`, `method`, `bounds`: The model, the optimiser and the bounds used.
+
+### `CalibrationResult.plot`
+
+```python
+CalibrationResult.plot(**kwargs)
+```
+
+Simulated lines against the data points, one panel per target.
+
+### `mn.optimize`
+
+```python
+mn.optimize(
+    model,
+    objective,
+    params: dict,
+    *,
+    maximize: bool = False,
+    method: str = 'differential_evolution',
+    seed: int | None = 0,
+    maxiter: int = 100,
+    popsize: int = 15,
+    run_kwargs: dict | None = None,
+) -> OptimizeResult
+```
+
+Find constants (within bounds) that minimise — or maximise — an objective.
+
+`objective` is a function of the result table, or a string such as
+`"final:GDP"`, `"mean:unemployment"`, `"max:debt_ratio"`,
+`"sum:cost"` (time integral) or `"at:2050:CO2"`.
+
+### `OptimizeResult`
+
+What `optimize` found.
+
+**Attributes**
+
+- `params`, `value`: The best constants and the objective there.
+- `run`: The run with those constants.
+- `success`, `message`, `nfev`: Whether the optimiser converged, its message and the number of model runs.
+
+### `mn.backcast`
+
+```python
+mn.backcast(
+    model,
+    targets: dict,
+    controls: dict,
+    *,
+    knots=None,
+    smoothness: float = 0.0,
+    run_kwargs: dict | None = None,
+) -> BackcastResult
+```
+
+Find the policy that reaches future targets.
+
+**Parameters**
+
+- `targets`: `{"CO2": 350}` (value at the final time), `{"CO2": (2050, 350)}` or `{"CO2": [(2030, 400), (2050, 350)]}`.
+- `controls`: Constants the policy may change, with bounds: `{"carbon_tax": (0, 200)}`.
+- `knots`: `None` for a constant policy. A list of times (e.g. `[2025, 2030, 2040, 2050]`) makes each control a piecewise-linear path through those times, and the values at the knots are solved for.
+- `smoothness`: Penalty on changes between consecutive knot values (relative to the bounds); larger values give smoother paths.
+
+### `BackcastResult`
+
+What `backcast` found.
+
+**Attributes**
+
+- `controls`: `{name: value}` for a constant policy, or a table of values at the knots.
+- `run`: The run with that policy.
+- `achieved`: One row per target: variable, time, target, value reached and the gap.
+- `success`, `message`: Whether the optimiser converged, and its message.
+
+### `BackcastResult.plot`
+
+```python
+BackcastResult.plot(columns=None, **kwargs)
+```
+
+The run with the policy, with the targets as diamonds.
+
+### `mn.fit_stats`
+
+```python
+mn.fit_stats(simulated, observed) -> dict
+```
+
+Fit statistics for two equally long sequences (NaN pairs are dropped).
+
+### `mn.fit_table`
+
+```python
+mn.fit_table(simulated: pd.DataFrame, observed, columns=None) -> pd.DataFrame
+```
+
+Fit statistics per variable: simulation interpolated at the data times.
+
+### `mn.dt_test`
+
+```python
+mn.dt_test(
+    model,
+    factor: int = 2,
+    columns=None,
+    params=None,
+    tolerance: float = 0.01,
+    **run_kwargs,
+) -> pd.DataFrame
+```
+
+Integration-error test: rerun with `dt / factor` and compare.
+
+Returns the largest change relative to each variable's range; `ok` is
+True when it stays below `tolerance`.
+
+### `mn.extreme_conditions`
+
+```python
+mn.extreme_conditions(
+    model,
+    cases: dict | None = None,
+    factor: float = 10.0,
+    **run_kwargs,
+) -> pd.DataFrame
+```
+
+Run extreme cases and report NaN/infinite values and negative stocks.
+
+`cases` maps a case name to parameter overrides. By default every
+constant is set to 0 and to `factor` times its value.
+
+## 실험, 시뮬레이터, 게임 { #experiments }
+
+시나리오를 나란히 비교하고, 실행을 한 단계씩 진행하고, 사람·규칙·언어 모형이 기간마다 의사결정을 내리게 한다.
+
+### `Model.experiments`
+
+```python
+Model.experiments  # property -> list[dict]
+```
+
+Thought experiments shipped with the model (from its front matter).
+
+### `Model.experiment`
+
+```python
+Model.experiment(id: str | None = None, **run_kwargs)
+```
+
+Run a thought experiment from the model file: baseline vs. scenario.
+
+### `mn.Experiment`
+
+```python
+mn.Experiment(model, **run_kwargs)
+```
+
+A set of named scenarios run on the same model.
+
+```python
+ex = mn.Experiment(model, stop=50)
+ex.add("baseline").add("policy", tax_rate=0.3)
+ex.run().table()
+```
+
+Keywords given here go to every `Model.run`.
+
+### `Experiment.add`
+
+```python
+Experiment.add(name: str, params: dict | None = None, **kw_params) -> Experiment
+```
+
+Add a scenario: constants to change, as a dict or as keywords.
+
+### `Experiment.run`
+
+```python
+Experiment.run(**run_kwargs) -> ExperimentResult
+```
+
+Run every scenario and return an `ExperimentResult`.
+
+### `ExperimentResult`
+
+The runs of an experiment, one result table per scenario.
+
+`result["policy"]` is one table; iterating gives the scenario names.
+
+### `ExperimentResult.table`
+
+```python
+ExperimentResult.table(columns=None, at='final') -> pd.DataFrame
+```
+
+Scenario × variable table of final values (or values at a time).
+
+### `ExperimentResult.plot`
+
+```python
+ExperimentResult.plot(column: str | None = None, **kwargs)
+```
+
+One variable across the scenarios (default: the first watched one).
+
+### `Model.simulator`
+
+```python
+Model.simulator(**kwargs)
+```
+
+Step-by-step simulator for interactive use and decision games.
+
+### `mn.Simulator`
+
+```python
+mn.Simulator(
+    model,
+    params=None,
+    *,
+    start=None,
+    stop=None,
+    dt=None,
+    method=None,
+    seed: int | None = 0,
+    data=None,
+)
+```
+
+A run you advance yourself, changing constants on the way.
+
+```python
+sim = model.simulator()
+sim.advance(10)            # ten time units
+sim.set(tax_rate=0.3)      # a policy change at t = 10
+sim.run_to_end()           # the whole run, as a result table
+```
+
+`params` and the time settings work as in `Model.run`.
+
+### `Simulator.time`
+
+```python
+Simulator.time  # property -> float
+```
+
+The current time.
+
+### `Simulator.done`
+
+```python
+Simulator.done  # property -> bool
+```
+
+True once the run has reached its stop time.
+
+### `Simulator.state`
+
+```python
+Simulator.state  # property -> dict
+```
+
+Current value of every recorded variable.
+
+### `Simulator.set`
+
+```python
+Simulator.set(**params) -> Simulator
+```
+
+Change constants from the current time onwards.
+
+### `Simulator.step`
+
+```python
+Simulator.step(n: int = 1) -> Simulator
+```
+
+Advance `n` time steps (`dt` each).
+
+### `Simulator.advance`
+
+```python
+Simulator.advance(
+    duration: float | None = None,
+    until: float | None = None,
+) -> Simulator
+```
+
+Advance by `duration` time units, or until time `until`.
+
+### `Simulator.run_to_end`
+
+```python
+Simulator.run_to_end() -> pd.DataFrame
+```
+
+Advance to the stop time and return `history`.
+
+### `Simulator.history`
+
+```python
+Simulator.history  # property -> pd.DataFrame
+```
+
+The run so far, as a result table.
+
+### `Simulator.changes`
+
+```python
+Simulator.changes  # property -> pd.DataFrame
+```
+
+Log of parameter changes made during the run.
+
+### `mn.DecisionGame`
+
+```python
+mn.DecisionGame(
+    model,
+    decision: str,
+    observe=None,
+    *,
+    period: float = 1.0,
+    horizon: float | None = None,
+    params: dict | None = None,
+    switch: str | None = None,
+    score: Callable[[pd.DataFrame], float] | None = None,
+    seed: int | None = 0,
+    title: str | None = None,
+)
+```
+
+A model in which one constant is decided every `period` by a person or a program.
+
+**Parameters**
+
+- `decision`: The constant that each round sets.
+- `observe`: Variables shown to the player (default: the stocks).
+- `period`, `horizon`: Time between decisions, and the stop time (default: the model's).
+- `switch`: A constant set to 1 for the game, to turn the model's own rule off.
+- `score`: A function of the history that scores the game.
+- `params`, `seed`, `title`: Constants for the game, the seed for random functions, a title.
+
+`from_model` reads all of these from a model file's `game:` section.
+
+### `DecisionGame.from_model`
+
+```python
+DecisionGame.from_model(model, **overrides) -> DecisionGame
+```
+
+Build the game described in the model's front matter (`game:`).
+
+`game: {decision, switch, observe, period, horizon, score, minimize}`;
+`score` names a variable whose final value is the score.
+
+### `DecisionGame.observation`
+
+```python
+DecisionGame.observation() -> dict
+```
+
+The observed variables now: `{name: value}`.
+
+### `DecisionGame.decide`
+
+```python
+DecisionGame.decide(value: float) -> dict
+```
+
+Apply a decision for the next period and return the new observation.
+
+### `DecisionGame.play`
+
+```python
+DecisionGame.play(
+    policy: Callable[[dict, float], float],
+    rounds: int | None = None,
+) -> pd.DataFrame
+```
+
+Let `policy(observation, time) -> decision` play until the end (or `rounds`).
+
+### `DecisionGame.log`
+
+```python
+DecisionGame.log  # property -> pd.DataFrame
+```
+
+One row per round: time, what was observed, and the decision.
+
+### `DecisionGame.history`
+
+```python
+DecisionGame.history  # property -> pd.DataFrame
+```
+
+Full simulated trajectory (every dt).
+
+### `DecisionGame.score`
+
+```python
+DecisionGame.score  # property -> float | None
+```
+
+The score so far (None when the game has no score).
+
+### `DecisionGame.time`
+
+```python
+DecisionGame.time  # property -> float
+```
+
+The current time.
+
+### `DecisionGame.done`
+
+```python
+DecisionGame.done  # property -> bool
+```
+
+True once the game has reached its horizon.
+
+### `DecisionGame.widget`
+
+```python
+DecisionGame.widget(chart: list[str] | None = None)
+```
+
+Play the game in Jupyter (requires `ipywidgets`).
+
+## 차트 { #charts }
+
+moniac 스타일의 matplotlib 차트다. 각 함수는 그린 축(또는 그림)을 돌려준다.
+
+### `mn.plot`
+
+```python
+mn.plot(
+    df: pd.DataFrame,
+    columns=None,
+    *,
+    ax=None,
+    title: str | None = None,
+    ylabel: str | None = None,
+    labels: dict | None = None,
+    subplots: bool | None = None,
+    reference: dict | None = None,
+    figsize=None,
+)
+```
+
+Line chart of `columns` over time.
+
+Variables with different units are drawn as small multiples instead of
+sharing one axis (no dual axes). `reference` adds dashed reference lines,
+e.g. `{"equilibrium": 100}`.
+
+### `mn.plot_phase`
+
+```python
+mn.plot_phase(
+    df: pd.DataFrame,
+    x: str,
+    y: str,
+    *,
+    ax=None,
+    title: str | None = None,
+    labels: dict | None = None,
+    figsize=None,
+)
+```
+
+Plot `y` against `x` (a trajectory in state space).
+
+### `mn.plot_compare`
+
+```python
+mn.plot_compare(
+    results: dict,
+    column: str,
+    *,
+    ax=None,
+    title: str | None = None,
+    ylabel: str | None = None,
+    figsize=None,
+    legend_title: str | None = None,
+)
+```
+
+One variable across scenarios: `{"baseline": df1, "policy": df2}`.
+
+### `mn.plot_ensemble`
+
+```python
+mn.plot_ensemble(
+    ens,
+    name: str,
+    *,
+    bands=(50, 90),
+    ax=None,
+    title: str | None = None,
+    runs: int = 0,
+    figsize=None,
+    color_slot: int = 0,
+)
+```
+
+Fan chart: median line with central bands across runs (e.g. 50% and 90%).
+
+### `mn.plot_fit`
+
+```python
+mn.plot_fit(
+    simulated: pd.DataFrame,
+    observed: pd.DataFrame,
+    columns=None,
+    *,
+    title: str | None = None,
+    figsize=None,
+)
+```
+
+Simulated lines against observed points, one panel per variable.
+
+### `mn.use_korean_font`
+
+```python
+mn.use_korean_font(font: str | None = None) -> str | None
+```
+
+Make matplotlib draw Korean text.
+
+`font` may be a font family name or a path to a `.ttf`/`.otf` file.
+Without an argument the first installed Korean font is used. Returns the
+family name, or None if no Korean font was found.
+
+## 데이터 { #data }
+
+통계 서비스의 시계열을 pandas 객체로 받는다. 인터넷 연결이 필요하고, ECOS와 KOSIS는 무료 API 키도 필요하다.
+
+### `mn.data.fred`
+
+```python
+mn.data.fred(
+    series_id: str,
+    start: str | None = None,
+    end: str | None = None,
+) -> pd.Series
+```
+
+A FRED series, e.g. `fred("GDPC1")` (US real GDP) or `fred("UNRATE")`.
+
+### `mn.data.worldbank`
+
+```python
+mn.data.worldbank(
+    indicator: str,
+    country: str = 'KOR',
+    start: int | None = None,
+    end: int | None = None,
+) -> pd.Series
+```
+
+A World Bank indicator by year, e.g. `worldbank("NY.GDP.MKTP.KD", "KOR")`.
+
+### `mn.data.ecos`
+
+```python
+mn.data.ecos(
+    stat_code: str,
+    cycle: str,
+    start: str,
+    end: str,
+    *items: str,
+    api_key: str | None = None,
+    lang: str = 'kr',
+    max_rows: int | None = None,
+) -> pd.Series
+```
+
+A Bank of Korea ECOS series (한국은행 경제통계시스템).
+
+Example — the BOK base rate, monthly:
+
+```python
+ecos("722Y001", "M", "202001", "202412", "0101000")
+```
+
+`cycle` is `"A"` (annual), `"Q"`, `"M"` or `"D"`; `start`/`end`
+use the matching format (`"2020"`, `"2020Q1"`, `"202001"`,
+`"20200101"`). The key comes from `api_key` or `ECOS_API_KEY`;
+`api_key="sample"` (ECOS's public test key) returns at most 10 rows.
+
+### `mn.data.kosis`
+
+```python
+mn.data.kosis(
+    org_id: str,
+    tbl_id: str,
+    *,
+    itm_id: str = 'ALL',
+    obj_l1: str = 'ALL',
+    prd_se: str = 'Y',
+    start: str | None = None,
+    end: str | None = None,
+    api_key: str | None = None,
+    **extra,
+) -> pd.DataFrame
+```
+
+Rows of a KOSIS statistics table (통계청 KOSIS 통계자료 API), as a DataFrame.
+
+Experimental: KOSIS tables differ a lot, so this returns the raw rows with
+`PRD_DE` (period) and `DT` (value, numeric) columns; select the series
+you need and index it by period. The key comes from `api_key` or
+`KOSIS_API_KEY`.
+
+### `mn.data.to_decimal_year`
+
+```python
+mn.data.to_decimal_year(index) -> np.ndarray
+```
+
+Convert dates to decimal years: 2020-07-02 -> about 2020.5.
+
+Numeric input is returned as floats unchanged.
+
+## 모형 라이브러리 { #library }
+
+moniac에 들어 있는 모형이다. 모형마다 무엇을 보여 주는지는 [모형 라이브러리](library.md)에 있다.
+
+### `mn.library.names`
+
+```python
+mn.library.names() -> list[str]
+```
+
+Ids of the library models, sorted.
+
+### `mn.library.catalog`
+
+```python
+mn.library.catalog(lang: str | None = None) -> pd.DataFrame
+```
+
+One row per library model: title, domain, behaviour pattern and reference.
+
+### `mn.library.load`
+
+```python
+mn.library.load(name: str)
+```
+
+A library model as a `Model` (also `mn.load(name)`).
+
+### `mn.library.read`
+
+```python
+mn.library.read(name: str) -> str
+```
+
+The Markdown source of a library model.
+
+### `mn.library.path`
+
+```python
+mn.library.path(name: str) -> Path
+```
+
+Path of a library model file; suggests close names for a typo.
+
+## Claude로 모형 초안 만들기 { #llm }
+
+`llm` 추가 기능(`pip install "moniac[llm]"`)과 인증이 필요하다. `ant auth login`으로 로그인하거나 `ANTHROPIC_API_KEY`를 설정한다.
+
+### `mn.llm.generate`
+
+```python
+mn.llm.generate(
+    description: str,
+    *,
+    lang: str | None = None,
+    model: str = 'claude-opus-5-5',
+    client=None,
+    max_rounds: int = 3,
+    examples: int | list[str] = 2,
+    effort: str = 'high',
+    max_tokens: int = 16000,
+    fallbacks='default',
+    units: bool = True,
+) -> GenerationResult
+```
+
+Ask Claude for a model of `description`; validate it and ask for fixes.
+
+The loop stops when `validate` finds no problems or after
+`max_rounds` replies. The result holds the parsed `Model` (or
+None), the document text and any problems left.
+
+### `GenerationResult`
+
+What `generate` returned.
+
+**Attributes**
+
+- `model`: The parsed `Model`, or None when the text never parsed.
+- `text`: The model document from the last reply.
+- `problems`: Problems `validate` still finds (empty when `ok`).
+- `rounds`: Number of replies used.
+
+### `mn.llm.validate`
+
+```python
+mn.llm.validate(text: str, run: bool = True, units: bool = True) -> list[str]
+```
+
+Problems in a model document, as sentences an LLM can act on (empty = clean).
+
+### `mn.llm.system_prompt`
+
+```python
+mn.llm.system_prompt(lang: str | None = None, examples: list[str] | None = None) -> str
+```
+
+Instructions that teach an LLM the moniac language, with optional example models.
+
+`examples` are library model ids (see `retrieve`); their full
+Markdown source is appended as worked examples.
+
+### `mn.llm.retrieve`
+
+```python
+mn.llm.retrieve(description: str, k: int = 2) -> list[str]
+```
+
+Ids of the `k` library models closest to `description` (TF-IDF cosine).
+
+### `mn.llm.extract`
+
+```python
+mn.llm.extract(text: str) -> str
+```
+
+The model document in an LLM reply: front matter plus the `sd` blocks.
+
+Text without `sd` fences is returned unchanged (it may be bare model code).
+
+### `mn.llm.LLMAgent`
+
+```python
+mn.llm.LLMAgent(
+    instructions: str,
+    decision: str = 'decision',
+    *,
+    model: str = 'claude-opus-5-5',
+    client=None,
+    memory: int = 8,
+    effort: str = 'medium',
+    max_tokens: int = 4000,
+    fallbacks='default',
+    bounds: tuple[float, float] | None = (0.0, inf),
+)
+```
+
+An LLM decision-maker for `DecisionGame`.
+
+```python
+agent = mn.llm.LLMAgent("You manage a retailer. Each week choose how many "
+                        "cases to order. Keep inventory near 12 cases.",
+                        decision="orders")
+game.play(agent)
+agent.log   # decisions with the model's stated reasons
+```
+
+Each round is one API request with the instructions, the current
+observation and the last `memory` rounds.
+
+## 언어와 주피터 { #settings }
+
+### `mn.set_lang`
+
+```python
+mn.set_lang(lang: str) -> None
+```
+
+Set the language for messages and plot labels: `"en"` or `"ko"`.
+
+### `mn.get_lang`
+
+```python
+mn.get_lang() -> str
+```
+
+Return the current language code (`"en"` or `"ko"`).
+
+### `%load_ext moniac`
+
+Jupyter cell magics.
+
+```python
+%load_ext moniac
+
+%%sd bathtub --run
+stock water = 50 [L]
+flow inflow: -> water = 5 [L/min]
+flow drain: water -> = water / 10 [L/min]
+@sim stop=60 dt=0.25
+
+%%cld rates
+금리 -> 투자 (-)
+투자 -> 소득 (+)
+소득 -> 금리 (+, delay)
+```
+
+`%%sd NAME` stores the model in the notebook variable `NAME` (default
+`model`); `--run` also runs it and plots the stocks, `--diagram` shows
+the stock-and-flow diagram. `%%cld NAME` stores a causal loop diagram and
+shows it with its loops.
+
+## 오류 { #errors }
+
+moniac이 정의한 오류는 모두 `MoniacError`를 상속하므로 `except mn.MoniacError`로 한꺼번에 잡을 수 있다. 몇몇은 성격이 맞는 파이썬 기본 예외도 함께 상속한다. 모형 파일이 없을 때는 파이썬의 `FileNotFoundError`가 난다.
+
+| 클래스 | 상속 | 뜻 |
+|---|---|---|
+| `mn.MoniacError` | `Exception` | Base class for all moniac errors. |
+| `mn.ParseError` | `MoniacError` | The model text could not be read. |
+| `mn.EquationError` | `MoniacError` | An equation is not valid. |
+| `mn.ModelError` | `MoniacError` | The model structure is not valid (undefined names, loops, wiring). |
+| `mn.UndefinedNameError` | `ModelError` | An equation refers to a name that is not defined. |
+| `mn.AlgebraicLoopError` | `ModelError` | Auxiliaries depend on each other in a circle with no stock in between. |
+| `mn.SimulationError` | `MoniacError` | The simulation could not be run. |
+| `mn.data.DataSourceError` | `MoniacError`, `ConnectionError` | A data service could not be reached or returned an error. |
+| `mn.llm.LLMError` | `MoniacError`, `RuntimeError` | The LLM did not return a usable answer. |
+| `moniac.viz.studio.StudioError` | `MoniacError`, `ValueError` | A request the studio cannot serve (answered with HTTP 400). |
+| `mn.SimulationWarning` | `UserWarning` | Something looks wrong in the simulation results (NaN, infinity). |

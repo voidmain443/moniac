@@ -1,12 +1,11 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
 name = "moniac"
-dynamic = ["version"]
+dynamic = ["version", "readme"]
 description = "System dynamics for economists: write stock-flow models in a Markdown-like language, simulate them in Jupyter, and test them against data."
-readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -59,11 +58,48 @@ all = ["moniac[jupyter,llm]"]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "nbclient>=0.10", "nbformat>=5.10", "ipykernel>=6", "build>=1.2", "twine>=6"]
 docs = ["zensical>=0.1.6,<0.2", "nbconvert>=7.16"]
 
-# [project.urls] is filled in once the public GitHub repository exists
-# (see docs/blueprint/blueprint.ko.md, section 17.1).
+[project.urls]
+Homepage = "https://voidmain443.github.io/moniac/"
+Documentation = "https://voidmain443.github.io/moniac/"
+Repository = "https://github.com/voidmain443/moniac"
+Issues = "https://github.com/voidmain443/moniac/issues"
+Changelog = "https://github.com/voidmain443/moniac/blob/main/CHANGELOG.md"
 
 [tool.hatch.version]
 path = "src/moniac/_version.py"
+
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+# PyPI shows README.md without the repository, so relative targets become absolute:
+# documentation pages go to the docs site, images to the raw files on GitHub and any
+# other file to its page on GitHub. GitHub keeps showing the relative version.
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(href="|\]\()docs/en/index\.md'
+replacement = '\1https://voidmain443.github.io/moniac/'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(href="|\]\()docs/ko/index\.md'
+replacement = '\1https://voidmain443.github.io/moniac/ko/'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(href="|\]\()docs/en/([\w-]+)\.md'
+replacement = '\1https://voidmain443.github.io/moniac/\2/'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(href="|\]\()docs/ko/([\w-]+)\.md'
+replacement = '\1https://voidmain443.github.io/moniac/ko/\2/'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(src="|\]\()(?!https?://)([^"#)]+\.(?:svg|png|gif|jpe?g))'
+replacement = '\1https://raw.githubusercontent.com/voidmain443/moniac/main/\2'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(href="|\]\()(?!https?://|#|mailto:)([^")]+)'
+replacement = '\1https://github.com/voidmain443/moniac/blob/main/\2'
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/moniac"]

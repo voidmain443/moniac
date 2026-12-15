@@ -209,6 +209,7 @@ class Model:
         return self._put(Element(name, "data", series=series, unit=unit, doc=doc, label=label))
 
     def remove(self, name: str) -> Model:
+        """Delete an element by name."""
         del self._elements[normalize_name(name)]
         self._compiled = None
         return self
@@ -243,6 +244,7 @@ class Model:
     # ------------------------------------------------------------------
     @property
     def elements(self) -> dict[str, Element]:
+        """Every element by name, in the order they were defined."""
         return self._elements
 
     def __getitem__(self, name: str) -> Element:
@@ -255,26 +257,33 @@ class Model:
         return iter(self._elements.values())
 
     def names(self, kind: str | None = None) -> list[str]:
+        """Element names, optionally of one kind: ``"stock"``, ``"flow"``, ``"aux"``,
+        ``"const"``, ``"lookup"`` or ``"data"``."""
         return [n for n, e in self._elements.items() if kind is None or e.kind == kind]
 
     @property
     def stocks(self) -> list[str]:
+        """Names of the stocks."""
         return self.names("stock")
 
     @property
     def flows(self) -> list[str]:
+        """Names of the flows."""
         return self.names("flow")
 
     @property
     def auxiliaries(self) -> list[str]:
+        """Names of the auxiliary variables."""
         return self.names("aux")
 
     @property
     def constants(self) -> list[str]:
+        """Names of the constants."""
         return self.names("const")
 
     @property
     def lookup_names(self) -> list[str]:
+        """Names of the table functions."""
         return self.names("lookup")
 
     @property
@@ -306,14 +315,17 @@ class Model:
 
     @property
     def units(self) -> dict[str, str]:
+        """Unit of every element that has one."""
         return {n: e.unit for n, e in self._elements.items() if e.unit}
 
     @property
     def title(self) -> str:
+        """Title from the front matter in the current language, else the name."""
         return pick(self.meta.get("title")) or self.name
 
     @property
     def description(self) -> str | None:
+        """Description from the front matter in the current language."""
         return pick(self.meta.get("description") or self.meta.get("summary"))
 
     def label(self, name: str, lang: str | None = None) -> str:
@@ -330,6 +342,7 @@ class Model:
 
     @property
     def compiled(self) -> CompiledModel:
+        """The compiled form the integrators run (built on first use)."""
         if self._compiled is None:
             self._compiled = CompiledModel(self)
         return self._compiled
@@ -362,6 +375,7 @@ class Model:
         )
 
     def summary(self) -> str:
+        """One line with the number of stocks, flows, auxiliaries and constants."""
         return msg(
             "model_summary",
             stocks=len(self.stocks),
@@ -396,12 +410,14 @@ class Model:
     # ------------------------------------------------------------------
     @classmethod
     def from_text(cls, text: str, name: str | None = None) -> Model:
+        """Same as :func:`moniac.parse`."""
         from ..dsl.parser import parse
 
         return parse(text, name=name)
 
     @classmethod
     def from_file(cls, path) -> Model:
+        """Same as :func:`moniac.parse_file`."""
         from ..dsl.parser import parse_file
 
         return parse_file(path)
@@ -522,6 +538,9 @@ class Model:
             Seed for random functions (runs with the same seed are identical).
         data:
             A DataFrame or dict of Series for ``data`` variables.
+        include_constants:
+            Add a column for every constant to a single run's table (the
+            values are also in ``df.attrs["params"]``).
         replicates:
             Run this many copies at once (useful with random functions, which
             then draw independently for every copy). Returns an Ensemble.

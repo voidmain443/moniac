@@ -26,7 +26,7 @@ MONIAC_NETWORK_TESTS=1 pytest -m network      # optional: live data connectors
 | `examples/en`, `examples/ko` | Practice notebooks in both languages, generated and run by `scripts/make_notebooks.py` |
 | `examples/household_debt.md` | A model file in both languages, used in the READMEs with `moniac studio` |
 | `docs/` | Documentation source, the development blueprint and task specifications |
-| `scripts/` | `make_notebooks.py` (practice notebooks), `make_gallery.py` (gallery pages and images), `make_studio_screenshot.py` (studio pictures, needs Chrome) and `gen_library_docs.py` (library pages) |
+| `scripts/` | `make_notebooks.py` (practice notebooks), `make_gallery.py` (gallery pages and images), `make_studio_screenshot.py` (studio pictures, needs Chrome), `gen_library_docs.py` (library pages) and `gen_api_docs.py` (API reference) |
 
 ## Adding a model to the library
 
@@ -65,6 +65,15 @@ depend on fonts, so a change to the layout means running `make_gallery.py` again
 changing the studio page, run `node --check src/moniac/viz/studio_static/studio.js` and
 `python scripts/make_studio_screenshot.py` to refresh the picture and the animation in
 the docs (`studio.png` and `studio.gif`; add `--no-gif` for the picture alone).
+
+## Docstrings and the API reference
+
+The API reference (`docs/en/reference.md`, `docs/ko/reference.md`) is generated from the
+docstrings. A new public function needs a docstring and an entry in `SECTIONS` in
+`scripts/gen_api_docs.py`; after changing a signature or a docstring, run
+`python scripts/gen_api_docs.py`. Docstrings use the numpy style (`Parameters`,
+`Returns`, `Attributes` with `name:` entries) and ``double backticks`` for code. The
+tests fail when the reference is stale.
 
 ## Releasing
 
@@ -109,4 +118,7 @@ in all project spaces.
   Chrome이 필요하다.
 - 배포할 때는 `_version.py`와 `CITATION.cff`의 버전을 함께 올리고(테스트가 두 값을 비교한다),
   Release 워크플로를 손으로 실행해 TestPyPI에서 먼저 설치해 본 뒤 `v0.1.0` 같은 태그를 올린다.
+- 공개 함수를 더하거나 시그니처·docstring을 바꾸면 `python scripts/gen_api_docs.py`로 API
+  레퍼런스를 다시 만든다. 새 공개 함수는 docstring이 있어야 하고 스크립트의 `SECTIONS`에도
+  넣어야 한다.
 - 변경 사항은 `CHANGELOG.md`의 "Unreleased" 아래에 적는다.
