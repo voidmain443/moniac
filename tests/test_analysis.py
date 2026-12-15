@@ -1,0 +1,113 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+import moniac as mn
+from moniac.analysis.sensitivity import sample
+from moniac.core.units import parse_unit, same_unit
+
+POP = """
+stock population = 1000 [people]
+flow births: -> population = population * birth_rate [people/year]
+flow deaths: population -> = population / lifetime [people/year]
+const birth_rate = 0.03 [1/year]
+const lifetime = 50 [year]
+@sim stop=100 dt=0.25 method=rk4 time_unit=year
+"""
+
+
+def test_loops_and_links():
+    m = mn.parse(POP)
+    loops = m.loops()
+    assert list(loops.index) == ["R1", "B1"]
+    assert loops.loc["R1", "path"] == "population → births → population"
+    links = m.links().set_index(["source", "target"])["polarity"]
+    assert links[("lifetime", "deaths")] == "-"
+    assert links[("deaths", "population")] == "-"
+
+
+def test_delayed_links_are_marked():
+    m = mn.parse("stock s = 1\naux p = SMOOTH(s, 3)\nflow f: -> s = -0.1 * p\n@sim stop=10 dt=0.25")
+    loops = m.loops()
+    assert loops.iloc[0]["type"] == "balancing" and bool(loops.iloc[0]["delayed"])
+
+
+def test_units_parse_and_check():
+    assert same_unit("people/year", "명/년")
+    assert str(parse_unit("units/year/year")) == "unit/year^2"
+    bad = mn.parse(
+        "stock s = 1 [people]\nflow f: -> s = 2 [people]\n@sim stop=1 dt=1 time_unit=year"
+    )
+    issues = bad.check()
+    assert issues and "f" in str(issues[0])
+
+
+def test_equilibrium_classifies_stability():
+    m = mn.parse("stock x = 5\nflow f: -> x = 0.5 * (10 - x)\n@sim stop=10")
+    eq = m.equilibrium()
+    assert eq.stocks["x"] == pytest.approx(10)
+    assert eq.eigenvalues.real.max() == pytest.approx(-0.5)
+
+
+def test_sample_methods():
+    d = sample({"a": ("uniform", 0, 1), "b": ("normal", 0, 1), "c": ("choice", [1, 2, 3])}, 100)
+    assert d["a"].between(0, 1).all()
+    hist, _ = np.histogram(d["a"], bins=10, range=(0, 1))
+    assert (hist == 10).all()  # Latin hypercube: one draw per stratum
+    assert set(d["c"]) <= {1, 2, 3}
+
+
+def test_monte_carlo_and_sweep():
+    m = mn.parse(POP)
+    ens = m.monte_carlo({"birth_rate": ("uniform", 0.02, 0.04)}, n=50)
+    assert ens.n_runs == 50 and len(ens.params) == 50
+    sw = m.sweep("lifetime", [25, 50, 100])
+    assert sw.final("population").is_monotonic_increasing
+
+
+def test_calibration_recovers_parameters():
+    m = mn.parse(POP)
+    truth = m.run({"birth_rate": 0.035, "lifetime": 60})
+    data = truth[["population"]].iloc[::20]
+    for method in ("least_squares", "differential_evolution"):
+        res = mn.calibrate(m, data, {"birth_rate": (0.01, 0.06)}, method=method, maxiter=50)
+        assert res.params["birth_rate"] - 1 / 50 == pytest.approx(0.035 - 1 / 60, abs=1e-4)
+        assert res.stats.loc["population", "R2"] > 0.999
+
+
+def test_calibration_with_dates():
+    m = mn.parse(POP.replace("@sim stop=100", "@sim start=2000 stop=2030"))
+    truth = m.run({"birth_rate": 0.04})
+    idx = pd.to_datetime([f"{y}-01-01" for y in range(2000, 2031, 5)])
+    data = pd.Series(
+        truth["population"].loc[list(range(2000, 2031, 5))].to_numpy(), index=idx, name="population"
+    )
+    res = mn.calibrate(m, data, {"birth_rate": (0.01, 0.06)})
+    assert res.params["birth_rate"] == pytest.approx(0.04, abs=1e-3)
+
+
+def test_backcast_constant_and_path():
+    m = mn.parse(POP)
+    b = mn.backcast(m, {"population": (100, 2000)}, {"birth_rate": (0.0, 0.1)})
+    assert b.controls["birth_rate"] == pytest.approx(0.02 + np.log(2) / 100, rel=1e-4)
+    path = mn.backcast(
+        m, {"population": [(50, 1500), (100, 1600)]}, {"birth_rate": (0.0, 0.1)}, knots=[0, 50, 100]
+    )
+    assert path.achieved["gap"].abs().max() < 1e-3
+    assert isinstance(path.controls, pd.DataFrame)
+
+
+def test_fit_stats_theil_shares_sum_to_one():
+    rng = np.random.default_rng(0)
+    a = np.linspace(0, 10, 50)
+    s = a * 1.1 + 0.5 + rng.normal(0, 0.3, 50)
+    st = mn.fit_stats(s, a)
+    assert st["UM"] + st["US"] + st["UC"] == pytest.approx(1.0)
+
+
+def test_dt_test_and_extreme_conditions():
+    m = mn.parse(POP)
+    assert m.run(method="euler") is not None
+    assert mn.dt_test(m, method="euler")["ok"].all()
+    report = mn.extreme_conditions(m, cases={"no births": {"birth_rate": 0}})
+    assert report.empty

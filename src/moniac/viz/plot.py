@@ -1,0 +1,371 @@
+"""Charts for simulation results (matplotlib).
+
+* :func:`plot` — variables over time (one axis; small multiples when units differ)
+* :func:`plot_phase` — one variable against another
+* :func:`plot_compare` — one variable across scenarios
+* :func:`plot_ensemble` — fan chart (median and bands across runs)
+* :func:`plot_fit` — simulation against observed data
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+
+from ..i18n import label, msg, unit_text
+from .style import INK, INK_SECONDARY, PALETTE, SURFACE, ensure_font, style_axes, sync_fonts
+
+
+def _plt():
+    import matplotlib.pyplot as plt
+
+    return plt
+
+
+def _names(df: pd.DataFrame, columns) -> list[str]:
+    if columns is None:
+        kinds = df.attrs.get("kinds") or {}
+        stocks = [c for c in df.columns if kinds.get(c) == "stock"]
+        return stocks or list(df.columns)
+    if isinstance(columns, str):
+        return [columns]
+    return list(columns)
+
+
+def _display(df: pd.DataFrame, name: str, labels: dict | None) -> str:
+    if labels and name in labels:
+        return labels[name]
+    return (df.attrs.get("labels") or {}).get(name, name)
+
+
+def _time_label(df) -> str:
+    unit = df.attrs.get("time_unit") if hasattr(df, "attrs") else None
+    if unit is None and hasattr(df, "meta"):
+        unit = df.meta.get("time_unit")
+    return f"{label('time')} ({unit_text(unit)})" if unit else label("time")
+
+
+def _with_unit(name: str, unit) -> str:
+    if not unit or _dimensionless(unit):
+        return name
+    return f"{name} [{unit_text(unit)}]"
+
+
+def _end_labels(ax, xs, series: list[tuple[str, np.ndarray]]) -> None:
+    """Direct labels at line ends, only when the ends sit well apart."""
+    ends = [(name, float(y[-1])) for name, y in series if len(y) and np.isfinite(y[-1])]
+    if len(ends) < 2 or len(ends) > 4:
+        return
+    lo, hi = ax.get_ylim()
+    span = (hi - lo) or 1.0
+    values = sorted(v for _, v in ends)
+    if any(b - a < 0.06 * span for a, b in zip(values, values[1:])):
+        return
+    for name, v in ends:
+        ax.annotate(
+            name,
+            xy=(xs[-1], v),
+            xytext=(6, 0),
+            textcoords="offset points",
+            va="center",
+            ha="left",
+            fontsize=9,
+            color=INK,
+            annotation_clip=False,
+        )
+
+
+def _dimensionless(unit) -> bool:
+    from ..core.units import parse_unit
+
+    try:
+        parsed = parse_unit(unit)
+    except Exception:
+        return False
+    return parsed is not None and parsed.dimensionless
+
+
+def _units_of(df, names):
+    units = df.attrs.get("units") or {}
+    return {n: units.get(n) for n in names}
+
+
+def plot(
+    df: pd.DataFrame,
+    columns=None,
+    *,
+    ax=None,
+    title: str | None = None,
+    ylabel: str | None = None,
+    labels: dict | None = None,
+    subplots: bool | None = None,
+    reference: dict | None = None,
+    figsize=None,
+):
+    """Line chart of ``columns`` over time.
+
+    Variables with different units are drawn as small multiples instead of
+    sharing one axis (no dual axes). ``reference`` adds dashed reference lines,
+    e.g. ``{"equilibrium": 100}``.
+    """
+    plt = _plt()
+    names = _names(df, columns)
+    shown = [_display(df, n, labels) for n in names]
+    ensure_font(title, ylabel, *shown)
+    units = _units_of(df, names)
+    distinct_units = {u for u in units.values() if u}
+    if subplots is None:
+        subplots = len(names) > 8 or len(distinct_units) > 1
+    xs = df.index.to_numpy(dtype=float)
+    if subplots and len(names) > 1:
+        ncols = 2 if len(names) > 1 else 1
+        nrows = math.ceil(len(names) / ncols)
+        fig, axes = plt.subplots(
+            nrows,
+            ncols,
+            figsize=figsize or (10, 2.8 * nrows),
+            sharex=True,
+            squeeze=False,
+            layout="constrained",
+        )
+        flat = axes.ravel()
+        for i, (n, shown_name) in enumerate(zip(names, shown)):
+            a = flat[i]
+            a.plot(
+                xs,
+                df[n].to_numpy(dtype=float),
+                color=PALETTE[0],
+                linewidth=2,
+                solid_capstyle="round",
+            )
+            unit = units.get(n)
+            a.set_title(_with_unit(shown_name, unit), fontsize=10, loc="left", color=INK)
+            style_axes(a)
+        for a in flat[len(names) :]:
+            a.set_visible(False)
+        for a in axes[-1]:
+            a.set_xlabel(_time_label(df))
+        if title:
+            fig.suptitle(title, x=0.01, ha="left", color=INK)
+        sync_fonts(axes.flat[0].figure)
+        return axes
+    if ax is None:
+        fig, ax = plt.subplots(layout="constrained", figsize=figsize or (8, 4.2))
+    series = []
+    for i, (n, shown_name) in enumerate(zip(names, shown)):
+        y = df[n].to_numpy(dtype=float)
+        ax.plot(xs, y, color=PALETTE[i], linewidth=2, label=shown_name, solid_capstyle="round")
+        series.append((shown_name, y))
+    for ref_name, value in (reference or {}).items():
+        ax.axhline(value, color=INK_SECONDARY, linewidth=1.5, linestyle=(0, (6, 4)), zorder=1)
+        ax.annotate(
+            f"{ref_name} {value:,.4g}",
+            xy=(1, value),
+            xycoords=("axes fraction", "data"),
+            xytext=(-4, 4),
+            textcoords="offset points",
+            ha="right",
+            fontsize=9,
+            color=INK_SECONDARY,
+        )
+    style_axes(ax)
+    ax.set_xlabel(_time_label(df))
+    if ylabel is None and len(names) == 1:
+        ylabel = _with_unit(shown[0], units.get(names[0]))
+    elif ylabel is None and len(distinct_units) == 1:
+        only = distinct_units.pop()
+        ylabel = None if _dimensionless(only) else unit_text(only)
+    if ylabel:
+        ax.set_ylabel(ylabel)
+    if title:
+        ax.set_title(title, loc="left", color=INK)
+    if len(names) >= 2:
+        ax.legend(frameon=False, labelcolor=INK)
+        _end_labels(ax, xs, series)
+    sync_fonts(ax.figure)
+    return ax
+
+
+def plot_phase(
+    df: pd.DataFrame,
+    x: str,
+    y: str,
+    *,
+    ax=None,
+    title: str | None = None,
+    labels: dict | None = None,
+    figsize=None,
+):
+    """Plot ``y`` against ``x`` (a trajectory in state space)."""
+    plt = _plt()
+    xl, yl = _display(df, x, labels), _display(df, y, labels)
+    ensure_font(title, xl, yl)
+    if ax is None:
+        _, ax = plt.subplots(layout="constrained", figsize=figsize or (5.5, 5))
+    xv, yv = df[x].to_numpy(dtype=float), df[y].to_numpy(dtype=float)
+    ax.plot(xv, yv, color=PALETTE[0], linewidth=2, solid_capstyle="round")
+    ax.plot(
+        [xv[0]],
+        [yv[0]],
+        "o",
+        markersize=8,
+        color=PALETTE[1],
+        markeredgecolor=SURFACE,
+        markeredgewidth=2,
+        label="t₀",
+    )
+    ax.plot(
+        [xv[-1]],
+        [yv[-1]],
+        "o",
+        markersize=8,
+        color=PALETTE[0],
+        markeredgecolor=SURFACE,
+        markeredgewidth=2,
+        label="t₁",
+    )
+    style_axes(ax)
+    ax.grid(axis="x", color="#e7e7e7", linewidth=1)
+    units = df.attrs.get("units") or {}
+    ax.set_xlabel(_with_unit(xl, units.get(x)))
+    ax.set_ylabel(_with_unit(yl, units.get(y)))
+    ax.legend(frameon=False, labelcolor=INK)
+    if title:
+        ax.set_title(title, loc="left", color=INK)
+    sync_fonts(ax.figure)
+    return ax
+
+
+def plot_compare(
+    results: dict,
+    column: str,
+    *,
+    ax=None,
+    title: str | None = None,
+    ylabel: str | None = None,
+    figsize=None,
+    legend_title: str | None = None,
+):
+    """One variable across scenarios: ``{"baseline": df1, "policy": df2}``."""
+    plt = _plt()
+    names = list(results)
+    ensure_font(title, ylabel, column, *names)
+    if len(names) > 8:
+        raise ValueError("compare at most 8 scenarios in one chart; use small multiples for more")
+    if ax is None:
+        _, ax = plt.subplots(layout="constrained", figsize=figsize or (8, 4.2))
+    series = []
+    first = None
+    for i, n in enumerate(names):
+        df = results[n]
+        first = first if first is not None else df
+        xs = df.index.to_numpy(dtype=float)
+        y = df[column].to_numpy(dtype=float)
+        ax.plot(xs, y, color=PALETTE[i], linewidth=2, label=str(n), solid_capstyle="round")
+        series.append((str(n), y))
+    style_axes(ax)
+    ax.set_xlabel(_time_label(first))
+    shown = _display(first, column, None)
+    unit = (first.attrs.get("units") or {}).get(column)
+    ax.set_ylabel(ylabel or _with_unit(shown, unit))
+    if title:
+        ax.set_title(title, loc="left", color=INK)
+    if len(names) >= 2:
+        ax.legend(frameon=False, labelcolor=INK, title=legend_title, alignment="left")
+        _end_labels(ax, first.index.to_numpy(dtype=float), series)
+    sync_fonts(ax.figure)
+    return ax
+
+
+def plot_ensemble(
+    ens,
+    name: str,
+    *,
+    bands=(50, 90),
+    ax=None,
+    title: str | None = None,
+    runs: int = 0,
+    figsize=None,
+    color_slot: int = 0,
+):
+    """Fan chart: median line with central bands across runs (e.g. 50% and 90%)."""
+    plt = _plt()
+    shown = (ens.meta.get("labels") or {}).get(name, name)
+    ensure_font(title, shown)
+    if ax is None:
+        _, ax = plt.subplots(layout="constrained", figsize=figsize or (8, 4.2))
+    colour = PALETTE[color_slot]
+    data = ens.values[:, ens._index(name), :]
+    xs = ens.times
+    for k in range(min(runs, ens.n_runs)):
+        ax.plot(xs, data[:, k], color=colour, linewidth=0.6, alpha=0.25)
+    for width, alpha in zip(sorted(bands, reverse=True), (0.10, 0.20, 0.30)):
+        lo, hi = (100 - width) / 2, 100 - (100 - width) / 2
+        qlo, qhi = np.nanpercentile(data, [lo, hi], axis=1)
+        ax.fill_between(
+            xs, qlo, qhi, color=colour, alpha=alpha, linewidth=0, label=msg("band", lo=lo, hi=hi)
+        )
+    ax.plot(xs, np.nanmedian(data, axis=1), color=colour, linewidth=2, label=label("median"))
+    style_axes(ax)
+    ax.set_xlabel(_time_label(ens))
+    unit = (ens.meta.get("units") or {}).get(name)
+    ax.set_ylabel(_with_unit(shown, unit))
+    ax.set_title(title or msg("ensemble_title", name=shown, n=ens.n_runs), loc="left", color=INK)
+    ax.legend(frameon=False, labelcolor=INK)
+    sync_fonts(ax.figure)
+    return ax
+
+
+def plot_fit(
+    simulated: pd.DataFrame,
+    observed: pd.DataFrame,
+    columns=None,
+    *,
+    title: str | None = None,
+    figsize=None,
+):
+    """Simulated lines against observed points, one panel per variable."""
+    plt = _plt()
+    cols = (
+        list(columns)
+        if columns is not None
+        else [c for c in observed.columns if c in simulated.columns]
+    )
+    ensure_font(title, *cols)
+    n = len(cols)
+    fig, axes = plt.subplots(
+        n, 1, figsize=figsize or (8, 3.2 * n), squeeze=False, sharex=True, layout="constrained"
+    )
+    from ..data.timeutil import time_values
+
+    for a, c in zip(axes[:, 0], cols):
+        a.plot(
+            simulated.index.to_numpy(dtype=float),
+            simulated[c].to_numpy(dtype=float),
+            color=PALETTE[0],
+            linewidth=2,
+            label=label("simulated"),
+        )
+        a.plot(
+            time_values(observed.index),
+            observed[c].to_numpy(dtype=float),
+            "o",
+            markersize=5,
+            color=PALETTE[1],
+            markeredgecolor=SURFACE,
+            markeredgewidth=1,
+            label=label("observed"),
+        )
+        unit = (simulated.attrs.get("units") or {}).get(c)
+        a.set_title(
+            _with_unit(_display(simulated, c, None), unit), loc="left", fontsize=10, color=INK
+        )
+        style_axes(a)
+        a.legend(frameon=False, labelcolor=INK)
+    axes[-1, 0].set_xlabel(_time_label(simulated))
+    if title:
+        fig.suptitle(title, x=0.01, ha="left", color=INK)
+    sync_fonts(axes.flat[0].figure)
+    return axes

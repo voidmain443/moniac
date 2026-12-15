@@ -1,0 +1,439 @@
+"""moniac studio: a model in system dynamics notation, live in the browser on this computer.
+
+The stock-and-flow diagram carries a slider under every constant and a small graph
+of every variable's behaviour, as in Vensim's SyntheSim: moving a slider re-runs the
+model at once and redraws every graph against the default run in grey. A time
+player fills the stocks and runs the flows; a side panel shows the chart of the
+chosen variable, the variables that drive it and the feedback loops.
+
+    st = m.studio()            # opens http://127.0.0.1:8765 in the browser
+    st.stop()
+
+From a terminal: ``moniac studio household_debt.md`` or ``moniac studio solow_growth``.
+
+The server listens on 127.0.0.1 only and answers requests that carry the token it
+put into its own page, so other web pages cannot drive it. Its pages run only the
+studio's own script (a Content-Security-Policy says so), and it saves layouts only to
+the place :func:`moniac.viz.sketch.layout_file` names.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import math
+import secrets
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+
+from ..errors import MoniacError
+from ..i18n import MESSAGES, SUPPORTED, get_lang, pick, unit_text
+from .explore import slider_range
+from .sketch import Layout, display_label, model_links, model_loops, render, saved_positions
+from .sketch import layout_file as default_layout_file
+
+MAX_POINTS = 600
+MAX_BODY = 1_000_000  # bytes in one request
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    "form-action 'none'"
+)
+PORTS = range(8765, 8776)
+STATIC = ("index.html", "studio.js", "studio.css")
+TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+}
+
+
+def _num(x) -> float | None:
+    x = float(x)
+    return float(f"{x:.6g}") if math.isfinite(x) else None
+
+
+def _series(df, max_points: int = MAX_POINTS) -> dict:
+    """A run as plain lists, thinned to at most ``max_points`` time points."""
+    n = len(df.index)
+    idx = np.arange(n)
+    if n > max_points:
+        idx = np.unique(np.linspace(0, n - 1, max_points).round().astype(int))
+    times = df.index.to_numpy(dtype=float)[idx]
+    values = {}
+    for col in df.columns:
+        arr = df[col].to_numpy(dtype=float)[idx]
+        values[str(col)] = [_num(v) for v in arr]
+    return {"t": [_num(t) for t in times], "v": values}
+
+
+class StudioError(MoniacError, ValueError):
+    """A request the studio cannot serve (answered with HTTP 400)."""
+
+
+class Studio:
+    """The state behind one studio page: the model, the default run and the layout."""
+
+    def __init__(
+        self, model, *, lang: str | None = None, positions=None, layout_file=None, **run_kwargs
+    ):
+        self.model = model
+        self.lang = lang or get_lang()
+        if self.lang not in SUPPORTED:
+            raise ValueError(f"unsupported language {lang!r}; use one of {SUPPORTED}")
+        self.run_kwargs = run_kwargs
+        self.token = secrets.token_urlsafe(18)
+        self.lock = threading.Lock()  # one model run at a time
+        self.layout_lock = threading.RLock()  # guards self.positions and the layout file
+        self.links = model_links(model)
+        self.loops = model_loops(model, self.links)
+        self.layout_file = Path(layout_file) if layout_file else default_layout_file(model)
+        self.positions: dict[str, tuple[float, float]] = saved_positions(model, self.layout_file)
+        self.positions.update(
+            {k: tuple(v) for k, v in (positions or {}).items() if k in model.elements}
+        )
+        self.defaults = {
+            n: float(e.value)
+            for n, e in model.elements.items()
+            if e.kind == "const"
+            and isinstance(e.value, (int, float))
+            and not isinstance(e.value, bool)
+        }
+        tried: dict[str, list[float]] = {}
+        for spec in model.experiments:
+            for key in ("params", "baseline"):
+                for n, v in (spec.get(key) or {}).items():
+                    if n in self.defaults and isinstance(v, (int, float)):
+                        tried.setdefault(n, []).append(float(v))
+        self.ranges = {
+            n: slider_range(v, model[n].unit, also=tried.get(n, ()))
+            for n, v in self.defaults.items()
+        }
+        self.baseline = self.run({})
+        self.server: ThreadingHTTPServer | None = None
+        self.thread: threading.Thread | None = None
+        self.url: str | None = None
+
+    # -- model ------------------------------------------------------------------------
+    def run(self, params: dict) -> dict:
+        clean = {}
+        for name, value in (params or {}).items():
+            if name not in self.defaults:
+                raise StudioError(f"not a constant with a number value: {name}")
+            v = float(value)
+            if not math.isfinite(v):
+                raise StudioError(f"not a finite number: {name}={value!r}")
+            clean[name] = v
+        started = time.perf_counter()
+        with self.lock:
+            df = self.model.run(clean or None, **self.run_kwargs)
+        out = _series(df)
+        out["ms"] = round((time.perf_counter() - started) * 1000, 1)
+        return out
+
+    def layout(self, lang: str | None = None) -> tuple[str, dict]:
+        with self.layout_lock:
+            positions = dict(self.positions)
+        lay = Layout(
+            self.model,
+            positions=positions,
+            sparks=True,
+            sliders=True,
+            links=self.links,
+            loops=self.loops,
+            lang=lang or self.lang,
+        )
+        svg = render(
+            lay, interactive=True, title=pick(self.model.meta.get("title"), lang) or self.model.name
+        )
+        return svg, lay.positions()
+
+    def state(self, lang: str | None = None) -> dict:
+        lang = lang if lang in ("en", "ko") else self.lang
+        m = self.model
+        svg, positions = self.layout(lang)
+        elements = {}
+        comp = m.compiled
+        for name, e in m.elements.items():
+            equation = e.describe()
+            if e.kind == "stock" and e.net is None:
+                ins = " + ".join(comp.inflows.get(name, []))
+                outs = " - ".join(comp.outflows.get(name, []))
+                rate = f"{ins} - {outs}" if ins and outs else ins or (f"-{outs}" if outs else "0")
+                equation = f"INTEG({rate}, {e.equation or 0})"
+            elements[name] = {
+                "kind": e.kind,
+                "label": display_label(m, name, lang),
+                "unit": unit_text(e.unit, lang) if e.unit else "",
+                "equation": equation,
+                "doc": pick(e.doc, lang) if e.doc else "",
+            }
+            if e.kind == "lookup" and e.points:
+                elements[name]["points"] = [[float(x), float(y)] for x, y in e.points]
+        constants = {
+            n: {
+                "value": v,
+                "min": self.ranges[n][0],
+                "max": self.ranges[n][1],
+                "step": self.ranges[n][2],
+            }
+            for n, v in self.defaults.items()
+        }
+        experiments = []
+        for spec in m.experiments:
+            params = {
+                k: float(v)
+                for k, v in (spec.get("params") or {}).items()
+                if k in self.defaults and isinstance(v, (int, float))
+            }
+            experiments.append(
+                {
+                    "id": spec.get("id"),
+                    "question": pick(spec.get("question"), lang) or "",
+                    "params": params,
+                    "watch": [w for w in (spec.get("watch") or []) if w in m.elements],
+                }
+            )
+        loops = [
+            {
+                "id": lp["id"],
+                "polarity": lp["polarity"],
+                "variables": lp["variables"],
+                "delayed": lp["delayed"],
+                "path": " → ".join(
+                    display_label(m, v, lang) for v in lp["variables"] + lp["variables"][:1]
+                ),
+            }
+            for lp in self.loops
+        ]
+        flows = {
+            f: {
+                "source": m[f].source if m[f].source in m.elements else None,
+                "target": m[f].target if m[f].target in m.elements else None,
+            }
+            for f in m.flows
+        }
+        ui = {k[7:]: v.get(lang) or v["en"] for k, v in MESSAGES.items() if k.startswith("studio_")}
+        for k in (
+            "explore_default",
+            "explore_current",
+            "explore_experiment",
+            "explore_none",
+            "explore_reset",
+            "time",
+            "reinforcing",
+            "balancing",
+            "undetermined",
+        ):
+            ui[k.replace("explore_", "")] = MESSAGES[k].get(lang) or MESSAGES[k]["en"]
+        ui.update(
+            {
+                k: MESSAGES[k].get(lang) or MESSAGES[k]["en"]
+                for k in MESSAGES
+                if k.startswith("kind_")
+            }
+        )
+        return {
+            "lang": lang,
+            "title": pick(m.meta.get("title"), lang) or m.name,
+            "description": pick(m.meta.get("description") or m.meta.get("summary"), lang) or "",
+            "svg": svg,
+            "positions": positions,
+            "elements": elements,
+            "stocks": m.stocks,
+            "flows": flows,
+            "constants": constants,
+            "experiments": experiments,
+            "loops": loops,
+            "links": [
+                {k: r[k] for k in ("source", "target", "polarity", "delayed", "kind")}
+                for r in self.links
+            ],
+            "time": {
+                "start": m.start,
+                "stop": m.stop,
+                "unit": unit_text(m.time_unit, lang) if m.time_unit else "",
+            },
+            "baseline": self.baseline,
+            "ui": ui,
+            "layout_file": str(self.layout_file),
+        }
+
+    # -- layout -----------------------------------------------------------------------
+    def move(self, positions: dict, save: bool = False, lang: str | None = None) -> dict:
+        """Move variables to new places. The first move fixes every variable where it is,
+        so the rest of the diagram stays put while one variable moves."""
+        moved = {}
+        for name, xy in (positions or {}).items():
+            if name not in self.model.elements:
+                raise StudioError(f"no variable named {name}")
+            x, y = float(xy[0]), float(xy[1])
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise StudioError(f"bad position for {name}")
+            moved[name] = (x, y)
+        with self.layout_lock:
+            if moved:
+                _, placed = self.layout(lang)
+                self.positions = {k: tuple(v) for k, v in placed.items()}
+                self.positions.update(moved)
+            svg, placed = self.layout(lang)
+            out = {"svg": svg, "positions": placed}
+            if save:
+                payload = {
+                    "model": self.model.name,
+                    "positions": {k: list(v) for k, v in placed.items()},
+                }
+                self.layout_file.write_text(
+                    json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
+                )
+                out["saved"] = str(self.layout_file)
+        return out
+
+    # -- server -----------------------------------------------------------------------
+    def start(self, port: int | None = None, open_browser: bool = True) -> Studio:
+        """Serve the studio in a background thread and open it in the browser."""
+        handler = _handler(self)
+        tries = [port] if port is not None else [*PORTS, 0]
+        last = None
+        for p in tries:
+            try:
+                self.server = ThreadingHTTPServer(("127.0.0.1", p), handler)
+                break
+            except OSError as exc:  # port in use
+                last = exc
+        if self.server is None:
+            raise last or OSError("no free port")
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, name="moniac-studio", daemon=True
+        )
+        self.thread.start()
+        if open_browser:
+            webbrowser.open(self.url)
+        return self
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+    def show(self, height: int = 760):
+        """Show the running studio inside the notebook (local Jupyter only)."""
+        from IPython.display import IFrame
+
+        return IFrame(self.url, width="100%", height=height)
+
+    def _repr_html_(self) -> str:
+        from ..i18n import msg
+
+        if not self.url:
+            return f"<code>{self!r}</code>"
+        url = html.escape(self.url)
+        link = f'<a href="{url}" target="_blank" rel="noopener">{url}</a>'
+        return f"<p>{html.escape(msg('studio_opened', url=self.url)).replace(url, link)}</p>"
+
+    def __repr__(self) -> str:
+        return f"<Studio {self.model.name} {self.url or '(not running)'}>"
+
+
+def _handler(studio: Studio):
+    static = resources.files("moniac.viz").joinpath("studio_static")
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "moniac-studio"
+
+        def log_message(self, *args):  # keep notebooks and terminals quiet
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, obj) -> None:
+            self._send(
+                code,
+                json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+                "application/json; charset=utf-8",
+            )
+
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            return host in ("127.0.0.1", "localhost")
+
+        def _authorised(self) -> bool:
+            return self._host_ok() and secrets.compare_digest(
+                self.headers.get("X-Moniac-Token", ""), studio.token
+            )
+
+        def do_GET(self):  # noqa: N802 - http.server naming
+            if not self._host_ok():
+                return self._send(403, b"forbidden", "text/plain")
+            url = urlparse(self.path)
+            path = url.path.lstrip("/") or "index.html"
+            if path in STATIC:
+                text = static.joinpath(path).read_text(encoding="utf-8")
+                if path == "index.html":
+                    text = text.replace("{{TOKEN}}", studio.token).replace("{{LANG}}", studio.lang)
+                return self._send(200, text.encode("utf-8"), TYPES[Path(path).suffix])
+            if path == "api/state":
+                if not self._authorised():
+                    return self._send(403, b"forbidden", "text/plain")
+                lang = (parse_qs(url.query).get("lang") or [None])[0]
+                try:
+                    return self._json(200, studio.state(lang))
+                except Exception as exc:  # noqa: BLE001 - report model errors to the page
+                    return self._json(500, {"error": str(exc)})
+            return self._send(404, b"not found", "text/plain")
+
+        def do_POST(self):  # noqa: N802
+            if not self._authorised():
+                return self._send(403, b"forbidden", "text/plain")
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._json(400, {"error": "bad Content-Length"})
+            if length < 0:
+                return self._json(400, {"error": "bad Content-Length"})
+            if length > MAX_BODY:
+                return self._json(413, {"error": "request too large"})
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if self.path == "/api/run":
+                    return self._json(200, studio.run(body.get("params") or {}))
+                if self.path == "/api/layout":
+                    return self._json(
+                        200,
+                        studio.move(
+                            body.get("positions") or {}, bool(body.get("save")), body.get("lang")
+                        ),
+                    )
+            except (StudioError, ValueError, TypeError) as exc:
+                return self._json(400, {"error": str(exc)})
+            except Exception as exc:  # noqa: BLE001
+                return self._json(500, {"error": str(exc)})
+            return self._send(404, b"not found", "text/plain")
+
+    return Handler
+
+
+def studio(
+    model, *, port: int | None = None, open_browser: bool = True, lang: str | None = None, **kwargs
+) -> Studio:
+    """Start the studio for ``model`` and open it in the browser. Returns the running :class:`Studio`."""
+    return Studio(model, lang=lang, **kwargs).start(port=port, open_browser=open_browser)

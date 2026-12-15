@@ -1,0 +1,65 @@
+# English documentation site. Build with `zensical build -f mkdocs.yml`
+# (Material for MkDocs 9.x also reads this file). The Korean site is
+# mkdocs.ko.yml; it builds into site/ko/. Neither config uses plugins.
+site_name: moniac
+site_description: System dynamics for economists, in Python and Markdown
+docs_dir: docs/en
+site_dir: site
+# site_url: set this when the GitHub Pages address is known; it fills sitemap.xml
+# and the canonical links. The language links below are relative to the site root,
+# so they work at any address, including https://<owner>.github.io/<repo>/.
+use_directory_urls: true
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  language: en
+  features:
+    - content.code.copy
+    - navigation.footer
+    - navigation.sections
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - The language: language.md
+  - Model library: library.md
+  - Practice guides: guides.md
+  - Gallery: gallery.md
+  - Roadmap: roadmap.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra:
+  alternate:
+    - name: English
+      link: ./
+      lang: en
+    - name: 한국어
+      link: ko/
+      lang: ko

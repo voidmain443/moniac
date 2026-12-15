@@ -1,0 +1,180 @@
+"""The local studio server (moniac.viz.studio) and the moniac command."""
+
+import http.client
+import json
+import re
+import shutil
+import subprocess
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import moniac as mn
+from moniac.viz.studio import Studio
+
+DEBT = """
+---
+labels:
+  ko: {debt: 부채, new_loans: 신규 대출, interest: 이자, repayment: 상환, loan_size: 대출 규모, interest_rate: 금리, maturity: 만기}
+---
+stock debt = 100 [만원]
+flow new_loans: -> debt = loan_size [만원/년]
+flow interest: -> debt = debt * interest_rate [만원/년]
+flow repayment: debt -> = debt / maturity [만원/년]
+const loan_size = 20 [만원/년]
+const interest_rate = 0.05 [1/년]
+const maturity = 10 [년]
+@sim stop=50 dt=0.25
+"""
+
+STATIC = Path(mn.__file__).parent / "viz" / "studio_static"
+
+
+@pytest.fixture
+def studio(tmp_path):
+    st = Studio(mn.parse(DEBT), lang="en", layout_file=tmp_path / "debt.layout.json")
+    st.start(port=0, open_browser=False)
+    yield st
+    st.stop()
+
+
+def call(st, path, body=None, token=True, host=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Moniac-Token"] = st.token if token is True else token
+    if host:
+        headers["Host"] = host
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(
+        st.url + path, data=data, headers=headers, method="POST" if data else "GET"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            raw = r.read()
+            return r.status, (
+                json.loads(raw) if "json" in r.headers.get("Content-Type", "") else raw
+            )
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_page_assets_and_state(studio):
+    code, page = call(studio, "", token=False)
+    assert code == 200 and studio.token.encode() in page and b"{{TOKEN}}" not in page
+    for asset in ("studio.js", "studio.css"):
+        assert call(studio, asset, token=False)[0] == 200
+    code, state = call(studio, "api/state?lang=ko")
+    assert code == 200 and state["lang"] == "ko"
+    assert ET.fromstring(state["svg"]).get("class") == "moniac-sketch"
+    assert state["elements"]["debt"]["label"] == "부채"
+    assert state["elements"]["debt"]["equation"] == "INTEG(new_loans + interest - repayment, 100)"
+    rate = state["constants"]["interest_rate"]
+    assert rate["min"] <= rate["value"] <= rate["max"] and rate["step"] > 0
+    assert {lp["id"] for lp in state["loops"]} == {"R1", "B1"}
+    assert state["baseline"]["v"]["debt"][-1] == pytest.approx(
+        studio.model.run()["debt"].iloc[-1], rel=1e-5
+    )
+    assert state["ui"]["play"] == "재생"
+
+
+def test_runs_match_the_model(studio):
+    code, out = call(studio, "api/run", {"params": {"interest_rate": 0.08, "maturity": 5}})
+    assert code == 200 and out["ms"] >= 0
+    expect = studio.model.run({"interest_rate": 0.08, "maturity": 5})
+    np.testing.assert_allclose(out["v"]["debt"], expect["debt"].to_numpy(), rtol=1e-5)
+    assert out["t"][-1] == 50
+
+
+def test_bad_requests_are_refused(studio):
+    assert call(studio, "api/state", token=False)[0] == 403
+    assert call(studio, "api/state", token="guess")[0] == 403
+    assert call(studio, "api/state", host="evil.example:8765")[0] == 403
+    assert call(studio, "", token=False, host="evil.example")[0] == 403
+    assert call(studio, "api/run", {"params": {"debt": 5}})[0] == 400
+    assert call(studio, "api/run", {"params": {"maturity": "soon"}})[0] == 400
+    assert call(studio, "api/run", {"params": {"maturity": float("inf")}})[0] == 400
+    assert call(studio, "api/layout", {"positions": {"nobody": [0, 0]}})[0] == 400
+    assert call(studio, "api/nothing")[0] == 404
+
+
+def test_moving_a_variable_keeps_the_rest_and_saves(studio, tmp_path):
+    _, state = call(studio, "api/state")
+    before = state["positions"]
+    x, y = before["maturity"]
+    code, out = call(studio, "api/layout", {"positions": {"maturity": [x + 60, y - 40]}})
+    assert code == 200
+    assert out["positions"]["maturity"] == pytest.approx([x + 60, y - 40])
+    assert out["positions"]["debt"] == pytest.approx(before["debt"])
+    assert out["positions"]["loan_size"] == pytest.approx(before["loan_size"])
+    code, out = call(studio, "api/layout", {"positions": {}, "save": True})
+    saved = json.loads((tmp_path / "debt.layout.json").read_text(encoding="utf-8"))
+    assert saved["positions"]["maturity"] == pytest.approx([x + 60, y - 40])
+
+
+def test_stop_closes_the_server(studio):
+    url = studio.url
+    studio.stop()
+    with pytest.raises(OSError):
+        urllib.request.urlopen(url, timeout=2)
+
+
+def test_static_files_ship_with_the_package():
+    for name in ("index.html", "studio.js", "studio.css"):
+        assert (STATIC / name).is_file()
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    subprocess.run([node, "--check", str(STATIC / "studio.js")], check=True)
+
+
+def test_page_runs_only_its_own_script(studio):
+    with urllib.request.urlopen(studio.url, timeout=10) as r:
+        policy = r.headers["Content-Security-Policy"]
+        page = r.read().decode("utf-8")
+    assert "default-src 'self'" in policy and "script-src 'self'" in policy
+    assert f'<meta name="moniac-token" content="{studio.token}">' in page
+    assert '<meta name="moniac-lang" content="en">' in page
+    assert re.findall(r"<script\b[^>]*>", page) == ['<script src="studio.js">']
+
+
+def test_request_size_is_checked(studio):
+    port = studio.server.server_address[1]
+    for length, expect in (("-1", 400), ("many", 400), ("2000000", 413)):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.putrequest("POST", "/api/run", skip_host=True)
+        conn.putheader("Host", f"127.0.0.1:{port}")
+        conn.putheader("X-Moniac-Token", studio.token)
+        conn.putheader("Content-Length", length)
+        conn.endheaders()
+        assert conn.getresponse().status == expect
+        conn.close()
+
+
+def test_unknown_page_language_is_refused(tmp_path):
+    with pytest.raises(ValueError):
+        Studio(mn.parse(DEBT), lang="fr", layout_file=tmp_path / "x.layout.json")
+
+
+def test_command_line(capsys):
+    from moniac.cli import main
+
+    assert main(["list", "--lang", "en"]) == 0
+    assert "bathtub" in capsys.readouterr().out
+    assert main(["run", "bathtub"]) == 0
+    assert capsys.readouterr().out.startswith("time,")
+    assert main([]) == 1
+
+
+def test_start_opens_the_page_in_a_browser(opened_urls, tmp_path):
+    st = mn.parse(DEBT).studio(port=0, layout_file=tmp_path / "layout.json")
+    try:
+        assert opened_urls == [st.url]
+    finally:
+        st.stop()
+    quiet = mn.parse(DEBT).studio(port=0, open_browser=False, layout_file=tmp_path / "layout.json")
+    quiet.stop()
+    assert opened_urls == [st.url]

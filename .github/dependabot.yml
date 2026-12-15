@@ -1,0 +1,12 @@
+# Keep the GitHub Actions in .github/workflows up to date: one pull request a week at
+# most, with the release notes of each action. The package's own dependencies are lower
+# bounds in pyproject.toml and are tested by CI, so they are not bumped here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

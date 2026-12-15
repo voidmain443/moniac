@@ -1,0 +1,192 @@
+# 언어 레퍼런스
+
+SD 마크다운 모형은 모형 코드만 쓴 텍스트이거나, 모형 코드를 `sd` 코드 블록에 담은 마크다운 문서다.
+`mn.parse(text)`와 `mn.load(path)`는 두 형식을 모두 읽는다.
+
+## 문서
+
+````text
+---                          ← 선택: YAML 머리말
+title: {en: ..., ko: ...}
+time: {start: 0, stop: 100, dt: 0.25, unit: 년}
+---
+
+독자를 위한 본문. 파서는 이 부분을 무시한다.
+
+```sd                         ← 모형 코드. 한 문서에 sd 블록이 여러 개 있어도 된다
+저량 인구 = 1000 [명]
+...
+```
+
+```cld                        ← 선택: 인과지도(아래 참고)
+출생 -> 인구 (+)
+```
+````
+
+코드 블록이 하나도 없으면 텍스트 전체를 모형 코드로 읽는다.
+
+## 정의
+
+한 줄에 정의 하나를 쓴다. 괄호가 아직 닫히지 않았거나 줄이 쉼표나 역슬래시로 끝나면, 정의가 다음
+줄로 이어진다.
+
+| 형식 | 뜻 |
+|---|---|
+| `저량 이름 = 초기값 [단위]` | 저량. 순유량은 이 저량에 연결된 유량으로 정해진다. |
+| `이름 = INTEG(순유량, 초기값) [단위]` | Vensim 방식의 저량. 유량을 따로 정의하지 않는다. |
+| `유량 이름: 출발 -> 도착 = 식 [단위/시간]` | `출발`에서 `도착`으로 가는 유량. 한쪽을 비우면 모형 밖(구름)과 이어진다. `->` 대신 `→`를 써도 된다. |
+| `상수 이름 = 값 [단위]` | 매개변수. 다른 상수로 이루어진 식도 쓸 수 있고, 그 상수가 바뀌면 다시 계산한다. |
+| `보조 이름 = 식 [단위]` | 보조변수. 키워드를 생략한 `이름 = 식`도 보조변수가 된다. 다만 식이 숫자 하나면 상수가 된다. |
+| `표 이름 = (x1, y1), (x2, y2), ... [단위]` | 선형 보간하는 표 함수. 범위 밖에서는 양 끝 값을 유지한다. `이름(x)`로 부른다. |
+| `자료 이름 [단위]` | 외생 시계열. 실행할 때 `run(data={...})`로 넘긴다. |
+
+영어 키워드 `stock`, `flow`, `aux`, `const`, `lookup`, `data`도 차례로 `저량`, `유량`, `보조`,
+`상수`, `표`, `자료`와 뜻이 같다. `보조` 대신 `보조변수`라고 써도 되고, `constant`와 `table`은
+`const`, `lookup`과 같다. 한 모형 안에서 두 언어의 키워드를 섞어 쓸 수 있다.
+
+이름은 유니코드 식별자여서 문자, 숫자, 밑줄로 쓰고 숫자로 시작할 수 없다. 예를 들어 `3차_지연`은
+오류가 나므로 `지연_3차`처럼 쓴다. `time`, `dt`, `TIME_STEP`, `INITIAL_TIME`, `FINAL_TIME`,
+`SAVEPER`, `PI`는 예약어라서 이름으로 쓸 수 없다.
+
+`#` 뒤는 주석이며, 정의와 같은 줄에 쓴 주석은 그 변수의 설명이 된다.
+
+## 단위
+
+단위는 정의 뒤의 대괄호 안에 `명/년`, `원/(명*년)`, `개/주^2`, `1/년`처럼 쓴다. 단위 이름을 곱하고
+나눈 꼴이며, 정수 거듭제곱을 붙일 수 있다.
+
+`1`, `dmnl`, `dimensionless`, `%`, `fraction`, `ratio`는 무차원이고, 한국어로는 `무차원`과 `비율`을
+쓴다. 목록에 없는 단어는 Vensim처럼 그 자체로 기본 단위가 된다. 흔한 복수형과 한국어 표기는 같은
+단위로 합친다. 예를 들어 `years`, `yr`, `년`은 모두 `year`다.
+
+`m.check()`는 모든 식을 따라 단위를 추론하고 다음 문제를 보고한다.
+
+- 단위가 '저량 단위/시간 단위'와 다른 유량
+- 단위가 서로 다른 항의 합
+- `EXP`, `LN` 같은 함수에 들어간 무차원이 아닌 인수
+
+## 식
+
+| 문법 | 뜻 |
+|---|---|
+| `+ - * / ^ **` | 산술 연산. `^`는 거듭제곱이다. `×`, `÷`, `−`, `·`는 각각 `*`, `/`, `-`, `*`로 읽는다. |
+| `< <= > >= == != <> =` | 비교. 식 안의 `=` 하나는 Vensim처럼 비교로 읽는다. `≤ ≥ ≠`도 쓸 수 있다. |
+| `and or not`, `:AND: :OR: :NOT:` | 논리 연산. |
+| `IF_THEN_ELSE(cond, a, b)` | 조건식. 앙상블에서는 원소별로 계산한다. |
+| `time`, `dt` | 현재 시각과 타임스텝. |
+
+Vensim 모형에서 공백이 든 이름은 밑줄로 잇는다. 예를 들어 `평균 수명`은 `평균_수명`으로 쓴다.
+함수 이름은 대소문자를 가리지 않으며, 공백을 넣은 `IF THEN ELSE`도 받아들인다.
+
+## 내장 함수
+
+| 함수 | 결과 |
+|---|---|
+| `ABS`, `EXP`, `LN`, `LOG(x, base)`, `LOG10`, `SQRT`, `SIN`, `COS`, `TAN`, `ARCSIN`, `ARCCOS`, `ARCTAN`, `TANH`, `SIGN` | 수학 함수 |
+| `MIN(a, b, ...)`, `MAX(a, b, ...)`, `POWER(a, b)`, `MODULO(a, b)`, `INTEGER(x)`, `ROUND(x)`, `QUANTUM(x, q)` | 산술 보조 함수 |
+| `XIDZ(a, b, x)`, `ZIDZ(a, b)` | `a / b`. `b`가 0이면 `x`(`ZIDZ`는 `0`) |
+| `AND`, `OR`, `NOT`, `IF_THEN_ELSE(c, a, b)` | 논리 |
+| `STEP(height, t0)` | `t0` 전에는 `0`, `t0`부터는 `height` |
+| `PULSE(start, width)` | `start`부터 `width` 시간 동안 `1`(최소 한 타임스텝) |
+| `PULSE_TRAIN(start, width, interval, end)` | 되풀이되는 펄스 |
+| `RAMP(slope, start[, end])` | `start`부터 기울기 `slope`로 오르고, `end` 뒤로는 일정 |
+| `SMOOTH(x, τ)`, `SMOOTHI(x, τ, init)` | 1차 지수 평활(정보 지연) |
+| `SMOOTH3(x, τ)`, `SMOOTH3I(x, τ, init)`, `SMOOTHN(x, τ, init, n)` | 3차, n차 평활 |
+| `DELAY1(x, τ)`, `DELAY1I(x, τ, init)` | 1차 물질 지연 |
+| `DELAY3(x, τ)`, `DELAY3I(x, τ, init)`, `DELAYN(x, τ, init, n)` | 3차, n차 물질 지연 |
+| `DELAY_FIXED(x, τ, init)` | 파이프라인 지연. 정확히 `τ` 시간 전의 입력 |
+| `TREND(x, τ, init_trend)` | 시간 단위당 `x`의 증가율 |
+| `FORECAST(x, τ, horizon)` | 추세를 `horizon` 시간 뒤까지 외삽한 예측값 |
+| `INITIAL(x)` | 실행을 시작할 때의 `x` 값 |
+| `SAMPLE_IF_TRUE(cond, x, init)` | `cond`가 참이면 `x`를 저장하고, 거짓이면 마지막으로 저장한 값을 유지 |
+| `NPV(stream, rate, init, factor)` | 흐름의 순현재가치(연속 할인) |
+| `RANDOM_UNIFORM(lo, hi[, seed])` | 타임스텝마다 한 번 추출하는 균등분포 난수 |
+| `RANDOM_NORMAL(lo, hi, mean, sd[, seed])` | 타임스텝마다 한 번 추출하는 정규분포 난수(`[lo, hi]` 범위로 제한) |
+| `PINK_NOISE(mean, sd, τ[, seed])` | 표준편차가 `sd`인 1차 자기상관 잡음 |
+| `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | 식 안에 바로 쓰는 표 함수 |
+
+평활 함수, 지연 함수(`DELAY1`, `DELAY3`, `DELAYN`과 끝에 `I`가 붙은 형태), `TREND`, `FORECAST`, `INITIAL`, `NPV`,
+`SAMPLE_IF_TRUE`, `PINK_NOISE`는 모형에 내부 저량을 더한다. 따라서 이 저량도 모형에 정의한 저량과 같은 적분
+방법으로 계산한다. 반면 `DELAY_FIXED`는 저량 대신 과거 입력값을 버퍼에 보관한다. 전체 함수 이름은
+`mn.functions`에 있다.
+
+## 시뮬레이션 설정
+
+```text
+@sim start=0 stop=100 dt=0.25 method=rk4 saveper=1 time_unit=년
+```
+
+Vensim 제어 줄(`INITIAL TIME = 0`, `FINAL TIME = 100`, `TIME STEP = 0.25`, `SAVEPER = 1`)과 머리말의
+`time`, `method` 키로도 같은 값을 정할 수 있다. `m.run(...)`의 인수는 이 모든 설정보다 우선한다.
+
+| 적분 방법 | 종류 |
+|---|---|
+| `euler`(기본값), `rk2`, `rk4` | 고정 타임스텝. 모든 함수와 함께 쓸 수 있다. |
+| `rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda` | SciPy의 적응형 적분기. 결과는 `saveper` 간격으로 기록한다. 난수 함수, `DELAY_FIXED`, `SAMPLE_IF_TRUE`가 있거나 식에 `TIME_STEP`을 쓴 모형에는 쓸 수 없다. |
+
+## 머리말
+
+| 키 | 뜻 |
+|---|---|
+| `id`, `title`, `description` | 식별 정보. `title`과 `description`은 `{en: ..., ko: ...}`로 쓸 수 있다. |
+| `domain`, `pattern` | 라이브러리 목록에 쓰는 분류 키워드. |
+| `time: {start, stop, dt, unit, saveper}` | 시뮬레이션 시간. |
+| `method` | 적분 방법. |
+| `labels: {en: {name: label}, ko: {...}}` | 그래프와 표에 표시할 이름. |
+| `references` | 인용 목록. 항목마다 문자열 하나이며, DOI가 있으면 링크를 단다. |
+| `experiments` | 사고실험(아래). |
+| `game` | 의사결정 게임(아래). |
+
+### 사고실험
+
+```yaml
+experiments:
+  - id: debt_crisis
+    question: {en: "...", ko: "출발 시점의 고용률을 75%에서 70%로 낮추면 ..."}
+    params: {initial_employment: 0.70}   # 비교 시나리오
+    baseline: {}                          # 선택: 기준 시나리오에서 바꿀 값
+    run: {stop: 300}                      # 선택: 실행 설정
+    watch: [employment_rate, debt_ratio]  # 요약 표에 넣을 열
+```
+
+`m.experiment("debt_crisis")`는 기준 시나리오와 비교 시나리오를 실행하고 결과를 돌려준다. 결과에서는
+`question`, `table()`, `plot(column)`을 쓸 수 있다.
+
+### 의사결정 게임
+
+```yaml
+game:
+  decision: manual_orders     # 참가자가 매 회차 정하는 상수
+  switch: use_manual_orders   # 선택: 사람이 하는 동안 1로 둔다
+  observe: [net_inventory, supply_line, customer_demand]
+  period: 1                   # 결정과 결정 사이의 시간
+  score: total_cost           # 최종값이 점수가 되는 변수
+  minimize: true
+```
+
+`mn.DecisionGame.from_model(m)`으로 게임을 만든다. `game.widget()`은 주피터에서 사람이 직접 게임을
+하게 하고, `game.play(rule)`은 관측값과 시각을 받는 함수에 결정을 맡긴다.
+
+## 인과지도
+
+`cld` 블록, `mn.cld(text)`, `%%cld` 매직은 정성적인 인과지도를 읽는다.
+
+```text
+소득 -> 소비 (+)
+소비 -> 소득 (+)
+금리 -> 투자 (-)
+투자 -> 소득 (+)
+소득 -> 금리 (+, 지연)
+```
+
+극성은 괄호 안이나 쌍점 뒤, 빈칸 뒤에 쓰며 `(+)`, `(-, delay)`, `: -`, `+`처럼 적는다. 지연이 있는
+연결은 극성 표기에 `delay`, `||`, `지연` 가운데 하나를 더해 나타낸다. 읽은 결과에서 `loops()`는
+강화 루프와 균형 루프의 목록을 돌려준다. `diagram()`은 변수를 원 위에 놓고 극성을 붙인 곡선 화살표와
+지연 표시, 루프 표시로 인과지도를 그린다. 결과는 SVG이며, Mermaid 문법이 필요하면 `style="mermaid"`를 준다.
+
+## Vensim 호환
+
+`mn.read_vensim(path)`나 `mn.load("model.mdl")`로 Vensim 모형의 방정식, `INTEG`, 범위가 있거나 없는
+표 함수, 제어 설정, 변수 설명을 가져온다. `INTEG`의 순유량이 이름 붙은 유량의 합이면 유량도
+복원한다. 첨자, 매크로, 데이터 방정식은 아직 지원하지 않으며, 이런 요소가 있으면 무엇이 문제인지
+밝힌 오류가 난다.

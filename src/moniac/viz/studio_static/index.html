@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="moniac-token" content="{{TOKEN}}">
+<meta name="moniac-lang" content="{{LANG}}">
+<title>moniac studio</title>
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="7" width="11" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.4" y="12" width="9.2" height="4.1" fill="#9cc3f2"/><path d="M13.5 12h7" stroke="currentColor" stroke-width="3.2"/><path d="M13.5 12h7" stroke="#fff" stroke-width="1.2"/></svg><span>moniac</span></div>
+  <div class="titles"><h1 id="title">moniac studio</h1><p id="desc"></p></div>
+  <div class="tools">
+    <label class="exp"><span id="exp-label"></span><select id="experiments"></select></label>
+    <button id="reset" type="button" class="btn"></button>
+    <button id="pin" type="button" class="btn primary"></button>
+    <button id="lang" type="button" class="btn ghost"></button>
+  </div>
+</header>
+<div id="banner" class="banner" hidden><span class="tag" id="q-tag"></span><span id="question"></span></div>
+<main>
+  <section class="canvas" id="canvas">
+    <div id="stage" tabindex="-1"></div>
+    <div class="runs" id="runs"></div>
+    <div class="zoom">
+      <button id="zoom-in" type="button" class="icon" aria-label="+">+</button>
+      <button id="zoom-out" type="button" class="icon" aria-label="−">−</button>
+      <button id="fit" type="button" class="btn small"></button>
+      <button id="save-layout" type="button" class="btn small"></button>
+    </div>
+    <div class="loading" id="loading">moniac…</div>
+  </section>
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+</main>
+<footer class="timebar">
+  <button id="play" type="button" class="play" aria-label="play"><svg viewBox="0 0 20 20" width="18" height="18"><path class="i-play" d="M6 4.2v11.6L15.6 10z" fill="currentColor"/><g class="i-pause" fill="currentColor"><rect x="5" y="4" width="3.6" height="12" rx="1"/><rect x="11.4" y="4" width="3.6" height="12" rx="1"/></g></svg></button>
+  <input id="time" type="range" min="0" max="0" step="1" value="0" aria-label="time">
+  <output id="tlabel"></output>
+  <label class="speed"><span id="speed-label"></span>
+    <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  </label>
+  <span id="status" class="status"></span>
+</footer>
+<div id="tip" class="tip" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="studio.js"></script>
+</body>
+</html>

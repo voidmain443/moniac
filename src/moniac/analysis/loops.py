@@ -1,0 +1,245 @@
+"""Causal links and feedback loops of a model.
+
+Link polarity is measured numerically: each equation is evaluated at several
+points of a baseline run with one input nudged up and down. Stateful
+functions (``SMOOTH``, ``DELAY3`` ...) are replaced by their input for this
+purpose and the link is marked as *delayed*.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+
+import numpy as np
+import pandas as pd
+
+from ..core import functions as F
+from ..core.compiler import _CodeGen
+from ..core.expr import names_and_calls, reserved_kind
+from ..i18n import label
+from .graph import loop_polarity, simple_cycles
+
+_PASS_THROUGH = {
+    "SMOOTH": 0,
+    "SMOOTHI": 0,
+    "SMOOTH3": 0,
+    "SMOOTH3I": 0,
+    "SMOOTHN": 0,
+    "DELAY1": 0,
+    "DELAY1I": 0,
+    "DELAY3": 0,
+    "DELAY3I": 0,
+    "DELAYN": 0,
+    "DELAY_FIXED": 0,
+    "TREND": 0,
+    "FORECAST": 0,
+    "INITIAL": 0,
+    "NPV": 0,
+    "PINK_NOISE": 0,
+    "SAMPLE_IF_TRUE": 1,
+}
+
+
+class _Static(ast.NodeTransformer):
+    """Replace stateful calls by their input, remembering which names were inside them."""
+
+    def __init__(self, lookups):
+        self.lookups = lookups
+        self.delayed: set[str] = set()
+
+    def visit_Call(self, node):
+        fname = node.func.id
+        if fname not in self.lookups:
+            up = F.canonical(fname)
+            if up in _PASS_THROUGH:
+                for arg in node.args:
+                    names, _ = names_and_calls(arg)
+                    self.delayed.update(names)
+                return self.visit(node.args[_PASS_THROUGH[up]])
+            if up == "WITH_LOOKUP":
+                return node
+        self.generic_visit(node)
+        return node
+
+
+class _Evaluator:
+    def __init__(self, model):
+        self.model = model
+        self.comp = model.compiled
+        self.ns_base = F.namespace()
+        for name, table in self.comp.lookups.items():
+            self.ns_base["_lk_" + name] = table
+
+    def compile(self, tree):
+        code = ast.unparse(_CodeGen(self.comp).visit(copy.deepcopy(tree)))
+        return compile(code, "<moniac link>", "eval")
+
+
+def _static_tree(model, tree):
+    tr = _Static(set(model.compiled.lookups))
+    return tr.visit(copy.deepcopy(tree)), tr.delayed
+
+
+def _direct_names(tree) -> list[str]:
+    names, _ = names_and_calls(tree)
+    return [n for n in names if not reserved_kind(n)]
+
+
+def links(model, params=None, samples: int = 7, run_kwargs: dict | None = None) -> pd.DataFrame:
+    """Every causal link ``source → target`` with its polarity.
+
+    Columns: ``source, target, polarity, delayed, kind`` where kind is
+    ``"flow"`` (flow → stock) or ``"info"`` (information link).
+    """
+    comp = model.compiled
+    elements = model.elements
+    df = model.run(params, **(run_kwargs or {}))
+    values = model.params
+    values.update({k: v for k, v in (params or {}).items() if np.ndim(v) == 0 and not callable(v)})
+    n = len(df.index)
+    picks = sorted(set(np.linspace(0, n - 1, num=min(samples, n)).astype(int)))
+    ev = _Evaluator(model)
+    dtv = df.attrs.get("dt", model.dt)
+    ctx = F.RunContext(model.start, model.stop, dtv)
+    rows = []
+    for target, tree in comp.user_trees.items():
+        static, delayed = _static_tree(model, tree)
+        code = ev.compile(static)
+        inputs = [
+            x
+            for x in dict.fromkeys(_direct_names(tree) + list(delayed))
+            if x in elements and elements[x].kind != "lookup"
+        ]
+        kind = "rate" if elements[target].kind == "stock" else "info"
+        for src in inputs:
+            signs = []
+            for i in picks:
+                row = df.iloc[i]
+                env = dict(ev.ns_base)
+                env.update({"v_" + k: v for k, v in values.items()})
+                env.update({"v_" + c: float(row[c]) for c in df.columns})
+                t = float(df.index[i])
+                env.update(
+                    {
+                        "t": t,
+                        "_ctx": ctx,
+                        "_DT": dtv,
+                        "_T0": model.start,
+                        "_T1": model.stop,
+                        "_PI": np.pi,
+                        "_SAVEPER": dtv,
+                    }
+                )
+                x0 = env.get("v_" + src)
+                if x0 is None:
+                    continue
+                h = 1e-6 * max(abs(float(x0)), 1.0)
+                with np.errstate(all="ignore"):
+                    env["v_" + src] = x0 + h
+                    up = float(eval(code, env))  # noqa: S307 - generated from a checked AST
+                    env["v_" + src] = x0 - h
+                    down = float(eval(code, env))  # noqa: S307
+                diff = up - down
+                scale = 1e-10 * (abs(up) + abs(down) + 1e-12)
+                if not np.isfinite(diff) or abs(diff) <= scale:
+                    signs.append(0)
+                else:
+                    signs.append(1 if diff > 0 else -1)
+            nonzero = {s for s in signs if s != 0}
+            if not nonzero:
+                pol = "0"
+            elif len(nonzero) == 2:
+                pol = "±"
+            else:
+                pol = "+" if nonzero.pop() > 0 else "-"
+            rows.append(
+                {
+                    "source": src,
+                    "target": target,
+                    "polarity": pol,
+                    "delayed": src in delayed,
+                    "kind": kind,
+                }
+            )
+    for stock in model.stocks:
+        for f in comp.inflows.get(stock, []):
+            rows.append(
+                {"source": f, "target": stock, "polarity": "+", "delayed": False, "kind": "flow"}
+            )
+        for f in comp.outflows.get(stock, []):
+            rows.append(
+                {"source": f, "target": stock, "polarity": "-", "delayed": False, "kind": "flow"}
+            )
+    return pd.DataFrame(rows, columns=["source", "target", "polarity", "delayed", "kind"])
+
+
+def loops(
+    model, params=None, samples: int = 7, max_loops: int = 5000, run_kwargs: dict | None = None
+) -> pd.DataFrame:
+    """Feedback loops: id (R1, B1 ...), polarity, length, variables and path."""
+    table = links(model, params=params, samples=samples, run_kwargs=run_kwargs)
+    return loops_from_links(table, model=model, max_loops=max_loops)
+
+
+def _start_at_stock(cycle: list[str], stocks: set, order: dict) -> list[str]:
+    """Rotate a cycle so that it starts at its first stock (in model order)."""
+    in_loop = [v for v in cycle if v in stocks]
+    if not in_loop:
+        return cycle
+    first = min(in_loop, key=lambda v: order.get(v, 0))
+    i = cycle.index(first)
+    return cycle[i:] + cycle[:i]
+
+
+def loops_from_links(table: pd.DataFrame, model=None, max_loops: int = 5000) -> pd.DataFrame:
+    """Find loops in a links table (also used for qualitative causal loop diagrams)."""
+    allowed = None
+    if model is not None:
+        allowed = {n for n, e in model.elements.items() if e.kind in ("stock", "flow", "aux")}
+    adjacency: dict[str, list[str]] = {}
+    sign = {}
+    delayed = {}
+    for r in table.itertuples(index=False):
+        if allowed is not None and (r.source not in allowed or r.target not in allowed):
+            continue
+        adjacency.setdefault(r.source, [])
+        adjacency.setdefault(r.target, [])
+        if r.target not in adjacency[r.source]:
+            adjacency[r.source].append(r.target)
+        sign[(r.source, r.target)] = r.polarity
+        delayed[(r.source, r.target)] = bool(r.delayed)
+    cycles = simple_cycles(adjacency, max_cycles=max_loops)
+    order = {name: i for i, name in enumerate(model.elements)} if model is not None else {}
+    stocks = set(model.stocks) if model is not None else set()
+    rows = []
+    for cyc in cycles:
+        cyc = _start_at_stock(cyc, stocks, order)
+        pairs = list(zip(cyc, cyc[1:] + cyc[:1]))
+        pol = loop_polarity([sign[p] for p in pairs])
+        rows.append(
+            {
+                "polarity": pol,
+                "length": len(cyc),
+                "variables": cyc,
+                "path": " → ".join(cyc + cyc[:1]),
+                "delayed": any(delayed[p] for p in pairs),
+                "stocks": sum(
+                    1 for v in cyc if model is not None and model.elements[v].kind == "stock"
+                ),
+            }
+        )
+    rows.sort(key=lambda r: ({"+": 0, "-": 1, "?": 2}[r["polarity"]], r["length"], r["path"]))
+    counters = {"+": 0, "-": 0, "?": 0}
+    prefix = {"+": "R", "-": "B", "?": "U"}
+    kinds = {"+": "reinforcing", "-": "balancing", "?": "undetermined"}
+    for r in rows:
+        counters[r["polarity"]] += 1
+        r["loop"] = f"{prefix[r['polarity']]}{counters[r['polarity']]}"
+        r["type"] = label(kinds[r["polarity"]])
+    columns = ["loop", "type", "polarity", "length", "stocks", "delayed", "path", "variables"]
+    return (
+        pd.DataFrame(rows, columns=columns).set_index("loop")
+        if rows
+        else pd.DataFrame(columns=columns).set_index("loop")
+    )

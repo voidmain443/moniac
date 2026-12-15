@@ -1,0 +1,96 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "moniac"
+dynamic = ["version"]
+description = "System dynamics for economists: write stock-flow models in a Markdown-like language, simulate them in Jupyter, and test them against data."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "moniac contributors" }]
+keywords = [
+  "system dynamics",
+  "stock and flow",
+  "simulation",
+  "economics",
+  "macroeconomics",
+  "experimental economics",
+  "causal loop diagram",
+  "vensim",
+  "jupyter",
+  "시스템 다이내믹스",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: Jupyter",
+  "Intended Audience :: Education",
+  "Intended Audience :: Science/Research",
+  "Natural Language :: English",
+  "Natural Language :: Korean",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Mathematics",
+  "Topic :: Office/Business :: Financial",
+]
+dependencies = [
+  "numpy>=1.24",
+  "pandas>=2.0",
+  "scipy>=1.10",
+  "matplotlib>=3.7",
+  "pyyaml>=6.0",
+]
+
+[project.scripts]
+moniac = "moniac.cli:main"
+
+[project.optional-dependencies]
+jupyter = ["ipython>=8", "ipywidgets>=8"]
+llm = ["anthropic>=2.0"]
+all = ["moniac[jupyter,llm]"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "nbclient>=0.10", "nbformat>=5.10", "ipykernel>=6", "build>=1.2", "twine>=6"]
+docs = ["zensical>=0.1.6,<0.2", "nbconvert>=7.16"]
+
+# [project.urls] is filled in once the public GitHub repository exists
+# (see docs/blueprint/blueprint.ko.md, section 17.1).
+
+[tool.hatch.version]
+path = "src/moniac/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/moniac"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src/moniac", "/tests", "/README.md", "/README.ko.md", "/LICENSE", "/CHANGELOG.md", "/CITATION.cff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+  "network: needs internet access (runs when MONIAC_NETWORK_TESTS=1)",
+  "notebook: executes a practice notebook (runs when MONIAC_NOTEBOOK_TESTS=1)",
+]
+filterwarnings = ["error::DeprecationWarning:moniac.*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.format]
+# Python blocks in Markdown keep their hand-aligned comments.
+exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]

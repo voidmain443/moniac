@@ -1,0 +1,99 @@
+name: Release
+
+# Push a tag such as v0.1.0 to publish to PyPI and create the GitHub release.
+# Run this workflow by hand (Actions → Release → Run workflow) to publish the current
+# version to TestPyPI first. PyPI and TestPyPI must each list this repository and
+# workflow as a trusted publisher, with the environments "pypi" and "testpypi";
+# no API token is stored.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check that the tag matches the package version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/moniac/_version.py)
+          if [ "v$version" != "$TAG" ]; then
+            echo "Tag $TAG does not match __version__ $version" >&2
+            exit 1
+          fi
+      - run: uv run --python 3.13 --extra dev --extra jupyter pytest
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - name: Install the wheel outside the source tree and try it
+        run: |
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.13 smoke
+          uv pip install --python smoke/bin/python "$GITHUB_WORKSPACE"/dist/*.whl
+          smoke/bin/moniac --version
+          smoke/bin/moniac list > /dev/null
+          smoke/bin/python -c "import moniac as mn; assert mn.load('solow_growth').check() == []"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/moniac/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/moniac/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Create the GitHub release with the built files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag --generate-notes

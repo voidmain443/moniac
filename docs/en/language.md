@@ -1,0 +1,193 @@
+# Language reference
+
+An SD-Markdown model is either plain model code or a Markdown document that contains
+model code in fenced `sd` blocks. `mn.parse(text)` and `mn.load(path)` accept both.
+
+## Documents
+
+````text
+---                          ← optional YAML front matter
+title: {en: ..., ko: ...}
+time: {start: 0, stop: 100, dt: 0.25, unit: year}
+---
+
+Prose for readers. It is ignored by the parser.
+
+```sd                         ← model code; a document may hold several sd blocks
+stock population = 1000 [people]
+...
+```
+
+```cld                        ← optional causal loop diagram (see below)
+births -> population (+)
+```
+````
+
+Without any fenced block the whole text is read as model code.
+
+## Definitions
+
+One definition per line. A definition may continue on the next line when brackets are
+still open, the line ends with a comma, or it ends with a backslash.
+
+| Form | Meaning |
+|---|---|
+| `stock NAME = initial [unit]` | A stock. Its net flow comes from the flows attached to it. |
+| `NAME = INTEG(net_flow, initial) [unit]` | A stock in Vensim style, without separate flow definitions. |
+| `flow NAME: SOURCE -> TARGET = rate [unit/time]` | A flow from `SOURCE` to `TARGET`. Leave one side empty for a source or sink outside the model. `→` works as well as `->`. |
+| `const NAME = value [unit]` | A parameter. An expression of other constants is allowed and is recomputed when they change. |
+| `aux NAME = expression [unit]` | An auxiliary variable. The keyword is optional: without one, an expression defines an auxiliary, a bare number a constant, a list of points a lookup, and `INTEG(...)` a stock. |
+| `lookup NAME = (x1, y1), (x2, y2), ... [unit]` | A table function with linear interpolation, held flat outside its range. Call it as `NAME(x)`. |
+| `data NAME [unit]` | An exogenous time series, supplied with `run(data={...})`. |
+
+Korean keywords are equivalent: `저량` (stock), `유량` (flow), `보조`/`보조변수` (aux),
+`상수` (const), `표` (lookup), `자료` (data). `constant` and `table` are accepted aliases.
+
+Names are Unicode identifiers: letters, digits and underscores, not starting with a digit.
+`time`, `dt`, `TIME_STEP`, `INITIAL_TIME`, `FINAL_TIME`, `SAVEPER` and `PI` are reserved.
+
+A `#` starts a comment. A comment on a definition line becomes the variable's
+documentation.
+
+## Units
+
+Units go in square brackets after the definition. They are products and quotients of
+words with integer powers: `people/year`, `USD/(person*year)`, `units/week^2`, `1/year`.
+`1`, `dmnl`, `dimensionless`, `%`, `fraction` and `ratio` mean dimensionless. Unknown words
+are base units of their own, as in Vensim. Common plural and Korean forms are merged
+(`years`, `yr` and `년` are all `year`).
+
+`m.check()` infers units through every equation and reports flows that do not match their
+stock per time unit, sums of different units and arguments of `EXP`, `LN` and similar
+functions that are not dimensionless.
+
+## Expressions
+
+| Syntax | Meaning |
+|---|---|
+| `+ - * / ^ **` | Arithmetic. `^` is power. `×`, `÷`, `−` and `·` are read as `*`, `/`, `-` and `*`. |
+| `< <= > >= == != <> =` | Comparisons. A single `=` inside an expression compares, as in Vensim. `≤ ≥ ≠` work too. |
+| `and or not`, `:AND: :OR: :NOT:` | Logic. |
+| `IF_THEN_ELSE(cond, a, b)` | Conditional, evaluated element-wise in ensembles. |
+| `time`, `dt` | The current time and the time step. |
+
+Names with spaces from Vensim (`average lifetime`) are written with underscores
+(`average_lifetime`). Function names are case-insensitive, and `IF THEN ELSE` with spaces
+is accepted.
+
+## Built-in functions
+
+| Function | Result |
+|---|---|
+| `ABS`, `EXP`, `LN`, `LOG(x, base)`, `LOG10`, `SQRT`, `SIN`, `COS`, `TAN`, `ARCSIN`, `ARCCOS`, `ARCTAN`, `TANH`, `SIGN` | Mathematical functions |
+| `MIN(a, b, ...)`, `MAX(a, b, ...)`, `POWER(a, b)`, `MODULO(a, b)`, `INTEGER(x)`, `ROUND(x)`, `QUANTUM(x, q)` | Arithmetic helpers |
+| `XIDZ(a, b, x)`, `ZIDZ(a, b)` | `a / b`, or `x` (`0`) when `b` is zero |
+| `AND`, `OR`, `NOT`, `IF_THEN_ELSE(c, a, b)` | Logic |
+| `STEP(height, t0)` | `0` before `t0`, `height` from `t0` on |
+| `PULSE(start, width)` | `1` for `width` time units from `start` (at least one time step) |
+| `PULSE_TRAIN(start, width, interval, end)` | Repeated pulses |
+| `RAMP(slope, start[, end])` | Rises with `slope` from `start`, flat after `end` |
+| `SMOOTH(x, τ)`, `SMOOTHI(x, τ, init)` | First-order exponential smoothing (information delay) |
+| `SMOOTH3(x, τ)`, `SMOOTH3I(x, τ, init)`, `SMOOTHN(x, τ, init, n)` | Third- and n-th order smoothing |
+| `DELAY1(x, τ)`, `DELAY1I(x, τ, init)` | First-order material delay |
+| `DELAY3(x, τ)`, `DELAY3I(x, τ, init)`, `DELAYN(x, τ, init, n)` | Third- and n-th order material delay |
+| `DELAY_FIXED(x, τ, init)` | Pipeline delay: the input exactly `τ` time units ago |
+| `TREND(x, τ, init_trend)` | Fractional growth rate of `x` per time unit |
+| `FORECAST(x, τ, horizon)` | Trend extrapolation `horizon` time units ahead |
+| `INITIAL(x)` | The value of `x` at the start of the run |
+| `SAMPLE_IF_TRUE(cond, x, init)` | Holds `x` whenever `cond` is true, keeps the last held value otherwise |
+| `NPV(stream, rate, init, factor)` | Net present value of a stream, discounted continuously |
+| `RANDOM_UNIFORM(lo, hi[, seed])` | One uniform draw per time step |
+| `RANDOM_NORMAL(lo, hi, mean, sd[, seed])` | One normal draw per time step, clipped to `[lo, hi]` |
+| `PINK_NOISE(mean, sd, τ[, seed])` | First-order autocorrelated noise with standard deviation `sd` |
+| `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | An inline table function |
+
+The smoothing functions, the material delays (`DELAY1`, `DELAY3`, `DELAYN` and their `I`
+forms), `TREND`, `FORECAST`, `INITIAL`, `NPV`, `SAMPLE_IF_TRUE` and `PINK_NOISE` add hidden
+stocks to the model, so they integrate with the same method as the visible stocks.
+`DELAY_FIXED` keeps a buffer of past inputs instead.
+`mn.functions` lists every function name.
+
+## Simulation settings
+
+```text
+@sim start=0 stop=100 dt=0.25 method=rk4 saveper=1 time_unit=year
+```
+
+Vensim control lines (`INITIAL TIME = 0`, `FINAL TIME = 100`, `TIME STEP = 0.25`,
+`SAVEPER = 1`) and the front matter keys `time` and `method` set the same values.
+Arguments to `m.run(...)` override all of them.
+
+| Method | Kind |
+|---|---|
+| `euler` (default), `rk2`, `rk4` | Fixed time step. Works with every function. |
+| `rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda` | Adaptive SciPy solvers, sampled every `saveper`. Not for models with random functions, `DELAY_FIXED`, `SAMPLE_IF_TRUE` or `TIME_STEP` in equations. |
+
+## Front matter
+
+| Key | Meaning |
+|---|---|
+| `id`, `title`, `description` | Identification. `title` and `description` may be `{en: ..., ko: ...}`. |
+| `domain`, `pattern` | Keywords for the library catalogue. |
+| `time: {start, stop, dt, unit, saveper}` | Simulation time. |
+| `method` | Integration method. |
+| `labels: {en: {name: label}, ko: {...}}` | Display names for charts and tables. |
+| `references` | A list of citations, each a string with a DOI link where one exists. |
+| `experiments` | Thought experiments (below). |
+| `game` | A decision game (below). |
+
+### Thought experiments
+
+```yaml
+experiments:
+  - id: debt_crisis
+    question: {en: "If initial employment is 70% instead of 75%, ...", ko: "..."}
+    params: {initial_employment: 0.70}   # the scenario
+    baseline: {}                          # optional changes to the baseline
+    run: {stop: 300}                      # optional run settings
+    watch: [employment_rate, debt_ratio]  # columns for the summary table
+```
+
+`m.experiment("debt_crisis")` runs the baseline and the scenario and returns a result with
+`question`, `table()` and `plot(column)`.
+
+### Decision games
+
+```yaml
+game:
+  decision: manual_orders     # the constant the player sets each round
+  switch: use_manual_orders   # optional: set to 1 while a person plays
+  observe: [net_inventory, supply_line, customer_demand]
+  period: 1                   # time between decisions
+  score: total_cost           # a variable whose final value is the score
+  minimize: true
+```
+
+`mn.DecisionGame.from_model(m)` builds the game. `game.widget()` plays it in Jupyter and
+`game.play(rule)` plays it with a function of the observation and the time.
+
+## Causal loop diagrams
+
+A `cld` block, `mn.cld(text)` or the `%%cld` magic reads qualitative diagrams:
+
+```text
+income -> consumption (+)
+consumption -> income (+)
+interest_rate -> investment (-)
+investment -> income (+)
+income -> interest_rate (+, delay)
+```
+
+Polarity goes in brackets, after a colon or after a space: `(+)`, `(-, delay)`, `: -`,
+`+`. Add `delay`, `||` or `지연` inside the annotation to mark a delayed link. The result
+lists reinforcing and balancing loops, and `diagram()` draws the variables on a circle with
+signed curved links, delay marks and loop markers (SVG; `style="mermaid"` gives Mermaid text
+instead). The example has a reinforcing loop R1 (income → consumption → income) and a
+delayed balancing loop B1 (income → interest_rate → investment → income).
+
+## Vensim compatibility
+
+`mn.read_vensim(path)` (or `mn.load("model.mdl")`) imports equations, `INTEG`, lookups with
+or without a range, the control section and documentation. Flows are recovered when an
+`INTEG` net flow is a sum of named rates. Subscripts, macros and data equations are not
+supported yet and raise a clear error.

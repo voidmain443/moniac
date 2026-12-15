@@ -1,0 +1,184 @@
+"""Stock-and-flow and causal loop diagrams as Mermaid text.
+
+Mermaid renders natively in GitHub Markdown, JupyterLab 4.1+ and VS Code
+1.121+. In other front ends (Google Colab, classic Notebook) use
+``diagram.html()`` / ``diagram.show("html")``, which loads mermaid.js from a
+CDN, or save the Markdown and view it on GitHub.
+"""
+
+from __future__ import annotations
+
+import html
+import itertools
+
+from ..i18n import pick
+
+_CLASSES = [
+    "classDef stock fill:#eaf2fd,stroke:#257de0,stroke-width:2px,color:#191919",
+    "classDef flow fill:#fff4ee,stroke:#f47230,stroke-width:1.5px,color:#191919",
+    "classDef aux fill:#ffffff,stroke:#c2c2c2,color:#191919",
+    "classDef const fill:#f9f9f9,stroke:#e7e7e7,color:#666666",
+    "classDef data fill:#f9f9f9,stroke:#00b894,color:#191919",
+    "classDef cloud fill:#ffffff,stroke:#c2c2c2,stroke-dasharray:3 3,color:#c2c2c2",
+]
+_counter = itertools.count(1)
+
+
+def _q(text: str) -> str:
+    return '"' + str(text).replace('"', "#quot;") + '"'
+
+
+class Diagram:
+    """Mermaid diagram source with notebook display support."""
+
+    def __init__(self, source: str, title: str | None = None):
+        self.source = source
+        self.title = title
+
+    def to_markdown(self) -> str:
+        return f"```mermaid\n{self.source}```"
+
+    def _repr_markdown_(self) -> str:
+        return self.to_markdown()
+
+    def _repr_mimebundle_(self, include=None, exclude=None):
+        return {
+            "text/markdown": self.to_markdown(),
+            "text/vnd.mermaid": self.source,
+            "text/plain": self.source,
+        }
+
+    def html(self) -> str:
+        """HTML that renders the diagram with mermaid.js from a CDN."""
+        uid = f"moniac-mermaid-{next(_counter)}"
+        return (
+            f'<pre class="mermaid" id="{uid}">{html.escape(self.source)}</pre>\n'
+            '<script type="module">\n'
+            "import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';\n"
+            "mermaid.initialize({ startOnLoad: false });\n"
+            f"await mermaid.run({{ nodes: [document.getElementById('{uid}')] }});\n"
+            "</script>"
+        )
+
+    def show(self, renderer: str = "html"):
+        """Display in a notebook. ``renderer="html"`` works in Colab and classic Notebook."""
+        from IPython.display import HTML, Markdown, display
+
+        display(HTML(self.html()) if renderer == "html" else Markdown(self.to_markdown()))
+
+    def save(self, path) -> None:
+        """Save as ``.md`` (fenced), ``.mmd`` (source) or ``.html`` (standalone page)."""
+        from pathlib import Path
+
+        p = Path(path)
+        suffix = p.suffix.lower()
+        if suffix == ".mmd":
+            text = self.source
+        elif suffix in (".html", ".htm"):
+            title = html.escape(self.title or "moniac diagram")
+            text = f"<!DOCTYPE html>\n<html><head><meta charset='utf-8'><title>{title}</title></head><body>\n{self.html()}\n</body></html>\n"
+        else:
+            text = self.to_markdown() + "\n"
+        p.write_text(text, encoding="utf-8")
+
+    def __repr__(self) -> str:
+        return self.source
+
+
+def model_diagram(
+    model,
+    kind: str = "sfd",
+    *,
+    direction: str = "LR",
+    constants: bool = True,
+    polarity: bool = False,
+) -> Diagram:
+    """Stock-and-flow diagram (``kind="sfd"``) or causal loop diagram (``kind="cld"``)."""
+    if kind == "cld":
+        from ..dsl.cld import CLD
+
+        return cld_diagram(CLD.from_model(model), direction=direction)
+    comp = model.compiled
+    ids: dict[str, str] = {}
+    lines = [f"flowchart {direction}"]
+    lines += ["  " + c for c in _CLASSES]
+
+    def node_id(name: str) -> str:
+        if name not in ids:
+            ids[name] = f"n{len(ids)}"
+        return ids[name]
+
+    for e in model:
+        if e.kind == "const" and not constants:
+            continue
+        nid = node_id(e.name)
+        text = _q(model.label(e.name))
+        if e.kind == "stock":
+            lines.append(f"  {nid}[{text}]:::stock")
+        elif e.kind == "flow":
+            lines.append(f"  {nid}{{{{{text}}}}}:::flow")
+        elif e.kind == "const":
+            lines.append(f"  {nid}([{text}]):::const")
+        elif e.kind == "data":
+            lines.append(f"  {nid}[/{text}/]:::data")
+        elif e.kind == "lookup":
+            lines.append(f"  {nid}([{text}]):::const")
+        else:
+            lines.append(f"  {nid}({text}):::aux")
+    clouds = itertools.count()
+    for f in model.flows:
+        e = model[f]
+        fid = ids[f]
+        if e.source:
+            lines.append(f"  {ids[e.source]} === {fid}")
+        else:
+            cid = f"c{next(clouds)}"
+            lines.append(f'  {cid}((" ")):::cloud === {fid}')
+        if e.target:
+            lines.append(f"  {fid} ==> {ids[e.target]}")
+        else:
+            cid = f"c{next(clouds)}"
+            lines.append(f'  {fid} ==> {cid}((" ")):::cloud')
+    sign = {}
+    if polarity:
+        table = model.links()
+        sign = {(r.source, r.target): r.polarity for r in table.itertuples(index=False)}
+    for target, tree in comp.user_trees.items():
+        from ..core.expr import names_and_calls
+
+        names, calls = names_and_calls(tree)
+        sources = list(
+            dict.fromkeys(names + [c.func.id for c in calls if c.func.id in model.elements])
+        )
+        for src in sources:
+            if src not in ids or src == target or target not in ids:
+                continue
+            if model[target].kind == "stock" and model[target].net is None:
+                continue
+            lab = sign.get((src, target))
+            arrow = f"-.->|{_q(lab)}|" if lab else "-.->"
+            lines.append(f"  {ids[src]} {arrow} {ids[target]}")
+    return Diagram("\n".join(lines) + "\n", title=pick(model.meta.get("title")) or model.name)
+
+
+def cld_diagram(cld, *, direction: str = "LR") -> Diagram:
+    """Causal loop diagram with link polarity (and ‖ for delays)."""
+    ids: dict[str, str] = {}
+    lines = [f"flowchart {direction}"]
+    for v in cld.variables:
+        ids[v] = f"n{len(ids)}"
+        lines.append(f"  {ids[v]}({_q(v)})")
+    for link in cld.links:
+        lab = link["polarity"] + (" ‖" if link.get("delayed") else "")
+        lines.append(f"  {ids[link['source']]} -->|{_q(lab)}| {ids[link['target']]}")
+    return Diagram("\n".join(lines) + "\n", title=cld.title)
+
+
+def markdown_table(frame) -> str:
+    """Minimal Markdown table without extra dependencies."""
+    cols = [str(frame.index.name or "")] + [str(c) for c in frame.columns]
+    out = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for idx, row in frame.iterrows():
+        cells = [str(idx)] + [str(v) for v in row.tolist()]
+        out.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
+    return "\n".join(out)
