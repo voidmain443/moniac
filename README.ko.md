@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="#설치"><img alt="파이썬 3.11 이상" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white"></a>
+  <a href="https://pypi.org/project/moniac/"><img alt="PyPI 버전" src="https://img.shields.io/pypi/v/moniac?color=3776ab"></a>
+  <a href="https://pypi.org/project/moniac/"><img alt="지원하는 파이썬 버전" src="https://img.shields.io/pypi/pyversions/moniac?logo=python&logoColor=white"></a>
   <a href="CHANGELOG.md"><img alt="상태: 알파" src="https://img.shields.io/badge/%EC%83%81%ED%83%9C-%EC%95%8C%ED%8C%8C-f47230"></a>
   <a href="https://github.com/voidmain443/moniac/actions/workflows/ci.yml"><img alt="테스트" src="https://github.com/voidmain443/moniac/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT 라이선스" src="https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-MIT-2ea44f"></a>
@@ -75,15 +76,13 @@ SD-Markdown 문서로 저장할 수 있으며, 이 문서는 논문처럼 읽히
 ```bash
 pip install moniac                # uv 프로젝트에서는 uv add moniac
 pip install "moniac[jupyter]"     # 슬라이더와 의사결정 게임용 ipywidgets 추가
-pip install "moniac[all]"         # Claude로 모형 초안을 쓰기 위한 Anthropic SDK 추가
+pip install "moniac[all]"         # polars와 Anthropic SDK(Claude로 모형 초안 작성) 추가
 uvx moniac studio bathtub         # 설치하지 않고 스튜디오 열어 보기
 ```
 
-아직 PyPI에 올리지 않았다. 첫 배포 전까지는 GitHub에서 바로 설치한다.
-`pip install "moniac @ git+https://github.com/voidmain443/moniac"`를 실행하고, uv 프로젝트에서는
-`uv add "moniac @ git+https://github.com/voidmain443/moniac"`를 쓴다. 설치하지 않고 스튜디오만 열어 보려면
-`uvx --from git+https://github.com/voidmain443/moniac moniac studio bathtub`를 실행한다. 파이썬 3.11 이상이
-필요하다.
+파이썬 3.11 이상이 필요하다. `uv tool install moniac`은 `moniac` 명령만 따로 설치하고,
+`pip install "moniac @ git+https://github.com/voidmain443/moniac"`는 GitHub에서 개발 중인 최신 버전을
+설치한다.
 
 ## 빠르게 시작하기
 

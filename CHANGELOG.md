@@ -6,7 +6,9 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
-First public preview (0.1.0).
+## [0.1.0] - 2026-12-15
+
+First public preview.
 
 ### Added
 

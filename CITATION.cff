@@ -10,7 +10,8 @@ abstract: >-
   documents.
 authors:
   - name: "The moniac contributors"
-version: 0.1.0.dev0
+version: 0.1.0
+date-released: "2026-12-15"
 license: MIT
 keywords:
   - system dynamics

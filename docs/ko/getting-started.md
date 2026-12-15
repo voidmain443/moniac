@@ -6,8 +6,8 @@
 pip install "moniac[jupyter]"
 ```
 
-첫 PyPI 배포 전까지는 GitHub에서 `pip install "moniac[jupyter] @ git+https://github.com/voidmain443/moniac"`로
-설치한다. 파이썬 3.11 이상이 필요하며, 핵심 기능은 NumPy, pandas, SciPy, matplotlib, PyYAML에만 의존한다.
+uv 프로젝트에서는 `uv add "moniac[jupyter]"`로 추가한다. 파이썬 3.11 이상이 필요하며, 핵심
+기능은 NumPy, pandas, SciPy, matplotlib, PyYAML에만 의존한다.
 
 ## 모형 만들기
 

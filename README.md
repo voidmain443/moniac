@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white"></a>
+  <a href="https://pypi.org/project/moniac/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/moniac?color=3776ab"></a>
+  <a href="https://pypi.org/project/moniac/"><img alt="Python versions" src="https://img.shields.io/pypi/pyversions/moniac?logo=python&logoColor=white"></a>
   <a href="CHANGELOG.md"><img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-f47230"></a>
   <a href="https://github.com/voidmain443/moniac/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/voidmain443/moniac/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-2ea44f"></a>
@@ -77,14 +78,13 @@ The project is in alpha, so the API and the file format can still change before 
 ```bash
 pip install moniac                # or, in a uv project: uv add moniac
 pip install "moniac[jupyter]"     # + ipywidgets for sliders and decision games
-pip install "moniac[all]"         # + the Anthropic SDK for drafting models with Claude
+pip install "moniac[all]"         # + polars and the Anthropic SDK (drafting models with Claude)
 uvx moniac studio bathtub         # try the studio without installing anything
 ```
 
-moniac is not on PyPI yet. Until the first release, install it straight from GitHub:
-`pip install "moniac @ git+https://github.com/voidmain443/moniac"`, or `uv add "moniac @ git+https://github.com/voidmain443/moniac"` in a uv
-project. `uvx --from git+https://github.com/voidmain443/moniac moniac studio bathtub` tries the
-studio without installing. Python 3.11 or newer is required.
+moniac needs Python 3.11 or newer. `uv tool install moniac` installs the `moniac` command
+on its own, and `pip install "moniac @ git+https://github.com/voidmain443/moniac"` installs the latest
+development version from GitHub.
 
 ## Quick start
 

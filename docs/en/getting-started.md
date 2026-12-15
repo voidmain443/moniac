@@ -6,10 +6,8 @@
 pip install "moniac[jupyter]"
 ```
 
-Until the first PyPI release, install from GitHub:
-`pip install "moniac[jupyter] @ git+https://github.com/voidmain443/moniac"`.
-moniac needs Python 3.11 or newer. The core depends only on NumPy, pandas, SciPy,
-matplotlib and PyYAML.
+With uv, `uv add "moniac[jupyter]"` adds it to a project. moniac needs Python 3.11 or
+newer. The core depends only on NumPy, pandas, SciPy, matplotlib and PyYAML.
 
 ## Build a model
 
