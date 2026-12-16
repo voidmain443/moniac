@@ -189,7 +189,8 @@ def logical_lines(numbered: list[tuple[int, str]]):
 # --------------------------------------------------------------------------
 
 
-def _split_top_level(text: str) -> list[str]:
+def split_top_level(text: str) -> list[str]:
+    """Split ``text`` at the commas that are outside brackets: ``"f(a, b), c"`` gives two parts."""
     parts, depth, cur = [], 0, []
     for ch in text:
         if ch in "([":
@@ -295,7 +296,7 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
     if kind == "stock":
         integ = INTEG_RE.match(expr) if expr else None
         if integ:
-            parts = _split_top_level(integ.group("inner"))
+            parts = split_top_level(integ.group("inner"))
             if len(parts) != 2:
                 raise ParseError(msg("parse_line", line=line, text=text), line=line)
             return Element(

@@ -20,8 +20,9 @@ import pandas as pd
 
 from ..core import functions as F
 from ..core.integrator import FIXED_STEP, Stepper
-from ..core.model import _time_function
+from ..core.model import prepare_inputs, resolve_time
 from ..core.symbolic import as_name
+from ..core.timeutil import time_function
 from ..errors import SimulationError
 
 
@@ -55,8 +56,8 @@ class Simulator:
         data=None,
     ):
         self.model = model
-        t0, t1, step, _ = model._resolve_time(start, stop, dt, None)
-        self._values, self._dynamic, self._lookups, size, _ = model._inputs(params, data)
+        t0, t1, step, _ = resolve_time(model, start, stop, dt, None)
+        self._values, self._dynamic, self._lookups, size, _ = prepare_inputs(model, params, data)
         if size is not None:
             raise SimulationError("Simulator runs one model at a time; pass scalar parameters")
         self.comp = model.compiled
@@ -155,7 +156,7 @@ class Simulator:
             if e is None or e.kind != "const":
                 raise SimulationError(f"'{name}' is not a constant of this model")
             if callable(value) or isinstance(value, (pd.Series, pd.DataFrame)):
-                self._dynamic[name] = _time_function(value, name)
+                self._dynamic[name] = time_function(value, name)
             else:
                 self._values[name] = float(value)
                 self._dynamic.pop(name, None)

@@ -17,12 +17,13 @@ import pandas as pd
 from ..errors import ModelError, SimulationError, SimulationWarning
 from ..i18n import get_lang, label, msg, pick
 from . import functions as F
-from .compiler import CompiledModel
+from .compiler import CompiledModel, did_you_mean
 from .elements import Element, normalize_name
 from .expr import is_number
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
-from .symbolic import Expr, Lookup, Variable, as_name, functions_used
+from .symbolic import Expr, Lookup, Variable, as_name, functions_used, lookup_points
+from .timeutil import time_function
 
 Number = int | float
 
@@ -124,7 +125,7 @@ class Model:
         element.name = normalize_name(element.name)
         self._functions.update(functions_used(values))
         self._elements[element.name] = element
-        self._compiled = None
+        self.invalidate()
         return self
 
     def _handle(self, name: str) -> Variable | Lookup:
@@ -262,11 +263,9 @@ class Model:
         sequences, or as a pandas Series (index = x). Between points the output is
         interpolated linearly; outside them it is held flat unless ``extrapolate=True``.
         """
-        from .symbolic import _points
-
         if points is None and x is None:
             raise TypeError(msg("lookup_empty"))
-        pts = tuple(_points(points, None) if points is not None else _points(x, y))
+        pts = tuple(lookup_points(points, None) if points is not None else lookup_points(x, y))
         self._put(
             Element(
                 name, "lookup", points=pts, unit=unit, doc=doc, extrapolate=extrapolate, label=label
@@ -293,7 +292,7 @@ class Model:
     def remove(self, name: str | Variable) -> Model:
         """Delete a variable."""
         del self._elements[_name(name)]
-        self._compiled = None
+        self.invalidate()
         return self
 
     def set(self, values: Mapping | None = None, /, **kwargs) -> Model:
@@ -311,11 +310,20 @@ class Model:
             text = _equation_text(value)
             if not is_number(text):
                 e.value, e.equation = None, text
-                self._compiled = None
+                self.invalidate()
             else:
                 if e.value is None:
-                    self._compiled = None
+                    self.invalidate()
                 e.value, e.equation = float(text), None
+        return self
+
+    def invalidate(self) -> Model:
+        """Forget the compiled form, so the next run compiles the model again.
+
+        The builder methods do this themselves. Call it after changing an element in
+        place, for example ``m.elements["births"].equation = "..."``.
+        """
+        self._compiled = None
         return self
 
     def copy(self, name: str | None = None) -> Model:
@@ -324,7 +332,7 @@ class Model:
         new._elements = {k: copy.deepcopy(v) for k, v in self._elements.items()}
         new._functions = dict(self._functions)
         new.meta = copy.deepcopy(self.meta)
-        new._compiled = None
+        new.invalidate()
         if name:
             new.name = name
         return new
@@ -567,72 +575,6 @@ class Model:
     # ------------------------------------------------------------------
     # running
     # ------------------------------------------------------------------
-    def _resolve_time(self, start, stop, dt, saveper):
-        t0 = self.start if start is None else float(start)
-        t1 = self.stop if stop is None else float(stop)
-        step = self.dt if dt is None else float(dt)
-        if not (step > 0 and t1 > t0 and math.isfinite(t0) and math.isfinite(t1)):
-            raise SimulationError(msg("bad_time", start=t0, stop=t1, dt=step))
-        save = (
-            saveper if saveper is not None else (self.saveper if self.saveper is not None else step)
-        )
-        save = max(float(save), step)
-        return t0, t1, step, save
-
-    def _inputs(self, params: Mapping | None, data) -> tuple[dict, dict, dict, int | None, dict]:
-        comp = self.compiled
-        values: dict[str, object] = {}
-        for n, e in self._elements.items():
-            if e.kind == "const" and e.value is not None:
-                values[n] = np.float64(e.value)
-        dynamic: dict[str, Callable] = {}
-        lookups = dict(comp.lookups)
-        sizes: dict[str, int] = {}
-        varied: dict[str, np.ndarray] = {}
-        for raw_name, val in (params or {}).items():
-            name = normalize_name(as_name(raw_name))
-            e = self._elements.get(name)
-            if e is None or e.kind not in ("const", "lookup", "data"):
-                hint = comp._hint(
-                    name,
-                    self.names("const") + self.lookup_names + self.names("data") + [*RUN_OPTIONS],
-                )
-                raise ModelError(msg("unknown_param", name=name, hint=hint))
-            if e.kind == "lookup":
-                lookups[name] = (
-                    val if isinstance(val, F.LookupTable) else F.LookupTable(val, e.extrapolate)
-                )
-            elif e.kind == "data":
-                dynamic[name] = _time_function(val, name)
-            elif isinstance(val, pd.Series) or (callable(val) and not isinstance(val, np.ndarray)):
-                dynamic[name] = _time_function(val, name)
-            elif isinstance(val, (list, tuple, np.ndarray)):
-                arr = np.asarray(val, dtype=float).ravel()
-                sizes[name] = len(arr)
-                values[name] = arr
-                varied[name] = arr
-            else:
-                values[name] = np.float64(val)
-        frame = None
-        if data is not None:
-            frame = data if isinstance(data, Mapping) else {c: data[c] for c in data.columns}
-        for n, e in self._elements.items():
-            if e.kind != "data" or n in dynamic:
-                continue
-            if frame is not None and n in frame:
-                dynamic[n] = _time_function(frame[n], n)
-            elif e.series is not None:
-                dynamic[n] = _time_function(e.series, n)
-            else:
-                raise SimulationError(msg("missing_data", name=n))
-        size = None
-        if sizes:
-            distinct = set(sizes.values())
-            if len(distinct) != 1:
-                raise ModelError(msg("ensemble_size", sizes=sizes))
-            size = distinct.pop()
-        return values, dynamic, lookups, size, varied
-
     def run(
         self,
         params: Mapping | None = None,
@@ -684,13 +626,13 @@ class Model:
         pandas.DataFrame for a single run, :class:`Ensemble` when any parameter
         is an array.
         """
-        t0, t1, step, save = self._resolve_time(start, stop, dt, saveper)
+        t0, t1, step, save = resolve_time(self, start, stop, dt, saveper)
         method = (method or self.method or "euler").lower()
         if method not in METHODS:
             raise SimulationError(f"unknown method {method!r}; use one of {METHODS}")
         if overrides:
             params = {**{as_name(k): v for k, v in (params or {}).items()}, **overrides}
-        values, dynamic, lookups, size, varied = self._inputs(params, data)
+        values, dynamic, lookups, size, varied = prepare_inputs(self, params, data)
         if replicates is not None:
             if size is not None and size != int(replicates):
                 raise ModelError(
@@ -889,23 +831,78 @@ class Model:
         return run_thought_experiment(self, id, **run_kwargs)
 
 
-def _time_function(value, name: str) -> Callable:
-    """Turn a Series, DataFrame column, (times, values) pair, number or callable into f(t)."""
-    from ..data.timeutil import time_values
+def resolve_time(model: Model, start, stop, dt, saveper) -> tuple[float, float, float, float]:
+    """``(start, stop, dt, saveper)`` of a run: the overrides, else the model's settings."""
+    t0 = model.start if start is None else float(start)
+    t1 = model.stop if stop is None else float(stop)
+    step = model.dt if dt is None else float(dt)
+    if not (step > 0 and t1 > t0 and math.isfinite(t0) and math.isfinite(t1)):
+        raise SimulationError(msg("bad_time", start=t0, stop=t1, dt=step))
+    save = (
+        saveper if saveper is not None else (model.saveper if model.saveper is not None else step)
+    )
+    save = max(float(save), step)
+    return t0, t1, step, save
 
-    if isinstance(value, F.TimeSeriesInput):
-        return value
-    if isinstance(value, pd.DataFrame):
-        if value.shape[1] != 1:
-            raise ModelError(f"data for '{name}' must be a single column")
-        value = value.iloc[:, 0]
-    if isinstance(value, pd.Series):
-        return F.TimeSeriesInput(time_values(value.index), value.to_numpy(dtype=float), name)
-    if isinstance(value, tuple) and len(value) == 2:
-        return F.TimeSeriesInput(value[0], value[1], name)
-    if isinstance(value, (int, float, np.floating)):
-        v = float(value)
-        return lambda t: v
-    if callable(value):
-        return value
-    raise ModelError(f"cannot use {type(value).__name__} as a time series for '{name}'")
+
+def prepare_inputs(
+    model: Model, params: Mapping | None, data
+) -> tuple[dict, dict, dict, int | None, dict]:
+    """What the generated code needs for one run.
+
+    Returns ``(values, dynamic, lookups, size, varied)``: constant values by name,
+    time-varying inputs as functions of time, lookup tables, the ensemble size (None
+    for a single run) and the constants given as arrays.
+    """
+    comp = model.compiled
+    values: dict[str, object] = {}
+    for n, e in model.elements.items():
+        if e.kind == "const" and e.value is not None:
+            values[n] = np.float64(e.value)
+    dynamic: dict[str, Callable] = {}
+    lookups = dict(comp.lookups)
+    sizes: dict[str, int] = {}
+    varied: dict[str, np.ndarray] = {}
+    for raw_name, val in (params or {}).items():
+        name = normalize_name(as_name(raw_name))
+        e = model.elements.get(name)
+        if e is None or e.kind not in ("const", "lookup", "data"):
+            hint = did_you_mean(
+                name,
+                model.names("const") + model.lookup_names + model.names("data") + [*RUN_OPTIONS],
+            )
+            raise ModelError(msg("unknown_param", name=name, hint=hint))
+        if e.kind == "lookup":
+            lookups[name] = (
+                val if isinstance(val, F.LookupTable) else F.LookupTable(val, e.extrapolate)
+            )
+        elif e.kind == "data":
+            dynamic[name] = time_function(val, name)
+        elif isinstance(val, pd.Series) or (callable(val) and not isinstance(val, np.ndarray)):
+            dynamic[name] = time_function(val, name)
+        elif isinstance(val, (list, tuple, np.ndarray)):
+            arr = np.asarray(val, dtype=float).ravel()
+            sizes[name] = len(arr)
+            values[name] = arr
+            varied[name] = arr
+        else:
+            values[name] = np.float64(val)
+    frame = None
+    if data is not None:
+        frame = data if isinstance(data, Mapping) else {c: data[c] for c in data.columns}
+    for n, e in model.elements.items():
+        if e.kind != "data" or n in dynamic:
+            continue
+        if frame is not None and n in frame:
+            dynamic[n] = time_function(frame[n], n)
+        elif e.series is not None:
+            dynamic[n] = time_function(e.series, n)
+        else:
+            raise SimulationError(msg("missing_data", name=n))
+    size = None
+    if sizes:
+        distinct = set(sizes.values())
+        if len(distinct) != 1:
+            raise ModelError(msg("ensemble_size", sizes=sizes))
+        size = distinct.pop()
+    return values, dynamic, lookups, size, varied

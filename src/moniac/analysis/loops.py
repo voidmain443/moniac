@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
-from ..core.compiler import _CodeGen
 from ..core.expr import names_and_calls, reserved_kind
 from ..i18n import label
 from .graph import loop_polarity, simple_cycles
@@ -72,8 +71,7 @@ class _Evaluator:
             self.ns_base["_lk_" + name] = table
 
     def compile(self, tree):
-        code = ast.unparse(_CodeGen(self.comp).visit(copy.deepcopy(tree)))
-        return compile(code, "<moniac link>", "eval")
+        return self.comp.compile_expr(tree, "<moniac link>")
 
 
 def _static_tree(model, tree):

@@ -22,6 +22,7 @@ import heapq
 import itertools
 from collections import defaultdict
 from dataclasses import dataclass
+from types import CodeType
 
 from ..errors import AlgebraicLoopError, EquationError, ModelError, UndefinedNameError
 from ..i18n import msg
@@ -85,6 +86,19 @@ def _name(identifier: str) -> ast.Name:
     return ast.Name(id=identifier, ctx=ast.Load())
 
 
+def did_you_mean(name: str, pool) -> str:
+    """A "did you mean ...?" hint with up to three close matches of ``name`` in ``pool``.
+
+    Empty when nothing is close. Error messages about unknown names end with it.
+    """
+    options = difflib.get_close_matches(name, list(pool), n=3, cutoff=0.6)
+    if not options:
+        options = [p for p in pool if p.lower() == name.lower()][:3]
+    if not options:
+        return ""
+    return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
+
+
 class CompiledModel:
     """A model turned into generated Python functions.
 
@@ -94,7 +108,7 @@ class CompiledModel:
     def __init__(self, model):
         self.model = model
         # Python functions the equations call (moniac.vectorize), by name
-        self.functions: dict = dict(getattr(model, "_functions", None) or {})
+        self.functions: dict = dict(getattr(model, "functions", None) or {})
         self.nodes: dict[str, Node] = {}
         self.lookups: dict[str, F.LookupTable] = {}
         self.user_trees: dict[str, ast.AST] = {}
@@ -394,14 +408,6 @@ class CompiledModel:
     def _visible_names(self) -> list[str]:
         return [n for n, v in self.nodes.items() if v.user] + list(self.model.lookup_names)
 
-    def _hint(self, name: str, pool) -> str:
-        options = difflib.get_close_matches(name, list(pool), n=3, cutoff=0.6)
-        if not options:
-            options = [p for p in pool if p.lower() == name.lower()][:3]
-        if not options:
-            return ""
-        return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
-
     def _validate(self) -> None:
         for node in list(self.nodes.values()):
             owner = node.owner or node.name
@@ -421,7 +427,7 @@ class CompiledModel:
                                 "undefined_name",
                                 name=nm,
                                 owner=owner,
-                                hint=self._hint(nm, self._visible_names()),
+                                hint=did_you_mean(nm, self._visible_names()),
                             )
                         )
                 for call in calls:
@@ -454,7 +460,7 @@ class CompiledModel:
                                 "unknown_function",
                                 name=fname,
                                 owner=owner,
-                                hint=self._hint(fname.upper(), F.PUBLIC_FUNCTIONS),
+                                hint=did_you_mean(fname.upper(), F.PUBLIC_FUNCTIONS),
                             )
                         )
                     b = F.BUILTINS[up]
@@ -528,7 +534,17 @@ class CompiledModel:
     # code generation
     # ------------------------------------------------------------------
     def code(self, tree: ast.AST) -> str:
+        """Python source for a checked equation tree, as the generated functions use it."""
         return ast.unparse(_CodeGen(self).visit(copy.deepcopy(tree)))
+
+    def compile_expr(self, tree: ast.AST, filename: str = "<moniac expr>") -> CodeType:
+        """A code object for one equation tree, for ``eval`` in :meth:`namespace`.
+
+        Variables are read as ``v_<name>`` and lookups as ``_lk_<name>``; the caller puts
+        them in the namespace. :mod:`moniac.analysis.loops` uses it to evaluate single
+        equations.
+        """
+        return compile(self.code(tree), filename, "eval")
 
     def _stmt(self, name: str) -> str:
         node = self.nodes[name]

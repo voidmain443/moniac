@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
+from ..core.model import prepare_inputs
 from ..core.symbolic import plain
 from ..errors import SimulationError
 from ..i18n import get_lang, msg
@@ -117,7 +118,7 @@ def equilibrium(
     from scipy.optimize import root
 
     comp = model.compiled
-    values, dynamic, lookups, size, _ = model._inputs(params, None)
+    values, dynamic, lookups, size, _ = prepare_inputs(model, params, None)
     if size is not None:
         raise SimulationError("equilibrium() needs scalar parameters")
     ctx = F.RunContext(model.start, model.stop, model.dt)

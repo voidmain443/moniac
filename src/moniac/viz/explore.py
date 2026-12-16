@@ -20,7 +20,7 @@ import math
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import label, msg, pick
-from .plot import _dimensionless, _display, _plt, _time_label, _with_unit
+from ._common import dimensionless, display_name, pyplot, time_label, with_unit
 from .style import AXIS, INK, PALETTE, ensure_font, style_axes, sync_fonts
 
 MAX_SLIDERS = 12
@@ -55,7 +55,7 @@ def slider_range(value, unit=None, also=(), steps: int = 100) -> tuple[float, fl
         lo, hi = 0.0, 1.0
     else:
         lo, hi = sorted((v / 10, 3 * v))
-        if 0 < v <= 1 and unit is not None and _dimensionless(unit):
+        if 0 < v <= 1 and unit is not None and dimensionless(unit):
             hi = min(hi, 1.0)
     for x in also:
         lo, hi = min(lo, float(x)), max(hi, float(x))
@@ -191,9 +191,9 @@ class Explorer:
     # ------------------------------------------------------------------
     def draw(self):
         """Draw the current run over the default run; returns the figure."""
-        plt = _plt()
+        plt = pyplot()
         names = list(self.watch)
-        shown = [_display(self.result, n, None) for n in names]
+        shown = [display_name(self.result, n, None) for n in names]
         default_label, current_label = label("explore_default"), label("explore_current")
         ensure_font(*shown, default_label, current_label)
         n = len(names)
@@ -228,7 +228,7 @@ class Explorer:
                 label=current_label,
                 solid_capstyle="round",
             )
-            a.set_title(_with_unit(shown_name, units.get(name)), loc="left", fontsize=10, color=INK)
+            a.set_title(with_unit(shown_name, units.get(name)), loc="left", fontsize=10, color=INK)
             style_axes(a)
         for a in flat[n:]:
             a.set_visible(False)
@@ -237,7 +237,7 @@ class Explorer:
             column = [axes[r][col] for r in range(nrows) if axes[r][col].get_visible()]
             if column:
                 column[-1].tick_params(labelbottom=True)
-                column[-1].set_xlabel(_time_label(self.result))
+                column[-1].set_xlabel(time_label(self.result))
         flat[0].legend(frameon=False, labelcolor=INK)
         sync_fonts(fig)
         plt.close(fig)

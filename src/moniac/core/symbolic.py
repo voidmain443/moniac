@@ -435,7 +435,7 @@ class Variable(Expr, str):
         if name is None:
             return None
         if name in self.model.elements:
-            return self.model._handle(name)
+            return self.model[name]
         return name
 
     @property
@@ -773,7 +773,7 @@ def interp(x, xp, fp=None):
     ``interp(x, [0, 1, 2], [1.0, 0.8, 0.2])`` or ``interp(x, [(0, 1.0), (1, 0.8), (2, 0.2)])``.
     The output is held flat outside the table.
     """
-    points = _points(xp, fp)
+    points = lookup_points(xp, fp)
     if not _symbolic(x):
         return F.LookupTable(points)(x)
     node, funcs = _node(x)
@@ -787,7 +787,7 @@ def interp(x, xp, fp=None):
     )
 
 
-def _points(xp, fp=None) -> list[tuple[float, float]]:
+def lookup_points(xp, fp=None) -> list[tuple[float, float]]:
     """``(x, y)`` pairs from pairs, from ``x`` and ``y`` sequences or from a pandas Series."""
     if fp is None and hasattr(xp, "index") and hasattr(xp, "to_numpy"):
         fp, xp = xp.to_numpy(dtype=float), np.asarray(xp.index, dtype=float)

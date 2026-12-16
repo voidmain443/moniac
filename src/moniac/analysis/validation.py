@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from ..core.symbolic import plain
-from ..data.timeutil import time_values
+from ..core.timeutil import time_values
 
 
 def fit_stats(simulated, observed) -> dict:

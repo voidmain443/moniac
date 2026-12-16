@@ -37,7 +37,7 @@ def _parse_objective(objective):
             )
 
         def fv(ens):
-            data = ens.values[:, ens._index(var), :]
+            data = ens[var].to_numpy()
             return np.array([np.interp(t, ens.times, data[:, j]) for j in range(ens.n_runs)])
 
         return f, fv
@@ -65,7 +65,7 @@ def _parse_objective(objective):
 
     def fv(ens):
         dt = float(np.diff(ens.times).mean()) if len(ens.times) > 1 else 1.0
-        return np.asarray(red(ens.values[:, ens._index(var), :], dt), dtype=float)
+        return np.asarray(red(ens[var].to_numpy(), dt), dtype=float)
 
     return f, fv
 

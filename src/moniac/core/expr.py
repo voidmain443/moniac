@@ -109,12 +109,21 @@ def is_number(text: str) -> bool:
     return bool(_NUMBER_RE.match(text.strip().replace("_", "")))
 
 
+def join_multiword(text: str) -> str:
+    """Write Vensim function names that contain spaces with underscores.
+
+    ``IF THEN ELSE(a, b, c)`` becomes ``IF_THEN_ELSE(a, b, c)``; other text is unchanged.
+    """
+    for rx, rep in _MULTIWORD_RE:
+        text = rx.sub(rep, text)
+    return text
+
+
 def preprocess(text: str) -> str:
     """Rewrite Vensim spellings and typographic symbols into Python syntax."""
     s = text.strip().translate(_CHAR_MAP)
     s = s.replace("≤", "<=").replace("≥", ">=").replace("≠", "!=")
-    for rx, rep in _MULTIWORD_RE:
-        s = rx.sub(rep, s)
+    s = join_multiword(s)
     s = _LOOKUP_RANGE_RE.sub("", s)
     s = re.sub(r":AND:", " and ", s, flags=re.IGNORECASE)
     s = re.sub(r":OR:", " or ", s, flags=re.IGNORECASE)

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from ..core.symbolic import plain
-from ..data.timeutil import time_values
+from ..core.timeutil import time_values
 from ..errors import ModelError
 from .validation import fit_table
 
@@ -195,7 +195,7 @@ def calibrate(
                 ens = model.run({n: thetas[i] for i, n in enumerate(names)}, **run_kwargs)
             costs = np.zeros(ens.n_runs)
             for var, t, y, scale, w in series:
-                data = ens.values[:, ens._index(var), :]
+                data = ens[var].to_numpy()
                 sim = np.stack(
                     [np.interp(t, ens.times, data[:, j]) for j in range(ens.n_runs)], axis=1
                 )
