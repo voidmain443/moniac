@@ -216,6 +216,7 @@ def split_top_level(text: str) -> list[str]:
 
 def _try_points(text: str):
     s = re.sub(r"^\s*\[\s*\([^\[\]]*?\)\s*-\s*\([^\[\]]*?\)\s*\]\s*,?", "", text.strip())
+    s = s.lstrip()  # the blank after "]," (LANG-DEF-8)
     if not s.startswith("("):
         return None
     try:

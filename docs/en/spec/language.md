@@ -126,10 +126,6 @@ at least one point. A Vensim range `[(x0, y0)-(x1, y1)]` may come before the poi
 ignored. A lookup is called with one argument, `NAME(x)`; using its name as a value is an
 error.
 
-Not met yet: moniac cannot read the points when the range is followed by a comma and a
-blank (`[(0,0)-(2,2)], (0, 1), ...`); without the blank, or without the comma, it can. The
-test of this case is marked as an expected failure.
-
 **LANG-DEF-9**{ #LANG-DEF-9 } `data NAME` defines a data variable, an input series that the
 run supplies ([SEM-RUN-4](semantics.md#SEM-RUN-4)). `data NAME = number` gives it one value
 for all times. Running a model whose data variable has no values is an error.

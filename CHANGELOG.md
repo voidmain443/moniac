@@ -135,6 +135,9 @@ All notable changes are listed here. The format follows
 - A time function in a computed constant (`const c = STEP(1, 2)`) raises an
   `EquationError` that names the function and the constant, as FN-CALL-3 says; before,
   the run stopped with a `NameError`. Initial values may still use time functions.
+- A lookup whose Vensim range is followed by a comma and a blank
+  (`[(0,0)-(2,2)], (0, 1), ...`) reads its points, as LANG-DEF-8 says; before, the line
+  was not read as a lookup.
 
 ### Changed
 

@@ -208,13 +208,15 @@ def test_where_moniac_accepts_more_than_the_grammar(line):
 
 
 @pytest.mark.spec("LANG-DEF-8", "LANG-GRAM-2")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: a Vensim range followed by a comma and a blank leaves the points "
-    "unread (dsl/parser.py, _try_points)",
+@pytest.mark.parametrize(
+    "line",
+    [
+        "lookup effect = [(0,0)-(2,2)], (0, 1), (1, 0.5), (2, 0)",
+        "lookup effect = [(0,0)-(2,2)] , (0, 1), (1, 0.5), (2, 0)",
+        "effect = [(0, 0) - (2, 2)],  (0, 1), (1, 0.5), (2, 0)",
+    ],
 )
-def test_a_range_then_a_comma_and_a_blank():
-    line = "lookup effect = [(0,0)-(2,2)], (0, 1), (1, 0.5), (2, 0)"
+def test_a_range_then_a_comma_and_a_blank(line):
     assert accepts(line)
     assert mn.parse(line).to_ir().elements[0].points == ((0, 1), (1, 0.5), (2, 0))
 
