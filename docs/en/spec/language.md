@@ -536,23 +536,7 @@ CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
 %ignore /[ \t]+/
 ````
 
-### Where the grammar and moniac's parser differ
-
-This section is informative. moniac's parser reads lines with regular expressions and
-equations with Python's own parser and a list of allowed constructs, so it accepts some
-text the grammar does not. Such text does not conform, and a later version of moniac may
-refuse it. The tests in `tests/spec/test_spec_grammar.py` check each item.
-
-| Text | Grammar | moniac |
-|---|---|---|
-| Numbers in hexadecimal, octal or binary (`0x10`) in an equation, a constant or a lookup point | refuses | reads them as Python does |
-| A constant written with leading zeros or doubled underscores (`const c = 007`, `1__0`) | accepts `007`, refuses `1__0` | reads both as numbers, but refuses `007` inside a larger expression |
-| A unit both before the `=` and at the end (`aux x [a] = 1 [b]`) | refuses | keeps the first |
-| Text after the keys of `@sim` that is not `key=value` | refuses | ignores it |
-| A method name that does not exist (`@sim method=fast`) | refuses | accepts it and fails when the model runs |
-| A setting value such as `inf` or `nan` | refuses | reads it, and the run then fails |
-| `data NAME = value` where the value is not a number | refuses | ignores the value |
-| A Vensim range written with something other than numbers (`[(a)-(b)]`) | refuses | removes it unread, also inside an equation |
+moniac's parser accepts exactly the lines that this grammar accepts.
 
 ## Limits of version 0.1
 

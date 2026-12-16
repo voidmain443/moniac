@@ -94,6 +94,13 @@ def test_round_trip_text_and_markdown():
         assert again.run().equals(m.run())
 
 
+@pytest.mark.parametrize("unit", ["person year", 'a "b"', "year"])
+def test_a_time_unit_with_blanks_reads_back(unit):
+    m = mn.parse("stock s = 1\nflow f: -> s = 1")
+    m.time_unit = unit
+    assert mn.parse(m.to_text()).time_unit == unit
+
+
 @pytest.mark.parametrize(
     "text, error",
     [

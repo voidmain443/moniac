@@ -3,6 +3,7 @@ examples of the documentation and against moniac's parser."""
 
 from __future__ import annotations
 
+import random
 import re
 
 import pytest
@@ -184,27 +185,224 @@ def test_grammar_and_moniac_agree(line, valid):
     assert moniac_reads(line) is valid
 
 
-# Lines where moniac's parser accepts what the grammar refuses (the table "Where the
-# grammar and moniac's parser differ" of docs/en/spec/language.md).
-DIFFER = [
-    "const c = 0x10",
-    "aux y = 0b11 + 1",
-    "const c = 1__0",
-    "aux x [a] = 1 [b]",
-    "@sim stop=10 junk",
-    "@sim method=fast",
-    "@sim stop=inf",
-    "data d = foo",
-    "lookup g = [(a)-(b)],(0, 1), (1, 2)",
-    "aux y = x + [(a)-(b)] 1",
+# Text that the grammar refuses and moniac's parser read before the maintainer made the
+# grammar the reference (17 December 2026). Each is refused with an error that names the
+# line, in English and in Korean; the third item is a part of the English message.
+REFUSED = [
+    ("const c = 0x10", mn.EquationError, "not written in decimal: 0x10"),
+    ("aux y = 0b11 + 1", mn.EquationError, "not written in decimal: 0b11"),
+    ("aux y = 0o17", mn.EquationError, "not written in decimal: 0o17"),
+    ("lookup g = (0x10, 1), (1, 2)", mn.ParseError, "points of this lookup"),
+    ("const c = 1__0", mn.EquationError, "not written in decimal: 1__0"),
+    ("aux y = 1if x else 2", mn.EquationError, "not written in decimal: 1if"),
+    ("aux x [a] = 1 [b]", mn.ParseError, "one unit"),
+    ("@sim stop=10 junk", mn.ParseError, "cannot read 'junk'"),
+    ("@sim stop=3,dt=1", mn.ParseError, "'3,dt=1' is not a valid value of stop"),
+    ("@sim method=fast", mn.ParseError, "'fast' is not an integration method"),
+    ("@method fast", mn.ParseError, "'fast' is not an integration method"),
+    ("@method", mn.ParseError, "'' is not an integration method"),
+    ("@sim stop=inf", mn.ParseError, "'inf' is not a valid value of stop"),
+    ("@sim stop=nan", mn.ParseError, "'nan' is not a valid value of stop"),
+    ("data d = foo", mn.ParseError, "value of data 'd' must be a number, not 'foo'"),
+    ("data d =", mn.ParseError, "value of data 'd' must be a number"),
+    ("lookup g = [(a)-(b)],(0, 1), (1, 2)", mn.ParseError, "points of this lookup"),
+    ("g = [(a)-(b)],(0, 1), (1, 2)", mn.EquationError, "(lookup points)"),
+    ("aux y = x + [(a)-(b)] 1", mn.EquationError, "syntax error"),
+    ("aux y = x + [(0, 0)-(1, 1)] 1", mn.EquationError, "syntax error"),
+    ("aux y = ((0, 1), (1, 2))", mn.EquationError, "(lookup points)"),
+    ("aux y = WITH_LOOKUP(x, (((0, 1), (1, 2))))", mn.EquationError, "(lookup points)"),
+    ("aux y = WITH LOOKUP(x, x)", mn.EquationError, "(lookup points)"),
+    ("aux y = IF THEN ELSE + 1", mn.EquationError, "(IF THEN ELSE)"),
+    ("aux y = 2 ·× x", mn.EquationError, "syntax error"),
 ]
 
 
-@pytest.mark.spec("LANG-GRAM-1")
-@pytest.mark.parametrize("line", DIFFER)
-def test_where_moniac_accepts_more_than_the_grammar(line):
+@pytest.mark.spec("LANG-GRAM-1", "LANG-LEX-4", "LANG-LEX-6", "LANG-DEF-10", "LANG-SET-1")
+@pytest.mark.parametrize("line,error,words", REFUSED)
+def test_text_the_grammar_refuses(line, error, words):
     assert not accepts(line)
-    assert moniac_reads(line + "\nconst x = 1" if "x" in line.split("=", 1)[-1] else line)
+    text = "const x = 1\n" + line
+    with pytest.raises(error, match=re.escape(words)) as caught:
+        mn.parse(text)
+    assert caught.value.line == 2
+    assert str(caught.value).startswith("line 2: ")
+    mn.set_lang("ko")
+    with pytest.raises(error) as caught:
+        mn.parse(text)
+    assert str(caught.value).startswith("2번째 줄: ")
+
+
+@pytest.mark.spec("LANG-SET-1", "LANG-SET-2", "LANG-LEX-6")
+def test_settings_as_the_grammar_writes_them():
+    for line in ("@sim stop = 7 dt= 0.5", "@sim stop=+7 dt=.5", "@SIM Stop=7_0e-1 DT=5e-1"):
+        assert accepts(line)
+        m = mn.parse(line)
+        assert (m.stop, m.dt) == (7, 0.5)
+    assert mn.parse("@sim start=−5").start == -5
+    assert mn.parse("INITIAL TIME = − 5").start == -5
+    assert mn.parse('@sim unit="person year"').time_unit == "person year"
+    assert mn.parse("@method RK4").method == "rk4"
+
+
+@pytest.mark.spec("LANG-DEF-8", "LANG-DEF-9", "LANG-LEX-6")
+def test_points_and_data_values_with_signs():
+    line = "lookup g = (−1, 2), (+0, - 1), (1_0, 007)"
+    assert accepts(line)
+    assert mn.parse(line).to_ir().elements[0].points == ((-1, 2), (0, -1), (10, 7))
+    for line, value in (("data d = − 5", -5), ("data d = 1_0", 10), ("data d [u] = 2.", 2)):
+        assert accepts(line)
+        assert mn.parse(line).to_ir().elements[0].data.value == value
+
+
+# Pieces of lines, put together at random by generated_lines(): valid and invalid
+# numbers, expressions, tables of points, units and settings.
+NUMBERS = [
+    "1",
+    "0.5",
+    ".5",
+    "2.",
+    "1e-3",
+    "6.02E23",
+    "1_000",
+    "007",
+    "0_7",
+    "1__0",
+    "0x10",
+    "0b11",
+    "1e309",
+    "1j",
+    "1.e5",
+    "1e",
+    "1.5.2",
+    "inf",
+    "-1",
+    "−1",
+    "- 1",
+]
+PIECES = [
+    "x",
+    "y",
+    "1",
+    "007",
+    "1_0",
+    "1e3",
+    ".5",
+    "(",
+    ")",
+    "[",
+    "]",
+    ",",
+    "+",
+    "-",
+    "−",
+    "*",
+    "/",
+    "//",
+    "%",
+    "**",
+    "^",
+    "×",
+    "÷",
+    "·",
+    "<",
+    "<=",
+    "=",
+    "<>",
+    "≤",
+    " and ",
+    " :AND: ",
+    ":NOT: ",
+    " if ",
+    " else ",
+    "MAX",
+    "IF THEN ELSE",
+    "WITH LOOKUP",
+    "TIME STEP",
+    "time",
+    "PI",
+    " ",
+    "(0, 1)",
+    "[0, 1]",
+    "[(0,0)-(1,1)]",
+    "0x1",
+    "1j",
+    "a.b",
+    "'s'",
+    "True",
+    "lambda",
+    ":",
+    ";",
+    "&",
+    "~",
+    "{",
+    "}",
+]
+POINTS = [
+    "(0, 1)",
+    "(−1, 2)",
+    "[0, 1]",
+    "( - 1 , + 2 )",
+    "(0, x)",
+    "(0x1, 1)",
+    "(1, 2, 3)",
+    "(1e309, 0)",
+    "((0, 1))",
+]
+RANGES = ["", "[(0,0)-(1,1)]", "[(0,0)-(1,1)],", "[(0, 0) - (1, 1)] ,", "[(a)-(b)],"]
+SETTINGS = [
+    "stop=1",
+    "stop = 2",
+    "dt=- 1",
+    "dt=−1",
+    "unit='a b'",
+    'unit="x"y',
+    "method=RK4",
+    "method=rk4,",
+    "junk",
+    "saveper=.5",
+    "x=1",
+    "stop=1x",
+    "units=",
+    "stop==1",
+]
+
+
+def generated_lines(seed: int, n: int) -> list[str]:
+    rng = random.Random(seed)
+
+    def table() -> str:
+        points = ", ".join(rng.choice(POINTS) for _ in range(rng.randint(0, 3)))
+        body = rng.choice(RANGES) + points + rng.choice(["", ",", " ,"])
+        left, right = rng.choice([("(", ")"), ("[", "]"), ("", ""), ("((", "))")])
+        return left + body + right
+
+    lines = []
+    for _ in range(n):
+        r = rng.random()
+        if r < 0.4:
+            body = "".join(rng.choice(PIECES) for _ in range(rng.randint(1, 6)))
+            unit = rng.choice(["", " [a]", "[a]", " [a] [b]"])
+            line = (
+                f"{rng.choice(['aux y', 'const c', 'stock s', 'c', 'flow f: s ->'])} = {body}{unit}"
+            )
+        elif r < 0.55:
+            line = f"aux y = {rng.choice(NUMBERS)} * x"
+        elif r < 0.7:
+            line = f"aux y = {rng.choice(['WITH_LOOKUP', 'WITH LOOKUP'])}(x, {table()})"
+        elif r < 0.85:
+            line = f"{rng.choice(['lookup g', 'g', 'data d'])} = {table().strip('()[]')}"
+        else:
+            settings = (rng.choice(SETTINGS) for _ in range(rng.randint(0, 3)))
+            line = f"{rng.choice(['@sim', '@method'])} {' '.join(settings)}"
+        lines.append(line)
+    return lines
+
+
+@pytest.mark.spec("LANG-GRAM-1", "LANG-GRAM-2", "LANG-LEX-4")
+def test_moniac_accepts_the_lines_the_grammar_accepts():
+    lines = generated_lines(17, 1500)
+    assert 0.1 < sum(map(accepts, lines)) / len(lines) < 0.9  # both kinds of line
+    assert [line for line in lines if accepts(line) != moniac_reads(line)] == []
 
 
 @pytest.mark.spec("LANG-DEF-8", "LANG-GRAM-2")
@@ -221,12 +419,12 @@ def test_a_range_then_a_comma_and_a_blank(line):
     assert mn.parse(line).to_ir().elements[0].points == ((0, 1), (1, 0.5), (2, 0))
 
 
-@pytest.mark.spec("LANG-GRAM-1")
+@pytest.mark.spec("LANG-GRAM-1", "LANG-GRAM-2", "LANG-LEX-6")
 def test_leading_zeros():
     assert accepts("const c = 007")
-    assert accepts("aux y = 007 + 1")
-    assert moniac_reads("const c = 007")
-    assert not moniac_reads("aux y = 007 + 1")
+    assert accepts("aux y = 007 + 0_7 * 1_0")
+    assert mn.parse("const c = 007").to_ir().elements[0].value == 7
+    assert mn.parse("aux y = 007 + 0_7 * 1_0").run(stop=1)["y"].tolist() == [77, 77]
 
 
 @pytest.mark.spec("LANG-CLD-1", "LANG-CLD-2", "LANG-CLD-3")

@@ -73,6 +73,34 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is a reserved name (time settings or built-in values)",
         "ko": "'{name}' 이름은 예약어입니다 (시간 설정이나 내장 값)",
     },
+    "parse_unit_twice": {
+        "en": "line {line}: a definition has one unit, before the '=' or at the end, not both: {text}",
+        "ko": "{line}번째 줄: 단위는 '=' 앞이나 줄 끝 가운데 한 곳에만 씁니다: {text}",
+    },
+    "parse_points": {
+        "en": "line {line}: cannot read the points of this lookup; write them as (x, y) with numbers, like (0, 1), (5, 6): {text}",
+        "ko": "{line}번째 줄: 표 함수의 점을 읽을 수 없습니다. (0, 1), (5, 6)처럼 숫자로 된 (x, y)로 씁니다: {text}",
+    },
+    "parse_data_value": {
+        "en": "line {line}: the value of data '{name}' must be a number, not '{text}'",
+        "ko": "{line}번째 줄: 자료 '{name}'의 값은 숫자여야 하는데 '{text}'입니다",
+    },
+    "parse_setting": {
+        "en": "line {line}: cannot read '{text}'; settings are written key=value, like stop=100",
+        "ko": "{line}번째 줄: '{text}'를 읽을 수 없습니다. 설정은 stop=100처럼 키=값으로 씁니다",
+    },
+    "parse_setting_value": {
+        "en": "line {line}: '{text}' is not a valid value of {setting}",
+        "ko": "{line}번째 줄: '{text}'는 {setting}의 값으로 쓸 수 없습니다",
+    },
+    "parse_method": {
+        "en": "line {line}: '{text}' is not an integration method; use one of {methods}",
+        "ko": "{line}번째 줄: '{text}'라는 적분법은 없습니다. {methods} 가운데 하나를 쓰십시오",
+    },
+    "line_error": {
+        "en": "line {line}: {error}",
+        "ko": "{line}번째 줄: {error}",
+    },
     "parse_directive": {
         "en": "line {line}: unknown directive {text}",
         "ko": "{line}번째 줄: 알 수 없는 지시어입니다: {text}",
@@ -80,6 +108,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "equation_syntax": {
         "en": "equation of '{owner}' has a syntax error: {text}",
         "ko": "'{owner}' 식에 문법 오류가 있습니다: {text}",
+    },
+    "equation_number": {
+        "en": "equation of '{owner}' has a number that is not written in decimal: {text} (write numbers like 16, 0.25, 1_000 or 1e-3)",
+        "ko": "'{owner}' 식에 십진수로 쓰지 않은 수가 있습니다: {text} (16, 0.25, 1_000, 1e-3처럼 씁니다)",
     },
     "equation_unsupported": {
         "en": "equation of '{owner}' uses unsupported syntax ({what})",

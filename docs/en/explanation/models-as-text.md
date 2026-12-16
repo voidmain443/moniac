@@ -105,8 +105,8 @@ Model text is untrusted input: a file from a colleague, a model downloaded with 
 draft from a language model. moniac never evaluates that text. It parses each equation with
 Python's `ast` module and checks every node against a short whitelist: numbers, names,
 arithmetic, comparisons, conditionals and calls of a function by its name. Anything else,
-an attribute, a string, a lambda, a call of a call, stops the compiler before any code
-runs:
+an attribute, a string, a lambda, a call of a call, stops moniac before any code runs; in a
+model file the message names the line:
 
 ```python
 try:
@@ -116,7 +116,7 @@ flow leak: wealth -> = __import__("os").getcwd() [dollars/year]
 @sim stop=10
 """).run()
 except mn.EquationError as error:
-    print(error)    # equation of 'leak' uses unsupported syntax (call)
+    print(error)    # line 3: equation of 'leak' uses unsupported syntax (call)
 ```
 
 Names are then resolved against the model's own variables and moniac's built-in functions,

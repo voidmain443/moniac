@@ -16,7 +16,15 @@ class ParseError(MoniacError):
 
 
 class EquationError(MoniacError):
-    """An equation is not valid."""
+    """An equation is not valid.
+
+    ``line`` is the number of the line that defines the equation, when the error comes
+    from reading a model file (None otherwise).
+    """
+
+    def __init__(self, message: str, line: int | None = None):
+        super().__init__(message)
+        self.line = line
 
 
 class ModelError(MoniacError):

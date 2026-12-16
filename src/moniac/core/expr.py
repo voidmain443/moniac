@@ -27,6 +27,7 @@ from typing import cast
 from .. import ir
 from ..errors import EquationError
 from ..i18n import msg
+from ..ir.nodes import number_ast
 
 # Vensim function names that contain spaces.
 _MULTIWORD = (
@@ -49,10 +50,37 @@ _MULTIWORD_RE = [
     )
     for word in _MULTIWORD
 ]
-# Vensim lookup range prefix: [(0,0)-(10,10)],
-_LOOKUP_RANGE_RE = re.compile(r"\[\s*\([^\[\]]*?\)\s*-\s*\([^\[\]]*?\)\s*\]\s*,?")
-_NUMBER_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
-_CHAR_MAP = str.maketrans({"−": "-", "×": "*", "÷": "/", "·": "*"})
+#: A number as SD-Markdown writes it (LANG-LEX-6, the token ``NUMBER`` of the grammar):
+#: decimal, with an optional fraction and exponent; an underscore may separate two digits.
+NUMBER = r"(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?"
+#: The signs the grammar allows in front of a number: plus, minus and the minus sign.
+SIGNS = "+-−"
+#: A pattern for one of :data:`SIGNS`.
+SIGN = r"[+\-−]"
+_NUMBER_RE = re.compile(rf"{SIGN}?{NUMBER}")
+_SIGNED_RE = re.compile(rf"{SIGN}?[ \t]*{NUMBER}")
+# Text that Python or the grammar may read as one number: a digit (or a point and a digit)
+# not inside a name, and the letters, digits, underscores and points that follow it, with
+# the sign of an exponent. 0x10, 1__0, 1j and 1if are such runs; the grammar refuses them.
+_NUMBERISH_RE = re.compile(r"(?<![\w.])(?:\d|\.\d)(?:[\w.]|(?<=[eE])[+-](?=\d))*")
+# Typographic operators; the blanks keep two of them apart (2 ·× 3 is not 2 ** 3)
+_CHAR_MAP = str.maketrans({"−": " -", "×": " * ", "÷": " / ", "·": " * "})
+# A Vensim function name with blanks is one only where a call follows, and the names
+# with blanks, TIME STEP and the others, are never called (LANG-EXPR-6, LANG-EXPR-7)
+_MULTIWORD_NOT_CALLED_RE = re.compile(
+    "|".join(
+        r"(?<!\w)" + r"[ \t]+".join(word.split()) + r"(?!\w)(?![ \t]*\()"
+        for word in _MULTIWORD
+        if not word.endswith(("TIME", "STEP"))  # TIME STEP and the others are names
+    )
+    + "|"
+    + "|".join(
+        r"(?<!\w)" + r"[ \t]+".join(word.split()) + r"(?!\w)(?=[ \t]*\()"
+        for word in _MULTIWORD
+        if word.endswith(("TIME", "STEP"))  # ... and not functions
+    ),
+    re.IGNORECASE,
+)
 
 # Reserved names (case-insensitive except PI).
 _RESERVED = {
@@ -107,8 +135,39 @@ _ALLOWED_NODES = (
 
 
 def is_number(text: str) -> bool:
-    """True if ``text`` is a plain numeric literal such as ``0.03`` or ``-1e3``."""
-    return bool(_NUMBER_RE.match(text.strip().replace("_", "")))
+    """True if ``text`` is a number with at most a sign directly in front, such as ``0.03``,
+    ``-1e3`` or ``1_000`` (LANG-LEX-6)."""
+    return bool(_NUMBER_RE.fullmatch(text.strip()))
+
+
+def is_signed_number(text: str) -> bool:
+    """True if ``text`` is a number with an optional sign, which blanks may separate from
+    it (``- 5``): the ``signed_number`` of the grammar, for settings and data values."""
+    return bool(_SIGNED_RE.fullmatch(text.strip()))
+
+
+def number_value(text: str) -> float:
+    """The value of a number that :func:`is_number` or :func:`is_signed_number` accepts.
+
+    Its value is the nearest double; a number too large for one is an infinity.
+    """
+    s = text.strip().replace("−", "-").replace(" ", "").replace("\t", "")
+    return float(s.replace("_", ""))
+
+
+def _python_number(text: str, owner: str) -> str:
+    """A number of the grammar as Python reads it, or an :class:`EquationError`.
+
+    Python refuses leading zeros in a whole number (``007``, ``0_7``), which the grammar
+    accepts; it accepts ``0x10``, ``0b11`` and ``1j``, which the grammar refuses.
+    """
+    if not re.fullmatch(NUMBER, text):
+        raise EquationError(msg("equation_number", owner=owner, text=text))
+    if any(c in text for c in ".eE"):
+        return text  # Python's floats allow leading zeros and the same underscores
+    digits = text.replace("_", "").lstrip("0") or "0"
+    # Python reads whole numbers of at most 4300 digits; a longer one is beyond any double
+    return digits if len(digits) <= 4300 else digits + ".0"
 
 
 def join_multiword(text: str) -> str:
@@ -121,12 +180,19 @@ def join_multiword(text: str) -> str:
     return text
 
 
-def preprocess(text: str) -> str:
-    """Rewrite Vensim spellings and typographic symbols into Python syntax."""
-    s = text.strip().translate(_CHAR_MAP)
+def preprocess(text: str, owner: str = "?") -> str:
+    """Rewrite Vensim spellings and typographic symbols into Python syntax.
+
+    Numbers must be written as the grammar writes them (LANG-LEX-6): ``0x10`` or ``1__0``
+    raise an :class:`EquationError` that names ``owner``, and ``007`` becomes ``7``.
+    """
+    s = _NUMBERISH_RE.sub(lambda m: _python_number(m.group(), owner), text.strip())
+    _check_with_lookup(s, owner)
+    s = s.translate(_CHAR_MAP)
     s = s.replace("≤", "<=").replace("≥", ">=").replace("≠", "!=")
+    if bad := _MULTIWORD_NOT_CALLED_RE.search(s):
+        raise EquationError(msg("equation_syntax", owner=owner, text=f"{text!s} ({bad.group()})"))
     s = join_multiword(s)
-    s = _LOOKUP_RANGE_RE.sub("", s)
     s = re.sub(r":AND:", " and ", s, flags=re.IGNORECASE)
     s = re.sub(r":OR:", " or ", s, flags=re.IGNORECASE)
     s = re.sub(r":NOT:", " not ", s, flags=re.IGNORECASE)
@@ -141,13 +207,14 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
     """Parse one equation and return the checked expression node."""
     if text is None or not str(text).strip():
         raise EquationError(msg("equation_syntax", owner=owner, text="(empty)"))
-    source = preprocess(str(text))
+    source = preprocess(str(text), owner)
     try:
         tree = ast.parse(source, mode="eval")
     except SyntaxError as exc:
         raise EquationError(
             msg("equation_syntax", owner=owner, text=f"{text!s} ({exc.msg})")
         ) from None
+    _read_tables(tree, source, owner)
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_NODES):
             raise EquationError(msg("equation_unsupported", owner=owner, what=type(node).__name__))
@@ -223,3 +290,215 @@ def literal_points(node: ast.AST, owner: str = "?") -> list[tuple[float, float]]
 
 def unparse(node: ast.AST) -> str:
     return ast.unparse(node)
+
+
+# --------------------------------------------------------------------------
+# lookup points, as the grammar writes them
+# --------------------------------------------------------------------------
+
+_POINT_TOKEN_RE = re.compile(rf"[ \t]*(?:({NUMBER})(?!\w)|([()\[\],]|{SIGN}))")
+
+
+class _PointReader:
+    """Reads the rules ``points`` and ``table`` of the grammar (LANG-DEF-8, LANG-EXPR-5).
+
+    ``points``, after ``=`` in a lookup definition: an optional Vensim range
+    ``[(x0, y0)-(x1, y1)]`` and an optional comma, then points ``(x, y)`` separated by
+    commas, with an optional comma at the end. ``table``, the second argument of
+    ``WITH_LOOKUP``: the same in parentheses or square brackets, where a point may also
+    be written ``[x, y]`` except first in parentheses, and one point in parentheses needs
+    the comma after it. Every coordinate is a number with an optional sign.
+    """
+
+    def __init__(self, text: str):
+        self.tokens: list[str] = []
+        self.numbers: list[str | None] = []
+        pos, text = 0, text.rstrip()
+        while pos < len(text):
+            m = _POINT_TOKEN_RE.match(text, pos)
+            if not m:
+                raise ValueError(text[pos:])
+            pos = m.end()
+            self.tokens.append("n" if m.group(1) else m.group(2))
+            self.numbers.append(m.group(1))
+        self.i = 0
+
+    def peek(self, ahead: int = 0) -> str:
+        i = self.i + ahead
+        return self.tokens[i] if i < len(self.tokens) else ""
+
+    def take(self, token: str) -> bool:
+        if self.peek() == token:
+            self.i += 1
+            return True
+        return False
+
+    def expect(self, token: str) -> None:
+        if not self.take(token):
+            raise ValueError(token)
+
+    def number(self) -> float:
+        sign = -1.0 if self.peek() in ("-", "−") else 1.0
+        if self.peek() in SIGNS:
+            self.i += 1
+        if self.peek() != "n":
+            raise ValueError("number")
+        text = self.numbers[self.i]
+        assert text is not None
+        self.i += 1
+        return sign * number_value(text)
+
+    def point(self, open_: str = "(", close: str = ")") -> tuple[float, float]:
+        self.expect(open_)
+        x = self.number()
+        self.expect(",")
+        y = self.number()
+        self.expect(close)
+        return (x, y)
+
+    def any_point(self) -> tuple[float, float]:
+        return self.point("[", "]") if self.peek() == "[" else self.point()
+
+    def range_(self) -> bool:
+        """An optional range and the comma after it."""
+        if not (self.peek() == "[" and self.peek(1) == "("):
+            return False
+        self.expect("[")
+        self.point()
+        self.expect("-")
+        self.point()
+        self.expect("]")
+        self.take(",")
+        return True
+
+    def points(self) -> list[tuple[float, float]]:
+        self.range_()
+        out = [self.point()]
+        while self.take(","):
+            if not self.peek():
+                break
+            out.append(self.point())
+        return self.end(out)
+
+    def table(self) -> list[tuple[float, float]]:
+        if self.take("("):
+            self.range_()
+            out = [self.point()]
+            self.expect(",")
+            while self.peek() != ")":
+                out.append(self.any_point())
+                if not self.take(","):
+                    break
+            self.expect(")")
+        else:
+            self.expect("[")
+            self.range_()
+            out = [self.any_point()]
+            while self.take(","):
+                if self.peek() == "]":
+                    break
+                out.append(self.any_point())
+            self.expect("]")
+        return self.end(out)
+
+    def end(self, out: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        if self.peek():
+            raise ValueError(self.peek())
+        return out
+
+
+def read_points(text: str, *, table: bool = False) -> tuple[tuple[float, float], ...] | None:
+    """The points of a lookup written as the grammar writes them, or None.
+
+    ``table=False`` reads the right side of a lookup definition,
+    ``(0, 1), (5, 6)`` with an optional Vensim range in front; ``table=True`` reads the
+    second argument of ``WITH_LOOKUP``, ``((0, 1), (5, 6))`` or ``[[0, 1], [5, 6]]``.
+    A range is checked and then ignored.
+    """
+    try:
+        reader = _PointReader(text.strip())
+        return tuple(reader.table() if table else reader.points())
+    except ValueError:
+        return None
+
+
+_WITH_LOOKUP_BLANK_RE = re.compile(r"(?<!\w)WITH[ \t]+LOOKUP[ \t]*\(", re.IGNORECASE)
+
+
+def _check_with_lookup(text: str, owner: str) -> None:
+    """``WITH LOOKUP``, written with a blank, takes an input and a table and nothing else.
+
+    ``WITH_LOOKUP`` with an underscore is also a name, so a call of it with other
+    arguments is a call like any other, which the compiler refuses; the grammar has no
+    such call for the name with a blank.
+    """
+    for m in _WITH_LOOKUP_BLANK_RE.finditer(text):
+        depth, comma, table = 1, None, None
+        for i in range(m.end(), len(text)):
+            ch = text[i]
+            depth += (ch in "([") - (ch in ")]")
+            if depth == 1 and ch == "," and comma is None:
+                comma = i
+            if depth == 0:
+                if comma is not None:
+                    table = read_points(text[comma + 1 : i], table=True)
+                break
+        if table is None:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+
+
+def _is_table(node: ast.AST) -> bool:
+    """A node that only a table of points parses to: a tuple or list, or a Vensim range
+    followed by a point without a comma between them (a call or a subscript of a list)."""
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return True
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.List)
+
+
+def _offset(lines: list[str], lineno: int, col: int) -> int:
+    """The index in the source of an AST position (a line and a UTF-8 byte offset)."""
+    start = sum(len(line) for line in lines[: lineno - 1])
+    return start + len(lines[lineno - 1].encode("utf-8")[:col].decode("utf-8"))
+
+
+def _table_text(source: str, call: ast.Call) -> str | None:
+    """The text of the table of ``WITH_LOOKUP(x, table)``, or None when it has brackets
+    of its own around it or a comma after it, which the grammar does not allow."""
+    table = call.args[1]
+    assert table.end_lineno is not None and table.end_col_offset is not None
+    assert call.end_lineno is not None and call.end_col_offset is not None
+    lines = source.splitlines(keepends=True)
+    start = _offset(lines, table.lineno, table.col_offset)
+    end = _offset(lines, table.end_lineno, table.end_col_offset)
+    close = _offset(lines, call.end_lineno, call.end_col_offset) - 1  # the call's ")"
+    if not source[:start].rstrip().endswith(",") or source[end:close].strip():
+        return None
+    return source[start:end]
+
+
+def _read_tables(tree: ast.Expression, source: str, owner: str) -> None:
+    """Replace the table of every ``WITH_LOOKUP(x, table)`` with a tuple of number pairs,
+    read from its text; refuse a tuple or list anywhere else (LANG-EXPR-8)."""
+    tables: set[int] = set()
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id.upper() == "WITH_LOOKUP"
+            and len(node.args) == 2
+            and _is_table(node.args[1])
+        ):
+            continue
+        text = _table_text(source, node)
+        points = None if text is None else read_points(text, table=True)
+        if points is None:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+        pairs: list[ast.expr] = [
+            ast.Tuple([number_ast(x), number_ast(y)], ast.Load()) for x, y in points
+        ]
+        node.args[1] = ast.Tuple(pairs, ast.Load())
+        tables.add(id(node.args[1]))
+        tables.update(id(p) for p in pairs)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Tuple, ast.List)) and id(node) not in tables:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))

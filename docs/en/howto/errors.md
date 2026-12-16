@@ -19,9 +19,11 @@ them all:
 | `mn.SimulationError` | A run cannot start or go on, for example without a data series it needs |
 | `mn.SimulationWarning` | A warning, not an error: the run produced NaN or infinity |
 
-A model file is read line by line, so `mn.load` and `mn.parse` report parse errors at once.
-Equations are checked when the model is compiled, at the first `m.run()`, `m.check()` or
-`m.loops()`, so a model built in Python reports a mistyped name only then.
+A model file is read line by line, so `mn.load` and `mn.parse` report at once a line they
+cannot read and an equation with a syntax error, with the line's number in the message and
+in `error.line`. Names and the number of arguments are checked when the model is compiled,
+at the first `m.run()`, `m.check()` or `m.loops()`. A model built in Python has its
+equations checked then too, so it reports a syntax error or a mistyped name only then.
 
 ```python
 import warnings
@@ -47,6 +49,10 @@ The same message appears for a missing `=`, a unit outside its brackets or a key
 misspelt. When a name is defined twice the message gives both lines:
 `'demand' is defined twice (lines 4 and 9)`.
 
+Settings, units and the points of a lookup have messages of their own, such as
+`line 1: 'fast' is not an integration method; use one of euler, rk2, ...` for
+`@sim method=fast`.
+
 ## Equation errors
 
 ```python
@@ -62,6 +68,7 @@ except mn.EquationError as error:
 | Message | Meaning and fix |
 |---|---|
 | `has a syntax error` | The text is not a valid expression: a bracket, an operator or a comma is missing. |
+| `has a number that is not written in decimal: 0x10` | Numbers are decimal, such as `16`, `0.25`, `1_000` or `1e-3`. Hexadecimal, octal and binary numbers and doubled underscores (`1__0`) are refused. |
 | `uses unsupported syntax (call)`, `(Attribute)` ... | The equation uses Python syntax that model equations do not allow, such as methods (`inventory.max()`), keyword arguments, strings or list comprehensions. Equations allow numbers, names, arithmetic, comparisons and calls to the built-in functions and table functions. [Why models are text](../explanation/models-as-text.md#safe) explains the rule. |
 | `SMOOTH() takes 2 argument(s) but got 1` | The function was called with the wrong number of arguments; the [function list](../language.md#built-in-functions) gives them. |
 | `SMOOTH() in 'y' cannot take a comparison as argument 2 (a time)` | Equations have no keyword arguments: `SMOOTH(x, time=3)` reads as `SMOOTH(x, time = 3)`, a comparison. Write the arguments in order, `SMOOTH(x, 3)`, as the message shows. The smoothing and delay functions, `TREND`, `FORECAST` and `NPV` refuse a comparison as a time, an initial value, an order or a rate. |

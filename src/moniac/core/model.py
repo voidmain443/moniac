@@ -23,7 +23,7 @@ from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
 from .elements import Element, normalize_name
 from .explain import Explanation, explain
-from .expr import is_number
+from .expr import is_number, number_value
 from .frames import output, to_pandas
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
@@ -263,7 +263,9 @@ class Model(ModelFacade):
         _refuse_nan(normalize_name(name), value)
         text = _equation_text(value)
         if is_number(text):
-            element = Element(name, "const", value=float(text), unit=unit, doc=doc, label=label)
+            element = Element(
+                name, "const", value=number_value(text), unit=unit, doc=doc, label=label
+            )
         else:
             element = Element(name, "const", equation=text, unit=unit, doc=doc, label=label)
         self._put(element, value)
@@ -344,7 +346,7 @@ class Model(ModelFacade):
             else:
                 if e.value is None:
                     self.invalidate()
-                e.value, e.equation = float(text), None
+                e.value, e.equation = number_value(text), None
         return self
 
     def with_params(self, mapping: Mapping | None = None, /, **values) -> Model:

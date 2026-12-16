@@ -27,6 +27,13 @@ def _num(v: float) -> str:
     return short if float(short) == v else repr(float(v))
 
 
+def _setting_text(text: str) -> str:
+    """A text value of ``@sim``, in quotes when it has a blank or a quote (LANG-SET-1)."""
+    if text and not any(c.isspace() or c in "\"'" for c in text):
+        return text
+    return f"'{text}'" if '"' in text else f'"{text}"'
+
+
 def definition_line(e) -> str:
     if e.kind == "stock":
         head = f"stock {e.name}"
@@ -66,7 +73,7 @@ def to_text(model, settings: bool = True) -> str:
             parts.append(f"saveper={_num(model.saveper)}")
         parts.append(f"method={model.method}")
         if model.time_unit:
-            parts.append(f"time_unit={model.time_unit}")
+            parts.append(f"time_unit={_setting_text(model.time_unit)}")
         out.append("@sim " + " ".join(parts))
     previous = None
     for e in model.elements.values():

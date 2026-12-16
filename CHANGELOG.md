@@ -146,6 +146,8 @@ All notable changes are listed here. The format follows
 - `mn.from_ir`, `mn.ir.Model.from_json`, `mn.read_json` and `mn.load` of a `.json` file
   raise a `ModelError` when two elements share a name, as IR-ELEM-2 says; before, the
   last one silently replaced the first.
+- `m.to_text()` writes a time unit with a blank in quotes (`@sim time_unit="person year"`),
+  so it reads back whole; before, the text read back as the unit `person`.
 
 ### Changed
 
@@ -173,6 +175,19 @@ All notable changes are listed here. The format follows
   `SimulationError` that suggests a fixed-step method or a comparison of two solvers.
   Halving `dt` only changes the times an adaptive run reports, so the test reported no
   change whatever the error; `Model.run` takes no solver tolerances to tighten instead.
+- The SD-Markdown parser accepts exactly what the grammar of the specification accepts
+  (decision 16 of the 1.0 design). A whole number may have leading zeros in any equation
+  (`aux y = 007 + 1`), and lookup points, settings and data values may use the minus
+  sign `−`. Refused now, with an error that names the line in English and Korean:
+  hexadecimal, octal and binary numbers and doubled underscores (`0x10`, `1__0`); a unit
+  both before the `=` and at the end; text after the settings of `@sim` that is not
+  `key=value`; an unknown method in `@sim` or `@method`; `inf` or `nan` as a setting; a
+  `data` value that is not a number; a Vensim range that is not made of numbers, or one
+  outside a lookup or a `WITH_LOOKUP` table; a list of points outside them; and a Vensim
+  function name with blanks that is not called (`IF THEN ELSE + 1`). `mn.parse` and
+  `mn.load` read every equation of a model file, so an equation with a syntax error raises
+  an `EquationError` whose message starts with its line, which `error.line` holds; before,
+  the error came at the first run, without the line.
 
 ### Deprecated
 
