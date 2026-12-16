@@ -88,6 +88,41 @@ def test_sd_plot_runs_the_model_and_plots_the_chosen_columns(shell):
     assert "inflow" in labels and "drain" in labels and "water" not in labels
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "bathtub --plot inflow, drain",
+        "--plot inflow,drain bathtub",
+        "bathtub --plot inflow , drain",
+    ],
+)
+def test_sd_plot_takes_a_list_with_spaces(shell, line):
+    shell.run_cell_magic("sd", line, BATHTUB)
+    assert "bathtub" in shell.user_ns
+    labels = " ".join(curve.get_label() for curve in shell.figures[0].axes[0].get_lines())
+    assert "inflow" in labels and "drain" in labels and "water" not in labels
+
+
+@pytest.mark.parametrize(
+    "magic, line, match",
+    [
+        ("sd", "bathtub --plot", "expected one argument"),
+        ("sd", "bathtub extra", "unrecognized arguments: extra"),
+        ("sd", "bathtub --plot 'inflow", "No closing quotation"),
+        ("cld", "rates --run", r"%%cld.*unrecognized arguments: --run"),
+    ],
+)
+def test_a_bad_argument_is_a_usage_error_not_a_system_exit(shell, magic, line, match):
+    from IPython.core.error import UsageError
+
+    with pytest.raises(UsageError, match=match) as info:
+        shell.run_cell_magic(magic, line, BATHTUB if magic == "sd" else RATES)
+    assert "Usage: " in str(info.value) and shell.user_ns == {}
+    mn.set_lang("ko")
+    with pytest.raises(UsageError, match="인자를 읽을 수 없습니다"):
+        shell.run_cell_magic(magic, line, BATHTUB if magic == "sd" else RATES)
+
+
 def test_sd_diagram_shows_the_diagram_instead_of_the_model(shell):
     shell.run_cell_magic("sd", "bathtub --diagram", BATHTUB)
     [diagram] = shell.shown

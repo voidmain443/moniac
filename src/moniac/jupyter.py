@@ -14,8 +14,9 @@
     income -> interest_rate (+, delay)
 
 ``%%sd NAME`` stores the model in the notebook variable ``NAME`` (default
-``model``); ``--run`` also runs it and plots the stocks, ``--diagram`` shows
-the stock-and-flow diagram. ``%%cld NAME`` stores a causal loop diagram and
+``model``); ``--run`` also runs it and plots the stocks, ``--plot a, b`` plots
+the variables ``a`` and ``b`` instead, ``--diagram`` shows the stock-and-flow
+diagram. ``%%cld NAME`` stores a causal loop diagram and
 shows it with its loops.
 """
 
@@ -24,14 +25,45 @@ from __future__ import annotations
 import argparse
 import shlex
 
+from .i18n import msg
 
-def _parse(line: str, flags: tuple[str, ...]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(add_help=False, prog="%%sd")
+
+class _Parser(argparse.ArgumentParser):
+    """An argument parser that raises instead of exiting: ``SystemExit`` from a cell
+    magic stops the cell with no useful message."""
+
+    def error(self, message: str):  # type: ignore[override]
+        raise ValueError(message)
+
+
+def _join_lists(tokens: list[str]) -> list[str]:
+    """``--plot a, b`` as ``--plot a,b``: a comma ends a word but not the list."""
+    out: list[str] = []
+    value = False  # out[-1] is the value of --plot
+    for token in tokens:
+        if value and (out[-1].endswith(",") or token.startswith(",")):
+            out[-1] += token
+            continue
+        value = (bool(out) and out[-1] == "--plot") or token.startswith("--plot=")
+        out.append(token)
+    return out
+
+
+def _parse(line: str, flags: tuple[str, ...], prog: str = "%%sd") -> argparse.Namespace:
+    """The arguments of a cell magic; a bad one raises IPython's ``UsageError``."""
+    parser = _Parser(add_help=False, prog=prog)
     parser.add_argument("name", nargs="?", default=None)
     for flag in flags:
         parser.add_argument(f"--{flag}", action="store_true")
-    parser.add_argument("--plot", default=None)
-    return parser.parse_args(shlex.split(line))
+    if prog == "%%sd":
+        parser.add_argument("--plot", default=None)
+    try:
+        return parser.parse_args(_join_lists(shlex.split(line)))
+    except ValueError as exc:  # argparse's errors and shlex's unclosed quotes
+        from IPython.core.error import UsageError
+
+        usage = parser.format_usage().strip().removeprefix("usage: ")
+        raise UsageError(msg("magic_args", magic=prog, error=exc, usage=usage)) from None
 
 
 def load_ipython_extension(ipython) -> None:
@@ -59,7 +91,7 @@ def load_ipython_extension(ipython) -> None:
 
                 df = model.run()
                 self.shell.user_ns[f"{name}_result"] = as_output(df)
-                cols = [c.strip() for c in args.plot.split(",")] if args.plot else None
+                cols = [c.strip() for c in args.plot.split(",") if c.strip()] if args.plot else None
                 plot(df, cols, title=model.title)
                 plt.show()
             elif not args.quiet and not args.diagram:
@@ -69,7 +101,7 @@ def load_ipython_extension(ipython) -> None:
         def cld(self, line, cell):
             from .dsl.cld import CLD
 
-            args = _parse(line, ("quiet",))
+            args = _parse(line, ("quiet",), "%%cld")
             name = args.name or "cld"
             diagram = CLD.from_text(cell, title=name)
             self.shell.user_ns[name] = diagram

@@ -113,6 +113,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "상수 '{name}'의 값은 NaN일 수 없습니다. 모형 파일에 NaN을 적을 방법이 없기 "
         "때문입니다. 숫자를 쓰세요(무한대 math.inf는 쓸 수 있습니다)",
     },
+    "magic_args": {
+        "en": "cannot read the arguments of {magic}: {error}. Usage: {usage}",
+        "ko": "{magic}의 인자를 읽을 수 없습니다: {error}. 사용법: {usage}",
+    },
     "comparison_argument": {
         "en": "{name}() in '{owner}' cannot take a comparison as argument {pos} ({role}): "
         "{arg}. Equations have no keyword arguments, so time=3 reads as the comparison "

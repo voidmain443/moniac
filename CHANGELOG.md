@@ -101,6 +101,9 @@ All notable changes are listed here. The format follows
 - The help of `Model.run` lists every integration method and says what `dt` means for the
   adaptive ones, and the help of `moniac run` and `moniac studio` names `.json` model
   files, which `mn.load` reads.
+- `%%sd NAME --plot a, b` accepts spaces in the list of variables, and a bad argument of
+  `%%sd` or `%%cld` stops the cell with a usage message in English or Korean instead of a
+  `SystemExit`.
 
 ### Changed
 
