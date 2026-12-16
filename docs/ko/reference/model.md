@@ -206,6 +206,20 @@
       toc_label: "Model.from_file"
       heading_level: 3
 
+## 모형 IR { #ir }
+
+::: moniac.Model.to_ir
+    options:
+      heading: "Model.to_ir"
+      toc_label: "Model.to_ir"
+      heading_level: 3
+
+::: moniac.Model.explain
+    options:
+      heading: "Model.explain"
+      toc_label: "Model.explain"
+      heading_level: 3
+
 ## 실행과 점검 { #run }
 
 ::: moniac.Model.run

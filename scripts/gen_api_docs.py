@@ -216,8 +216,8 @@ SECTIONS = [
         {"en": "Loading and saving", "ko": "불러오기와 저장"},
         {
             "en": "Models come from the library, from files or from text, and are saved as "
-            "Markdown documents.",
-            "ko": "모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서로 저장한다.",
+            "Markdown documents or as JSON.",
+            "ko": "모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서나 JSON으로 저장한다.",
         },
         [
             ("mn.load", "moniac.load"),
@@ -229,6 +229,48 @@ SECTIONS = [
             ("Model.to_text", "moniac.Model.to_text"),
             ("Model.from_text", "moniac.Model.from_text"),
             ("Model.from_file", "moniac.Model.from_file"),
+        ],
+    ),
+    (
+        "ir",
+        {"en": "The model IR", "ko": "모형 IR"},
+        {
+            "en": "Every way of writing a model gives the same intermediate representation "
+            "(IR): immutable elements whose equations are expression trees. `m.to_ir()` "
+            "returns it, `m.save(\"model.json\")` writes it as stable JSON, `m.explain()` "
+            "shows what the compiler makes of it, and `mn.diff` compares two models through it.",
+            "ko": "모형을 어떤 방식으로 쓰든 같은 중간 표현(IR)이 나온다. 요소는 바꿀 수 없는 "
+            "값이고 식은 식 트리다. `m.to_ir()`가 IR을 돌려주고, `m.save(\"model.json\")`은 "
+            "IR을 늘 같은 모양의 JSON으로 쓴다. `m.explain()`은 컴파일러가 IR을 어떻게 "
+            "실행하는지 보여 주고, `mn.diff`는 IR로 두 모형을 비교한다.",
+        },
+        [
+            ("Model.to_ir", "moniac.Model.to_ir"),
+            ("Model.explain", "moniac.Model.explain"),
+            ("mn.from_ir", "moniac.from_ir"),
+            ("mn.read_json", "moniac.read_json"),
+            ("mn.diff", "moniac.diff"),
+            ("mn.ir", "moniac.ir"),
+            ("ir.Model", "moniac.ir.Model"),
+            ("ir.Model.to_json", "moniac.ir.Model.to_json"),
+            ("ir.Model.from_json", "moniac.ir.Model.from_json"),
+            ("ir.Settings", "moniac.ir.Settings"),
+            ("ir.Element", "moniac.ir.Element"),
+            ("ir.DataRef", "moniac.ir.DataRef"),
+            ("ir.Expr", "moniac.ir.Expr"),
+            ("ir.Number", "moniac.ir.Number"),
+            ("ir.Name", "moniac.ir.Name"),
+            ("ir.Call", "moniac.ir.Call"),
+            ("ir.Unary", "moniac.ir.Unary"),
+            ("ir.Binary", "moniac.ir.Binary"),
+            ("ir.Compare", "moniac.ir.Compare"),
+            ("ir.Conditional", "moniac.ir.Conditional"),
+            ("ir.Points", "moniac.ir.Points"),
+            ("ir.walk", "moniac.ir.walk"),
+            ("ir.names", "moniac.ir.names"),
+            ("ir.calls", "moniac.ir.calls"),
+            ("ir.transform", "moniac.ir.transform"),
+            ("ir.schema", "moniac.ir.schema"),
         ],
     ),
     (

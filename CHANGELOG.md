@@ -18,6 +18,15 @@ All notable changes are listed here. The format follows
 - Every built-in function has tests against a closed form or a hand calculation, at two
   time steps and in an ensemble, in `tests/functions/`; a test fails when a public
   function has none.
+- The model IR (`moniac.ir`): every model, written in Python, in SD-Markdown or in
+  Vensim, becomes frozen elements with expression trees, which the compiler checks and
+  runs in separate passes. `m.to_ir()`, `mn.from_ir`, `m.save("model.json")` with
+  `mn.read_json` (and `mn.load`) for stable JSON with a JSON Schema, `m.explain()` for
+  the plan (hidden stocks of stateful functions, evaluation order, units, method) and
+  `mn.diff(a, b)` for the added, removed and changed elements. SD-Markdown files keep
+  the order of definitions and every digit of a number, so they read back to the same
+  IR. A random function in an initial value or a constant now raises an
+  `EquationError`.
 - `scripts/conformance.py` runs the SDXorg test models and writes the conformance report
   (`docs/en/conformance.md`); a weekly workflow fails when a model that passed before no
   longer passes.

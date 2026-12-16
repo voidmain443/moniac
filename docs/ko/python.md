@@ -309,6 +309,30 @@ solow.label("k", "ko")  # 모형 파일에 적힌 한국어 이름표
 print(solow.source())   # moniac이 모형에서 만든 파이썬 코드
 ```
 
+## 모형 IR
+
+모형을 파이썬으로 썼든 SD-Markdown이나 Vensim으로 썼든, moniac은 모형을 하나의 중간 표현(IR)으로
+바꾼다. IR의 요소는 바꿀 수 없는 값이고 식은 식 트리로 담긴다. 컴파일러는 이 IR을 점검하고 실행한다.
+사용자도 IR을 읽고 저장할 수 있고, 두 모형을 비교하는 데 쓸 수 있다.
+
+```python
+재고 = mn.load("stock_management")
+print(재고.explain())          # 실행 계획: 저량, 숨은 저량, 식의 계산 순서, 단위
+ir = 재고.to_ir()              # moniac.ir.Model: 설정과 요소
+ir["orders"].equation         # Call(func='IF_THEN_ELSE', args=(Compare(...), ...))
+재고.save("재고.json")          # IR을 늘 같은 모양의 JSON으로 저장
+다시_읽은_재고 = mn.load("재고.json")   # mn.read_json도 같다
+빠른_조달 = 재고.copy().set(acquisition_delay=2)
+mn.diff(재고, 빠른_조달)        # 추가·삭제·변경된 요소마다 한 줄
+```
+
+`m.explain()`은 컴파일러가 모형을 어떻게 실행하는지 보여 준다. 저량과 그 변화율, `SMOOTH`·`DELAY3`·
+`DELAY_FIXED`가 더한 숨은 저량과 보조변수, 초깃값과 타임스텝마다 식을 계산하는 순서, 변수별 단위,
+적분 방법이 나온다. 추론한 단위는 괄호 안에 적는다. `m.explain(stage="expanded")`는 이 함수들을 펼친
+뒤의 IR을, `m.source()`는 거기서 만든 파이썬 코드를 보여 준다. JSON 파일에는 마크다운 파일과 같은
+모형이 다른 프로그램이 읽기 쉬운 형식으로 들어 있다. 그 구조는 `mn.ir.schema()`가 돌려주는 JSON
+Schema에 적혀 있고, `mn.from_ir`는 IR에서 모형을 만든다.
+
 ## 실행하기
 
 `run()`은 저장 시점마다 한 행, 변수마다 한 열인 pandas DataFrame을 돌려준다.

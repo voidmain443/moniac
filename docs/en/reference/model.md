@@ -204,6 +204,20 @@
       toc_label: "Model.from_file"
       heading_level: 3
 
+## The model IR { #ir }
+
+::: moniac.Model.to_ir
+    options:
+      heading: "Model.to_ir"
+      toc_label: "Model.to_ir"
+      heading_level: 3
+
+::: moniac.Model.explain
+    options:
+      heading: "Model.explain"
+      toc_label: "Model.explain"
+      heading_level: 3
+
 ## Running and checking { #run }
 
 ::: moniac.Model.run

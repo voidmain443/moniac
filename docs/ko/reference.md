@@ -10,7 +10,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 `mn`은 `import moniac as mn`을 뜻한다. 메서드는 클래스별로 적었다. `Model.run`은 모형
 `m`에서 `m.run(...)`으로 부르고, `df.sd`는 `m.run()`이 돌려준 결과 표에 붙는 접근자다.
 
-본문 항목 페이지: [Model 클래스](reference/model.md), [변수와 식](reference/variables.md), [식에 쓰는 함수](reference/functions.md), [불러오기와 저장](reference/files.md), [실행 결과](reference/results.md), [구조와 그림](reference/structure.md), [분석](reference/analysis.md), [실험, 시뮬레이터, 게임](reference/experiments.md), [차트](reference/charts.md), [데이터](reference/data.md), [모형 라이브러리](reference/library.md), [Claude로 모형 초안 만들기](reference/llm.md), [언어와 주피터](reference/settings.md), [오류](reference/errors.md).
+본문 항목 페이지: [Model 클래스](reference/model.md), [변수와 식](reference/variables.md), [식에 쓰는 함수](reference/functions.md), [불러오기와 저장](reference/files.md), [모형 IR](reference/ir.md), [실행 결과](reference/results.md), [구조와 그림](reference/structure.md), [분석](reference/analysis.md), [실험, 시뮬레이터, 게임](reference/experiments.md), [차트](reference/charts.md), [데이터](reference/data.md), [모형 라이브러리](reference/library.md), [Claude로 모형 초안 만들기](reference/llm.md), [언어와 주피터](reference/settings.md), [오류](reference/errors.md).
 
 ## 모형 만들기와 살펴보기 { #model }
 
@@ -120,19 +120,52 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 ## 불러오기와 저장 { #files }
 
-모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서로 저장한다.
+모형은 라이브러리나 파일, 텍스트에서 읽고 마크다운 문서나 JSON으로 저장한다.
 
 | 이름 | 설명 |
 |---|---|
-| [`mn.load`][moniac.load] | Load a model file (`.md`/`.sd`/`.mdl`) or a model from the built-in library. |
+| [`mn.load`][moniac.load] | Load a model file (`.md`/`.sd`/`.mdl`/`.json`) or a model from the built-in library. |
 | [`mn.parse`][moniac.parse] | Read a model from moniac text or a Markdown document. |
 | [`mn.parse_file`][moniac.parse_file] | Read a model from a `.md` / `.sd` file. |
 | [`mn.read_vensim`][moniac.io.vensim.read_vensim] | Convert a Vensim `.mdl` file (path or text) into a `Model`. |
-| [`Model.save`][moniac.Model.save] | Save as a Markdown model file (`.md`). |
+| [`Model.save`][moniac.Model.save] | Save as a Markdown model file (`.md`), or as the model's IR in JSON (`.json`). |
 | [`Model.to_markdown`][moniac.Model.to_markdown] | A literate Markdown document with front matter and an `sd` block. |
 | [`Model.to_text`][moniac.Model.to_text] | The model in the moniac language (equations only). |
 | [`Model.from_text`][moniac.Model.from_text] | Same as `moniac.parse`. |
 | [`Model.from_file`][moniac.Model.from_file] | Same as `moniac.parse_file`. |
+
+## 모형 IR { #ir }
+
+모형을 어떤 방식으로 쓰든 같은 중간 표현(IR)이 나온다. 요소는 바꿀 수 없는 값이고 식은 식 트리다. `m.to_ir()`가 IR을 돌려주고, `m.save("model.json")`은 IR을 늘 같은 모양의 JSON으로 쓴다. `m.explain()`은 컴파일러가 IR을 어떻게 실행하는지 보여 주고, `mn.diff`는 IR로 두 모형을 비교한다.
+
+| 이름 | 설명 |
+|---|---|
+| [`Model.to_ir`][moniac.Model.to_ir] | The model's IR (`moniac.ir`): the form the compiler checks and runs. |
+| [`Model.explain`][moniac.Model.explain] | What the compiler makes of the model, as text (and a table in notebooks). |
+| [`mn.from_ir`][moniac.from_ir] | A `Model` from its IR, the inverse of `Model.to_ir`. |
+| [`mn.read_json`][moniac.read_json] | Read a model saved as JSON (`m.save("model.json")`, or `ir.to_json()`). |
+| [`mn.diff`][moniac.diff] | Added, removed and changed elements from model `a` to model `b`. |
+| [`mn.ir`][moniac.ir] | The model IR: one form for every way of writing a model. |
+| [`ir.Model`][moniac.ir.Model] | The IR of a model: its name, settings, metadata and elements. |
+| [`ir.Model.to_json`][moniac.ir.Model.to_json] | The IR as JSON text: sorted keys, two-space indents, one line per equation. |
+| [`ir.Model.from_json`][moniac.ir.Model.from_json] | Read the JSON written by `to_json`. |
+| [`ir.Settings`][moniac.ir.Settings] | Simulation settings: the time grid and the integration method. |
+| [`ir.Element`][moniac.ir.Element] | One named element of a model. |
+| [`ir.DataRef`][moniac.ir.DataRef] | The values of a `data` element that the model carries with it. |
+| [`ir.Expr`][moniac.ir.Expr] | Base class of the expression nodes. |
+| [`ir.Number`][moniac.ir.Number] | A number literal. |
+| [`ir.Name`][moniac.ir.Name] | A reference to a model element or to a reserved name (`time`, `dt`, `PI`). |
+| [`ir.Call`][moniac.ir.Call] | A call of a built-in function, a lookup or a Python function of the model. |
+| [`ir.Unary`][moniac.ir.Unary] | A unary operation: `-x`, `+x` or `not x`. |
+| [`ir.Binary`][moniac.ir.Binary] | A binary operation: arithmetic, or the logical `and` and `or`. |
+| [`ir.Compare`][moniac.ir.Compare] | A comparison, possibly chained: `a < b` or `0 <= x < 1`. |
+| [`ir.Conditional`][moniac.ir.Conditional] | `then if test else orelse`, the inline form of `IF_THEN_ELSE(test, then, orelse)`. |
+| [`ir.Points`][moniac.ir.Points] | A literal table of `(x, y)` points: the second argument of `WITH_LOOKUP`. |
+| [`ir.walk`][moniac.ir.walk] | Every node of `expr`, parents before children, in written order. |
+| [`ir.names`][moniac.ir.names] | The names `expr` reads, in written order, each once (function names excluded). |
+| [`ir.calls`][moniac.ir.calls] | The calls in `expr`, outer calls before the calls in their arguments. |
+| [`ir.transform`][moniac.ir.transform] | Rebuild `expr` bottom-up: `fn` gets each node after its children were rebuilt. |
+| [`ir.schema`][moniac.ir.schema] | The JSON Schema of the IR's JSON form, as a dictionary. |
 
 ## 실행과 점검 { #run }
 
