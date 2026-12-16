@@ -21,6 +21,15 @@ All notable changes are listed here. The format follows
 - `scripts/conformance.py` runs the SDXorg test models and writes the conformance report
   (`docs/en/conformance.md`); a weekly workflow fails when a model that passed before no
   longer passes.
+- Method forms: variables and expressions have the methods `smooth`, `delay`,
+  `delay_fixed`, `trend`, `forecast`, `initial`, `npv`, `sample_if` and `clip`, which build
+  the same equations as the functions and chain (`price.smooth(2).trend(5)`);
+  `m.with_params(...)` returns a copy with new constant values and leaves `m` unchanged;
+  `m.calibrate`, `m.optimize` and `m.backcast` call the analysis functions. Every analysis
+  result has `summary()`, `to_frame()`, `plot()` and `model`
+  (`moniac.analysis.protocol.AnalysisResult`); `CalibrationResult.run` is another name for
+  `simulated` and `BackcastResult.params` for `controls`. `mn.clip` accepts `None` for one
+  of its limits, as `numpy.clip` does.
 
 ### Fixed
 

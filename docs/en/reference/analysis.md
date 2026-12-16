@@ -1,6 +1,6 @@
 # Analysis
 
-Steady states, sensitivity, calibration, policy search and validation. The `Model` methods are shortcuts for the functions with the model as first argument.
+Steady states, sensitivity, calibration, policy search and validation. The `Model` methods are shortcuts for the functions with the model as first argument, and no analysis changes the model it receives. The result objects all answer `summary()`, `to_frame()`, `plot()` and `model` (`AnalysisResult`).
 
 ::: moniac.analysis.equilibrium.equilibrium
     options:
@@ -14,6 +14,12 @@ Steady states, sensitivity, calibration, policy search and validation. The `Mode
       toc_label: "EquilibriumResult"
       heading_level: 2
       merge_init_into_class: false
+
+::: moniac.analysis.equilibrium.EquilibriumResult.plot
+    options:
+      heading: "EquilibriumResult.plot"
+      toc_label: "EquilibriumResult.plot"
+      heading_level: 2
 
 ::: moniac.analysis.sensitivity.sweep
     options:
@@ -65,6 +71,12 @@ Steady states, sensitivity, calibration, policy search and validation. The `Mode
       heading_level: 2
       merge_init_into_class: false
 
+::: moniac.analysis.optimize.OptimizeResult.plot
+    options:
+      heading: "OptimizeResult.plot"
+      toc_label: "OptimizeResult.plot"
+      heading_level: 2
+
 ::: moniac.analysis.optimize.backcast
     options:
       heading: "mn.backcast"
@@ -82,6 +94,42 @@ Steady states, sensitivity, calibration, policy search and validation. The `Mode
     options:
       heading: "BackcastResult.plot"
       toc_label: "BackcastResult.plot"
+      heading_level: 2
+
+::: moniac.analysis.protocol.AnalysisResult
+    options:
+      heading: "AnalysisResult"
+      toc_label: "AnalysisResult"
+      heading_level: 2
+
+::: moniac.analysis.protocol.AnalysisResult.summary
+    options:
+      heading: "AnalysisResult.summary"
+      toc_label: "AnalysisResult.summary"
+      heading_level: 2
+
+::: moniac.analysis.protocol.AnalysisResult.to_frame
+    options:
+      heading: "AnalysisResult.to_frame"
+      toc_label: "AnalysisResult.to_frame"
+      heading_level: 2
+
+::: moniac.analysis.protocol.AnalysisResult.plot
+    options:
+      heading: "AnalysisResult.plot"
+      toc_label: "AnalysisResult.plot"
+      heading_level: 2
+
+::: moniac.analysis.protocol.AnalysisResult.model
+    options:
+      heading: "AnalysisResult.model"
+      toc_label: "AnalysisResult.model"
+      heading_level: 2
+
+::: moniac.analysis.protocol.Summary
+    options:
+      heading: "Summary"
+      toc_label: "Summary"
       heading_level: 2
 
 ::: moniac.analysis.validation.fit_stats

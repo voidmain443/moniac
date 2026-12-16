@@ -608,6 +608,70 @@ back.achieved
 
 `knots=[...]`를 주면 통제 변수가 그 시점들을 지나는 경로로 바뀐다.
 
+## 메서드로 이어 쓰기
+
+지연과 평활 함수는 모든 변수와 식의 메서드로도 부를 수 있다. pandas에서 `s.rolling(4).mean()`이라고
+쓰는 것과 같은 방식이다. 메서드는 식을 첫 인자로 받는 같은 이름의 함수와 똑같은 식을 만든다. 따라서
+`수요.smooth(4)`는 `mn.smooth(수요, 4)`와 같고, 이어 쓴 메서드는 계산 순서대로 왼쪽에서 오른쪽으로
+읽힌다.
+
+```python
+매장 = mn.Model("매장", stop=40, dt=0.25, time_unit="주")
+수요 = 매장.aux("수요", 100 + mn.step(20, 5), unit="개/주")
+예상_수요 = 매장.aux("예상_수요", 수요.smooth(4), unit="개/주")
+수요_증가율 = 매장.aux("수요_증가율", 수요.smooth(2).trend(5), unit="1/주")
+재고 = 매장.stock("재고", 400, unit="개")
+목표_재고 = 매장.const("목표_재고", 400, unit="개")
+조정_시간 = 매장.const("조정_시간", 2, unit="주")
+주문 = 매장.aux("주문", 예상_수요 + ((목표_재고 - 재고) / 조정_시간).clip(0), unit="개/주")
+매장.flow("입고", 주문.delay(3, order=3), target=재고, unit="개/주")
+매장.flow("판매", 수요, source=재고, unit="개/주")
+매장.check()
+예상_수요.equation   # 'SMOOTH(수요, 4)'
+주문.equation        # '예상_수요 + MAX((목표_재고 - 재고) / 조정_시간, 0)'
+```
+
+메서드로 부를 수 있는 함수는 `smooth`, `delay`, `delay_fixed`, `trend`, `forecast`, `initial`, `npv`,
+`sample_if`, `clip`이다. `clip`은 `numpy.clip`처럼 하한과 상한을 받으며 둘 중 하나는 생략해도 된다.
+`x.clip(0)`이라고 쓰면 `x`가 0 아래로 내려가지 않는다.
+
+`with_params`는 사본의 상수를 바꾸고 원래 모형은 그대로 둔다. 반면 `set`은 모형 자체를 바꾼다. 받는
+인자는 두 메서드가 같다.
+
+```python
+신중한_매장 = 매장.with_params(목표_재고=600)
+매장.params["목표_재고"], 신중한_매장.params["목표_재고"]   # (400.0, 600.0)
+매장.with_params(조정_시간=4).run()[재고].iloc[-1]
+```
+
+보정, 최적화, 백캐스팅도 `sweep`, `monte_carlo`, `equilibrium`처럼 모형의 메서드로 부를 수 있다.
+`m.calibrate(data, params)`는 `mn.calibrate(m, data, params)`와 같고 키워드 인자도 같다. 어떤 분석도
+넘겨받은 모형을 바꾸지 않는다.
+
+```python
+fit = korea.calibrate(
+    data, {rate: (0.005, 0.1), capacity: (30e6, 100e6), initial: (20e6, 30e6)}
+)
+fitted = korea.with_params(fit.params)   # korea의 값은 그대로다
+best = solow.optimize("final:consumption", {s: (0.05, 0.9)}, maximize=True)
+back = plan.backcast({"wealth": (95, 5000)}, {"annual_spending": (4000, 9000)})
+```
+
+이 분석들과 `equilibrium`의 결과 객체에는 같은 멤버 네 개가 있다. `summary()`는 한 줄 요약과 작은 표를
+돌려주는데, 노트북에서는 HTML로 보인다. `to_frame()`은 분석이 찾은 값을 상수마다 한 행씩 범위와 함께
+표로 돌려주고, `plot()`은 결과를 그림으로 그린다. `model`은 그 결과를 낸 모형이다.
+
+```python
+fit.summary()                # 추정값과 적합도 통계
+best.to_frame()              # 상수마다 값, 하한, 상한
+back.plot()                  # 정책을 적용한 실행과 목표(마름모)
+solow.equilibrium().plot()   # 복소평면 위의 고유값
+```
+
+두 결과가 같은 것을 다른 이름으로 부르던 경우에는 이제 두 이름을 모두 쓸 수 있다. `fit.run`은 추정값으로
+실행한 결과인 `fit.simulated`와 같고, `back.params`는 찾아낸 정책인 `back.controls`와 같다. 보정 결과의
+`model`은 추정값을 넣은 사본이고, 다른 분석의 `model`은 분석한 모형 그대로다.
+
 ## 모형 검증
 
 ```python

@@ -1,6 +1,6 @@
 # 변수와 식
 
-변수에 연산자를 쓰면 `Expr`가, 비교 연산자를 쓰면 `Condition`이 만들어지고, moniac은 `str(expr)`을 식으로 저장한다. 변수는 자기 이름과 같은 `str`이기도 해서 열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다.
+변수에 연산자를 쓰면 `Expr`가, 비교 연산자를 쓰면 `Condition`이 만들어지고, moniac은 `str(expr)`을 식으로 저장한다. 변수는 자기 이름과 같은 `str`이기도 해서 열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다. `Expr`의 메서드는 이름이 같은 함수와 같은 식을 만들기 때문에 `price.smooth(2).trend(5)`처럼 이어 쓸 수 있다.
 
 항목 설명은 코드의 docstring이라 영어로 두었다.
 
@@ -77,6 +77,60 @@
       toc_label: "mn.Expr"
       heading_level: 2
       merge_init_into_class: false
+
+::: moniac.core.symbolic.Expr.smooth
+    options:
+      heading: "Expr.smooth"
+      toc_label: "Expr.smooth"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.delay
+    options:
+      heading: "Expr.delay"
+      toc_label: "Expr.delay"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.delay_fixed
+    options:
+      heading: "Expr.delay_fixed"
+      toc_label: "Expr.delay_fixed"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.trend
+    options:
+      heading: "Expr.trend"
+      toc_label: "Expr.trend"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.forecast
+    options:
+      heading: "Expr.forecast"
+      toc_label: "Expr.forecast"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.initial
+    options:
+      heading: "Expr.initial"
+      toc_label: "Expr.initial"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.npv
+    options:
+      heading: "Expr.npv"
+      toc_label: "Expr.npv"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.sample_if
+    options:
+      heading: "Expr.sample_if"
+      toc_label: "Expr.sample_if"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.clip
+    options:
+      heading: "Expr.clip"
+      toc_label: "Expr.clip"
+      heading_level: 2
 
 ::: moniac.Condition
     options:
