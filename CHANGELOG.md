@@ -114,6 +114,8 @@ All notable changes are listed here. The format follows
   reference pages in subfolders included (not the guides that `scripts/build_docs.py`
   generates); before, it read only the top folder. The pages in the subfolders use the
   standard terms already.
+- The pull-request template points to `src/moniac/glossary.yaml` and the glossary pages for
+  the standard Korean terms, instead of a few terms listed by hand.
 
 ### Changed
 

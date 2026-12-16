@@ -254,6 +254,13 @@ def test_the_scan_covers_every_korean_page_but_the_generated_guides():
     assert not any(p.startswith("docs/ko/guides/") for p in scanned)
 
 
+@pytest.mark.skipif(not CHECKOUT, reason="the templates are not in the sdist")
+def test_the_pull_request_template_points_to_the_glossary():
+    text = (ROOT / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
+    assert "src/moniac/glossary.yaml" in text and "docs/ko/glossary.md" in text
+    assert "저량, 유량" not in text  # no list of terms kept by hand
+
+
 def test_the_scan_reports_file_line_and_standard_term(tmp_path, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
     page = tmp_path / "page.md"

@@ -23,8 +23,9 @@ strike out (~~like this~~) what does not apply. -->
 - [ ] Every user-facing text exists in English and Korean: messages in `src/moniac/i18n.py`,
   pages under `docs/en/` and `docs/ko/` with the same file names, notebooks under
   `examples/en/` and `examples/ko/` with the same file names.
-- [ ] Korean prose is in the plain written style (한다체) and uses the standard terms:
-  저량, 유량, 보조변수, 상수, 강화 루프, 균형 루프, 인과지도, 저량-유량도, 사고실험.
+- [ ] Korean prose is in the plain written style (한다체) and uses the standard terms of
+  `src/moniac/glossary.yaml`, which the glossary pages (`docs/en/glossary.md`,
+  `docs/ko/glossary.md`) list; `tests/test_glossary.py` reports a synonym to avoid.
 - [ ] A new library model is one Markdown file in `src/moniac/library/models/` with
   `title`, `description`, `labels` and `pattern` in both languages, `references` (full
   citations with a DOI where one exists), at least one thought experiment and a unit on
