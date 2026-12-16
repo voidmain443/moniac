@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from ..viz.explore import Explorer
     from ..viz.studio import Studio
     from .elements import Element
+    from .frames import TableLike
     from .model import Model
     from .results import Ensemble
     from .symbolic import Variable
@@ -86,8 +87,8 @@ class ModelFacade:
         kind: str = "sfd",
         *,
         style: str = "sketch",
-        run=None,
-        baseline=None,
+        run: TableLike | bool | None = None,
+        baseline: TableLike | bool | None = None,
         positions=None,
         lang: str | None = None,
         **kwargs,
@@ -168,9 +169,7 @@ class ModelFacade:
 
         return monte_carlo(cast("Model", self), dists, n=n, **kwargs)
 
-    def calibrate(
-        self, data: pd.DataFrame | pd.Series, params: dict, **kwargs
-    ) -> CalibrationResult:
+    def calibrate(self, data: TableLike, params: dict, **kwargs) -> CalibrationResult:
         """Estimate constants by fitting the model to data: ``mn.calibrate(m, data, params)``.
 
         ``data`` may also be a polars or pyarrow table. Other keywords go to
@@ -265,9 +264,7 @@ class SDAccessorFacade:
 
         return plot_phase(self._df, x, y, **kwargs)
 
-    def fit(
-        self, observed: pd.DataFrame | pd.Series, columns: Sequence[str] | None = None
-    ) -> pd.DataFrame:
+    def fit(self, observed: TableLike, columns: Sequence[str] | None = None) -> pd.DataFrame:
         """Fit statistics (RMSE, MAPE, Theil decomposition) against data."""
         from ..analysis.validation import fit_table
 

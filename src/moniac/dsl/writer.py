@@ -8,13 +8,21 @@ extrapolation, data series and element labels have no SD-Markdown form yet.
 
 from __future__ import annotations
 
+import math
+
 import yaml
 
 from ..i18n import pick
 
 
 def _num(v: float) -> str:
-    """``v`` with up to 12 significant digits, or all the digits it needs to read back."""
+    """``v`` with up to 12 significant digits, or all the digits it needs to read back.
+
+    Infinity is ``1e309``, as ``ast.unparse`` writes it: a number literal that reads back
+    as infinity.
+    """
+    if math.isinf(v):
+        return "1e309" if v > 0 else "-1e309"
     short = f"{v:.12g}"
     return short if float(short) == v else repr(float(v))
 

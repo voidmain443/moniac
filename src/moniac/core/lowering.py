@@ -153,6 +153,8 @@ def element_from_ir(e: ir.Element) -> Element:
         )
     if e.kind == "const":
         if e.value is not None:
+            if math.isnan(e.value):
+                raise ModelError(msg("const_nan", name=e.name))
             return Element(e.name, "const", value=float(e.value), **common)
         return Element(e.name, "const", equation=eq, **common)
     if e.kind == "lookup":

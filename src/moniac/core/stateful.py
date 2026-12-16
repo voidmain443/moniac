@@ -5,8 +5,9 @@
 the call, exactly as Vensim defines the function. Each function has an expander here.
 Hidden names start with ``__<k>`` (``k`` counts the stateful calls and ``WITH_LOOKUP``
 tables of the model), so they never clash with user names; each hidden element keeps
-its ``owner``, the element whose equation made it. Random functions and ``DELAY_FIXED``
-get a ``site``, the number of their random stream or history.
+its ``owner``, the element whose equation made it. Random functions, ``DELAY_FIXED`` and
+``SAMPLE_IF_TRUE`` get a ``site``, the number of their random stream, history or held
+value.
 
 The expanded IR lists the elements in the order the generated code declares them:
 constants, data and lookups as defined, then every auxiliary and flow preceded by the
@@ -281,13 +282,14 @@ def _pink_noise(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
 
 
 def _sample_if_true(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
-    """SAMPLE_IF_TRUE: take the input while the condition holds, keep it otherwise."""
+    """SAMPLE_IF_TRUE: take the input while the condition holds, keep it otherwise.
+
+    The hidden element keeps the call, with a site: the engine holds the function's
+    value and updates it once per step, so rk2 and rk4 keep the same sample as Euler.
+    """
     cond, x, init = ex.ref(args[0], "cond"), ex.ref(args[1], "in"), ex.ref(args[2], "init")
-    base = ex.base
-    rate = _op("/", _op("-", x, _N(base)), _N("DT"))
-    ex.hstock(base, init, ir.Call("IF_THEN_ELSE", (cond, rate, _num(0.0))))
-    ex.haux(f"{base}_o", ir.Call("IF_THEN_ELSE", (cond, x, _N(base))))
-    return _N(f"{base}_o")
+    ex.haux(ex.base, ir.Call("SAMPLE_IF_TRUE", (cond, x, init), site=ex.site()))
+    return _N(ex.base)
 
 
 def _delay_fixed(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:

@@ -1,6 +1,6 @@
 # 실행 결과
 
-한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 `Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다.
+한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 `Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다. 형식이 `TableLike`(`moniac.core.frames.TableLike`)인 인자는 pandas, polars, pyarrow의 표를 받는다. pandas의 DataFrame과 Series, polars의 DataFrame, LazyFrame, Series, pyarrow의 Table, 그리고 `to_pandas()` 메서드가 있는 객체를 넣을 수 있다. 인덱스가 없는 표는 `time` 열을, 그 열이 없으면 첫 열을 시간으로 쓴다.
 
 항목 설명은 코드의 docstring이라 영어로 두었다.
 

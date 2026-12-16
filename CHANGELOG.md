@@ -76,6 +76,46 @@ All notable changes are listed here. The format follows
   before, it gave none.
 - `POWER` of two whole numbers with a negative exponent (`POWER(2, -1)`) no longer stops
   the run with an error.
+- `SAMPLE_IF_TRUE` holds the same sample with `rk2` and `rk4` as with Euler. It keeps its
+  value outside the stocks and updates it once per step, as `DELAY_FIXED` keeps its
+  history; before, a hidden stock with the rate `(x - s) / DT` held a mix of the stage
+  values under `rk2` and `rk4`. Euler runs give the same numbers as before.
+- `Simulator` and `DecisionGame` warn when they replace an adaptive method (`rk45`,
+  `lsoda` and the others, which cannot pause between steps) with `rk4` at the model's
+  `dt`, and suggest a smaller `dt` or a fixed-step method; before, they switched without a
+  word, and the Keen model blew up. An unknown method now raises a `SimulationError`.
+- `mn.calibrate` and `m.calibrate` leave out data points before the run's start or after its
+  stop, with a warning that gives their number, and raise a `ModelError` when no point is
+  left. Before, a point after the stop time was compared with the run's final value.
+- A comparison where a smoothing or delay function, `TREND`, `FORECAST` or `NPV` takes a
+  time, an initial value, an order or a rate raises an `EquationError` that shows the
+  arguments in order. Equations have no keyword arguments, so `SMOOTH(x, time=3)` read as
+  `SMOOTH(x, time = 3)` and ran without an error. Comparisons stay legal as conditions
+  and inputs and in arithmetic.
+- Infinite constants work everywhere: `m.const("cap", math.inf)` runs, `m.set` takes
+  infinity, and SD-Markdown and JSON keep it (`const cap = 1e309`, the form Python
+  writes). Before, the constant became the equation `inf`, an unknown name. A NaN constant
+  now raises a `ModelError` where it is defined, because a model file cannot write it.
+- `mn.load("model.mdl")` and `mn.read_vensim` name the model after the file, as `.md`
+  files are named; before, every imported model was called `vensim_model`.
+- The help of `Model.run` lists every integration method and says what `dt` means for the
+  adaptive ones, and the help of `moniac run` and `moniac studio` names `.json` model
+  files, which `mn.load` reads.
+- `%%sd NAME --plot a, b` accepts spaces in the list of variables, and a bad argument of
+  `%%sd` or `%%cld` stops the cell with a usage message in English or Korean instead of a
+  `SystemExit`.
+- The functions that read a table (`Model.data`, `Model.lookup`, `Model.run(data=...)`,
+  `Simulator`, `mn.calibrate` and `m.calibrate`, `mn.fit_table` and `df.sd.fit`, the plot
+  functions and `m.diagram(run=..., baseline=...)`) are annotated with
+  `moniac.core.frames.TableLike`, which names pandas, polars and pyarrow tables, so a type
+  checker accepts a polars table where moniac does. The alias imports neither polars nor
+  pyarrow.
+- The glossary test scans every Korean page under `docs/ko/`, the how-to, explanation and
+  reference pages in subfolders included (not the guides that `scripts/build_docs.py`
+  generates); before, it read only the top folder. The pages in the subfolders use the
+  standard terms already.
+- The pull-request template points to `src/moniac/glossary.yaml` and the glossary pages for
+  the standard Korean terms, instead of a few terms listed by hand.
 
 ### Changed
 
@@ -99,6 +139,10 @@ All notable changes are listed here. The format follows
 - Korean messages, documents and notebooks use the glossary's terms: 모형, 정상 상태,
   타임스텝, 표 함수, 자료 변수, 파이프라인 지연 and 저량-유량도.
 - `seed=None` now means fresh random numbers, as `rng=None` does; before, it meant 0.
+- `mn.dt_test` refuses an adaptive method (`rk45`, `lsoda` and the others) with a
+  `SimulationError` that suggests a fixed-step method or a comparison of two solvers.
+  Halving `dt` only changes the times an adaptive run reports, so the test reported no
+  change whatever the error; `Model.run` takes no solver tolerances to tighten instead.
 
 ### Deprecated
 

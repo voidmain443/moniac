@@ -65,7 +65,8 @@ test_years = data.loc[2000:]     # keep 2000–2024 to test the fit
 ```
 
 Keep the data inside the run's time span. `calibrate` compares each data point with the run
-at that time, and a run that stops before the last data point is held at its final value.
+at that time, and it leaves out the points before the start or after the stop, with a
+warning that gives their number.
 
 ## Build the model
 

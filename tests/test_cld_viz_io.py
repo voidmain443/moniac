@@ -88,6 +88,9 @@ def test_vensim_file_keeps_its_path(tmp_path):
     path.write_text(MDL, encoding="utf-8")
     m = mn.load(path)
     assert m.path == path.resolve()
+    assert m.name == "population"  # after the file, as for .md files
+    assert mn.read_vensim(path, name="pop").name == "pop"
+    assert mn.read_vensim(MDL).name == "vensim_model"  # text has no file name
     assert layout_file(m) == path.resolve().with_name("population.layout.json")
 
 

@@ -87,7 +87,8 @@ class Call(Expr):
         The arguments, in order.
     site:
         In the expanded IR only: the number of the call's random stream (random
-        functions) or history (``DELAY_FIXED``). None before expansion.
+        functions), history (``DELAY_FIXED``) or held value (``SAMPLE_IF_TRUE``). None
+        before expansion.
     """
 
     func: str

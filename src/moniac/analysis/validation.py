@@ -18,12 +18,16 @@ import numpy as np
 import pandas as pd
 
 from ..core.frames import output, to_pandas
+from ..core.integrator import ADAPTIVE
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
+from ..errors import SimulationError
+from ..i18n import msg
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
 
+    from ..core.frames import TableLike
     from ..core.model import Model
 
 
@@ -72,8 +76,8 @@ def _observed_frame(observed) -> pd.DataFrame:
 
 
 def fit_table(
-    simulated: pd.DataFrame,
-    observed: pd.DataFrame | pd.Series,
+    simulated: TableLike,
+    observed: TableLike,
     columns: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """Fit statistics per variable: simulation interpolated at the data times.
@@ -81,17 +85,15 @@ def fit_table(
     Both tables may be pandas, polars or pyarrow.
     """
     columns = plain(columns)
-    simulated = to_pandas(simulated)
+    run: pd.DataFrame = to_pandas(simulated)
     obs = _observed_frame(observed)
-    cols = (
-        list(columns) if columns is not None else [c for c in obs.columns if c in simulated.columns]
-    )
-    t_sim = simulated.index.to_numpy(dtype=float)
+    cols = list(columns) if columns is not None else [c for c in obs.columns if c in run.columns]
+    t_sim = run.index.to_numpy(dtype=float)
     t_obs = time_values(obs.index)
     rows = {}
     for c in cols:
         inside = (t_obs >= t_sim[0] - 1e-9) & (t_obs <= t_sim[-1] + 1e-9)
-        sim = np.interp(t_obs[inside], t_sim, simulated[c].to_numpy(dtype=float))
+        sim = np.interp(t_obs[inside], t_sim, run[c].to_numpy(dtype=float))
         rows[c] = fit_stats(sim, obs[c].to_numpy(dtype=float)[inside])
     return output(pd.DataFrame(rows).T)
 
@@ -108,7 +110,15 @@ def dt_test(
 
     Returns the largest change relative to each variable's range; ``ok`` is
     True when it stays below ``tolerance``.
+
+    The test is for the fixed-step methods (``euler``, ``rk2``, ``rk4``). An adaptive
+    method (``rk45`` and the others) chooses its own steps, so a smaller ``dt`` only
+    changes the times it reports; the test raises :class:`~moniac.SimulationError` for
+    one. Compare two adaptive methods instead.
     """
+    method = str(run_kwargs.get("method") or model.method or "euler").lower()
+    if method in ADAPTIVE:
+        raise SimulationError(msg("dt_test_adaptive", method=method))
     columns = plain(columns)
     params = plain(params)
     base = cast(pd.DataFrame, model.run(params, **run_kwargs))

@@ -4,7 +4,8 @@
 function of the IR:
 
 1. :func:`resolve_names`: every name refers to an element, every call to a built-in, a
-   lookup or a Python function of the model, with the right number of arguments; flows
+   lookup or a Python function of the model, with the right number of arguments and no
+   comparison where a stateful function takes a time (``SMOOTH(x, time=3)``); flows
    name stocks. Close matches are suggested for typos.
 2. Unit inference: :func:`moniac.core.units.infer_units` (run by ``m.check()`` and
    ``m.explain()``, as it reports and never stops a run).
@@ -35,11 +36,26 @@ from . import functions as F
 from .expr import reserved_kind
 
 #: Node kinds whose value is computed from an expression at every step.
-EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed")
+EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed", "sample")
 #: Node kinds that hold state.
 STOCK_KINDS = ("stock", "hstock")
 #: Reserved names a computed constant may use.
 CONST_RESERVED = ("t0", "t1", "dt", "pi", "saveper")
+
+
+_TIME, _INIT, _ORDER = ("time", "τ"), ("initial", "init"), ("order", "n")
+#: The arguments after the input of the stateful built-ins that take a time, an initial
+#: value, an order or a rate: ``(role, placeholder)`` by position. A comparison is never
+#: one of them, but equations have no keyword arguments, so ``SMOOTH(x, time=3)`` reads
+#: as ``SMOOTH(x, time = 3)``: :func:`resolve_names` refuses a comparison there.
+PARAMETERS: dict[str, tuple[tuple[str, str], ...]] = {
+    **dict.fromkeys(("SMOOTH", "SMOOTH3", "DELAY1", "DELAY3"), (_TIME,)),
+    **dict.fromkeys(("SMOOTHI", "SMOOTH3I", "DELAY1I", "DELAY3I", "DELAY_FIXED"), (_TIME, _INIT)),
+    **dict.fromkeys(("SMOOTHN", "DELAYN"), (_TIME, _INIT, _ORDER)),
+    "TREND": (_TIME, ("initial", "init_trend")),
+    "FORECAST": (_TIME, ("time", "horizon")),
+    "NPV": (("rate", "rate"), _INIT, ("factor", "factor")),
+}
 
 
 def did_you_mean(name: str, pool: Iterable[str]) -> str:
@@ -65,6 +81,40 @@ def check_arity(b: F.Builtin, call: ir.Call, owner: str) -> None:
             str(b.min_args) if hi == b.min_args else f"{b.min_args}–{hi if hi is not None else '…'}"
         )
         raise EquationError(msg("arity", name=b.name, expected=expected, got=n, owner=owner))
+
+
+def _keyword_value(arg: ir.Expr) -> ir.Expr | None:
+    """``3`` for ``time = 3``, a comparison that reads like a keyword argument."""
+    if isinstance(arg, ir.Compare) and arg.ops == ("==",) and isinstance(arg.operands[0], ir.Name):
+        return arg.operands[1]
+    return None
+
+
+def check_parameters(up: str, call: ir.Call, owner: str) -> None:
+    """Raise :class:`EquationError` when a time, an initial value, an order or a rate of the
+    stateful built-in ``up`` is a comparison (see :data:`PARAMETERS`)."""
+    params = PARAMETERS.get(up)
+    if params is None:
+        return
+    bad = [i for i, a in enumerate(call.args[1:], 1) if isinstance(a, ir.Compare)]
+    if not bad:
+        return
+    parts = [str(call.args[0])]
+    for (_, placeholder), arg in zip(params, call.args[1:]):
+        value = _keyword_value(arg) if isinstance(arg, ir.Compare) else arg
+        parts.append(placeholder if value is None else str(value))
+    i = bad[0]
+    raise EquationError(
+        msg(
+            "comparison_argument",
+            name=up,
+            owner=owner,
+            pos=i + 1,
+            role=msg("arg_" + params[i - 1][0]),
+            arg=str(call.args[i]),
+            form=f"{up}({', '.join(parts)})",
+        )
+    )
 
 
 def postorder(expr: ir.Expr) -> list[ir.Expr]:
@@ -130,7 +180,8 @@ def _no_stateful(tree: ir.Expr, owner: str, lookups: set[str]) -> None:
 
 
 def _shape(tree: ir.Expr, owner: str, lookups: set[str]) -> None:
-    """Built-in calls of an equation have the right number of arguments; no ``INTEG``."""
+    """Built-in calls of an equation have the right number of arguments, no comparison
+    where a stateful function takes a time (:func:`check_parameters`), and no ``INTEG``."""
     for node in postorder(tree):
         if not isinstance(node, ir.Call) or node.func in lookups:
             continue
@@ -138,6 +189,7 @@ def _shape(tree: ir.Expr, owner: str, lookups: set[str]) -> None:
         if up is None:
             continue
         check_arity(F.BUILTINS[up], node, owner)
+        check_parameters(up, node, owner)
         if up == "INTEG":
             raise EquationError(msg("stateful_here", name=up, owner=owner))
         if up == "WITH_LOOKUP" and not isinstance(node.args[1], ir.Points):
@@ -268,23 +320,32 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
 # --------------------------------------------------------------------------
 
 
-def is_delay_fixed(e: ir.Element) -> bool:
-    """True for the hidden element of a ``DELAY_FIXED`` call in the expanded IR."""
+def _hidden_call(e: ir.Element, function: str) -> bool:
     eq = e.equation
     return (
         e.owner is not None
         and isinstance(eq, ir.Call)
         and eq.site is not None
-        and F.canonical(eq.func) == "DELAY_FIXED"
+        and F.canonical(eq.func) == function
     )
+
+
+def is_delay_fixed(e: ir.Element) -> bool:
+    """True for the hidden element of a ``DELAY_FIXED`` call in the expanded IR."""
+    return _hidden_call(e, "DELAY_FIXED")
+
+
+def is_sample(e: ir.Element) -> bool:
+    """True for the hidden element of a ``SAMPLE_IF_TRUE`` call in the expanded IR."""
+    return _hidden_call(e, "SAMPLE_IF_TRUE")
 
 
 def node_kind(e: ir.Element) -> str | None:
     """The compiler's kind of an expanded element, or None for a lookup.
 
     ``const`` (a number), ``cexpr`` (a computed constant), ``data``, ``aux``, ``flow``,
-    ``stock``, and for hidden elements ``hstock``, ``haux`` and ``dfixed`` (the
-    history of a ``DELAY_FIXED``).
+    ``stock``, and for hidden elements ``hstock``, ``haux``, ``dfixed`` (the
+    history of a ``DELAY_FIXED``) and ``sample`` (the held value of a ``SAMPLE_IF_TRUE``).
     """
     if e.kind == "lookup":
         return None
@@ -293,7 +354,9 @@ def node_kind(e: ir.Element) -> str | None:
     if e.owner is not None:
         if e.kind == "stock":
             return "hstock"
-        return "dfixed" if is_delay_fixed(e) else "haux"
+        if is_delay_fixed(e):
+            return "dfixed"
+        return "sample" if is_sample(e) else "haux"
     return e.kind
 
 

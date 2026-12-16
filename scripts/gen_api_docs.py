@@ -308,10 +308,19 @@ SECTIONS = [
         {
             "en": "A single run is a DataFrame with the `df.sd` helpers; many runs are an "
             '`Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; '
-            "polars tables have the same `df.sd` helpers.",
+            "polars tables have the same `df.sd` helpers. An argument of the type `TableLike` "
+            "(`moniac.core.frames.TableLike`) takes a pandas DataFrame or Series, a polars "
+            "DataFrame, LazyFrame or Series, a pyarrow Table, or any object with a "
+            "`to_pandas()` method; a table without an index takes its `time` column, or else "
+            "its first column, as the times.",
             "ko": "한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 "
             '`Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 '
-            "바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다.",
+            "바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다. 형식이 "
+            "`TableLike`(`moniac.core.frames.TableLike`)인 인자는 pandas, polars, pyarrow의 "
+            "표를 받는다. pandas의 DataFrame과 Series, polars의 DataFrame, LazyFrame, Series, "
+            "pyarrow의 Table, 그리고 `to_pandas()` 메서드가 있는 객체를 넣을 수 있다. "
+            "인덱스가 없는 표는 `time` 열을, "
+            "그 열이 없으면 첫 열을 시간으로 쓴다.",
         },
         [
             ("mn.options", "moniac.core.options.Options"),
@@ -615,8 +624,8 @@ CLI = {
         "show program's version number and exit": "버전을 보여 주고 끝낸다.",
         "open a model in the browser, with sliders and a time player": "모형을 브라우저에서 "
         "연다. 슬라이더와 시간 재생 막대가 함께 나온다.",
-        "model file (.md, .sd, .mdl) or the name of a library model": "모형 파일(.md, .sd, "
-        ".mdl)이나 라이브러리 모형의 이름",
+        "model file (.md, .sd, .mdl, .json) or the name of a library model": "모형 파일(.md, "
+        ".sd, .mdl, .json)이나 라이브러리 모형의 이름",
         "port on 127.0.0.1 (default: 8765 or the next free one)": "127.0.0.1에서 쓸 포트. "
         "기본값은 8765이고, 이미 쓰고 있으면 다음 빈 포트를 쓴다.",
         "do not open a browser window": "브라우저 창을 열지 않는다.",

@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import inspect
 import weakref
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, TypeAlias
 
 import numpy as np
 import pandas as pd
@@ -42,6 +42,22 @@ if TYPE_CHECKING:
 
 #: Key in the remembered metadata of a polars table: the column that was the index.
 INDEX = "index"
+
+
+class SupportsToPandas(Protocol):
+    """Any object with a ``to_pandas()`` method, such as a pyarrow ``Table``."""
+
+    def to_pandas(self) -> Any: ...
+
+
+#: The type of a table that moniac reads with :func:`to_pandas`: a pandas DataFrame or
+#: Series, a polars DataFrame, LazyFrame or Series, a pyarrow Table, or any object with
+#: a ``to_pandas()`` method. A table without an index takes its ``time`` column, or else
+#: its first column, as the times. The alias is a string, so it imports neither polars
+#: nor pyarrow.
+TableLike: TypeAlias = (
+    "pd.DataFrame | pd.Series | pl.DataFrame | pl.LazyFrame | pl.Series | SupportsToPandas"
+)
 
 # Metadata of the polars tables moniac made, by id, while the table lives.
 _ATTRS: dict[int, dict] = {}

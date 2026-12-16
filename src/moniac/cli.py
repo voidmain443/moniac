@@ -73,7 +73,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     p = sub.add_parser("studio", help="open a model in the browser, with sliders and a time player")
-    p.add_argument("model", help="model file (.md, .sd, .mdl) or the name of a library model")
+    p.add_argument(
+        "model", help="model file (.md, .sd, .mdl, .json) or the name of a library model"
+    )
     p.add_argument(
         "--port",
         type=int,
@@ -93,7 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_list)
 
     p = sub.add_parser("run", help="run a model and print the result as CSV")
-    p.add_argument("model", help="model file (.md, .sd, .mdl) or the name of a library model")
+    p.add_argument(
+        "model", help="model file (.md, .sd, .mdl, .json) or the name of a library model"
+    )
     p.set_defaults(func=_run)
     return parser
 

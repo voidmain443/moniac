@@ -120,6 +120,24 @@ def test_command_reports_errors_without_a_traceback(capsys, tmp_path):
     assert info.value.code == 0 and mn.__version__ in capsys.readouterr().out
 
 
+def test_help_lists_every_method_and_every_model_file(capsys, tmp_path):
+    from moniac.cli import main
+    from moniac.core.integrator import METHODS
+
+    doc = mn.Model.run.__doc__ or ""
+    assert all(f'``"{method}"``' in doc for method in METHODS)
+    assert "only sets how often the results are saved" in doc
+    for command in ("studio", "run"):
+        with pytest.raises(SystemExit):
+            main([command, "--help"])
+        help_text = capsys.readouterr().out
+        assert all(suffix in help_text for suffix in (".md", ".sd", ".mdl", ".json"))
+    path = tmp_path / "bathtub.json"
+    mn.load("bathtub").save(path)  # what the help promises: moniac run model.json
+    assert main(["run", str(path)]) == 0
+    assert capsys.readouterr().out.startswith("time,")
+
+
 def test_python_m_moniac_runs_the_command(capsys, monkeypatch):
     import runpy
 
