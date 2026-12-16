@@ -100,6 +100,12 @@ sure `pytest` and `ruff` pass. Please follow the
 [Contributor Covenant](https://www.contributor-covenant.org/version/2/1/code_of_conduct/)
 in all project spaces.
 
+The pull-request template lists the checks. CI also fails when the tests cover less than
+83% of the code or less than 50% of any module, when the tests fail with the lowest
+versions that `pyproject.toml` allows, and when a relative link or image in the
+documentation does not resolve (`python scripts/check_links.py`). `uvx pre-commit install`
+runs ruff and the link check before every commit.
+
 ## 한국어
 
 기여는 크기와 상관없이 환영한다. 오탈자 수정, 번역, 논문 재현, 새 데이터 연결 모두 좋다.
@@ -122,3 +128,7 @@ in all project spaces.
   레퍼런스를 다시 만든다. 새 공개 함수는 docstring이 있어야 하고 스크립트의 `SECTIONS`에도
   넣어야 한다.
 - 변경 사항은 `CHANGELOG.md`의 "Unreleased" 아래에 적는다.
+- 풀 리퀘스트 양식에 점검 목록이 있다. 테스트 커버리지가 전체 83%나 모듈별 50%보다 낮으면
+  CI가 실패한다. `pyproject.toml`이 허용하는 가장 낮은 버전에서 테스트가 실패하거나 문서의
+  상대 링크가 깨져도(`python scripts/check_links.py`) 마찬가지다. `uvx pre-commit install`을
+  한 번 실행해 두면 커밋할 때마다 ruff와 링크 검사가 먼저 돈다.

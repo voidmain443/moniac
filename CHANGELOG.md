@@ -6,6 +6,21 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Stricter CI: the tests must cover 83% of the code and 50% of every module, with the
+  coverage table in the job summary; the tests also run with the lowest versions that
+  `pyproject.toml` allows; `scripts/check_links.py` checks every relative link and image
+  in the documentation (web addresses weekly). The `%%sd` and `%%cld` magics, the game
+  widget and the data connectors have offline tests, the connectors with recorded
+  responses. A pre-commit configuration runs ruff, and issue and pull-request templates
+  ask for what a review needs.
+
+### Fixed
+
+- `Simulator.done` and `DecisionGame.done` return a Python `bool`, so the button of
+  `DecisionGame.widget()` keeps working after the first decision.
+
 ### Changed
 
 - The documentation under `docs/` is now licensed under CC BY 4.0, and the code samples in

@@ -1,0 +1,20 @@
+# Checks that run before every commit, the same ones the lint and links jobs of CI run.
+#   uvx pre-commit install            # once per clone
+#   uvx pre-commit run --all-files    # every file now
+#   uvx pre-commit autoupdate         # move to the newest ruff
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: check-links
+        name: relative links in the documentation
+        entry: python scripts/check_links.py
+        language: python
+        files: \.md$
+        pass_filenames: false
