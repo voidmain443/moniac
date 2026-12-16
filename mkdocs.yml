@@ -47,6 +47,12 @@ nav:
           - guides/03_data_calibration_policy.md
   - How-to:
       - howto/index.md
+      - howto/calibrate.md
+      - howto/integrator.md
+      - howto/import-vensim.md
+      - howto/classroom-game.md
+      - howto/studio.md
+      - howto/errors.md
   - Reference:
       - SD-Markdown: language.md
       - Python API:
@@ -72,6 +78,9 @@ nav:
       - Conformance: conformance.md
   - Explanation:
       - explanation/index.md
+      - explanation/models-as-text.md
+      - explanation/integration-stability.md
+      - explanation/loop-polarity.md
   - Roadmap: roadmap.md
 
 plugins:

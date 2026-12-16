@@ -35,6 +35,11 @@ All notable changes are listed here. The format follows
   (`moniac.analysis.protocol.AnalysisResult`); `CalibrationResult.run` is another name for
   `simulated` and `BackcastResult.params` for `controls`. `mn.clip` accepts `None` for one
   of its limits, as `numpy.clip` does.
+- How-to guides and explanation pages in English and Korean. The how-to guides cover
+  calibrating a model to statistics, choosing an integrator and a time step, importing a
+  Vensim model, running a decision game in class, using the studio, and common errors.
+  The explanation pages cover why models are text, numerical integration and stability
+  (the Keen model case), and how moniac finds feedback loops and their polarity.
 
 ### Fixed
 
