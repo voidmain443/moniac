@@ -9,6 +9,8 @@ or the reply of a language model.
 An SD-Markdown model is either plain model code or a Markdown document that contains
 model code in fenced `sd` blocks. `mn.parse(text)` and `mn.load(path)` accept both. The
 [glossary](glossary.md) defines the system dynamics terms used here in English and Korean.
+This page explains the language with examples; the [specification](spec/language.md) defines
+it rule by rule, with its grammar.
 
 ## Documents
 

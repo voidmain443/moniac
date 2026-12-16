@@ -77,6 +77,15 @@ nav:
       - 시각화 예제: gallery.md
       - 용어집: glossary.md
       - 적합성 점검: conformance.md
+      - 명세:
+          - spec/index.md
+          - spec/language.md
+          - spec/ir.md
+          - spec/semantics.md
+          - spec/functions.md
+          - spec/units.md
+          - spec/differences.md
+          - spec/open-questions.md
   - 이해하기:
       - explanation/index.md
       - explanation/models-as-text.md

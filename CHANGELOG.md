@@ -67,6 +67,12 @@ All notable changes are listed here. The format follows
   an int gives the numbers that the same `seed` gave, a `numpy.random.Generator` gives
   each run one draw, and None gives fresh numbers. The default stays 0, and
   `df.attrs["rng"]` holds the int a run used.
+- The moniac specification, version 0.1 ([`docs/en/spec/`](docs/en/spec/index.md), with a
+  Korean translation): SD-Markdown with its grammar (`sd-markdown.lark`), the model IR
+  with its JSON Schema, the simulation (time grid, initial values, integration methods,
+  every built-in function) and units, as numbered rules. Tests name the rules they check
+  (`@pytest.mark.spec("SEM-INIT-1")`), and `scripts/spec_rules.py` lists any rule without
+  a test. Every SD-Markdown example in the documentation parses with the grammar.
 
 ### Fixed
 
