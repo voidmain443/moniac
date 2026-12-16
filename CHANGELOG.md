@@ -13,6 +13,13 @@ All notable changes are listed here. The format follows
   ([docs/LICENSE.md](docs/LICENSE.md)).
 - The roadmap page lays out the plan to 1.0: a model IR, named dimensions, modules, a
   specification, a glossary, practice in the browser and an open course.
+- The packages follow fixed layers, checked by import-linter in CI: methods such as
+  `Model.diagram()` and `Model.loops()` now live in small `_facade` modules, `Model.run()`
+  and the other public entry points carry type annotations (pyright reports no errors in
+  `core`, `dsl` and `analysis`), the library models are read through
+  `importlib.resources`, and `CONTRIBUTING.md` lists the layers and the code rules.
+  `Model.invalidate()` is new: it makes the next run compile the model again, after an
+  element was changed in place.
 
 ## [0.1.0] - 2026-12-15
 
