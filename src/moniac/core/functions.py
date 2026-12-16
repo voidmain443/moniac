@@ -111,7 +111,8 @@ def MODULO(a, b):
 
 
 def POWER(a, b):
-    return np.power(a, b)
+    # float_power: whole-number literals such as POWER(2, -1) are not integer powers
+    return np.float_power(a, b)
 
 
 _PURE = {
@@ -169,11 +170,16 @@ def RAMP(t, ctx, slope, start, end=np.inf):
 
 
 def PULSE_TRAIN(t, ctx, start, width, interval, end):
-    """Pulses of ``width`` every ``interval`` from ``start`` until ``end``."""
+    """Pulses of ``width`` every ``interval`` from ``start`` until ``end``.
+
+    An interval of zero or less gives one pulse, the same as ``PULSE(start, width)``.
+    """
     tt = t + ctx.half_dt
     w = np.maximum(width, ctx.dt)
-    phase = np.mod(tt - start, interval)
-    on = (tt > start) & (tt < np.asarray(end) + ctx.half_dt) & (phase < w)
+    repeat = np.asarray(interval) > 0
+    phase = np.where(repeat, np.mod(tt - start, np.where(repeat, interval, 1.0)), tt - start)
+    last = np.where(repeat, np.asarray(end) + ctx.half_dt, np.inf)
+    on = (tt > start) & (tt < last) & (phase < w)
     return _scalar(np.where(on, 1.0, 0.0))
 
 
