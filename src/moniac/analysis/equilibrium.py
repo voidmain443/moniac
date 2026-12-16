@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
-from ..core.model import prepare_inputs
+from ..core.model import Model, prepare_inputs
 from ..core.symbolic import plain
 from ..errors import SimulationError
 from ..i18n import get_lang, msg
@@ -87,7 +87,7 @@ def classify(eigenvalues: np.ndarray, scale: float = 1.0) -> tuple[str, float | 
     if len(eigenvalues) == 0:
         return _LABELS["marginal"][lang], None
     tol = 1e-7 * max(scale, 1.0)
-    re_max = float(np.max(eigenvalues.real))
+    re_max = float(np.max(np.real(eigenvalues)))
     complex_ = [z for z in eigenvalues if abs(z.imag) > tol]
     dominant = max(complex_, key=lambda z: z.real) if complex_ else None
     period = 2 * np.pi / abs(dominant.imag) if dominant is not None else None
@@ -102,7 +102,7 @@ def classify(eigenvalues: np.ndarray, scale: float = 1.0) -> tuple[str, float | 
 
 
 def equilibrium(
-    model,
+    model: Model,
     guess: dict | None = None,
     params: dict | None = None,
     t: float | None = None,

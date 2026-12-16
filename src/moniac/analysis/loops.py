@@ -10,14 +10,19 @@ from __future__ import annotations
 
 import ast
 import copy
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
 
 from ..core import functions as F
-from ..core.expr import names_and_calls, reserved_kind
+from ..core.expr import call_name, names_and_calls, reserved_kind
 from ..i18n import label
 from .graph import loop_polarity, simple_cycles
+
+if TYPE_CHECKING:
+    from ..core.model import Model
 
 _PASS_THROUGH = {
     "SMOOTH": 0,
@@ -48,7 +53,7 @@ class _Static(ast.NodeTransformer):
         self.delayed: set[str] = set()
 
     def visit_Call(self, node):
-        fname = node.func.id
+        fname = call_name(node)
         if fname not in self.lookups:
             up = F.canonical(fname)
             if up in _PASS_THROUGH:
@@ -84,7 +89,12 @@ def _direct_names(tree) -> list[str]:
     return [n for n in names if not reserved_kind(n)]
 
 
-def links(model, params=None, samples: int = 7, run_kwargs: dict | None = None) -> pd.DataFrame:
+def links(
+    model: Model,
+    params: Mapping | None = None,
+    samples: int = 7,
+    run_kwargs: dict | None = None,
+) -> pd.DataFrame:
     """Every causal link ``source → target`` with its polarity.
 
     Columns: ``source, target, polarity, delayed, kind`` where kind is
@@ -92,7 +102,7 @@ def links(model, params=None, samples: int = 7, run_kwargs: dict | None = None) 
     """
     comp = model.compiled
     elements = model.elements
-    df = model.run(params, **(run_kwargs or {}))
+    df = cast(pd.DataFrame, model.run(params, **(run_kwargs or {})))
     values = model.params
     values.update({k: v for k, v in (params or {}).items() if np.ndim(v) == 0 and not callable(v)})
     n = len(df.index)
@@ -173,7 +183,11 @@ def links(model, params=None, samples: int = 7, run_kwargs: dict | None = None) 
 
 
 def loops(
-    model, params=None, samples: int = 7, max_loops: int = 5000, run_kwargs: dict | None = None
+    model: Model,
+    params: Mapping | None = None,
+    samples: int = 7,
+    max_loops: int = 5000,
+    run_kwargs: dict | None = None,
 ) -> pd.DataFrame:
     """Feedback loops: id (R1, B1 ...), polarity, length, variables and path."""
     table = links(model, params=params, samples=samples, run_kwargs=run_kwargs)
@@ -190,7 +204,9 @@ def _start_at_stock(cycle: list[str], stocks: set, order: dict) -> list[str]:
     return cycle[i:] + cycle[:i]
 
 
-def loops_from_links(table: pd.DataFrame, model=None, max_loops: int = 5000) -> pd.DataFrame:
+def loops_from_links(
+    table: pd.DataFrame, model: Model | None = None, max_loops: int = 5000
+) -> pd.DataFrame:
     """Find loops in a links table (also used for qualitative causal loop diagrams)."""
     allowed = None
     if model is not None:
@@ -198,6 +214,7 @@ def loops_from_links(table: pd.DataFrame, model=None, max_loops: int = 5000) -> 
     adjacency: dict[str, list[str]] = {}
     sign = {}
     delayed = {}
+    r: Any  # a row with the columns of the table
     for r in table.itertuples(index=False):
         if allowed is not None and (r.source not in allowed or r.target not in allowed):
             continue

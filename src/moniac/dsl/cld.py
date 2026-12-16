@@ -119,11 +119,6 @@ class CLD(CLDFacade):
             frame = frame.drop(columns=["stocks"])
         return frame
 
-    def _repr_html_(self) -> str:
-        loops = self.loops()
-        table = loops.drop(columns=["variables"]).to_html() if len(loops) else ""
-        return f"<div>{self.diagram().svg}</div>{table}"
-
     def __repr__(self) -> str:
         return f"<CLD: {len(self.variables)} variables, {len(self.links)} links>"
 

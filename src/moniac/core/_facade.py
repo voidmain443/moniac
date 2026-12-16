@@ -11,10 +11,12 @@ only.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from os import PathLike
+
     import pandas as pd
 
     from ..analysis.equilibrium import EquilibriumResult
@@ -47,7 +49,7 @@ class ModelFacade:
         return parse(text, name=name)
 
     @classmethod
-    def from_file(cls, path) -> Model:
+    def from_file(cls, path: str | PathLike[str]) -> Model:
         """Same as :func:`moniac.parse_file`."""
         from ..dsl.parser import parse_file
 
@@ -140,7 +142,7 @@ class ModelFacade:
 
         return equilibrium(cast("Model", self), **kwargs)
 
-    def sweep(self, param: str | Variable, values, **kwargs) -> Ensemble:
+    def sweep(self, param: str | Variable, values: Iterable[float], **kwargs) -> Ensemble:
         """Run once per value of ``param`` (vectorised)."""
         from ..analysis.sensitivity import sweep
 
@@ -152,7 +154,9 @@ class ModelFacade:
 
         return monte_carlo(cast("Model", self), dists, n=n, **kwargs)
 
-    def explore(self, params=None, watch=None, **kwargs) -> Explorer:
+    def explore(
+        self, params: Iterable[str] | None = None, watch: Iterable[str] | None = None, **kwargs
+    ) -> Explorer:
         """Sliders for constants that re-run the model and redraw it (Jupyter).
 
         ``params`` names the constants to put on sliders (default: every constant
@@ -209,7 +213,9 @@ class SDAccessorFacade:
 
         return plot_phase(self._df, x, y, **kwargs)
 
-    def fit(self, observed: pd.DataFrame | pd.Series, columns=None) -> pd.DataFrame:
+    def fit(
+        self, observed: pd.DataFrame | pd.Series, columns: Sequence[str] | None = None
+    ) -> pd.DataFrame:
         """Fit statistics (RMSE, MAPE, Theil decomposition) against data."""
         from ..analysis.validation import fit_table
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import re
+from typing import cast
 
 from ..errors import EquationError
 from ..i18n import msg
@@ -160,6 +161,15 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
             if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
                 raise EquationError(msg("equation_unsupported", owner=owner, what=repr(node.value)))
     return tree.body
+
+
+def call_name(node: ast.Call) -> str:
+    """The name of the function a checked call node calls.
+
+    :func:`parse_expr` lets through only calls of plain names, so ``node.func`` is an
+    :class:`ast.Name`.
+    """
+    return cast(ast.Name, node.func).id
 
 
 def names_and_calls(tree: ast.AST) -> tuple[list[str], list[ast.Call]]:

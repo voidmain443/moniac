@@ -28,3 +28,8 @@ class CLDFacade:
         from ..viz.diagram import cld_markdown
 
         return cld_markdown(cast("CLD", self))
+
+    def _repr_html_(self) -> str:
+        from ..viz.diagram import cld_html
+
+        return cld_html(cast("CLD", self))

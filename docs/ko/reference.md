@@ -131,10 +131,10 @@ again whenever they change.
 ```python
 Model.lookup(
     name: str,
-    points=None,
+    points: Iterable | None = None,
     *,
-    x=None,
-    y=None,
+    x: Iterable[float] | None = None,
+    y: Iterable[float] | None = None,
     unit: str | None = None,
     doc: str | None = None,
     extrapolate: bool = False,
@@ -153,7 +153,7 @@ interpolated linearly; outside them it is held flat unless `extrapolate=True`.
 ```python
 Model.data(
     name: str,
-    series=None,
+    series: pd.Series | None = None,
     *,
     unit: str | None = None,
     doc: str | None = None,
@@ -860,7 +860,7 @@ mn.sample_if_true(condition, x, initial)
 ### `mn.load`
 
 ```python
-mn.load(name_or_path) -> Model
+mn.load(name_or_path: str | PathLike[str]) -> Model
 ```
 
 Load a model file (`.md`/`.sd`/`.mdl`) or a model from the built-in library.
@@ -892,7 +892,7 @@ Convert a Vensim `.mdl` file (path or text) into a `Model`.
 ### `Model.save`
 
 ```python
-Model.save(path) -> None
+Model.save(path: str | PathLike[str]) -> None
 ```
 
 Save as a Markdown model file (`.md`).
@@ -927,7 +927,7 @@ Same as `moniac.parse`.
 ### `Model.from_file`
 
 ```python
-Model.from_file(path) -> Model
+Model.from_file(path: str | PathLike[str]) -> Model
 ```
 
 Same as `moniac.parse_file`.
@@ -948,11 +948,11 @@ Model.run(
     saveper: Number | None = None,
     method: str | None = None,
     seed: int | None = 0,
-    data=None,
+    data: pd.DataFrame | Mapping | None = None,
     include_constants: bool = False,
     replicates: int | None = None,
     **overrides,
-)
+) -> pd.DataFrame | Ensemble
 ```
 
 Simulate the model.
@@ -979,7 +979,7 @@ is an array.
 ### `Model.check`
 
 ```python
-Model.check(units: bool = True)
+Model.check(units: bool = True) -> list[Issue]
 ```
 
 Structural and unit checks; returns a list of issues (empty is good).
@@ -1023,7 +1023,10 @@ Unit of every column that has one.
 ### `df.sd.fit`
 
 ```python
-df.sd.fit(observed: pd.DataFrame | pd.Series, columns=None) -> pd.DataFrame
+df.sd.fit(
+    observed: pd.DataFrame | pd.Series,
+    columns: Sequence[str] | None = None,
+) -> pd.DataFrame
 ```
 
 Fit statistics (RMSE, MAPE, Theil decomposition) against data.
@@ -1047,7 +1050,7 @@ Tidy table with columns `time, variable, value` (for seaborn, plotnine, polars).
 ### `df.sd.to_polars`
 
 ```python
-df.sd.to_polars()
+df.sd.to_polars() -> pl.DataFrame
 ```
 
 The table as a polars DataFrame, with time as the first column (needs `polars`).
@@ -1056,9 +1059,9 @@ The table as a polars DataFrame, with time as the first column (needs `polars`).
 
 ```python
 mn.Ensemble(
-    times,
-    names,
-    values,
+    times: ArrayLike,
+    names: Iterable[str],
+    values: ArrayLike,
     params: pd.DataFrame | None = None,
     meta: dict | None = None,
 )
@@ -1085,7 +1088,7 @@ Ensemble.shape  # property -> tuple[int, int, int]
 ### `Ensemble.runs`
 
 ```python
-Ensemble.runs()
+Ensemble.runs() -> Iterator[tuple[pd.Series, pd.DataFrame]]
 ```
 
 Iterate over the runs: `for params, df in ens.runs(): ...`.
@@ -1112,7 +1115,10 @@ Mean of `name` across runs at every time.
 ### `Ensemble.quantiles`
 
 ```python
-Ensemble.quantiles(name: str, q=(0.05, 0.25, 0.5, 0.75, 0.95)) -> pd.DataFrame
+Ensemble.quantiles(
+    name: str,
+    q: Sequence[float] = (0.05, 0.25, 0.5, 0.75, 0.95),
+) -> pd.DataFrame
 ```
 
 Quantiles across runs at every time (columns are the quantiles).
@@ -1120,7 +1126,7 @@ Quantiles across runs at every time (columns are the quantiles).
 ### `Ensemble.at`
 
 ```python
-Ensemble.at(time: float, name: str | None = None)
+Ensemble.at(time: float, name: str | None = None) -> pd.DataFrame | pd.Series
 ```
 
 Values at `time` (linear interpolation) for every run.
@@ -1128,7 +1134,7 @@ Values at `time` (linear interpolation) for every run.
 ### `Ensemble.final`
 
 ```python
-Ensemble.final(name: str | None = None)
+Ensemble.final(name: str | None = None) -> pd.DataFrame | pd.Series
 ```
 
 Final values of every run, next to the parameters that produced them.
@@ -1136,7 +1142,11 @@ Final values of every run, next to the parameters that produced them.
 ### `Ensemble.probability`
 
 ```python
-Ensemble.probability(name: str, predicate, at: str | float = 'final') -> float
+Ensemble.probability(
+    name: str,
+    predicate: Callable[[float], bool],
+    at: str | float = 'final',
+) -> float
 ```
 
 Share of runs for which `predicate(value)` is true.
@@ -1149,7 +1159,7 @@ Share of runs for which `predicate(value)` is true.
 Ensemble.sensitivity(
     name: str,
     at: str | float = 'final',
-    method: str = 'spearman',
+    method: Literal['spearman', 'pearson', 'src'] = 'spearman',
 ) -> pd.Series
 ```
 
@@ -1185,7 +1195,7 @@ Long table: `run, time, variable, value` (plus parameter columns).
 ### `Ensemble.to_polars`
 
 ```python
-Ensemble.to_polars()
+Ensemble.to_polars() -> pl.DataFrame
 ```
 
 The long table of `to_long` as a polars DataFrame (needs `polars`).
@@ -1269,7 +1279,11 @@ keywords go to `run`.
 ### `Model.explore`
 
 ```python
-Model.explore(params=None, watch=None, **kwargs) -> Explorer
+Model.explore(
+    params: Iterable[str] | None = None,
+    watch: Iterable[str] | None = None,
+    **kwargs,
+) -> Explorer
 ```
 
 Sliders for constants that re-run the model and redraw it (Jupyter).
@@ -1285,8 +1299,8 @@ default values stays on the chart in grey. See
 
 ```python
 mn.loops(
-    model,
-    params=None,
+    model: Model,
+    params: Mapping | None = None,
     samples: int = 7,
     max_loops: int = 5000,
     run_kwargs: dict | None = None,
@@ -1299,8 +1313,8 @@ Feedback loops: id (R1, B1 ...), polarity, length, variables and path.
 
 ```python
 mn.links(
-    model,
-    params=None,
+    model: Model,
+    params: Mapping | None = None,
     samples: int = 7,
     run_kwargs: dict | None = None,
 ) -> pd.DataFrame
@@ -1392,7 +1406,7 @@ Find a steady state and classify its stability.
 
 ```python
 mn.equilibrium(
-    model,
+    model: Model,
     guess: dict | None = None,
     params: dict | None = None,
     t: float | None = None,
@@ -1420,7 +1434,7 @@ What `equilibrium` found.
 ### `Model.sweep`
 
 ```python
-Model.sweep(param: str | Variable, values, **kwargs) -> Ensemble
+Model.sweep(param: str | Variable, values: Iterable[float], **kwargs) -> Ensemble
 ```
 
 Run once per value of `param` (vectorised).
@@ -1428,7 +1442,12 @@ Run once per value of `param` (vectorised).
 ### `mn.sweep`
 
 ```python
-mn.sweep(model, param: str, values, **run_kwargs) -> Ensemble
+mn.sweep(
+    model: Model,
+    param: str | Variable,
+    values: Iterable[float],
+    **run_kwargs,
+) -> Ensemble
 ```
 
 Run once for every value of `param`.
@@ -1445,7 +1464,7 @@ Monte Carlo runs with parameters drawn from `dists`.
 
 ```python
 mn.monte_carlo(
-    model,
+    model: Model,
     dists: Mapping | None = None,
     n: int = 200,
     seed: int | None = 0,
@@ -1532,8 +1551,8 @@ Simulated lines against the data points, one panel per target.
 
 ```python
 mn.optimize(
-    model,
-    objective,
+    model: Model,
+    objective: Callable[[pd.DataFrame], float] | str | Sequence[str],
     params: dict,
     *,
     maximize: bool = False,
@@ -1565,11 +1584,11 @@ What `optimize` found.
 
 ```python
 mn.backcast(
-    model,
+    model: Model,
     targets: dict,
     controls: dict,
     *,
-    knots=None,
+    knots: Sequence[float] | None = None,
     smoothness: float = 0.0,
     run_kwargs: dict | None = None,
 ) -> BackcastResult
@@ -1606,7 +1625,7 @@ The run with the policy, with the targets as diamonds.
 ### `mn.fit_stats`
 
 ```python
-mn.fit_stats(simulated, observed) -> dict
+mn.fit_stats(simulated: ArrayLike, observed: ArrayLike) -> dict
 ```
 
 Fit statistics for two equally long sequences (NaN pairs are dropped).
@@ -1614,7 +1633,11 @@ Fit statistics for two equally long sequences (NaN pairs are dropped).
 ### `mn.fit_table`
 
 ```python
-mn.fit_table(simulated: pd.DataFrame, observed, columns=None) -> pd.DataFrame
+mn.fit_table(
+    simulated: pd.DataFrame,
+    observed: pd.DataFrame | pd.Series,
+    columns: Sequence[str] | None = None,
+) -> pd.DataFrame
 ```
 
 Fit statistics per variable: simulation interpolated at the data times.
@@ -1623,10 +1646,10 @@ Fit statistics per variable: simulation interpolated at the data times.
 
 ```python
 mn.dt_test(
-    model,
+    model: Model,
     factor: int = 2,
-    columns=None,
-    params=None,
+    columns: Sequence[str] | None = None,
+    params: Mapping | None = None,
     tolerance: float = 0.01,
     **run_kwargs,
 ) -> pd.DataFrame
@@ -1641,7 +1664,7 @@ True when it stays below `tolerance`.
 
 ```python
 mn.extreme_conditions(
-    model,
+    model: Model,
     cases: dict | None = None,
     factor: float = 10.0,
     **run_kwargs,
@@ -1676,7 +1699,7 @@ Run a thought experiment from the model file: baseline vs. scenario.
 ### `mn.Experiment`
 
 ```python
-mn.Experiment(model, **run_kwargs)
+mn.Experiment(model: Model, **run_kwargs)
 ```
 
 A set of named scenarios run on the same model.
@@ -1714,7 +1737,10 @@ The runs of an experiment, one result table per scenario.
 ### `ExperimentResult.table`
 
 ```python
-ExperimentResult.table(columns=None, at='final') -> pd.DataFrame
+ExperimentResult.table(
+    columns: Sequence[str] | None = None,
+    at: str | float = 'final',
+) -> pd.DataFrame
 ```
 
 Scenario × variable table of final values (or values at a time).
@@ -1739,15 +1765,15 @@ Step-by-step simulator for interactive use and decision games.
 
 ```python
 mn.Simulator(
-    model,
-    params=None,
+    model: Model,
+    params: Mapping | None = None,
     *,
-    start=None,
-    stop=None,
-    dt=None,
-    method=None,
+    start: float | None = None,
+    stop: float | None = None,
+    dt: float | None = None,
+    method: str | None = None,
     seed: int | None = 0,
-    data=None,
+    data: pd.DataFrame | Mapping | None = None,
 )
 ```
 
@@ -1793,7 +1819,7 @@ Current value of every recorded variable.
 ### `Simulator.steps`
 
 ```python
-Simulator.steps(every: float | None = None)
+Simulator.steps(every: float | None = None) -> Iterator[float]
 ```
 
 Iterate over the run, advancing between the turns of a `for` loop.
@@ -1805,7 +1831,7 @@ Read and change the run inside the loop with `sim[...]`.
 ### `Simulator.set`
 
 ```python
-Simulator.set(params=None, /, **kwargs) -> Simulator
+Simulator.set(params: Mapping | None = None, /, **kwargs) -> Simulator
 ```
 
 Change constants from the current time onwards: `sim.set(tax_rate=0.3)`.
@@ -1859,9 +1885,9 @@ Log of parameter changes made during the run.
 
 ```python
 mn.DecisionGame(
-    model,
+    model: Model,
     decision: str,
-    observe=None,
+    observe: Sequence[str] | None = None,
     *,
     period: float = 1.0,
     horizon: float | None = None,
@@ -1889,7 +1915,7 @@ A model in which one constant is decided every `period` by a person or a program
 ### `DecisionGame.from_model`
 
 ```python
-DecisionGame.from_model(model, **overrides) -> DecisionGame
+DecisionGame.from_model(model: Model, **overrides) -> DecisionGame
 ```
 
 Build the game described in the model's front matter (`game:`).
@@ -1981,16 +2007,16 @@ moniac 스타일의 matplotlib 차트다. 각 함수는 그린 축(또는 그림
 ```python
 mn.plot(
     df: pd.DataFrame,
-    columns=None,
+    columns: str | Sequence[str] | None = None,
     *,
-    ax=None,
+    ax: Axes | None = None,
     title: str | None = None,
     ylabel: str | None = None,
     labels: dict | None = None,
     subplots: bool | None = None,
     reference: dict | None = None,
-    figsize=None,
-)
+    figsize: tuple[float, float] | None = None,
+) -> Axes | np.ndarray
 ```
 
 Line chart of `columns` over time.
@@ -2007,11 +2033,11 @@ mn.plot_phase(
     x: str,
     y: str,
     *,
-    ax=None,
+    ax: Axes | None = None,
     title: str | None = None,
     labels: dict | None = None,
-    figsize=None,
-)
+    figsize: tuple[float, float] | None = None,
+) -> Axes
 ```
 
 Plot `y` against `x` (a trajectory in state space).
@@ -2020,15 +2046,15 @@ Plot `y` against `x` (a trajectory in state space).
 
 ```python
 mn.plot_compare(
-    results: dict,
+    results: Mapping[str, pd.DataFrame],
     column: str,
     *,
-    ax=None,
+    ax: Axes | None = None,
     title: str | None = None,
     ylabel: str | None = None,
-    figsize=None,
+    figsize: tuple[float, float] | None = None,
     legend_title: str | None = None,
-)
+) -> Axes
 ```
 
 One variable across scenarios: `{"baseline": df1, "policy": df2}`.
@@ -2037,16 +2063,16 @@ One variable across scenarios: `{"baseline": df1, "policy": df2}`.
 
 ```python
 mn.plot_ensemble(
-    ens,
+    ens: Ensemble,
     name: str,
     *,
-    bands=(50, 90),
-    ax=None,
+    bands: Sequence[float] = (50, 90),
+    ax: Axes | None = None,
     title: str | None = None,
     runs: int = 0,
-    figsize=None,
+    figsize: tuple[float, float] | None = None,
     color_slot: int = 0,
-)
+) -> Axes
 ```
 
 Fan chart: median line with central bands across runs (e.g. 50% and 90%).
@@ -2057,11 +2083,11 @@ Fan chart: median line with central bands across runs (e.g. 50% and 90%).
 mn.plot_fit(
     simulated: pd.DataFrame,
     observed: pd.DataFrame,
-    columns=None,
+    columns: Sequence[str] | None = None,
     *,
     title: str | None = None,
-    figsize=None,
-)
+    figsize: tuple[float, float] | None = None,
+) -> np.ndarray
 ```
 
 Simulated lines against observed points, one panel per variable.

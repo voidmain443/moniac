@@ -9,7 +9,9 @@ import math
 import numbers
 import warnings
 from collections.abc import Callable, Iterable, Mapping
+from os import PathLike
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,9 @@ from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
 from .symbolic import Expr, Lookup, Variable, as_name, functions_used, lookup_points
 from .timeutil import time_function
+
+if TYPE_CHECKING:
+    from .units import Issue
 
 Number = int | float
 
@@ -173,7 +178,7 @@ class Model(ModelFacade):
             initial,
             net,
         )
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def flow(
         self,
@@ -204,7 +209,7 @@ class Model(ModelFacade):
             ),
             equation,
         )
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def aux(
         self,
@@ -222,7 +227,7 @@ class Model(ModelFacade):
             ),
             equation,
         )
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def const(
         self,
@@ -244,15 +249,15 @@ class Model(ModelFacade):
         else:
             element = Element(name, "const", equation=text, unit=unit, doc=doc, label=label)
         self._put(element, value)
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def lookup(
         self,
         name: str,
-        points=None,
+        points: Iterable | None = None,
         *,
-        x=None,
-        y=None,
+        x: Iterable[float] | None = None,
+        y: Iterable[float] | None = None,
         unit: str | None = None,
         doc: str | None = None,
         extrapolate: bool = False,
@@ -272,12 +277,12 @@ class Model(ModelFacade):
                 name, "lookup", points=pts, unit=unit, doc=doc, extrapolate=extrapolate, label=label
             )
         )
-        return self._handle(normalize_name(name))
+        return Lookup(self, normalize_name(name))
 
     def data(
         self,
         name: str,
-        series=None,
+        series: pd.Series | None = None,
         *,
         unit: str | None = None,
         doc: str | None = None,
@@ -288,7 +293,7 @@ class Model(ModelFacade):
         Leave ``series`` out to supply it later with ``run(data=...)``.
         """
         self._put(Element(name, "data", series=series, unit=unit, doc=doc, label=label))
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def remove(self, name: str | Variable) -> Model:
         """Delete a variable."""
@@ -537,7 +542,7 @@ class Model(ModelFacade):
     # ------------------------------------------------------------------
     # text formats (from_text, from_file, to_text and to_markdown are in _facade)
     # ------------------------------------------------------------------
-    def save(self, path) -> None:
+    def save(self, path: str | PathLike[str]) -> None:
         """Save as a Markdown model file (``.md``).
 
         A model whose equations call Python functions (:class:`~moniac.vectorize`)
@@ -560,11 +565,11 @@ class Model(ModelFacade):
         saveper: Number | None = None,
         method: str | None = None,
         seed: int | None = 0,
-        data=None,
+        data: pd.DataFrame | Mapping | None = None,
         include_constants: bool = False,
         replicates: int | None = None,
         **overrides,
-    ):
+    ) -> pd.DataFrame | Ensemble:
         """Simulate the model.
 
         ``m.run(saving_rate=0.3)`` runs with one constant changed, so a ``for`` loop
@@ -676,7 +681,7 @@ class Model(ModelFacade):
     # analysis shortcuts (loops, links, diagram, studio, equilibrium, sweep,
     # monte_carlo, explore, simulator and experiment are in _facade)
     # ------------------------------------------------------------------
-    def check(self, units: bool = True):
+    def check(self, units: bool = True) -> list[Issue]:
         """Structural and unit checks; returns a list of issues (empty is good)."""
         from .units import check_model
 
@@ -689,7 +694,13 @@ class Model(ModelFacade):
         return list(self.meta.get("experiments") or [])
 
 
-def resolve_time(model: Model, start, stop, dt, saveper) -> tuple[float, float, float, float]:
+def resolve_time(
+    model: Model,
+    start: Number | None,
+    stop: Number | None,
+    dt: Number | None,
+    saveper: Number | None,
+) -> tuple[float, float, float, float]:
     """``(start, stop, dt, saveper)`` of a run: the overrides, else the model's settings."""
     t0 = model.start if start is None else float(start)
     t1 = model.stop if stop is None else float(stop)
@@ -704,7 +715,7 @@ def resolve_time(model: Model, start, stop, dt, saveper) -> tuple[float, float, 
 
 
 def prepare_inputs(
-    model: Model, params: Mapping | None, data
+    model: Model, params: Mapping | None, data: pd.DataFrame | Mapping | None
 ) -> tuple[dict, dict, dict, int | None, dict]:
     """What the generated code needs for one run.
 

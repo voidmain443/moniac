@@ -29,6 +29,7 @@ import keyword
 import math
 import numbers
 from collections.abc import Callable, Iterable, Mapping
+from typing import Any, TypeVar, overload
 
 import numpy as np
 
@@ -431,7 +432,7 @@ class Variable(Expr, str):
                 outs.append(f.name)
         return ins, outs
 
-    def _ref(self, name: str | None):
+    def _ref(self, name: str | None) -> Any:
         if name is None:
             return None
         if name in self.model.elements:
@@ -483,10 +484,11 @@ class Lookup(str):
     def _no_math(self, *_):
         raise TypeError(msg("lookup_value", name=self.name))
 
-    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _no_math
+    # str has its own +, * and % methods; a table function has no arithmetic at all.
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _no_math  # pyright: ignore[reportAssignmentType]
     __truediv__ = __rtruediv__ = __pow__ = __rpow__ = __neg__ = _no_math
 
-    def __call__(self, x) -> Expr:
+    def __call__(self, x) -> Expr | float | np.ndarray:
         if not isinstance(x, Expr) and not _broadcast((x,)):
             return F.LookupTable(self.points, self.model.elements[self.name].extrapolate)(x)
         if _broadcast((x,)):
@@ -543,6 +545,21 @@ def as_name(value) -> str:
     if isinstance(value, Expr):
         raise TypeError(msg("expr_not_name", expr=str(value)))
     raise TypeError(msg("expr_operand", what=type(value).__name__))
+
+
+_T = TypeVar("_T")
+
+
+@overload
+def plain(value: Variable | Lookup) -> str: ...
+@overload
+def plain(value: Mapping) -> dict: ...
+@overload
+def plain(value: list) -> list: ...
+@overload
+def plain(value: tuple) -> tuple: ...
+@overload
+def plain(value: _T) -> _T: ...
 
 
 def plain(value):
@@ -650,7 +667,9 @@ def _pure(fname: str, *args):
         if _broadcast(args):
             return _elementwise(lambda *xs: _call(fname, *xs), args)
         return _call(fname, *args)
-    return F.BUILTINS[fname].fn(*args)
+    fn = F.BUILTINS[fname].fn
+    assert fn is not None  # every pure built-in has a NumPy function
+    return fn(*args)
 
 
 def where(condition, x, y):

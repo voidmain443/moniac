@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
@@ -158,9 +159,14 @@ def _strip_comment(text: str) -> tuple[str, str | None]:
     return text[:pos], text[pos + 1 :].strip() or None
 
 
-def logical_lines(numbered: list[tuple[int, str]]):
-    """Join continuation lines (open brackets, a trailing comma or a trailing backslash)."""
-    buf, doc, first = "", None, None
+def logical_lines(numbered: list[tuple[int, str]]) -> Iterator[tuple[int, str, str | None]]:
+    """Join continuation lines (open brackets, a trailing comma or a trailing backslash).
+
+    Yields ``(number of the first line, joined text, first comment)``.
+    """
+    buf: str = ""
+    doc: str | None = None
+    first: int | None = None
     depth = 0
     for number, raw in numbered:
         code, comment = _strip_comment(raw)
@@ -178,9 +184,11 @@ def logical_lines(numbered: list[tuple[int, str]]):
         depth += piece.count("(") + piece.count("[") - piece.count(")") - piece.count("]")
         if depth > 0 or cont:
             continue
+        assert first is not None  # set by the first line of this logical line
         yield first, buf.strip(), doc
         buf, doc, first, depth = "", None, None, 0
     if buf.strip():
+        assert first is not None
         yield first, buf.strip(), doc
 
 

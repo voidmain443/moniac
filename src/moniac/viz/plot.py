@@ -13,6 +13,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -22,6 +24,13 @@ from ..core.timeutil import time_values
 from ..i18n import label, msg, unit_text
 from ._common import dimensionless, display_name, pyplot, time_label, with_unit
 from .style import INK, INK_SECONDARY, PALETTE, SURFACE, ensure_font, style_axes, sync_fonts
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
+    from ..analysis.optimize import BackcastResult
+    from ..core.results import Ensemble
+    from ..experiment.scenarios import ExperimentResult
 
 
 def _names(df: pd.DataFrame, columns) -> list[str]:
@@ -65,16 +74,16 @@ def _units_of(df, names):
 
 def plot(
     df: pd.DataFrame,
-    columns=None,
+    columns: str | Sequence[str] | None = None,
     *,
-    ax=None,
+    ax: Axes | None = None,
     title: str | None = None,
     ylabel: str | None = None,
     labels: dict | None = None,
     subplots: bool | None = None,
     reference: dict | None = None,
-    figsize=None,
-):
+    figsize: tuple[float, float] | None = None,
+) -> Axes | np.ndarray:
     """Line chart of ``columns`` over time.
 
     Variables with different units are drawn as small multiples instead of
@@ -166,11 +175,11 @@ def plot_phase(
     x: str,
     y: str,
     *,
-    ax=None,
+    ax: Axes | None = None,
     title: str | None = None,
     labels: dict | None = None,
-    figsize=None,
-):
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
     """Plot ``y`` against ``x`` (a trajectory in state space)."""
     x, y, labels = plain(x), plain(y), plain(labels)
     plt = pyplot()
@@ -213,15 +222,15 @@ def plot_phase(
 
 
 def plot_compare(
-    results: dict,
+    results: Mapping[str, pd.DataFrame],
     column: str,
     *,
-    ax=None,
+    ax: Axes | None = None,
     title: str | None = None,
     ylabel: str | None = None,
-    figsize=None,
+    figsize: tuple[float, float] | None = None,
     legend_title: str | None = None,
-):
+) -> Axes:
     """One variable across scenarios: ``{"baseline": df1, "policy": df2}``."""
     column = plain(column)
     plt = pyplot()
@@ -255,16 +264,16 @@ def plot_compare(
 
 
 def plot_ensemble(
-    ens,
+    ens: Ensemble,
     name: str,
     *,
-    bands=(50, 90),
-    ax=None,
+    bands: Sequence[float] = (50, 90),
+    ax: Axes | None = None,
     title: str | None = None,
     runs: int = 0,
-    figsize=None,
+    figsize: tuple[float, float] | None = None,
     color_slot: int = 0,
-):
+) -> Axes:
     """Fan chart: median line with central bands across runs (e.g. 50% and 90%)."""
     name = plain(name)
     plt = pyplot()
@@ -297,11 +306,11 @@ def plot_ensemble(
 def plot_fit(
     simulated: pd.DataFrame,
     observed: pd.DataFrame,
-    columns=None,
+    columns: Sequence[str] | None = None,
     *,
     title: str | None = None,
-    figsize=None,
-):
+    figsize: tuple[float, float] | None = None,
+) -> np.ndarray:
     """Simulated lines against observed points, one panel per variable."""
     columns = plain(columns)
     plt = pyplot()
@@ -346,7 +355,7 @@ def plot_fit(
     return axes
 
 
-def plot_runs(ens, name: str, kind: str = "auto", **kwargs):
+def plot_runs(ens: Ensemble, name: str, kind: str = "auto", **kwargs) -> Axes:
     """What :meth:`moniac.Ensemble.plot` draws: one line per run, or a fan chart.
 
     Up to 8 runs get one line each (:func:`plot_compare`), more get a fan chart
@@ -363,7 +372,7 @@ def plot_runs(ens, name: str, kind: str = "auto", **kwargs):
     return plot_ensemble(ens, name, **kwargs)
 
 
-def plot_scenarios(result, column: str | None = None, **kwargs):
+def plot_scenarios(result: ExperimentResult, column: str | None = None, **kwargs) -> Axes:
     """What ``ExperimentResult.plot()`` draws: one variable across the scenarios.
 
     The variable defaults to the first watched one and the title to the question.
@@ -377,7 +386,9 @@ def plot_scenarios(result, column: str | None = None, **kwargs):
     return plot_compare(result.results, column, **kwargs)
 
 
-def plot_backcast(result, columns=None, **kwargs):
+def plot_backcast(
+    result: BackcastResult, columns: str | Sequence[str] | None = None, **kwargs
+) -> Axes | np.ndarray:
     """What ``BackcastResult.plot()`` draws: the run with the policy, targets as diamonds."""
     cols = columns or list(dict.fromkeys(result.achieved["variable"]))
     ax = plot(result.run, cols, **kwargs)

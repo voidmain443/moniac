@@ -28,7 +28,14 @@ from types import CodeType
 from ..errors import AlgebraicLoopError, EquationError, ModelError, UndefinedNameError
 from ..i18n import msg
 from . import functions as F
-from .expr import literal_number, literal_points, names_and_calls, parse_expr, reserved_kind
+from .expr import (
+    call_name,
+    literal_number,
+    literal_points,
+    names_and_calls,
+    parse_expr,
+    reserved_kind,
+)
 
 _RESERVED_CODE = {
     "time": "t",
@@ -116,7 +123,7 @@ class CompiledModel:
         self.inflows: dict[str, list[str]] = {}
         self.outflows: dict[str, list[str]] = {}
         self.sources: dict[frozenset, str] = {}
-        self._factories: dict[frozenset, object] = {}
+        self._factories: dict[frozenset, Callable] = {}
         self._k = itertools.count(1)
         self._site = itertools.count(1)
         self._build()
@@ -234,7 +241,7 @@ class CompiledModel:
         class _Expander(ast.NodeTransformer):
             def visit_Call(self, node):
                 self.generic_visit(node)
-                fname = node.func.id
+                fname = call_name(node)
                 if fname in comp.lookups:
                     return node
                 up = F.canonical(fname)
@@ -252,7 +259,7 @@ class CompiledModel:
                 if up == "INTEG":
                     raise EquationError(msg("stateful_here", name=up, owner=owner))
                 if b.kind == "random":
-                    node._moniac_site = next(comp._site)
+                    node._moniac_site = next(comp._site)  # pyright: ignore[reportAttributeAccessIssue]
                 return node
 
         return _Expander().visit(tree)
@@ -320,7 +327,7 @@ class CompiledModel:
                             )
                         )
                 for call in calls:
-                    fname = call.func.id
+                    fname = call_name(call)
                     if fname in self.lookups:
                         if len(call.args) != 1:
                             raise EquationError(
@@ -357,6 +364,7 @@ class CompiledModel:
                         raise EquationError(msg("stateful_here", name=up, owner=owner))
                     self._check_arity(b, call, owner)
             if node.kind == "cexpr":
+                assert node.expr is not None  # a computed constant always has its expression
                 names, _ = names_and_calls(node.expr)
                 for nm in names:
                     rk = reserved_kind(nm)
@@ -422,8 +430,9 @@ class CompiledModel:
     # ------------------------------------------------------------------
     # code generation
     # ------------------------------------------------------------------
-    def code(self, tree: ast.AST) -> str:
+    def code(self, tree: ast.AST | None) -> str:
         """Python source for a checked equation tree, as the generated functions use it."""
+        assert tree is not None, "a compiled node is missing its equation"
         return ast.unparse(_CodeGen(self).visit(copy.deepcopy(tree)))
 
     def compile_expr(self, tree: ast.AST, filename: str = "<moniac expr>") -> CodeType:
@@ -508,7 +517,7 @@ class CompiledModel:
             found.append("DELAY_FIXED")
         return found
 
-    def factory(self, dynamic: frozenset = frozenset()):
+    def factory(self, dynamic: frozenset = frozenset()) -> Callable[..., tuple[Callable, Callable]]:
         """Compiled factory ``f(params, lookups, dynamic, ctx) -> (init, eval)``."""
         key = frozenset(dynamic)
         fn = self._factories.get(key)
@@ -649,7 +658,7 @@ def _pink_noise(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
     mean, sd, tau = ex.ref(args[0], "mean"), ex.ref(args[1], "sd"), ex.ref(args[2], "tau")
     seed = args[3] if len(args) > 3 else ast.Constant(0)
     white = ast.Call(func=_name("_PINK_WHITE"), args=[mean, sd, tau, seed], keywords=[])
-    white._moniac_site = next(ex.comp._site)  # type: ignore[attr-defined]
+    white._moniac_site = next(ex.comp._site)  # pyright: ignore[reportAttributeAccessIssue]
     base = ex.base
     ex.haux(f"{base}_w", white)
     ex.hstock(base, mean, _P(f"({base}_w - {base}) / ({_src(tau)})"))
@@ -711,18 +720,20 @@ class _CodeGen(ast.NodeTransformer):
         return _name("v_" + node.id)
 
     def visit_Call(self, node: ast.Call):
-        fname = node.func.id
+        fname = call_name(node)
         args = [self.visit(a) for a in node.args]
         if fname in self.comp.lookups:
             return ast.Call(func=_name("_lk_" + fname), args=args, keywords=[])
         if fname in self.comp.functions and F.canonical(fname) is None:
             return ast.Call(func=_name("_U_" + fname), args=args, keywords=[])
         up = F.canonical(fname)
+        assert up is not None  # _validate let only known functions through
         b = F.BUILTINS[up]
         if b.kind == "time":
             args = [_name("t"), _name("_ctx"), *args]
         elif b.kind == "random":
-            args = [_name("t"), _name("_ctx"), ast.Constant(node._moniac_site), *args]
+            site = node._moniac_site  # pyright: ignore[reportAttributeAccessIssue]
+            args = [_name("t"), _name("_ctx"), ast.Constant(site), *args]
         return ast.Call(func=_name("_F_" + up), args=args, keywords=[])
 
     def visit_IfExp(self, node: ast.IfExp):

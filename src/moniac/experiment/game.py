@@ -17,13 +17,17 @@ results compared.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from ..errors import SimulationError
 from ._facade import DecisionGameFacade
 from .simulator import Simulator
+
+if TYPE_CHECKING:
+    from ..core.model import Model
 
 
 class DecisionGame(DecisionGameFacade):
@@ -49,9 +53,9 @@ class DecisionGame(DecisionGameFacade):
 
     def __init__(
         self,
-        model,
+        model: Model,
         decision: str,
-        observe=None,
+        observe: Sequence[str] | None = None,
         *,
         period: float = 1.0,
         horizon: float | None = None,
@@ -78,7 +82,7 @@ class DecisionGame(DecisionGameFacade):
         self._log: list[dict] = []
 
     @classmethod
-    def from_model(cls, model, **overrides) -> DecisionGame:
+    def from_model(cls, model: Model, **overrides) -> DecisionGame:
         """Build the game described in the model's front matter (``game:``).
 
         ``game: {decision, switch, observe, period, horizon, score, minimize}``;

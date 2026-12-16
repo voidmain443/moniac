@@ -10,17 +10,25 @@ from __future__ import annotations
 
 import html
 import warnings
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
 
+from ..core.results import Ensemble
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ._facade import BackcastResultFacade
 
+if TYPE_CHECKING:
+    from ..core.model import Model
 
-def _parse_objective(objective):
+
+def _parse_objective(
+    objective: Callable[[pd.DataFrame], float] | str | Sequence[str],
+) -> tuple[Callable[[pd.DataFrame], float], Callable[[Ensemble], np.ndarray] | None]:
     """Return f(df) -> float and, when possible, a vectorised f(ensemble) -> array."""
     if callable(objective):
         return objective, None
@@ -32,16 +40,16 @@ def _parse_objective(objective):
     if stat == "at":
         t, var = float(parts[1]), parts[2]
 
-        def f(df):
+        def f_at(df: pd.DataFrame) -> float:
             return float(
                 np.interp(t, df.index.to_numpy(dtype=float), df[var].to_numpy(dtype=float))
             )
 
-        def fv(ens):
+        def fv_at(ens: Ensemble) -> np.ndarray:
             data = ens[var].to_numpy()
             return np.array([np.interp(t, ens.times, data[:, j]) for j in range(ens.n_runs)])
 
-        return f, fv
+        return f_at, fv_at
     var = parts[1]
     reducers = {
         "final": lambda a, dt: a[-1],
@@ -51,7 +59,7 @@ def _parse_objective(objective):
         "sum": lambda a, dt: (
             np.trapezoid(a, dx=dt, axis=0)
             if hasattr(np, "trapezoid")
-            else np.trapz(a, dx=dt, axis=0)
+            else np.trapz(a, dx=dt, axis=0)  # pyright: ignore[reportAttributeAccessIssue] (NumPy < 2)
         ),
     }
     if stat not in reducers:
@@ -60,11 +68,11 @@ def _parse_objective(objective):
         )
     red = reducers[stat]
 
-    def f(df):
+    def f(df: pd.DataFrame) -> float:
         dt = float(np.diff(df.index.to_numpy(dtype=float)).mean()) if len(df) > 1 else 1.0
         return float(red(df[var].to_numpy(dtype=float), dt))
 
-    def fv(ens):
+    def fv(ens: Ensemble) -> np.ndarray:
         dt = float(np.diff(ens.times).mean()) if len(ens.times) > 1 else 1.0
         return np.asarray(red(ens[var].to_numpy(), dt), dtype=float)
 
@@ -101,8 +109,8 @@ class OptimizeResult:
 
 
 def optimize(
-    model,
-    objective,
+    model: Model,
+    objective: Callable[[pd.DataFrame], float] | str | Sequence[str],
     params: dict,
     *,
     maximize: bool = False,
@@ -133,7 +141,7 @@ def optimize(
         nfev += 1
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            value = f(model.run(dict(zip(names, theta)), **run_kwargs))
+            value = f(cast(pd.DataFrame, model.run(dict(zip(names, theta)), **run_kwargs)))
         return sign * value if np.isfinite(value) else 1e300
 
     if method == "differential_evolution":
@@ -146,13 +154,14 @@ def optimize(
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     ens = model.run({n: thetas[i] for i, n in enumerate(names)}, **run_kwargs)
+                ens = cast(Ensemble, ens)
                 vals = sign * fv(ens)
                 return np.where(np.isfinite(vals), vals, 1e300)
 
             sol = so.differential_evolution(
                 vectorized,
                 bounds,
-                seed=seed,
+                seed=seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
                 maxiter=maxiter,
                 popsize=popsize,
                 vectorized=True,
@@ -161,13 +170,18 @@ def optimize(
             )
         else:
             sol = so.differential_evolution(
-                scalar, bounds, seed=seed, maxiter=maxiter, popsize=popsize, polish=False
+                scalar,
+                bounds,
+                seed=seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
+                maxiter=maxiter,
+                popsize=popsize,
+                polish=False,
             )
     else:
         x0 = [np.clip(model.params.get(n, (a + b) / 2), a, b) for n, (a, b) in zip(names, bounds)]
         sol = so.minimize(scalar, x0, method=method, bounds=bounds)
     best = dict(zip(names, map(float, sol.x)))
-    df = model.run(best, **run_kwargs)
+    df = cast(pd.DataFrame, model.run(best, **run_kwargs))
     return OptimizeResult(best, f(df), df, bool(sol.success), str(sol.message), nfev)
 
 
@@ -219,11 +233,11 @@ def _targets(model, targets: dict) -> list[tuple[str, float, float]]:
 
 
 def backcast(
-    model,
+    model: Model,
     targets: dict,
     controls: dict,
     *,
-    knots=None,
+    knots: Sequence[float] | None = None,
     smoothness: float = 0.0,
     run_kwargs: dict | None = None,
 ) -> BackcastResult:
@@ -281,7 +295,7 @@ def backcast(
     def residuals(theta):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            df = model.run(as_params(theta), **run_kwargs)
+            df = cast(pd.DataFrame, model.run(as_params(theta), **run_kwargs))
         tt = df.index.to_numpy(dtype=float)
         r = [
             (np.interp(t, tt, df[var].to_numpy(dtype=float)) - value) / (scales[var] or 1.0)
@@ -305,8 +319,9 @@ def backcast(
             sol = trial
         if sol.cost < 1e-12:
             break
+    assert sol is not None  # starts is not empty
     best = sol.x
-    df = model.run(as_params(best), **run_kwargs)
+    df = cast(pd.DataFrame, model.run(as_params(best), **run_kwargs))
     tt = df.index.to_numpy(dtype=float)
     rows = []
     for var, t, value in goal:

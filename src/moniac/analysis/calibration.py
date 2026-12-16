@@ -5,11 +5,12 @@ from __future__ import annotations
 import html
 import warnings
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
 
+from ..core.results import Ensemble
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
 from ..errors import ModelError
@@ -124,7 +125,7 @@ class FitObjective:
         for var, col in targets.items():
             frame = observed[[col]].dropna()
             t = frame.index.to_numpy(dtype=float)
-            y = frame[col].to_numpy(dtype=float)
+            y = np.asarray(frame[col], dtype=float)
             scale = float(np.std(y)) if normalize else 1.0
             if not scale:
                 scale = float(np.mean(np.abs(y))) or 1.0
@@ -148,7 +149,7 @@ class FitObjective:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             df = self.model.run(dict(zip(self.names, theta)), **self.run_kwargs)
-        return self.residuals_from(df)
+        return self.residuals_from(cast(pd.DataFrame, df))  # scalar constants: one run
 
     def sse(self, theta) -> float:
         """Sum of squared residuals for the constants ``theta``."""
@@ -164,6 +165,7 @@ class FitObjective:
             ens = self.model.run(
                 {n: thetas[i] for i, n in enumerate(self.names)}, **self.run_kwargs
             )
+        ens = cast(Ensemble, ens)  # array constants: an ensemble
         costs = np.zeros(ens.n_runs)
         for var, t, y, scale, w in self.series:
             data = ens[var].to_numpy()
@@ -201,7 +203,7 @@ def solve(
         sol = optimize.differential_evolution(
             objective.ensemble_costs,
             list(zip(lo, hi)),
-            seed=seed,
+            seed=seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
             maxiter=maxiter or 200,
             popsize=popsize,
             vectorized=True,
@@ -290,8 +292,9 @@ def calibrate(
     best = np.clip(best, lo, hi)
     fitted = model.copy()
     fitted.set(**{n: float(v) for n, v in zip(names, best)})
-    simulated = fitted.run(**run_kwargs)
-    observed = obs.rename(columns={col: var for var, col in targets.items()})[list(targets)]
+    simulated = cast(pd.DataFrame, fitted.run(**run_kwargs))
+    observed = cast(pd.DataFrame, obs.rename(columns={col: var for var, col in targets.items()}))
+    observed = cast(pd.DataFrame, observed[list(targets)])
     stats = fit_table(simulated, observed, list(targets))
     cost = objective.sse(best)
     return CalibrationResult(

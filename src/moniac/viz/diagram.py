@@ -237,3 +237,12 @@ def cld_markdown(cld) -> str:
     if len(loops):
         text += "\n\n" + markdown_table(loops.drop(columns=["variables"]))
     return text
+
+
+def cld_html(cld) -> str:
+    """A causal loop diagram as HTML: the SVG sketch and the table of loops."""
+    from .sketch import cld_sketch
+
+    loops = cld.loops()
+    table = loops.drop(columns=["variables"]).to_html() if len(loops) else ""
+    return f"<div>{cld_sketch(cld).svg}</div>{table}"

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
@@ -10,11 +11,15 @@ import pandas as pd
 from ..core.results import Ensemble
 from ..core.symbolic import as_name, plain
 
+if TYPE_CHECKING:
+    from ..core.model import Model
+    from ..core.symbolic import Variable
 
-def sweep(model, param: str, values, **run_kwargs) -> Ensemble:
+
+def sweep(model: Model, param: str | Variable, values: Iterable[float], **run_kwargs) -> Ensemble:
     """Run once for every value of ``param``."""
     arr = np.asarray(list(values), dtype=float)
-    return model.run({as_name(param): arr}, **run_kwargs)
+    return cast(Ensemble, model.run({as_name(param): arr}, **run_kwargs))
 
 
 def _ppf(spec, u: np.ndarray) -> np.ndarray:
@@ -64,7 +69,7 @@ def sample(dists: Mapping, n: int, seed: int | None = 0, method: str = "lhs") ->
 
 
 def monte_carlo(
-    model,
+    model: Model,
     dists: Mapping | None = None,
     n: int = 200,
     seed: int | None = 0,
@@ -83,6 +88,7 @@ def monte_carlo(
         ens = model.run(
             {k: samples[k].to_numpy() for k in samples.columns}, seed=seed, **run_kwargs
         )
+        ens = cast(Ensemble, ens)
         ens.params = samples
         return ens
-    return model.run(None, seed=seed, replicates=n, **run_kwargs)
+    return cast(Ensemble, model.run(None, seed=seed, replicates=n, **run_kwargs))
