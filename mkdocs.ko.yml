@@ -1,6 +1,6 @@
-# Korean documentation site. Build with `zensical build -f mkdocs.ko.yml`
-# after the English site (Material for MkDocs 9.x also reads this file).
-# It builds into site/ko/, inside the English site. Neither config uses plugins.
+# Korean documentation site. Build both sites with `python scripts/build_docs.py`
+# (Material for MkDocs 9.x also reads this file). It builds into site/ko/, inside
+# the English site, so it comes after the English one.
 site_name: moniac
 site_description: 경제학을 위한 파이썬 시스템 다이내믹스
 docs_dir: docs/ko
@@ -13,6 +13,8 @@ use_directory_urls: true
 
 theme:
   name: material
+  # partials/alternate.html: the language selector keeps the current page
+  custom_dir: docs/overrides
   logo: assets/logo.svg
   favicon: assets/logo.svg
   language: ko
@@ -35,14 +37,62 @@ theme:
 
 nav:
   - 처음: index.md
-  - 시작하기: getting-started.md
-  - 파이썬 가이드: python.md
-  - SD-Markdown: language.md
-  - 모형 라이브러리: library.md
-  - 실습 가이드: guides.md
-  - 시각화 예제: gallery.md
-  - API 레퍼런스: reference.md
+  - 배우기:
+      - 시작하기: getting-started.md
+      - 파이썬 가이드: python.md
+      - 실습 가이드:
+          - 개요: guides.md
+          - guides/01_stocks_flows_feedback.md
+          - guides/02_patterns_experiments_games.md
+          - guides/03_data_calibration_policy.md
+  - 따라 하기:
+      - howto/index.md
+  - 찾아보기:
+      - SD-Markdown: language.md
+      - 파이썬 API:
+          - 개요: reference.md
+          - reference/model.md
+          - reference/variables.md
+          - reference/functions.md
+          - reference/files.md
+          - reference/results.md
+          - reference/structure.md
+          - reference/analysis.md
+          - reference/experiments.md
+          - reference/charts.md
+          - reference/data.md
+          - reference/library.md
+          - reference/llm.md
+          - reference/settings.md
+          - reference/errors.md
+      - 명령줄: cli.md
+      - 모형 라이브러리: library.md
+      - 시각화 예제: gallery.md
+  - 이해하기:
+      - explanation/index.md
   - 로드맵: roadmap.md
+
+plugins:
+  - search
+  # The API pages under reference/ hold `::: moniac...` directives, written by
+  # scripts/gen_api_docs.py; mkdocstrings renders them from the docstrings in src/.
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            extensions:
+              - scripts/griffe_moniac.py
+            show_root_heading: true
+            members: false
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            show_symbol_type_heading: true
+            show_source: false
+            line_length: 88
 
 markdown_extensions:
   - admonition

@@ -68,12 +68,32 @@ the docs (`studio.png` and `studio.gif`; add `--no-gif` for the picture alone).
 
 ## Docstrings and the API reference
 
-The API reference (`docs/en/reference.md`, `docs/ko/reference.md`) is generated from the
+The API reference is generated from the docstrings. `scripts/gen_api_docs.py` writes the
+index by task (`docs/en/reference.md`, `docs/ko/reference.md`), one page of entries per
+part of the API (`docs/*/reference/`) and the command-line page (`docs/*/cli.md`); the
+entry pages hold mkdocstrings directives, so the build renders the current signatures and
 docstrings. A new public function needs a docstring and an entry in `SECTIONS` in
-`scripts/gen_api_docs.py`; after changing a signature or a docstring, run
+`scripts/gen_api_docs.py`, and a new option of the `moniac` command needs its Korean help
+text in `CLI` there; after adding one, or changing the first paragraph of a docstring, run
 `python scripts/gen_api_docs.py`. Docstrings use the numpy style (`Parameters`,
-`Returns`, `Attributes` with `name:` entries) and ``double backticks`` for code. The
-tests fail when the reference is stale.
+`Returns`, `Attributes` with `name:` entries) and ``double backticks`` for code; roles
+such as ``:class:`~moniac.Model``` become links (`scripts/griffe_moniac.py`). The tests
+fail when the pages are stale.
+
+## Building the documentation
+
+```bash
+uv run --extra docs python scripts/build_docs.py              # both sites, into site/
+uv run --extra docs python scripts/build_docs.py --notebooks  # only the notebook pages,
+uv run --extra docs zensical serve -f mkdocs.yml              # then a live preview
+```
+
+`build_docs.py` turns the practice notebooks into pages (`docs/*/guides/`, generated and
+not committed), checks that `docs/en` and `docs/ko` have the same pages and that every
+page is in the `nav` of `mkdocs.yml` and `mkdocs.ko.yml`, builds both sites with
+`--strict`, writes one sitemap for both languages and checks that the language selector
+of every page leads to the same page in the other language. A new page therefore goes
+into both folders under the same file name and into both navs.
 
 ## Releasing
 
@@ -124,9 +144,13 @@ runs ruff and the link check before every commit.
   Chrome이 필요하다.
 - 배포할 때는 `_version.py`와 `CITATION.cff`의 버전을 함께 올리고(테스트가 두 값을 비교한다),
   Release 워크플로를 손으로 실행해 TestPyPI에서 먼저 설치해 본 뒤 `v0.1.0` 같은 태그를 올린다.
-- 공개 함수를 더하거나 시그니처·docstring을 바꾸면 `python scripts/gen_api_docs.py`로 API
+- 공개 함수를 더하거나 docstring의 첫 문단을 바꾸면 `python scripts/gen_api_docs.py`로 API
   레퍼런스를 다시 만든다. 새 공개 함수는 docstring이 있어야 하고 스크립트의 `SECTIONS`에도
-  넣어야 한다.
+  넣어야 한다. `moniac` 명령에 옵션을 더하면 같은 스크립트의 `CLI`에 한국어 도움말도 적는다.
+- 문서 사이트는 `uv run --extra docs python scripts/build_docs.py`로 만든다. 이 스크립트는 실습
+  노트북을 페이지로 바꾸고, `docs/en`과 `docs/ko`의 페이지 이름이 같은지와 모든 페이지가 두
+  설정 파일의 `nav`에 있는지 확인한 뒤 두 사이트를 `--strict`로 빌드한다. 새 페이지는 두 언어
+  폴더에 같은 이름으로 만들고 두 `nav`에 모두 넣는다.
 - 변경 사항은 `CHANGELOG.md`의 "Unreleased" 아래에 적는다.
 - 풀 리퀘스트 양식에 점검 목록이 있다. 테스트 커버리지가 전체 83%나 모듈별 50%보다 낮으면
   CI가 실패한다. `pyproject.toml`이 허용하는 가장 낮은 버전에서 테스트가 실패하거나 문서의

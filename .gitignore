@@ -22,3 +22,7 @@ site/
 
 # Local secrets
 .env
+
+# Notebook pages, written by scripts/build_docs.py from examples/<lang>/*.ipynb
+docs/en/guides/
+docs/ko/guides/

@@ -28,6 +28,11 @@ All notable changes are listed here. The format follows
   ([docs/LICENSE.md](docs/LICENSE.md)).
 - The roadmap page lays out the plan to 1.0: a model IR, named dimensions, modules, a
   specification, a glossary, practice in the browser and an open course.
+- The documentation sites are grouped into Learn, How-to, Reference and Explanation. The
+  practice notebooks are pages with their saved outputs, the API reference has an index
+  by task and one page per part of the API rendered from the docstrings (mkdocstrings),
+  the `moniac` command has a reference page, the language selector stays on the same
+  page, and one sitemap lists both languages. `scripts/build_docs.py` builds it all.
 
 ## [0.1.0] - 2026-12-15
 

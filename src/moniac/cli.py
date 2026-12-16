@@ -61,7 +61,8 @@ def _run(args) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The parser of the ``moniac`` command (the docs generate the command-line page from it)."""
     from . import __version__
 
     parser = argparse.ArgumentParser(
@@ -92,9 +93,13 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=_list)
 
     p = sub.add_parser("run", help="run a model and print the result as CSV")
-    p.add_argument("model")
+    p.add_argument("model", help="model file (.md, .sd, .mdl) or the name of a library model")
     p.set_defaults(func=_run)
+    return parser
 
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):
         parser.print_help()

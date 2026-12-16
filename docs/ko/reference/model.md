@@ -1,0 +1,287 @@
+# Model 클래스
+
+`mn.Model`은 모형의 변수와 식을 담는다. 모형을 만들고 실행하고 분석하고 저장하는 일과 그림을 그리는 일은 모두 이 클래스의 메서드로 한다. 같은 항목을 작업별로 모은 목록은 [API 레퍼런스](../reference.md)에 있다.
+
+항목 설명은 코드의 docstring이라 영어로 두었다.
+
+## 모형 만들기와 살펴보기 { #model }
+
+::: moniac.Model
+    options:
+      heading: "mn.Model"
+      toc_label: "mn.Model"
+      heading_level: 3
+
+::: moniac.Model.stock
+    options:
+      heading: "Model.stock"
+      toc_label: "Model.stock"
+      heading_level: 3
+
+::: moniac.Model.flow
+    options:
+      heading: "Model.flow"
+      toc_label: "Model.flow"
+      heading_level: 3
+
+::: moniac.Model.aux
+    options:
+      heading: "Model.aux"
+      toc_label: "Model.aux"
+      heading_level: 3
+
+::: moniac.Model.const
+    options:
+      heading: "Model.const"
+      toc_label: "Model.const"
+      heading_level: 3
+
+::: moniac.Model.lookup
+    options:
+      heading: "Model.lookup"
+      toc_label: "Model.lookup"
+      heading_level: 3
+
+::: moniac.Model.data
+    options:
+      heading: "Model.data"
+      toc_label: "Model.data"
+      heading_level: 3
+
+::: moniac.Model.add
+    options:
+      heading: "Model.add"
+      toc_label: "Model.add"
+      heading_level: 3
+
+::: moniac.Model.remove
+    options:
+      heading: "Model.remove"
+      toc_label: "Model.remove"
+      heading_level: 3
+
+::: moniac.Model.set
+    options:
+      heading: "Model.set"
+      toc_label: "Model.set"
+      heading_level: 3
+
+::: moniac.Model.copy
+    options:
+      heading: "Model.copy"
+      toc_label: "Model.copy"
+      heading_level: 3
+
+::: moniac.Model.params
+    options:
+      heading: "Model.params"
+      toc_label: "Model.params"
+      heading_level: 3
+
+::: moniac.Model.stocks
+    options:
+      heading: "Model.stocks"
+      toc_label: "Model.stocks"
+      heading_level: 3
+
+::: moniac.Model.flows
+    options:
+      heading: "Model.flows"
+      toc_label: "Model.flows"
+      heading_level: 3
+
+::: moniac.Model.auxiliaries
+    options:
+      heading: "Model.auxiliaries"
+      toc_label: "Model.auxiliaries"
+      heading_level: 3
+
+::: moniac.Model.constants
+    options:
+      heading: "Model.constants"
+      toc_label: "Model.constants"
+      heading_level: 3
+
+::: moniac.Model.lookup_names
+    options:
+      heading: "Model.lookup_names"
+      toc_label: "Model.lookup_names"
+      heading_level: 3
+
+::: moniac.Model.names
+    options:
+      heading: "Model.names"
+      toc_label: "Model.names"
+      heading_level: 3
+
+::: moniac.Model.elements
+    options:
+      heading: "Model.elements"
+      toc_label: "Model.elements"
+      heading_level: 3
+
+::: moniac.Model.units
+    options:
+      heading: "Model.units"
+      toc_label: "Model.units"
+      heading_level: 3
+
+::: moniac.Model.title
+    options:
+      heading: "Model.title"
+      toc_label: "Model.title"
+      heading_level: 3
+
+::: moniac.Model.description
+    options:
+      heading: "Model.description"
+      toc_label: "Model.description"
+      heading_level: 3
+
+::: moniac.Model.label
+    options:
+      heading: "Model.label"
+      toc_label: "Model.label"
+      heading_level: 3
+
+::: moniac.Model.variables
+    options:
+      heading: "Model.variables"
+      toc_label: "Model.variables"
+      heading_level: 3
+
+::: moniac.Model.summary
+    options:
+      heading: "Model.summary"
+      toc_label: "Model.summary"
+      heading_level: 3
+
+::: moniac.Model.source
+    options:
+      heading: "Model.source"
+      toc_label: "Model.source"
+      heading_level: 3
+
+::: moniac.Model.functions
+    options:
+      heading: "Model.functions"
+      toc_label: "Model.functions"
+      heading_level: 3
+
+## 불러오기와 저장 { #files }
+
+::: moniac.Model.save
+    options:
+      heading: "Model.save"
+      toc_label: "Model.save"
+      heading_level: 3
+
+::: moniac.Model.to_markdown
+    options:
+      heading: "Model.to_markdown"
+      toc_label: "Model.to_markdown"
+      heading_level: 3
+
+::: moniac.Model.to_text
+    options:
+      heading: "Model.to_text"
+      toc_label: "Model.to_text"
+      heading_level: 3
+
+::: moniac.Model.from_text
+    options:
+      heading: "Model.from_text"
+      toc_label: "Model.from_text"
+      heading_level: 3
+
+::: moniac.Model.from_file
+    options:
+      heading: "Model.from_file"
+      toc_label: "Model.from_file"
+      heading_level: 3
+
+## 실행과 점검 { #run }
+
+::: moniac.Model.run
+    options:
+      heading: "Model.run"
+      toc_label: "Model.run"
+      heading_level: 3
+
+::: moniac.Model.check
+    options:
+      heading: "Model.check"
+      toc_label: "Model.check"
+      heading_level: 3
+
+## 구조와 그림 { #structure }
+
+::: moniac.Model.loops
+    options:
+      heading: "Model.loops"
+      toc_label: "Model.loops"
+      heading_level: 3
+
+::: moniac.Model.links
+    options:
+      heading: "Model.links"
+      toc_label: "Model.links"
+      heading_level: 3
+
+::: moniac.Model.diagram
+    options:
+      heading: "Model.diagram"
+      toc_label: "Model.diagram"
+      heading_level: 3
+
+::: moniac.Model.studio
+    options:
+      heading: "Model.studio"
+      toc_label: "Model.studio"
+      heading_level: 3
+
+::: moniac.Model.explore
+    options:
+      heading: "Model.explore"
+      toc_label: "Model.explore"
+      heading_level: 3
+
+## 분석 { #analysis }
+
+::: moniac.Model.equilibrium
+    options:
+      heading: "Model.equilibrium"
+      toc_label: "Model.equilibrium"
+      heading_level: 3
+
+::: moniac.Model.sweep
+    options:
+      heading: "Model.sweep"
+      toc_label: "Model.sweep"
+      heading_level: 3
+
+::: moniac.Model.monte_carlo
+    options:
+      heading: "Model.monte_carlo"
+      toc_label: "Model.monte_carlo"
+      heading_level: 3
+
+## 실험, 시뮬레이터, 게임 { #experiments }
+
+::: moniac.Model.experiments
+    options:
+      heading: "Model.experiments"
+      toc_label: "Model.experiments"
+      heading_level: 3
+
+::: moniac.Model.experiment
+    options:
+      heading: "Model.experiment"
+      toc_label: "Model.experiment"
+      heading_level: 3
+
+::: moniac.Model.simulator
+    options:
+      heading: "Model.simulator"
+      toc_label: "Model.simulator"
+      heading_level: 3

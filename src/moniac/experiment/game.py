@@ -28,6 +28,8 @@ from .simulator import Simulator
 class DecisionGame:
     """A model in which one constant is decided every ``period`` by a person or a program.
 
+    :meth:`from_model` reads the parameters below from a model file's ``game:`` section.
+
     Parameters
     ----------
     decision:
@@ -42,8 +44,6 @@ class DecisionGame:
         A function of the history that scores the game.
     params, seed, title:
         Constants for the game, the seed for random functions, a title.
-
-    :meth:`from_model` reads all of these from a model file's ``game:`` section.
     """
 
     def __init__(
