@@ -22,6 +22,7 @@ from .protocol import Summary
 from .validation import fit_table
 
 if TYPE_CHECKING:
+    from ..core.frames import TableLike
     from ..core.model import Model
 
 _PENALTY = 1e6
@@ -303,7 +304,7 @@ def _start(model: Model, names: list[str], lo, hi, x0) -> np.ndarray:
 
 def calibrate(
     model: Model,
-    data: pd.DataFrame | pd.Series,
+    data: TableLike,
     params: dict,
     *,
     targets: dict | None = None,
@@ -346,9 +347,9 @@ def calibrate(
         Deprecated: use ``rng``.
     """
     base_seed = resolve_rng(rng, seed)
-    data = to_pandas(data)
+    table: pd.DataFrame | pd.Series = to_pandas(data)
     params, targets, weights = plain(params), plain(targets), plain(weights)
-    obs = data.to_frame(data.name or "value") if isinstance(data, pd.Series) else data.copy()
+    obs = table.to_frame(table.name or "value") if isinstance(table, pd.Series) else table.copy()
     obs.index = pd.Index(time_values(obs.index), name="time")
     targets = dict(targets or {c: c for c in obs.columns if c in model.elements})
     if not targets:

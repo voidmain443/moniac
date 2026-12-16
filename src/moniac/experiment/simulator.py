@@ -33,6 +33,7 @@ from ..errors import SimulationError, SimulationWarning
 from ..i18n import msg
 
 if TYPE_CHECKING:
+    from ..core.frames import TableLike
     from ..core.model import Model
 
 
@@ -68,7 +69,7 @@ class Simulator:
         dt: float | None = None,
         method: str | None = None,
         rng: int | np.random.Generator | None = 0,
-        data: pd.DataFrame | Mapping | None = None,
+        data: TableLike | Mapping | None = None,
         seed: int | None | Unset = UNSET,
     ):
         self.model = model

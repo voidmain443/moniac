@@ -308,10 +308,18 @@ SECTIONS = [
         {
             "en": "A single run is a DataFrame with the `df.sd` helpers; many runs are an "
             '`Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; '
-            "polars tables have the same `df.sd` helpers.",
+            "polars tables have the same `df.sd` helpers. An argument of the type `TableLike` "
+            "(`moniac.core.frames.TableLike`) takes a pandas DataFrame or Series, a polars "
+            "DataFrame, LazyFrame or Series, a pyarrow Table, or any object with a "
+            "`to_pandas()` method; a table without an index takes its `time` column, or else "
+            "its first column, as the times.",
             "ko": "한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 "
             '`Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 '
-            "바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다.",
+            "바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다. 형식이 "
+            "`TableLike`(`moniac.core.frames.TableLike`)인 인자에는 pandas의 DataFrame과 "
+            "Series, polars의 DataFrame, LazyFrame, Series, pyarrow의 Table, 그리고 "
+            "`to_pandas()` 메서드가 있는 객체를 넣을 수 있다. 인덱스가 없는 표는 `time` 열을, "
+            "그 열이 없으면 첫 열을 시간으로 쓴다.",
         },
         [
             ("mn.options", "moniac.core.options.Options"),

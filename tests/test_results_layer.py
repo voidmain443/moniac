@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import inspect
 import json
 import subprocess
 import sys
@@ -483,3 +484,62 @@ def test_everything_else_works_without_polars_and_xarray():
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "ok"
+
+
+# ----------------------------------------------------------------------------
+# the type of table inputs
+# ----------------------------------------------------------------------------
+TABLE_INPUTS = """
+import pandas as pd
+import polars as pl
+
+import moniac as mn
+
+data = pl.DataFrame({"time": [0.0, 1.0], "population": [1.0, 2.0]})
+m = mn.load("population")
+m.calibrate(data, {"birth_rate": (0.01, 0.05)})
+mn.calibrate(m, data.lazy(), {"birth_rate": (0.01, 0.05)})
+m.data("rain", data)
+m.lookup("effect", pl.Series([1.0, 2.0]))
+m.run(data=data)
+m.simulator(data=data)
+mn.fit_table(data, pd.Series([1.0]))
+mn.plot(data)
+mn.plot_fit(data, data)
+m.diagram(run=data, baseline=True)
+"""
+
+
+def test_table_inputs_accept_polars_for_a_type_checker(tmp_path):
+    import shutil
+
+    pytest.importorskip("polars")
+    exe = shutil.which("pyright", path=str(Path(sys.executable).parent))
+    if exe is None:
+        pytest.skip("pyright is not installed (pip install 'moniac[dev]')")
+    (tmp_path / "tables.py").write_text(TABLE_INPUTS, encoding="utf-8")
+    result = subprocess.run(
+        [exe, "--pythonpath", sys.executable, "tables.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout
+    for fn, name in [
+        (mn.Model.run, "data"),
+        (mn.Model.data, "series"),
+        (mn.Model.calibrate, "data"),
+        (mn.calibrate, "data"),
+        (mn.fit_table, "observed"),
+        (mn.plot, "df"),
+        (mn.Model.diagram, "run"),
+    ]:
+        assert "TableLike" in str(inspect.signature(fn).parameters[name].annotation)
+
+
+def test_the_table_type_imports_neither_polars_nor_pyarrow():
+    script = "import sys, moniac.core.frames as f, moniac; print(f.TableLike); " + (
+        "print('polars' in sys.modules, 'pyarrow' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True).stdout
+    assert out.splitlines()[-1] == "False False" and "SupportsToPandas" in out

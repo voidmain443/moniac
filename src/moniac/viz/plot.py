@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from ..analysis.equilibrium import EquilibriumResult
     from ..analysis.optimize import BackcastResult, OptimizeResult
+    from ..core.frames import TableLike
     from ..core.results import Ensemble
     from ..experiment.scenarios import ExperimentResult
 
@@ -76,7 +77,7 @@ def _units_of(df, names):
 
 
 def plot(
-    df: pd.DataFrame,
+    df: TableLike,
     columns: str | Sequence[str] | None = None,
     *,
     ax: Axes | None = None,
@@ -93,7 +94,7 @@ def plot(
     sharing one axis (no dual axes). ``reference`` adds dashed reference lines,
     e.g. ``{"equilibrium": 100}``. ``df`` may be pandas, polars or pyarrow.
     """
-    df = to_pandas(df)
+    df = cast(pd.DataFrame, to_pandas(df))
     columns = plain(columns)
     labels = plain(labels)
     plt = pyplot()
@@ -175,7 +176,7 @@ def plot(
 
 
 def plot_phase(
-    df: pd.DataFrame,
+    df: TableLike,
     x: str,
     y: str,
     *,
@@ -185,7 +186,7 @@ def plot_phase(
     figsize: tuple[float, float] | None = None,
 ) -> Axes:
     """Plot ``y`` against ``x`` (a trajectory in state space)."""
-    df = to_pandas(df)
+    df = cast(pd.DataFrame, to_pandas(df))
     x, y, labels = plain(x), plain(y), plain(labels)
     plt = pyplot()
     xl, yl = display_name(df, x, labels), display_name(df, y, labels)
@@ -227,7 +228,7 @@ def plot_phase(
 
 
 def plot_compare(
-    results: Mapping[str, pd.DataFrame],
+    results: Mapping[str, TableLike],
     column: str,
     *,
     ax: Axes | None = None,
@@ -241,7 +242,7 @@ def plot_compare(
     The tables may be pandas, polars or pyarrow.
     """
     column = plain(column)
-    results = {name: to_pandas(df) for name, df in results.items()}
+    results = {name: cast(pd.DataFrame, to_pandas(df)) for name, df in results.items()}
     plt = pyplot()
     names = list(results)
     ensure_font(title, ylabel, column, *names)
@@ -313,15 +314,16 @@ def plot_ensemble(
 
 
 def plot_fit(
-    simulated: pd.DataFrame,
-    observed: pd.DataFrame,
+    simulated: TableLike,
+    observed: TableLike,
     columns: Sequence[str] | None = None,
     *,
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
 ) -> np.ndarray:
     """Simulated lines against observed points, one panel per variable."""
-    simulated, observed = to_pandas(simulated), to_pandas(observed)
+    simulated = cast(pd.DataFrame, to_pandas(simulated))
+    observed = cast(pd.DataFrame, to_pandas(observed))
     columns = plain(columns)
     plt = pyplot()
     cols = (

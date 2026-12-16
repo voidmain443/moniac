@@ -33,6 +33,7 @@ from .timeutil import time_function
 
 if TYPE_CHECKING:
     from .. import ir
+    from .frames import TableLike
     from .units import Issue
 
 Number = int | float
@@ -271,7 +272,7 @@ class Model(ModelFacade):
     def lookup(
         self,
         name: str,
-        points: Iterable | None = None,
+        points: Iterable | TableLike | None = None,
         *,
         x: Iterable[float] | None = None,
         y: Iterable[float] | None = None,
@@ -300,7 +301,7 @@ class Model(ModelFacade):
     def data(
         self,
         name: str,
-        series: pd.Series | None = None,
+        series: TableLike | None = None,
         *,
         unit: str | None = None,
         doc: str | None = None,
@@ -629,7 +630,7 @@ class Model(ModelFacade):
         saveper: Number | None = None,
         method: str | None = None,
         rng: int | np.random.Generator | None = 0,
-        data: pd.DataFrame | Mapping | None = None,
+        data: TableLike | Mapping | None = None,
         include_constants: bool = False,
         replicates: int | None = None,
         seed: int | None | Unset = UNSET,
@@ -794,7 +795,7 @@ def resolve_time(
 
 
 def prepare_inputs(
-    model: Model, params: Mapping | None, data: pd.DataFrame | Mapping | None
+    model: Model, params: Mapping | None, data: TableLike | Mapping | None
 ) -> tuple[dict, dict, dict, int | None, dict]:
     """What the generated code needs for one run.
 

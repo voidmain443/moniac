@@ -104,6 +104,12 @@ All notable changes are listed here. The format follows
 - `%%sd NAME --plot a, b` accepts spaces in the list of variables, and a bad argument of
   `%%sd` or `%%cld` stops the cell with a usage message in English or Korean instead of a
   `SystemExit`.
+- The functions that read a table (`Model.data`, `Model.lookup`, `Model.run(data=...)`,
+  `Simulator`, `mn.calibrate` and `m.calibrate`, `mn.fit_table` and `df.sd.fit`, the plot
+  functions and `m.diagram(run=..., baseline=...)`) are annotated with
+  `moniac.core.frames.TableLike`, which names pandas, polars and pyarrow tables, so a type
+  checker accepts a polars table where moniac does. The alias imports neither polars nor
+  pyarrow.
 
 ### Changed
 
