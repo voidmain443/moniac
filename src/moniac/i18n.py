@@ -236,6 +236,66 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "data variable '{name}' has no series; pass it with run(data={{'{name}': series}})",
         "ko": "데이터 변수 '{name}'에 값이 없습니다. run(data={{'{name}': series}})로 넘기세요",
     },
+    # --- model IR ----------------------------------------------------------
+    "random_here": {
+        "en": "{name}() draws a new number at every time step and cannot be used in '{owner}' here; use it in an auxiliary",
+        "ko": "{name}() 함수는 타임스텝마다 새 값을 뽑으므로 '{owner}'의 이 위치에서 쓸 수 없습니다. 보조변수에서 쓰십시오",
+    },
+    "ir_bad": {
+        "en": "not a moniac model IR: {what}",
+        "ko": "moniac 모형 IR이 아닙니다: {what}",
+    },
+    "ir_version": {
+        "en": "this model IR has version {version}, but this moniac reads versions up to {supported}; update moniac",
+        "ko": "이 모형 IR의 버전은 {version}인데 지금 moniac은 {supported} 버전까지 읽습니다. moniac을 새 버전으로 올리십시오",
+    },
+    "ir_expanded": {
+        "en": "'{name}' was added by a stateful function: an expanded IR cannot become a model again; use m.to_ir()",
+        "ko": "'{name}'는 상태 함수가 더한 요소입니다. 전개된 IR은 모형으로 되돌릴 수 없으니 m.to_ir()의 결과를 쓰십시오",
+    },
+    "data_store": {
+        "en": "data variable '{name}' is a Python function of time, which a model file cannot hold; give it a Series or pass it with run(data=...)",
+        "ko": "자료 변수 '{name}'의 값이 시간의 파이썬 함수라서 모형 파일에 담을 수 없습니다. Series로 주거나 run(data=...)로 넘기십시오",
+    },
+    "explain_plan": {"en": "Plan of '{name}'", "ko": "'{name}'의 실행 계획"},
+    "explain_ir": {"en": "IR of '{name}'", "ko": "'{name}'의 IR"},
+    "explain_expanded": {
+        "en": "Expanded IR of '{name}'",
+        "ko": "'{name}'의 전개된 IR",
+    },
+    "explain_time": {
+        "en": "time {start} → {stop}{unit} · dt {dt} · saved every {saveper} · method {method}",
+        "ko": "시간 {start} → {stop}{unit} · 타임스텝 {dt} · 저장 간격 {saveper} · 적분 방법 {method}",
+    },
+    "explain_stocks": {
+        "en": "Stocks (the state, in order) and their rates of change",
+        "ko": "저량(상태 변수, 순서대로)과 변화율",
+    },
+    "explain_stateful": {
+        "en": "Stateful functions and the hidden elements they add",
+        "ko": "상태 함수와 그 함수가 더한 숨은 요소",
+    },
+    "explain_constants": {
+        "en": "Computed constants, in order",
+        "ko": "계산하는 상수(계산 순서)",
+    },
+    "explain_initial": {
+        "en": "Initial values, in order",
+        "ko": "초깃값을 계산하는 순서",
+    },
+    "explain_step": {
+        "en": "At every time step, in order",
+        "ko": "타임스텝마다 계산하는 순서",
+    },
+    "explain_elements": {"en": "Elements", "ko": "요소"},
+    "explain_none": {"en": "none", "ko": "없음"},
+    "explain_rate": {"en": "rate of change", "ko": "변화율"},
+    "explain_from": {"en": "in", "ko": "쓰인 곳"},
+    "explain_call": {"en": "call", "ko": "호출"},
+    "explain_adds": {"en": "hidden elements", "ko": "숨은 요소"},
+    "explain_result": {"en": "replaced by", "ko": "바뀐 식"},
+    "explain_definition": {"en": "definition", "ko": "정의"},
+    "explain_hidden": {"en": "hidden {kind}", "ko": "숨은 {kind}"},
     # --- unit checks -------------------------------------------------------
     "unit_mismatch": {
         "en": "'{name}': declared unit [{declared}] but the equation gives [{inferred}]",
