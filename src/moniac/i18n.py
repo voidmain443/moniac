@@ -146,6 +146,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "constant '{name}' may only use numbers and other constants, but uses '{dep}'. Declare it as aux instead.",
         "ko": "상수 '{name}'에는 숫자와 다른 상수만 쓸 수 있는데 '{dep}'를 썼습니다. aux로 선언하세요.",
     },
+    "time_function_const": {
+        "en": "{name}() changes with the time and cannot be used in the constant '{owner}'. Declare it as aux instead.",
+        "ko": "{name}() 함수는 시각에 따라 값이 바뀌므로 상수 '{owner}'에 쓸 수 없습니다. aux로 선언하십시오.",
+    },
     "flow_endpoint": {
         "en": "flow '{flow}' connects to '{name}', which is not a stock",
         "ko": "유량 '{flow}'가 저량이 아닌 '{name}'에 연결되어 있습니다",

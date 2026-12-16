@@ -96,13 +96,17 @@ def test_where_functions_may_appear():
 
 
 @pytest.mark.spec("FN-CALL-3")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: a time function in a computed constant fails with NameError",
+@pytest.mark.parametrize(
+    "call", ["STEP(1, 2)", "1 + pulse(1, 2)", "RAMP(1, 0, 2)", "PULSE_TRAIN(0, 1, 2, 5)"]
 )
-def test_a_time_function_in_a_constant():
-    with pytest.raises(mn.MoniacError, match="'c'"):
-        run("const c = STEP(1, 2)\naux y = c", stop=1)
+def test_a_time_function_in_a_constant(call):
+    with pytest.raises(mn.EquationError, match=r"\(\) changes with the time .* constant 'c'"):
+        run(f"const c = {call}\naux y = c", stop=1)
+    # a lookup of the same name is a lookup, and initial values may use time functions
+    assert (
+        run("lookup step = (0, 1), (1, 2)\nconst c = step(0.5)\naux y = c", stop=1)["y"][0] == 1.5
+    )
+    assert run("stock s = STEP(1, 0)\nflow f: -> s = 0", stop=1)["s"].tolist() == [1, 1]
 
 
 @pytest.mark.spec("FN-CALL-4")

@@ -132,6 +132,9 @@ All notable changes are listed here. The format follows
 - A computed constant may call a lookup (`const c = g(2)`), as LANG-DEF-6 says, in a run
   and in `m.params`; before, the run stopped with an `UnboundLocalError` and `m.params`
   with a `NameError`.
+- A time function in a computed constant (`const c = STEP(1, 2)`) raises an
+  `EquationError` that names the function and the constant, as FN-CALL-3 says; before,
+  the run stopped with a `NameError`. Initial values may still use time functions.
 
 ### Changed
 
