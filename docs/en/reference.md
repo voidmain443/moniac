@@ -157,10 +157,12 @@ Models come from the library, from files or from text, and are saved as Markdown
 
 ## Results { #results }
 
-A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble`.
+A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; polars tables have the same `df.sd` helpers.
 
 | Name | Description |
 |---|---|
+| [`mn.options`][moniac.core.options.Options] | Settings for the whole session, read and set as attributes. |
+| [`options.dataframe`][moniac.core.options.Options.dataframe] | The library of returned tables: `"pandas"` or `"polars"`. |
 | [`df.sd.plot`][moniac.core.results.SDAccessor.plot] | Line chart of the chosen columns (all stocks by default). |
 | [`df.sd.phase`][moniac.core.results.SDAccessor.phase] | Phase plot: `y` against `x`. |
 | [`df.sd.at`][moniac.core.results.SDAccessor.at] | All variables at `time` (linear interpolation). |
@@ -169,6 +171,8 @@ A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble
 | [`df.sd.time_label`][moniac.core.results.SDAccessor.time_label] | Axis label for time, with the time unit: `"time (year)"`. |
 | [`df.sd.to_long`][moniac.core.results.SDAccessor.to_long] | Tidy table with columns `time, variable, value` (for seaborn, plotnine, polars). |
 | [`df.sd.to_polars`][moniac.core.results.SDAccessor.to_polars] | The table as a polars DataFrame, with time as the first column (needs `polars`). |
+| [`df.sd.to_xarray`][moniac.core.results.SDAccessor.to_xarray] | The table as an `xarray.Dataset` with the dimension `time` (needs `xarray`); the units are in the `attrs` of every variable. |
+| [`pl.DataFrame.sd`][moniac.core.results.SDNamespace] | `df.sd` on a polars result table: the helpers of the pandas accessor. |
 | [`mn.Ensemble`][moniac.Ensemble] | Many runs of one model, stored as a `time × variable × run` array. |
 | [`Ensemble.n_runs`][moniac.Ensemble.n_runs] | Number of runs (also `len(ensemble)`). |
 | [`Ensemble.shape`][moniac.Ensemble.shape] | `(times, variables, runs)`: the shape of `values`. |
@@ -182,8 +186,10 @@ A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble
 | [`Ensemble.sensitivity`][moniac.Ensemble.sensitivity] | Correlation between each varied parameter and the output. |
 | [`Ensemble.varying`][moniac.Ensemble.varying] | Parameters that differ between runs. |
 | [`Ensemble.run_labels`][moniac.Ensemble.run_labels] | A label per run: the value when one parameter varies, else `"a=1, b=2"`. |
+| [`Ensemble.sel`][moniac.Ensemble.sel] | The runs whose parameters have the given values, as a smaller ensemble. |
 | [`Ensemble.to_long`][moniac.Ensemble.to_long] | Long table: `run, time, variable, value` (plus parameter columns). |
 | [`Ensemble.to_polars`][moniac.Ensemble.to_polars] | The long table of `to_long` as a polars DataFrame (needs `polars`). |
+| [`Ensemble.to_xarray`][moniac.Ensemble.to_xarray] | The runs as an `xarray.Dataset` (needs `xarray`), one data variable per model variable, with the units in `attrs`. |
 | [`Ensemble.plot`][moniac.Ensemble.plot] | One line per run for small sweeps (up to 8 runs), otherwise a fan chart. |
 
 ## Structure and diagrams { #structure }
@@ -218,8 +224,8 @@ Steady states, sensitivity, calibration, policy search and validation. The `Mode
 | [`mn.equilibrium`][moniac.analysis.equilibrium.equilibrium] | Find stock values where every net flow is zero, then classify stability. |
 | [`EquilibriumResult`][moniac.analysis.equilibrium.EquilibriumResult] | What `equilibrium` found. |
 | [`EquilibriumResult.plot`][moniac.analysis.equilibrium.EquilibriumResult.plot] | The eigenvalues in the complex plane, with the stable half shaded. |
-| [`Model.sweep`][moniac.Model.sweep] | Run once per value of `param` (vectorised). |
-| [`mn.sweep`][moniac.analysis.sensitivity.sweep] | Run once for every value of `param`. |
+| [`Model.sweep`][moniac.Model.sweep] | Run once per value of `param`, or once per combination of values (vectorised). |
+| [`mn.sweep`][moniac.analysis.sensitivity.sweep] | Run once for every value of `param`, or for every combination of values. |
 | [`Model.monte_carlo`][moniac.Model.monte_carlo] | Monte Carlo runs with parameters drawn from `dists`. |
 | [`mn.monte_carlo`][moniac.analysis.sensitivity.monte_carlo] | `n` runs with parameters drawn from `dists`. |
 | [`mn.sample`][moniac.analysis.sensitivity.sample] | Draw `n` parameter sets. `method`: `"lhs"` (Latin hypercube) or `"random"`. |

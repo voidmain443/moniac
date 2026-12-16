@@ -23,8 +23,10 @@ from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
 from .elements import Element, normalize_name
 from .expr import is_number
+from .frames import output, to_pandas
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
+from .seeding import UNSET, Unset, resolve_rng
 from .symbolic import Expr, Lookup, Variable, as_name, functions_used, lookup_points
 from .timeutil import time_function
 
@@ -41,6 +43,7 @@ RUN_OPTIONS = (
     "dt",
     "saveper",
     "method",
+    "rng",
     "seed",
     "data",
     "include_constants",
@@ -271,6 +274,7 @@ class Model(ModelFacade):
         """
         if points is None and x is None:
             raise TypeError(msg("lookup_empty"))
+        points = to_pandas(points)
         pts = tuple(lookup_points(points, None) if points is not None else lookup_points(x, y))
         self._put(
             Element(
@@ -290,9 +294,11 @@ class Model(ModelFacade):
     ) -> Variable:
         """Add an input read from a time series (a pandas Series, interpolated in time).
 
-        Leave ``series`` out to supply it later with ``run(data=...)``.
+        A polars or pyarrow table works too: its ``time`` column, or else its first
+        column, gives the times. Leave ``series`` out to supply it later with
+        ``run(data=...)``.
         """
-        self._put(Element(name, "data", series=series, unit=unit, doc=doc, label=label))
+        self._put(Element(name, "data", series=to_pandas(series), unit=unit, doc=doc, label=label))
         return Variable(self, normalize_name(name))
 
     def remove(self, name: str | Variable) -> Model:
@@ -579,17 +585,19 @@ class Model(ModelFacade):
         dt: Number | None = None,
         saveper: Number | None = None,
         method: str | None = None,
-        seed: int | None = 0,
+        rng: int | np.random.Generator | None = 0,
         data: pd.DataFrame | Mapping | None = None,
         include_constants: bool = False,
         replicates: int | None = None,
+        seed: int | None | Unset = UNSET,
         **overrides,
     ) -> pd.DataFrame | Ensemble:
         """Simulate the model.
 
         ``m.run(saving_rate=0.3)`` runs with one constant changed, so a ``for`` loop
         over values is a sweep; an array value (``saving_rate=np.linspace(0.1, 0.4, 7)``)
-        runs all of them at once and returns an :class:`Ensemble`.
+        runs all of them at once and returns an :class:`Ensemble`. With
+        ``mn.options.dataframe = "polars"`` a single run is a polars DataFrame.
 
         Parameters
         ----------
@@ -602,16 +610,22 @@ class Model(ModelFacade):
         start, stop, dt, saveper, method:
             Override the model's time settings. ``method`` is ``"euler"``,
             ``"rk2"`` or ``"rk4"``.
-        seed:
-            Seed for random functions (runs with the same seed are identical).
+        rng:
+            Random numbers for random functions: an int (runs with the same int are
+            identical), a :class:`numpy.random.Generator` (the run draws one integer
+            from it) or None (fresh numbers every run). The int is in
+            ``df.attrs["rng"]``.
         data:
-            A DataFrame or dict of Series for ``data`` variables.
+            A DataFrame (pandas, polars or pyarrow) or dict of Series for ``data``
+            variables.
         include_constants:
             Add a column for every constant to a single run's table (the
             values are also in ``df.attrs["params"]``).
         replicates:
             Run this many copies at once (useful with random functions, which
             then draw independently for every copy). Returns an Ensemble.
+        seed:
+            Deprecated: use ``rng``. Warns, and works as ``rng`` until 1.0.
         **overrides:
             Constants by name, the same as ``params`` (``m.run(saving_rate=0.3)``).
             A constant whose name is one of the options above goes in ``params``.
@@ -637,8 +651,9 @@ class Model(ModelFacade):
                     )
                 )
             size = int(replicates)
+        base_seed = resolve_rng(rng, seed)
         comp = self.compiled
-        ctx = F.RunContext(t0, t1, step, seed=seed, size=size)
+        ctx = F.RunContext(t0, t1, step, seed=base_seed, size=size)
         ctx.saveper = save
         factory = comp.factory(frozenset(dynamic))
         init, ev = factory(values, lookups, dynamic, ctx)
@@ -665,6 +680,7 @@ class Model(ModelFacade):
             "labels": {n: self.label(n) for n in (*comp.record_names, *self._elements)},
             "method": method,
             "dt": step,
+            "rng": base_seed,
         }
         self._warn_nonfinite(times, out, comp.record_names)
         if size is None:
@@ -676,7 +692,7 @@ class Model(ModelFacade):
                     df[n] = float(v)
             df.attrs.update(meta)
             df.attrs["params"] = {k: float(v) for k, v in values.items() if np.ndim(v) == 0}
-            return df
+            return output(df)
         params_frame = pd.DataFrame(varied) if varied else pd.DataFrame(index=pd.RangeIndex(size))
         return Ensemble(times, comp.record_names, out, params_frame, meta)
 
@@ -748,6 +764,7 @@ def prepare_inputs(
     sizes: dict[str, int] = {}
     varied: dict[str, np.ndarray] = {}
     for raw_name, val in (params or {}).items():
+        val = to_pandas(val)
         name = normalize_name(as_name(raw_name))
         e = model.elements.get(name)
         if e is None or e.kind not in ("const", "lookup", "data"):
@@ -773,7 +790,8 @@ def prepare_inputs(
             values[name] = np.float64(val)
     frame = None
     if data is not None:
-        frame = data if isinstance(data, Mapping) else {c: data[c] for c in data.columns}
+        table = to_pandas(data)
+        frame = table if isinstance(table, Mapping) else {c: table[c] for c in table.columns}
     for n, e in model.elements.items():
         if e.kind != "data" or n in dynamic:
             continue

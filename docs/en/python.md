@@ -14,6 +14,7 @@ save it. Every example runs as written; a test executes them. The
 | `a * b`, `np.exp(a)`, `mn.where(a > b, a, b)`, `mn.smooth(a, 4)` | an `Expr`, the equation moniac stores |
 | `m.run()` | a pandas `DataFrame`, one column per variable |
 | `m.run(rate=[0.1, 0.2, 0.3])` | an `Ensemble`, a time × variable × run array |
+| `m.sweep(a=[1, 2], b=[3, 4, 5])` | an `Ensemble` of every combination, with `.sel(a=1)` and `.to_xarray()` |
 | `for t in m.simulator(): ...` | a run you step through, changing it as it goes |
 
 ```python
@@ -329,6 +330,22 @@ The time settings come from `mn.Model(...)` or from the model file. `method` is
 `"euler"`, `"rk2"` or `"rk4"`. The result keeps the units, labels and parameters of the run
 in `df.attrs`.
 
+Random functions such as `mn.random_normal` draw from `rng`. The default `rng=0` gives the
+same numbers on every run, another int gives other numbers, and `rng=None` gives fresh ones
+each time. A NumPy `Generator` hands one draw to each run. `df.attrs["rng"]` holds the int
+that seeded the run, so any run can be repeated:
+
+```python
+noisy = mn.parse("stock s = 0\nflow f: -> s = RANDOM_NORMAL(-9, 9, 0, 1)\n@sim stop=20")
+first = noisy.run(rng=None)                       # fresh random numbers
+again = noisy.run(rng=first.attrs["rng"])         # the same numbers again
+noisy.run(rng=np.random.default_rng(42))          # a NumPy Generator works too
+```
+
+`monte_carlo`, `sample`, `calibrate`, `optimize`, `Simulator` and `DecisionGame` take
+`rng` in the same way. It replaces the older `seed`, which still works until moniac 1.0 but
+warns.
+
 ## Results are pandas tables
 
 The `.sd` accessor adds system dynamics helpers to every result table:
@@ -354,7 +371,24 @@ df[[k, y]].describe()
 df.to_numpy()                # the plain array
 df.sd.to_long().head()       # time, variable, value: a tidy table for seaborn or plotnine
 df.sd.to_polars()            # the same table in polars (pip install "moniac[polars]")
+df.sd.to_xarray()            # an xarray Dataset, units in attrs (pip install "moniac[xarray]")
 ```
+
+Results are pandas by default. With `mn.options.dataframe = "polars"`, `run()`, the tables
+of an ensemble and the tables that analyses return are polars DataFrames instead; they have
+the same `df.sd` helpers and keep their units. `with mn.options(dataframe="polars"):`
+changes it for one block only:
+
+```python
+with mn.options(dataframe="polars"):
+    table = solow.run()          # a polars DataFrame with time as its first column
+    table.sd.plot(["k", "y"])
+    table.sd.units()["k"]
+```
+
+Tables you pass to moniac, such as data for `run(data=...)` or `mn.calibrate`, may be
+pandas, polars or pyarrow. A polars or pyarrow table has no index, so its `time` column,
+or else its first column, gives the times.
 
 `mn.plot` draws the `.sd` charts with more options, such as reference lines. Variables
 with different units go into separate panels instead of sharing one axis:
@@ -441,8 +475,19 @@ mc.to_long().head()                            # tidy table for pandas or seabor
 mc.to_polars().head()                          # the same table in polars
 ```
 
-`sweep` runs one parameter over a range, and `mn.sample` returns the parameter sets
-without running the model.
+`sweep` runs every combination of the values it gets, as one ensemble that remembers
+the grid. `sel` picks runs by their parameter values, and `to_xarray` gives a Dataset with
+one dimension per swept constant:
+
+```python
+grid = solow.sweep(saving_rate=[0.1, 0.2, 0.3], depreciation=[0.03, 0.05])  # 3 × 2 = 6 runs
+grid.sel(saving_rate=0.2).plot("consumption")   # one line per depreciation rate
+ds = grid.to_xarray()                           # dimensions: time, saving_rate, depreciation
+ds["consumption"].isel(time=-1).to_pandas()     # final consumption, saving_rate × depreciation
+```
+
+`solow.sweep("saving_rate", [0.1, 0.2, 0.3])` varies one constant. `mn.sample` returns
+the parameter sets of a Monte Carlo study without running the model.
 
 ## Step through a run
 

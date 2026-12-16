@@ -40,6 +40,24 @@ All notable changes are listed here. The format follows
   Vensim model, running a decision game in class, using the studio, and common errors.
   The explanation pages cover why models are text, numerical integration and stability
   (the Keen model case), and how moniac finds feedback loops and their polarity.
+- Results in other table libraries. `mn.options.dataframe = "polars"` (or
+  `with mn.options(dataframe="polars"):`) makes `m.run()`, the tables of an `Ensemble` and
+  the tables that analyses and experiments return polars DataFrames; polars tables get the
+  same `df.sd` helpers and keep their units. pandas stays the default. Every input that
+  takes a table (`m.data`, `m.lookup`, `m.run(data=...)`, `mn.calibrate`, `mn.fit_table`,
+  the charts) also takes polars and pyarrow tables, whose `time` column (or else first
+  column) gives the times. `df.sd.to_xarray()` and `Ensemble.to_xarray()` return an
+  `xarray.Dataset` with the units in `attrs`; the new `xarray` extra installs xarray, and
+  `all` includes it.
+- Grid sweeps: `m.sweep(saving_rate=[...], depreciation=[...])` runs every combination as
+  one ensemble, which keeps the swept constants in `Ensemble.grid`; `Ensemble.sel()` picks
+  runs by their parameter values and `to_xarray()` has one dimension per swept constant.
+  `m.sweep(param, values)` works as before.
+- `rng` in every function that draws random numbers (`Model.run`, `mn.monte_carlo`,
+  `mn.sample`, `mn.calibrate`, `mn.optimize`, `Simulator`, `DecisionGame`), following SPEC 7:
+  an int gives the numbers that the same `seed` gave, a `numpy.random.Generator` gives
+  each run one draw, and None gives fresh numbers. The default stays 0, and
+  `df.attrs["rng"]` holds the int a run used.
 
 ### Fixed
 
@@ -71,6 +89,14 @@ All notable changes are listed here. The format follows
   element was changed in place.
 - Korean messages, documents and notebooks use the glossary's terms: 모형, 정상 상태,
   타임스텝, 표 함수, 자료 변수, 파이프라인 지연 and 저량-유량도.
+- `seed=None` now means fresh random numbers, as `rng=None` does; before, it meant 0.
+
+### Deprecated
+
+- The `seed` argument of `Model.run`, `mn.monte_carlo`, `mn.sample`, `mn.calibrate`,
+  `mn.optimize`, `Simulator` and `DecisionGame`: use `rng`. `seed=` still works and warns
+  with a `DeprecationWarning` until 1.0. The `seed` argument of random functions inside
+  equations (`RANDOM_NORMAL(..., seed)`) is part of the model and stays.
 
 ## [0.1.0] - 2026-12-15
 

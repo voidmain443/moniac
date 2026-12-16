@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pandas as pd
 
+from ..core.frames import output, to_pandas
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
 
@@ -64,6 +65,7 @@ def fit_stats(simulated: ArrayLike, observed: ArrayLike) -> dict:
 
 
 def _observed_frame(observed) -> pd.DataFrame:
+    observed = to_pandas(observed)
     if isinstance(observed, pd.Series):
         observed = observed.to_frame(observed.name or "value")
     return observed
@@ -74,8 +76,12 @@ def fit_table(
     observed: pd.DataFrame | pd.Series,
     columns: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """Fit statistics per variable: simulation interpolated at the data times."""
+    """Fit statistics per variable: simulation interpolated at the data times.
+
+    Both tables may be pandas, polars or pyarrow.
+    """
     columns = plain(columns)
+    simulated = to_pandas(simulated)
     obs = _observed_frame(observed)
     cols = (
         list(columns) if columns is not None else [c for c in obs.columns if c in simulated.columns]
@@ -87,7 +93,7 @@ def fit_table(
         inside = (t_obs >= t_sim[0] - 1e-9) & (t_obs <= t_sim[-1] + 1e-9)
         sim = np.interp(t_obs[inside], t_sim, simulated[c].to_numpy(dtype=float))
         rows[c] = fit_stats(sim, obs[c].to_numpy(dtype=float)[inside])
-    return pd.DataFrame(rows).T
+    return output(pd.DataFrame(rows).T)
 
 
 def dt_test(
@@ -123,7 +129,7 @@ def dt_test(
         span = float(np.nanmax(np.abs(b))) or 1.0
         change = float(np.nanmax(np.abs(f - b))) / span
         out[c] = {"max_relative_change": change, "ok": change < tolerance}
-    return pd.DataFrame(out).T
+    return output(pd.DataFrame(out).T)
 
 
 def extreme_conditions(
@@ -162,4 +168,4 @@ def extreme_conditions(
                         "problem": f"negative stock (min {np.nanmin(v):.4g})",
                     }
                 )
-    return pd.DataFrame(rows, columns=["case", "variable", "problem"])
+    return output(pd.DataFrame(rows, columns=["case", "variable", "problem"]))

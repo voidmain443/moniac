@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pandas as pd
 
+from ..core.frames import output
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import pick
@@ -73,7 +74,7 @@ class ExperimentResult(ExperimentResultFacade):
                 rows[name] = pd.Series(
                     {c: float(np.interp(float(at), t, df[c].to_numpy(dtype=float))) for c in cols}
                 )
-        return pd.DataFrame(rows).T
+        return output(pd.DataFrame(rows).T)
 
     def __repr__(self) -> str:
         return f"<ExperimentResult: {', '.join(self.results)}>"

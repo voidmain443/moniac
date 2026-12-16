@@ -265,11 +265,15 @@ SECTIONS = [
         {"en": "Results", "ko": "실행 결과"},
         {
             "en": "A single run is a DataFrame with the `df.sd` helpers; many runs are an "
-            "`Ensemble`.",
+            '`Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; '
+            "polars tables have the same `df.sd` helpers.",
             "ko": "한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 "
-            "`Ensemble`이다.",
+            '`Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 '
+            "바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다.",
         },
         [
+            ("mn.options", "moniac.core.options.Options"),
+            ("options.dataframe", "moniac.core.options.Options.dataframe"),
             ("df.sd.plot", "moniac.core.results.SDAccessor.plot"),
             ("df.sd.phase", "moniac.core.results.SDAccessor.phase"),
             ("df.sd.at", "moniac.core.results.SDAccessor.at"),
@@ -278,6 +282,8 @@ SECTIONS = [
             ("df.sd.time_label", "moniac.core.results.SDAccessor.time_label"),
             ("df.sd.to_long", "moniac.core.results.SDAccessor.to_long"),
             ("df.sd.to_polars", "moniac.core.results.SDAccessor.to_polars"),
+            ("df.sd.to_xarray", "moniac.core.results.SDAccessor.to_xarray"),
+            ("pl.DataFrame.sd", "moniac.core.results.SDNamespace"),
             ("mn.Ensemble", "moniac.Ensemble"),
             ("Ensemble.n_runs", "moniac.Ensemble.n_runs"),
             ("Ensemble.shape", "moniac.Ensemble.shape"),
@@ -291,8 +297,10 @@ SECTIONS = [
             ("Ensemble.sensitivity", "moniac.Ensemble.sensitivity"),
             ("Ensemble.varying", "moniac.Ensemble.varying"),
             ("Ensemble.run_labels", "moniac.Ensemble.run_labels"),
+            ("Ensemble.sel", "moniac.Ensemble.sel"),
             ("Ensemble.to_long", "moniac.Ensemble.to_long"),
             ("Ensemble.to_polars", "moniac.Ensemble.to_polars"),
+            ("Ensemble.to_xarray", "moniac.Ensemble.to_xarray"),
             ("Ensemble.plot", "moniac.Ensemble.plot"),
         ],
     ),

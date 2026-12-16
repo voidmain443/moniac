@@ -76,7 +76,7 @@ SD-Markdown 문서로 저장할 수 있으며, 이 문서는 논문처럼 읽히
 ```bash
 pip install moniac                # uv 프로젝트에서는 uv add moniac
 pip install "moniac[jupyter]"     # 슬라이더와 의사결정 게임용 ipywidgets 추가
-pip install "moniac[all]"         # polars와 Anthropic SDK(Claude로 모형 초안 작성) 추가
+pip install "moniac[all]"         # polars, xarray, Anthropic SDK(Claude로 모형 초안 작성) 추가
 uvx moniac studio bathtub         # 설치하지 않고 스튜디오 열어 보기
 ```
 

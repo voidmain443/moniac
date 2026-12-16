@@ -91,6 +91,8 @@ Reviews check these rules:
 | New error classes inherit from `MoniacError` | Users catch every moniac error with `except mn.MoniacError` |
 | User-visible text lives in `i18n.py`, in English and Korean | The two languages change together |
 | Never build a file path from what a model file says (its front matter, for example) | Model files are shared text; in the 1.0 review, front matter `source` and `id` could move the file the studio writes |
+| Read a table the user passes in with `core.frames.to_pandas()`, and hand a table out with `return output(table)` (`core.frames`) | Users keep their dataframe library (`mn.options.dataframe`), while moniac's own code always gets pandas: `output()` converts only when the caller is outside moniac |
+| A function that draws random numbers takes `rng` and turns it into an int seed with `core.seeding.resolve_rng()` | `rng` means the same everywhere (SPEC 7), and the deprecated `seed` warns in one place |
 
 When another module needs a private helper, give it a public name and a docstring in
 the module that owns it (for example `CompiledModel.compile_expr()` and

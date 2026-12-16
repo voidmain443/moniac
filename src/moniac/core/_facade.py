@@ -144,8 +144,20 @@ class ModelFacade:
 
         return equilibrium(cast("Model", self), **kwargs)
 
-    def sweep(self, param: str | Variable, values: Iterable[float], **kwargs) -> Ensemble:
-        """Run once per value of ``param`` (vectorised)."""
+    def sweep(
+        self,
+        param: str | Variable | Mapping | None = None,
+        values: Iterable[float] | None = None,
+        **kwargs,
+    ) -> Ensemble:
+        """Run once per value of ``param``, or once per combination of values (vectorised).
+
+        ``m.sweep("saving_rate", [0.1, 0.2, 0.3])`` gives three runs, and
+        ``m.sweep(saving_rate=[0.1, 0.2, 0.3], depreciation=[0.03, 0.05])`` the six
+        combinations as one :class:`~moniac.Ensemble` with the swept constants as its
+        grid: ``ens.sel(saving_rate=0.2)``, ``ens.to_xarray()``. Options of :meth:`run`
+        (``stop=``, ``rng=`` ...) go to the run.
+        """
         from ..analysis.sensitivity import sweep
 
         return sweep(cast("Model", self), param, values, **kwargs)
@@ -161,8 +173,9 @@ class ModelFacade:
     ) -> CalibrationResult:
         """Estimate constants by fitting the model to data: ``mn.calibrate(m, data, params)``.
 
-        Other keywords go to :func:`moniac.analysis.calibration.calibrate`. This model
-        stays as it is; the result's ``model`` is a copy with the estimates.
+        ``data`` may also be a polars or pyarrow table. Other keywords go to
+        :func:`moniac.analysis.calibration.calibrate`. This model stays as it is; the
+        result's ``model`` is a copy with the estimates.
         """
         from ..analysis.calibration import calibrate
 

@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pandas as pd
 
+from ..core.frames import to_pandas
 from ..core.results import Ensemble
+from ..core.seeding import UNSET, Unset, resolve_rng, scipy_seed
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
 from ..errors import ModelError
@@ -212,14 +214,16 @@ def solve(
     lo: np.ndarray,
     hi: np.ndarray,
     *,
-    seed: int | None = 0,
+    seed: int = 0,
     maxiter: int | None = None,
     popsize: int = 15,
 ) -> tuple[np.ndarray, bool, str]:
     """Minimise ``objective`` within the bounds; returns ``(best, success, message)``.
 
     ``method`` is ``"least_squares"``, ``"differential_evolution"`` (``"de"``,
-    ``"global"``) or ``"nelder-mead"`` (``"nelder_mead"``, ``"simplex"``).
+    ``"global"``) or ``"nelder-mead"`` (``"nelder_mead"``, ``"simplex"``). ``seed``
+    seeds differential evolution (SciPy calls it ``rng`` from 1.15, but moniac also
+    supports older SciPy).
     """
     from scipy import optimize
 
@@ -232,7 +236,7 @@ def solve(
         sol = optimize.differential_evolution(
             objective.ensemble_costs,
             list(zip(lo, hi)),
-            seed=seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
+            seed=scipy_seed(seed),  # pyright: ignore[reportCallIssue] (SciPy >= 1.15: rng)
             maxiter=maxiter or 200,
             popsize=popsize,
             vectorized=True,
@@ -273,10 +277,11 @@ def calibrate(
     weights: dict | None = None,
     normalize: bool = True,
     method: str = "least_squares",
-    seed: int | None = 0,
+    rng: int | np.random.Generator | None = 0,
     maxiter: int | None = None,
     popsize: int = 15,
     run_kwargs: dict | None = None,
+    seed: int | None | Unset = UNSET,
 ) -> CalibrationResult:
     """Estimate constants by fitting the model to data.
 
@@ -284,7 +289,8 @@ def calibrate(
     ----------
     data:
         DataFrame (or Series) indexed by time — numbers in model time or dates
-        (converted to decimal years).
+        (converted to decimal years). A polars or pyarrow table works too: its
+        ``time`` column, or else its first column, gives the times.
     params:
         ``{"name": (low, high)}`` or ``(low, high, start)``.
     targets:
@@ -299,7 +305,14 @@ def calibrate(
         ``"least_squares"`` (local, fast), ``"differential_evolution"``
         (global; all candidates of a generation run as one ensemble) or
         ``"nelder-mead"``.
+    rng:
+        Random numbers for differential evolution: an int (the same int gives the
+        same estimates), a :class:`numpy.random.Generator` or None (fresh ones).
+    seed:
+        Deprecated: use ``rng``.
     """
+    base_seed = resolve_rng(rng, seed)
+    data = to_pandas(data)
     params, targets, weights = plain(params), plain(targets), plain(weights)
     obs = data.to_frame(data.name or "value") if isinstance(data, pd.Series) else data.copy()
     obs.index = pd.Index(time_values(obs.index), name="time")
@@ -316,7 +329,7 @@ def calibrate(
     )
     method_l = method.lower()
     best, success, message = solve(
-        objective, method_l, start, lo, hi, seed=seed, maxiter=maxiter, popsize=popsize
+        objective, method_l, start, lo, hi, seed=base_seed, maxiter=maxiter, popsize=popsize
     )
     best = np.clip(best, lo, hi)
     fitted = model.copy()

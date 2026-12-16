@@ -1,6 +1,18 @@
 # Results
 
-A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble`.
+A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; polars tables have the same `df.sd` helpers.
+
+::: moniac.core.options.Options
+    options:
+      heading: "mn.options"
+      toc_label: "mn.options"
+      heading_level: 2
+
+::: moniac.core.options.Options.dataframe
+    options:
+      heading: "options.dataframe"
+      toc_label: "options.dataframe"
+      heading_level: 2
 
 ::: moniac.core.results.SDAccessor.plot
     options:
@@ -48,6 +60,18 @@ A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble
     options:
       heading: "df.sd.to_polars"
       toc_label: "df.sd.to_polars"
+      heading_level: 2
+
+::: moniac.core.results.SDAccessor.to_xarray
+    options:
+      heading: "df.sd.to_xarray"
+      toc_label: "df.sd.to_xarray"
+      heading_level: 2
+
+::: moniac.core.results.SDNamespace
+    options:
+      heading: "pl.DataFrame.sd"
+      toc_label: "pl.DataFrame.sd"
       heading_level: 2
 
 ::: moniac.Ensemble
@@ -128,6 +152,12 @@ A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble
       toc_label: "Ensemble.run_labels"
       heading_level: 2
 
+::: moniac.Ensemble.sel
+    options:
+      heading: "Ensemble.sel"
+      toc_label: "Ensemble.sel"
+      heading_level: 2
+
 ::: moniac.Ensemble.to_long
     options:
       heading: "Ensemble.to_long"
@@ -138,6 +168,12 @@ A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble
     options:
       heading: "Ensemble.to_polars"
       toc_label: "Ensemble.to_polars"
+      heading_level: 2
+
+::: moniac.Ensemble.to_xarray
+    options:
+      heading: "Ensemble.to_xarray"
+      toc_label: "Ensemble.to_xarray"
       heading_level: 2
 
 ::: moniac.Ensemble.plot

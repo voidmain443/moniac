@@ -18,6 +18,7 @@ import pandas as pd
 
 from ..core import functions as F
 from ..core.expr import call_name, names_and_calls, reserved_kind
+from ..core.frames import output
 from ..i18n import label
 from .graph import loop_polarity, simple_cycles
 
@@ -179,7 +180,7 @@ def links(
             rows.append(
                 {"source": f, "target": stock, "polarity": "-", "delayed": False, "kind": "flow"}
             )
-    return pd.DataFrame(rows, columns=["source", "target", "polarity", "delayed", "kind"])
+    return output(pd.DataFrame(rows, columns=["source", "target", "polarity", "delayed", "kind"]))
 
 
 def loops(
@@ -191,7 +192,7 @@ def loops(
 ) -> pd.DataFrame:
     """Feedback loops: id (R1, B1 ...), polarity, length, variables and path."""
     table = links(model, params=params, samples=samples, run_kwargs=run_kwargs)
-    return loops_from_links(table, model=model, max_loops=max_loops)
+    return output(loops_from_links(table, model=model, max_loops=max_loops))
 
 
 def _start_at_stock(cycle: list[str], stocks: set, order: dict) -> list[str]:

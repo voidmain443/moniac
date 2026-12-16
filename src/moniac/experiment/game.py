@@ -20,8 +20,11 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pandas as pd
 
+from ..core.frames import output
+from ..core.seeding import UNSET, Unset, resolve_rng
 from ..errors import SimulationError
 from ._facade import DecisionGameFacade
 from .simulator import Simulator
@@ -47,8 +50,11 @@ class DecisionGame(DecisionGameFacade):
         A constant set to 1 for the game, to turn the model's own rule off.
     score:
         A function of the history that scores the game.
-    params, seed, title:
-        Constants for the game, the seed for random functions, a title.
+    params, rng, title:
+        Constants for the game, the random numbers for random functions (an int, a
+        ``numpy.random.Generator`` or None, as in :meth:`Model.run`), a title.
+    seed:
+        Deprecated: use ``rng``.
     """
 
     def __init__(
@@ -62,8 +68,9 @@ class DecisionGame(DecisionGameFacade):
         params: dict | None = None,
         switch: str | None = None,
         score: Callable[[pd.DataFrame], float] | None = None,
-        seed: int | None = 0,
+        rng: int | np.random.Generator | None = 0,
         title: str | None = None,
+        seed: int | None | Unset = UNSET,
     ):
         e = model.elements.get(decision)
         if e is None or e.kind != "const":
@@ -77,7 +84,7 @@ class DecisionGame(DecisionGameFacade):
         self.period = float(period)
         self.score_fn = score
         self.title = title or model.title
-        self.sim = Simulator(model, params=params, stop=horizon, seed=seed)
+        self.sim = Simulator(model, params=params, stop=horizon, rng=resolve_rng(rng, seed))
         self.minimize = True
         self._log: list[dict] = []
 
@@ -134,17 +141,17 @@ class DecisionGame(DecisionGameFacade):
         while not self.done and (rounds is None or n < rounds):
             self.decide(policy(self.observation(), self.time))
             n += 1
-        return self.log
+        return output(self.log)
 
     @property
     def log(self) -> pd.DataFrame:
         """One row per round: time, what was observed, and the decision."""
-        return pd.DataFrame(self._log)
+        return output(pd.DataFrame(self._log))
 
     @property
     def history(self) -> pd.DataFrame:
         """Full simulated trajectory (every dt)."""
-        return self.sim.history
+        return output(self.sim.history)
 
     @property
     def score(self) -> float | None:
