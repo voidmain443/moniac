@@ -34,6 +34,12 @@ SKIPPED_FOLDERS = ("docs/ko/guides/",)
 ALLOWED = [
     ("docs/ko/guides.md", "파동", "모델링 패턴: 지수, 천이, 점근, 제한, 파동", "textbook"),
     ("docs/ko/roadmap.md", "파동", "| 장기 파동 | 자본재 부문의 장기 파동 |", "the long wave"),
+    (
+        "src/moniac/library/models/solow_growth.md",
+        "균제상태",
+        "경제학에서는 이 정상 상태를 균제상태라고 부른다.",
+        "the name economics gives the steady state, so readers of growth theory know it",
+    ),
 ]
 
 

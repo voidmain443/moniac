@@ -200,6 +200,9 @@ All notable changes are listed here. The format follows
 - Korean messages that are sentences end in the formal 합니다체 throughout: instructions say
   "aux로 선언하십시오" where some said "선언하세요", and the studio's hint no longer ends its
   sentences in 한다체. Labels and other noun phrases are unchanged.
+- The Korean text of the Solow model (`solow_growth`) uses the glossary's term 정상 상태
+  (steady state) where it said 균형: `k_star` is labelled 정상 상태 자본, and the model's
+  page adds that economics calls this state 균제상태.
 
 ### Deprecated
 
