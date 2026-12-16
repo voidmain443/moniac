@@ -231,6 +231,23 @@ def test_unit_words_follow_the_language():
         mn.set_lang("en")
 
 
+def test_korean_sentences_of_the_messages_end_in_hamnida():
+    """A Korean message that is a sentence ends in 합니다체, an imperative in -십시오;
+    a noun phrase (a label, a table heading) stays as it is."""
+    import re
+
+    from moniac.i18n import MESSAGES
+
+    wrong = []
+    for key, text in MESSAGES.items():
+        for sentence in re.split(r"(?<=[.?!])\s+", text["ko"]):
+            # the part before a colon, without a closing remark in parentheses
+            core = re.sub(r"\s*\([^()]*\)$", "", sentence.split(":")[0].rstrip(". "))
+            if re.search(r"(?<!니)다$|요$|세요", core):
+                wrong.append(f"{key}: {sentence}")
+    assert wrong == []
+
+
 def test_english_is_the_default_whatever_the_locale(monkeypatch):
     from moniac import i18n
 

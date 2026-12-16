@@ -197,6 +197,9 @@ All notable changes are listed here. The format follows
   number too large for a double still reads as infinity (`1e309`), which lookup points and
   data values keep writing; NaN constants stay refused. Rule LANG-LEX-7 is no longer
   provisional.
+- Korean messages that are sentences end in the formal 합니다체 throughout: instructions say
+  "aux로 선언하십시오" where some said "선언하세요", and the studio's hint no longer ends its
+  sentences in 한다체. Labels and other noun phrases are unchanged.
 
 ### Deprecated
 
