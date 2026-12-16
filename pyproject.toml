@@ -164,7 +164,7 @@ ignore_imports = [
 ]
 
 # Basic mode: CI fails on errors in core, dsl and analysis and only reports the rest
-# (see the "types" job in .github/workflows/ci.yml).
+# (see the "boundaries" job in .github/workflows/ci.yml).
 [tool.pyright]
 include = ["src/moniac"]
 pythonVersion = "3.11"
