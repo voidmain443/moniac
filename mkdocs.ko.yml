@@ -47,6 +47,12 @@ nav:
           - guides/03_data_calibration_policy.md
   - 따라 하기:
       - howto/index.md
+      - howto/calibrate.md
+      - howto/integrator.md
+      - howto/import-vensim.md
+      - howto/classroom-game.md
+      - howto/studio.md
+      - howto/errors.md
   - 찾아보기:
       - SD-Markdown: language.md
       - 파이썬 API:
@@ -70,6 +76,9 @@ nav:
       - 시각화 예제: gallery.md
   - 이해하기:
       - explanation/index.md
+      - explanation/models-as-text.md
+      - explanation/integration-stability.md
+      - explanation/loop-polarity.md
   - 로드맵: roadmap.md
 
 plugins:
