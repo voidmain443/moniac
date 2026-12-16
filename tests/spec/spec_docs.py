@@ -189,7 +189,11 @@ def _python_examples(code: str, where: str) -> Iterator[Example]:
         func = node.func
         name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
         arg = node.args[0]
-        if name in ("parse", "cld") and isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        if (
+            name in ("parse", "cld")
+            and isinstance(arg, ast.Constant)
+            and isinstance(arg.value, str)
+        ):
             yield Example(where, "document" if name == "parse" else "cld", arg.value)
 
 

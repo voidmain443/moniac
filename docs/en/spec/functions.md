@@ -27,6 +27,13 @@ with a Python error (`NameError`) instead of an error that names the constant, a
 lookup in a computed constant fails ([LANG-DEF-6](language.md#LANG-DEF-6)). The tests of
 these cases are marked as expected failures.
 
+**FN-CALL-4**{ #FN-CALL-4 } The smoothing and delay functions, `DELAY_FIXED`, `TREND`,
+`FORECAST` and `NPV` take no comparison where they expect a time, an initial value, an
+order, a rate or a factor; a comparison there is an error that shows the arguments in
+order. Arguments have no names ([LANG-EXPR-4](language.md#LANG-EXPR-4)), so
+`SMOOTH(x, time=3)` is `SMOOTH(x, time == 3)` and is refused. Comparisons remain arguments
+everywhere else: as conditions, as inputs and inside arithmetic.
+
 ## Pure functions
 
 **FN-MATH-1**{ #FN-MATH-1 } These functions compute the IEEE double result of their
@@ -76,19 +83,22 @@ start between two steps therefore goes to the nearer step. Python: `mn.step`.
 `mn.pulse`.
 
 **FN-TIME-3**{ #FN-TIME-3 } `PULSE_TRAIN(t0, w, every, end)` with `every` greater than 0 is
-1 when `t + dt/2 > t0`, `t < end` and `(t + dt/2 - t0) % every < max(w, dt)`, and 0
-otherwise. With `every` at most 0 it is `PULSE(t0, w)`, whatever `end` is. *Provisional:*
-a pulse that starts before `end` stops at `end`. Python: `mn.pulse_train`.
+1 when `t + dt/2 > t0` and `(t + dt/2 - t0) % every < max(w, dt)`, before `end`
+([FN-TIME-4](#FN-TIME-4)), and 0 otherwise. With `every` at most 0 it is `PULSE(t0, w)`,
+whatever `end` is. Python: `mn.pulse_train`.
 
-**FN-TIME-4**{ #FN-TIME-4 } `RAMP(slope, t0, t1)` is `slope * (min(t, t1) - t0)` when
+**FN-TIME-4**{ #FN-TIME-4 } *Provisional.* `PULSE_TRAIN` with `every` greater than 0 is 0
+when `t >= end`: a pulse that starts before `end` stops at `end`.
+
+**FN-TIME-5**{ #FN-TIME-5 } `RAMP(slope, t0, t1)` is `slope * (min(t, t1) - t0)` when
 `t > t0` and 0 otherwise; without `t1` it does not stop rising. Python: `mn.ramp`.
 
-**FN-TIME-5**{ #FN-TIME-5 } *Provisional.* Under `rk2` and `rk4`, time functions are
+**FN-TIME-6**{ #FN-TIME-6 } *Provisional.* Under `rk2` and `rk4`, time functions are
 computed at the times of the stages, so a pulse's effect on a stock depends on the
 method: `100 * PULSE(3, 1)` flowing into a stock at `dt = 0.25` adds 100 under `euler` and
 `rk2`, and 83.3 under `rk4`.
 
-**FN-TIME-6**{ #FN-TIME-6 } *Provisional.* Under an adaptive method, `dt/2` in the time
+**FN-TIME-7**{ #FN-TIME-7 } *Provisional.* Under an adaptive method, `dt/2` in the time
 functions is replaced by 1e-9 times the length of the run (at least 1e-9), so they switch
 at their times. The solver computes the rates only at the times it chooses and may step
 over a pulse entirely, depending on the pulse and on the length of the run: from 0 to 10
@@ -115,10 +125,11 @@ them instead of the model's ([SEM-RUN-2](semantics.md#SEM-RUN-2)).
 
 **FN-STATE-1**{ #FN-STATE-1 } Each call of `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`,
 `SMOOTHN`, `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN`, `TREND`, `FORECAST`,
-`INITIAL`, `NPV`, `SAMPLE_IF_TRUE` and `PINK_NOISE` adds its own hidden stocks, defined
-below, and its value is computed from them. Two calls never share state. An argument that
-is not a name or a number becomes a hidden auxiliary, computed at every step; an argument
-that gives an initial value is used at the start.
+`INITIAL`, `NPV` and `PINK_NOISE` adds its own hidden stocks, defined below, and its value
+is computed from them. Each call of `DELAY_FIXED` and `SAMPLE_IF_TRUE` keeps its own
+stored values instead. Two calls never share state. An argument that is not a name or a
+number becomes a hidden auxiliary, computed at every step; an argument that gives an
+initial value is used at the start.
 
 **FN-SMOOTH-1**{ #FN-SMOOTH-1 } `SMOOTHN(x, τ, init, n)` adds `n` stocks `S1 ... Sn`, each
 starting at `init`, with rates `(S(i-1) - Si) / (τ / n)`, where `S0` is `x`. Its value is
@@ -170,13 +181,10 @@ step `k` is `(1 - r * dt)^k`. Python: `mn.npv`.
 
 **FN-SAMPLE-1**{ #FN-SAMPLE-1 } `SAMPLE_IF_TRUE(c, x, init)` holds a value: at the start it
 is `x` if `c` is true and `init` otherwise; at every later step it becomes `x` if `c` is
-true and keeps its value otherwise. It changes once per step under every integration
-method. Python: `mn.sample_if_true`.
-
-Not met yet: moniac keeps the held value in a hidden stock whose rate is `(x - S) / dt`
-while `c` is true. Under `euler` that gives the rule; under `rk2` and `rk4` the stages mix
-values (8 becomes 6.625 under `rk2`). The test for these methods is marked as an expected
-failure.
+true and keeps its value otherwise. It is updated once per step, from the first stage,
+under every integration method; the later stages of `rk2` and `rk4` see `x` where `c` is
+true and otherwise the value held at the step they start from. Python:
+`mn.sample_if_true`.
 
 ## Random numbers
 

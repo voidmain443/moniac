@@ -92,7 +92,11 @@ def test_saved_times(stop, dt, saveper, times):
 @pytest.mark.spec("SEM-TIME-6")
 @pytest.mark.parametrize(
     "dt,saveper,times",
-    [(1, 3, [0, 3, 6, 9, 10]), (0.5, None, list(np.arange(0, 10.5, 0.5))), (1, 0.5, list(range(11)))],
+    [
+        (1, 3, [0, 3, 6, 9, 10]),
+        (0.5, None, list(np.arange(0, 10.5, 0.5))),
+        (1, 0.5, list(range(11))),
+    ],
 )
 def test_saved_times_of_adaptive_methods(dt, saveper, times):
     df = run(GROWTH, stop=10, dt=dt, saveper=saveper, method="rk45")

@@ -105,6 +105,40 @@ def test_a_time_function_in_a_constant():
         run("const c = STEP(1, 2)\naux y = c", stop=1)
 
 
+@pytest.mark.spec("FN-CALL-4")
+@pytest.mark.parametrize(
+    "equation",
+    [
+        "SMOOTH(x, time=3)",
+        "SMOOTHI(x, 3, initial=0)",
+        "SMOOTHN(x, 3, 0, order=2)",
+        "DELAY1(x, x > 1)",
+        "DELAY_FIXED(x, 1, init=0)",
+        "TREND(x, 3, init=0)",
+        "FORECAST(x, 3, horizon=2)",
+        "NPV(x, rate=0.1, 0, 1)",
+        "NPV(x, 0.1, 0, factor=1)",
+    ],
+)
+def test_no_comparison_where_a_time_is_expected(equation):
+    text = "const time_ = 1\naux x = 1 + time".replace("time_", "rate")
+    with pytest.raises(mn.EquationError, match="comparison"):
+        run(
+            f"{text}\nconst initial = 0\nconst order = 1\nconst init = 0\n"
+            f"const horizon = 1\nconst factor = 1\naux y = {equation}",
+            stop=1,
+        )
+
+
+@pytest.mark.spec("FN-CALL-4")
+def test_comparisons_elsewhere():
+    df = run(
+        "aux x = time\naux y = SMOOTH(x > 1, 2) + SAMPLE_IF_TRUE(x = 1, x, 0) + (x == 2) * 3",
+        stop=2,
+    )
+    assert df["y"].tolist() == [0, 1, 4]
+
+
 # --------------------------------------------------------------------------
 # pure functions
 # --------------------------------------------------------------------------
@@ -173,7 +207,7 @@ def test_quantum(x, q, value):
 )
 def test_modulo(a, b, value):
     assert first(f"MODULO({a}, {b})") == pytest.approx(value, abs=1e-12)
-    assert first(f"MODULO(a, b)", a=a, b=b) == first("a % b", a=a, b=b)
+    assert first("MODULO(a, b)", a=a, b=b) == first("a % b", a=a, b=b)
 
 
 @pytest.mark.spec("FN-MATH-5")
@@ -237,26 +271,26 @@ def test_pulse_train():
         assert series(f"PULSE_TRAIN(1, 2, {interval}, 0)", stop=6) == [0, 1, 1, 0, 0, 0, 0]
 
 
-@pytest.mark.spec("FN-TIME-3")
+@pytest.mark.spec("FN-TIME-4")
 def test_a_pulse_that_has_started_stops_at_the_end():
     assert series("PULSE_TRAIN(1, 2, 5, 7)", stop=9) == [0, 1, 1, 0, 0, 0, 1, 0, 0, 0]
 
 
-@pytest.mark.spec("FN-TIME-4")
+@pytest.mark.spec("FN-TIME-5")
 def test_ramp():
     assert series("RAMP(2, 1, 3)") == [0, 0, 2, 4, 4]
     assert series("RAMP(2, 1)") == [0, 0, 2, 4, 6]
     assert series("RAMP(2, 1)", dt=0.5, stop=2) == [0, 0, 0, 1, 2]
 
 
-@pytest.mark.spec("FN-TIME-5")
+@pytest.mark.spec("FN-TIME-6")
 @pytest.mark.parametrize("method,added", [("euler", 100), ("rk2", 100), ("rk4", 250 / 3)])
 def test_time_functions_at_the_stages(method, added):
     df = run("stock s = 0\nflow f: -> s = 100 * PULSE(3, 1)", stop=6, dt=0.25, method=method)
     assert df["s"].iloc[-1] == pytest.approx(added, rel=1e-12)
 
 
-@pytest.mark.spec("FN-TIME-6")
+@pytest.mark.spec("FN-TIME-7")
 @pytest.mark.parametrize(
     "method,width,added",
     [("rk45", 0.25, 0), ("rk45", 1, 100), ("lsoda", 0.25, 0), ("lsoda", 1, 0)],
@@ -267,7 +301,7 @@ def test_adaptive_methods_and_short_pulses(method, width, added):
     assert df["s"].iloc[-1] == pytest.approx(added, abs=0.01)
 
 
-@pytest.mark.spec("FN-TIME-6")
+@pytest.mark.spec("FN-TIME-7")
 def test_adaptive_methods_switch_at_the_time():
     df = run("stock s = 0\nflow f: -> s = STEP(1, 2.5)", stop=5, method="rk45")
     assert df["s"].iloc[-1] == pytest.approx(2.5, abs=1e-6)
@@ -313,7 +347,9 @@ def test_a_run_with_other_points():
 
 @pytest.mark.spec("FN-STATE-1")
 def test_each_call_keeps_its_own_state():
-    m = mn.parse("aux a = SMOOTH(STEP(1, 1), 2) + SMOOTH(STEP(1, 1), 2)\naux b = SMOOTH(STEP(1, 1), 2)")
+    m = mn.parse(
+        "aux a = SMOOTH(STEP(1, 1), 2) + SMOOTH(STEP(1, 1), 2)\naux b = SMOOTH(STEP(1, 1), 2)"
+    )
     df = m.run(stop=5)
     assert (df["a"] == 2 * df["b"]).all()
     expanded = m.explain(stage="expanded").ir
@@ -359,13 +395,15 @@ def test_the_python_api_for_smoothing():
     x = m.aux("x", 2 + mn.step(10, 2))
     m.aux("y", mn.smooth(x, 4, initial=7, order=3))
     pd.testing.assert_series_equal(
-        m.run()["y"], run("aux x = 2 + STEP(10, 2)\naux y = SMOOTH3I(x, 4, 7)", stop=10, dt=0.5)["y"]
+        m.run()["y"],
+        run("aux x = 2 + STEP(10, 2)\naux y = SMOOTH3I(x, 4, 7)", stop=10, dt=0.5)["y"],
     )
 
 
 @pytest.mark.spec("FN-SMOOTH-2")
 @pytest.mark.parametrize(
-    "order,ok", [("2", True), ("n", True), ("0", False), ("1.5", False), ("time", False), ("k", False)]
+    "order,ok",
+    [("2", True), ("n", True), ("0", False), ("1.5", False), ("time", False), ("k", False)],
 )
 def test_orders(order, ok):
     text = f"const n = 2\nconst k = n * 1\naux y = SMOOTHN(time, 2, 0, {order}) + DELAYN(time, 2, 0, {order})"
@@ -538,7 +576,9 @@ def test_rng():
 
 @pytest.mark.spec("FN-RAND-3")
 def test_the_streams():
-    df = run("aux u = RANDOM_UNIFORM(2, 5, 9)\naux n = RANDOM_NORMAL(-1, 1, 0, 0.3)", stop=3, rng=-4)
+    df = run(
+        "aux u = RANDOM_UNIFORM(2, 5, 9)\naux n = RANDOM_NORMAL(-1, 1, 0, 0.3)", stop=3, rng=-4
+    )
     u = np.random.default_rng([4, 1, 9])
     n = np.random.default_rng([4, 2, 0])
     assert df["u"].tolist() == [u.uniform(2, 5, None) for _ in range(4)]

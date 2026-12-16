@@ -68,7 +68,9 @@ def test_every_example_conforms_to_the_grammar(example):
         for block in doc.cld:
             failed += [(n, line) for n, line in cld_lines(block) if not accepts(line, "cld_line")]
     else:
-        failed += [(n, line) for n, line in diagram_lines(example.text) if not accepts(line, "cld_line")]
+        failed += [
+            (n, line) for n, line in diagram_lines(example.text) if not accepts(line, "cld_line")
+        ]
     assert not failed
 
 

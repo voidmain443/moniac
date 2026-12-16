@@ -3,7 +3,7 @@
 IR version 0.1. Every way of writing a model, the Python API, SD-Markdown and the Vensim
 reader, gives the same intermediate representation (IR): a model's settings and its
 elements, whose equations are expression trees. moniac checks and runs the IR, writes it
-as JSON (`m.save("model.json")`, `ir.to_json()`) and reads it back (`mn.read_json`,
+as JSON (`m.save("model.json")`, `m.to_ir().to_json()`) and reads it back (`mn.read_json`,
 `mn.from_ir`). This page defines the JSON form. The Python classes in `moniac.ir` hold the
 same fields under the same names ([API reference](../reference/ir.md)).
 
@@ -37,9 +37,10 @@ from SD-Markdown and written back as SD-Markdown has the same IR, within the lim
 [LANG-LIMIT-1](language.md#LANG-LIMIT-1).
 
 **IR-DOC-4**{ #IR-DOC-4 } A number is a JSON number. The values JSON cannot hold are the
-strings `"Infinity"`, `"-Infinity"` and `"NaN"`. An integer literal of an equation is
-written as an integer (`2`) and a decimal one with a point (`2.0`); both mean the same
-value.
+strings `"Infinity"`, `"-Infinity"` and `"NaN"`. A constant's value may be infinite but
+not NaN ([LANG-LEX-7](language.md#LANG-LEX-7)): reading a document with a NaN constant is
+an error. An integer literal of an equation is written as an integer (`2`) and a decimal
+one with a point (`2.0`); both mean the same value.
 
 ### Values
 
@@ -68,10 +69,9 @@ the meaning that [LANG-SET-3](language.md#LANG-SET-3) and the
 ## Elements
 
 **IR-ELEM-1**{ #IR-ELEM-1 } An element (`element` in the schema) is an object with a
-`name` and a `kind`. Which
-other fields apply depends on the kind; a field that does not apply is left out. A flow and
-an auxiliary have an `equation`, a constant a `value` or an `equation`, a lookup its
-`points`.
+`name` and a `kind`. Which other fields apply depends on the kind; a field that does not
+apply is left out. A flow and an auxiliary have an `equation`, a constant a `value` or an
+`equation`, a lookup its `points`.
 
 | Field | Kinds | Meaning |
 |---|---|---|
@@ -93,9 +93,13 @@ an auxiliary have an `equation`, a constant a `value` or an `equation`, a lookup
 | `dims` | all | The names of the element's dimensions; left out for a single value. In version 0.1 every element is a single value, and moniac writes no `dims` |
 | `owner` | all | Expanded IR only ([IR-EXP-1](#IR-EXP-1)): for an element that a stateful function added, the element whose equation called the function |
 
-**IR-ELEM-2**{ #IR-ELEM-2 } The names of the elements are unique. The order of the elements
-is the order of their definitions; it sets the order of the columns of a run and does not
-change any result.
+**IR-ELEM-2**{ #IR-ELEM-2 } The names of the elements are unique: reading a document in
+which two elements share a name is an error. The order of the elements is the order of
+their definitions; it sets the order of the columns of a run and does not change any
+result.
+
+Not met yet: `mn.from_ir` accepts elements that share a name. The test of this case is
+marked as an expected failure.
 
 **IR-ELEM-3**{ #IR-ELEM-3 } A stock's rate of change is its `rate` when it has one;
 otherwise it is the sum of its inflows minus the sum of its outflows. Its inflows are the
@@ -133,8 +137,7 @@ A data element without `data` gets its values when the model runs.
 ## Expressions
 
 **IR-EXPR-1**{ #IR-EXPR-1 } An equation (`expression` in the schema) is a tree of eight
-node types and no others. Each
-node is an object whose `type` says which:
+node types and no others. Each node is an object whose `type` says which:
 
 | `type` | Fields | Meaning |
 |---|---|---|
@@ -157,8 +160,9 @@ same tree. Two trees are equal when they have the same structure.
 stateful function call becomes hidden elements ([FN-STATE-1](functions.md#FN-STATE-1)),
 each with an `owner`, the element whose equation made it; every call of a random function
 and of `DELAY_FIXED` gets a `site`, the number of its random stream or history, counted
-from 1; and every stock gets its `rate`. Hidden names start with two underscores.
-`m.explain(stage="expanded")` shows the result. An expanded IR describes one compiled
+from 1; so does every call of `SAMPLE_IF_TRUE`, for its held value; and every stock gets
+its `rate`. Hidden names start with two underscores. `m.explain(stage="expanded")` shows
+the result. An expanded IR describes one compiled
 model; it is not a model to read back, and `mn.from_ir` refuses it.
 
 ## Versions

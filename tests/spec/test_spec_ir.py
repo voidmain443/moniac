@@ -138,7 +138,10 @@ def test_the_written_form():
         assert list(e) == sorted(e)
         assert not {"inflows", "outflows", "extrapolate", "dims", "label", "owner"} & set(e)
     assert '"부채"' in mn.parse("const 부채 = 1").to_ir().to_json()
-    assert mn.parse("lookup g = (0, 1), (0.1, 2)").to_ir().to_json().count("[[0.0, 1.0], [0.1, 2.0]]") == 1
+    assert (
+        mn.parse("lookup g = (0, 1), (0.1, 2)").to_ir().to_json().count("[[0.0, 1.0], [0.1, 2.0]]")
+        == 1
+    )
     assert ir.Model.from_json(text).to_json() == text
 
 
@@ -156,9 +159,7 @@ def test_reading_back_what_moniac_wrote(key):
 @pytest.mark.spec("IR-DOC-4")
 def test_numbers():
     model_ir = mn.parse("const a = 1\nconst b = 1\nconst c = 1\naux y = 2 + 2.0").to_ir()
-    model_ir = _with(
-        model_ir, a={"value": math.inf}, b={"value": -math.inf}, c={"value": math.nan}
-    )
+    model_ir = _with(model_ir, a={"value": math.inf}, b={"value": -math.inf}, c={"value": math.nan})
     text = model_ir.to_json()
     raw = json.loads(text)
     values = {e["name"]: e.get("value") for e in raw["elements"]}
@@ -170,6 +171,9 @@ def test_numbers():
     assert back.elements[0].value == math.inf and back.elements[1].value == -math.inf
     assert math.isnan(back.elements[2].value)
     assert back.elements[3].equation == model_ir.elements[3].equation
+    with pytest.raises(mn.ModelError, match="NaN"):
+        mn.from_ir(back)
+    mn.from_ir(_with(back, c={"value": 1.0}))
 
 
 # --------------------------------------------------------------------------
@@ -219,9 +223,7 @@ def test_the_order_of_the_elements():
 
 
 @pytest.mark.spec("IR-ELEM-2")
-@pytest.mark.xfail(
-    strict=True, reason="moniac bug: mn.from_ir accepts elements that share a name"
-)
+@pytest.mark.xfail(strict=True, reason="moniac bug: mn.from_ir accepts elements that share a name")
 def test_names_are_unique():
     model_ir = mn.parse("aux a = 1\naux b = 2").to_ir()
     twice = dataclasses.replace(model_ir, elements=model_ir.elements * 2)
@@ -310,10 +312,15 @@ def test_eight_node_types():
         "conditional",
         "points",
     }
-    eq = mn.parse(
-        "aux y = -a + MAX(1, 2) * (b if c else 0) ** 2 // 3 % 4 - (a < b <= c)"
-        " + WITH_LOOKUP(a, ((0, 0), (1, 1))) + (a and b or not c)"
-    ).to_ir().elements[0].equation
+    eq = (
+        mn.parse(
+            "aux y = -a + MAX(1, 2) * (b if c else 0) ** 2 // 3 % 4 - (a < b <= c)"
+            " + WITH_LOOKUP(a, ((0, 0), (1, 1))) + (a and b or not c)"
+        )
+        .to_ir()
+        .elements[0]
+        .equation
+    )
     seen = {type(node).__name__ for node in ir.walk(eq)}
     assert seen == {
         "Number",
@@ -377,7 +384,10 @@ def test_the_expanded_ir():
     assert hidden and all(e.owner == "y" for e in hidden)
     assert all(e.rate is not None for e in expanded.elements if e.kind == "stock")
     sites = sorted(
-        node.site for e in expanded.elements for node in ir.walk(e.equation) if isinstance(node, ir.Call) and node.site
+        node.site
+        for e in expanded.elements
+        for node in ir.walk(e.equation)
+        if isinstance(node, ir.Call) and node.site
     )
     assert sites == [1, 2]
     with pytest.raises(mn.ModelError, match="expanded IR"):

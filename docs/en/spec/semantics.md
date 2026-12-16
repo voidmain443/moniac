@@ -100,7 +100,7 @@ the stage's time and state; the values a run records are those of the first stag
 once per step ([FN-RAND-2](functions.md#FN-RAND-2)), `DELAY_FIXED` stores one input per step
 ([FN-FIXED-1](functions.md#FN-FIXED-1)) and `SAMPLE_IF_TRUE` updates its value once per step
 ([FN-SAMPLE-1](functions.md#FN-SAMPLE-1)). Time functions see the stage's time
-([FN-TIME-5](functions.md#FN-TIME-5)).
+([FN-TIME-6](functions.md#FN-TIME-6)).
 
 **SEM-INT-5**{ #SEM-INT-5 } The adaptive methods `rk45`, `rk23`, `dop853`, `radau`, `bdf`
 and `lsoda` are those of SciPy's `solve_ivp`, with a relative tolerance of 1e-6 and an

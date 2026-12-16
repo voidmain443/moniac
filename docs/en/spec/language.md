@@ -73,6 +73,10 @@ separate two digits (`1_000`). Its value is the nearest IEEE 754 double. A sign 
 a number is an operator, except in lookup points, in settings and on the right of a
 definition that consists of the signed number alone ([LANG-DEF-3](#LANG-DEF-3)).
 
+**LANG-LEX-7**{ #LANG-LEX-7 } *Provisional.* A number too large for a double is infinity,
+and SD-Markdown writes an infinite value as `1e309` (`-1e309` for minus infinity). NaN has
+no written form, so a constant whose value is NaN is an error where it is defined.
+
 ## Definitions
 
 **LANG-DEF-1**{ #LANG-DEF-1 } A definition introduces one element of the model. Every
@@ -270,7 +274,10 @@ the game ends), `score` (a variable whose final value is the score) and `minimiz
 arrow, a target and an optional annotation, as `cld_line` of the [grammar](#grammar)
 reads it. The arrows are `->` (one or more `-` followed by `>`), `→` and `⟶`. Names may
 contain blanks and any letters but no arrow, bracket, `#`, `:` or `|`. `#` starts a
-comment, and blank lines are skipped.
+comment, and blank lines are skipped. The diagram of a document is the text of its `cld`
+blocks; a document without fenced blocks is a diagram from the line after the front matter
+to the end, and reading a diagram from a document whose fenced blocks include no `cld`
+block is an error.
 
 **LANG-CLD-2**{ #LANG-CLD-2 } The annotation is text in parentheses, text after a colon, or
 a sign after a blank. The link's polarity is `±` when the annotation starts with `+/-` or

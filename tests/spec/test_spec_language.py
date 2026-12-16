@@ -180,6 +180,20 @@ def test_numbers():
     assert elements("a = 0.1")["a"].value == float.fromhex("0x1.999999999999ap-4")
 
 
+@pytest.mark.spec("LANG-LEX-7")
+def test_infinity_and_nan():
+    e = elements("const big = 1e309\nconst small = -1e309")
+    assert (e["big"].value, e["small"].value) == (math.inf, -math.inf)
+    m = mn.Model("inf", stop=1)
+    m.const("c", math.inf)
+    m.aux("y", "-c")
+    assert "const c = 1e309" in m.to_text()
+    with pytest.warns(mn.SimulationWarning, match="infinity"):
+        assert mn.parse(m.to_text()).run()["y"].tolist() == [-math.inf, -math.inf]
+    with pytest.raises(mn.ModelError, match="NaN"):
+        mn.Model("nan").const("c", math.nan)
+
+
 # --------------------------------------------------------------------------
 # definitions
 # --------------------------------------------------------------------------
@@ -238,7 +252,9 @@ def test_kinds_without_a_keyword():
 
 @pytest.mark.spec("LANG-DEF-4")
 def test_stocks():
-    text = "stock s = 10\nflow i: -> s = 3\nflow o: s -> = 1\nstock t = INTEG(2, 1)\nu = INTEG(0.5, 0)"
+    text = (
+        "stock s = 10\nflow i: -> s = 3\nflow o: s -> = 1\nstock t = INTEG(2, 1)\nu = INTEG(0.5, 0)"
+    )
     df = mn.parse(text).run(stop=2)
     assert df["s"].tolist() == [10, 12, 14]
     assert df["t"].tolist() == [1, 3, 5]
@@ -370,7 +386,9 @@ def test_operators(expr, value):
     ],
 )
 def test_other_spellings(written, plain):
-    assert elements(f"aux y = {written}")["y"].equation == elements(f"aux y = {plain}")["y"].equation
+    assert (
+        elements(f"aux y = {written}")["y"].equation == elements(f"aux y = {plain}")["y"].equation
+    )
 
 
 @pytest.mark.spec("LANG-EXPR-2")
@@ -467,7 +485,7 @@ def test_nothing_else_is_an_expression(expr):
 
 @pytest.mark.spec("LANG-SET-1")
 def test_directives():
-    s = settings("@sim start=1 STOP=9 dt=0.5 saveper=2 integration=RK4 units=\"person year\"")
+    s = settings('@sim start=1 STOP=9 dt=0.5 saveper=2 integration=RK4 units="person year"')
     assert (s.start, s.stop, s.dt, s.saveper, s.method, s.time_unit) == (
         1,
         9,
@@ -554,7 +572,14 @@ const share = 0.1
 def test_front_matter_keys():
     m = mn.parse(FRONT)
     s = m.to_ir().settings
-    assert (s.start, s.stop, s.dt, s.saveper, s.time_unit, s.method) == (1, 9, 0.5, 1, "year", "rk4")
+    assert (s.start, s.stop, s.dt, s.saveper, s.time_unit, s.method) == (
+        1,
+        9,
+        0.5,
+        1,
+        "year",
+        "rk4",
+    )
     assert m.name == "debt" and m.title == "Debt"
     assert m.meta["references"] == ["Sterman (2000)"]
     assert m.meta["owner"] == "someone"  # kept, without a meaning
@@ -577,7 +602,7 @@ def test_time_must_be_a_mapping():
 def test_thought_experiments():
     doc = FRONT.replace(
         "owner: someone\n",
-        "experiments:\n  - id: faster\n    question: {en: \"Faster?\", ko: \"더 빨리?\"}\n"
+        'experiments:\n  - id: faster\n    question: {en: "Faster?", ko: "더 빨리?"}\n'
         "    params: {share: 0.2}\n    baseline: {share: 0.05}\n    run: {stop: 3}\n"
         "    watch: [debt]\n",
     )
