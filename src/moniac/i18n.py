@@ -97,11 +97,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "not_a_function": {
         "en": "'{name}' is a variable, not a function or lookup (in '{owner}')",
-        "ko": "'{name}'는 함수나 표(lookup)가 아니라 변수입니다 (사용 위치: '{owner}')",
+        "ko": "'{name}'는 함수나 표 함수가 아니라 변수입니다 (사용 위치: '{owner}')",
     },
     "lookup_as_value": {
         "en": "lookup '{name}' must be called with an input, like {name}(x) (in '{owner}')",
-        "ko": "표(lookup) '{name}'는 {name}(x)처럼 입력값과 함께 써야 합니다 (사용 위치: '{owner}')",
+        "ko": "표 함수 '{name}'는 {name}(x)처럼 입력값과 함께 써야 합니다 (사용 위치: '{owner}')",
     },
     "arity": {
         "en": "{name}() takes {expected} argument(s) but got {got} (in '{owner}')",
@@ -109,11 +109,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "stateful_here": {
         "en": "{name}() keeps its own state and cannot be used in '{owner}' here",
-        "ko": "{name}() 함수는 내부 저량을 가지므로 '{owner}'의 이 위치에서 쓸 수 없습니다",
+        "ko": "{name}() 함수는 내부에 저량을 두므로 '{owner}'의 이 위치에서 쓸 수 없습니다",
     },
     "algebraic_loop": {
         "en": "simultaneous equations (algebraic loop) without a stock: {cycle}. Put a stock, SMOOTH or DELAY on the loop, or solve the equations by hand.",
-        "ko": "저량 없이 서로를 참조하는 순환(동시방정식)이 있습니다: {cycle}. 순환 경로에 저량, SMOOTH, DELAY를 넣거나 식을 풀어서 쓰세요.",
+        "ko": "저량 없이 서로를 참조하는 연립방정식(대수 루프)이 있습니다: {cycle}. 순환 경로에 저량, SMOOTH, DELAY를 넣거나 식을 직접 풀어서 쓰세요.",
     },
     "init_loop": {
         "en": "initial values depend on each other in a circle: {cycle}",
@@ -133,7 +133,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "unknown_param": {
         "en": "'{name}' is not a constant, lookup or data variable of this model.{hint}",
-        "ko": "'{name}'는 이 모델의 상수, 표(lookup), 데이터 변수가 아닙니다.{hint}",
+        "ko": "'{name}'는 이 모형의 상수, 표 함수, 자료 변수가 아닙니다.{hint}",
     },
     # --- Python expressions (moniac.Variable, moniac.Expr) -------------------
     "expr_bool": {
@@ -234,7 +234,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "missing_data": {
         "en": "data variable '{name}' has no series; pass it with run(data={{'{name}': series}})",
-        "ko": "데이터 변수 '{name}'에 값이 없습니다. run(data={{'{name}': series}})로 넘기세요",
+        "ko": "자료 변수 '{name}'에 값이 없습니다. run(data={{'{name}': series}})로 넘기세요",
     },
     # --- unit checks -------------------------------------------------------
     "unit_mismatch": {
@@ -277,7 +277,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "aux": {"en": "auxiliary", "ko": "보조변수"},
     "const": {"en": "constant", "ko": "상수"},
     "lookup": {"en": "lookup", "ko": "표 함수"},
-    "data": {"en": "data", "ko": "데이터"},
+    "data": {"en": "data", "ko": "자료"},
     "reinforcing": {"en": "reinforcing", "ko": "강화"},
     "balancing": {"en": "balancing", "ko": "균형"},
     "undetermined": {"en": "undetermined", "ko": "판별 불가"},
@@ -328,7 +328,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "studio_no_loops": {"en": "No feedback loops found.", "ko": "피드백 루프가 없습니다."},
     "studio_causes": {"en": "What drives it", "ko": "이 변수를 움직이는 변수"},
     "studio_flows": {"en": "Inflows and outflows", "ko": "유입과 유출"},
-    "studio_equation": {"en": "Equation", "ko": "방정식"},
+    "studio_equation": {"en": "Equation", "ko": "식"},
     "studio_at": {"en": "at {t}", "ko": "{t} 시점"},
     "studio_question": {"en": "Question", "ko": "질문"},
     "studio_hint": {
@@ -361,6 +361,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{stocks} stocks · {flows} flows · {aux} auxiliaries · {consts} constants",
         "ko": "저량 {stocks}개 · 유량 {flows}개 · 보조변수 {aux}개 · 상수 {consts}개",
     },
+    # --- glossary ----------------------------------------------------------
+    "glossary_unknown": {
+        "en": "no term '{term}' in the glossary.{hint}",
+        "ko": "용어집에 '{term}' 용어가 없습니다.{hint}",
+    },
+    "glossary_related": {"en": "Related", "ko": "관련 용어"},
+    "glossary_avoid": {"en": "Avoid", "ko": "쓰지 않는 말"},
+    "glossary_guide": {"en": "First used in", "ko": "처음 나오는 곳"},
+    "glossary_guide_n": {"en": "practice guide {n}", "ko": "실습 {n}"},
+    "glossary_other": {"en": "Korean", "ko": "영어"},
     "font_missing": {
         "en": "No Korean font found for matplotlib. Install one (e.g. 'fonts-nanum' or 'pip install koreanize-matplotlib') or call moniac.use_korean_font(path).",
         "ko": "matplotlib에서 쓸 한글 글꼴을 찾지 못했습니다. 글꼴을 설치하거나('fonts-nanum', 'pip install koreanize-matplotlib') moniac.use_korean_font(경로)를 호출하세요.",

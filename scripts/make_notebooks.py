@@ -41,22 +41,28 @@ G1 = [
         "# Guide 1 · Stocks, flows and feedback\n\n"
         "This guide covers stocks and flows, steady states, units, the time step and causal "
         "loop diagrams (chapters 3 to 7 of Kwak and Yoo's *System Dynamics Modeling and "
-        "Simulation*). Run the cells in order. Questions to try on your own close the guide.",
+        "Simulation*). Run the cells in order. Questions to try on your own close the guide. "
+        "The [glossary](https://voidmain443.github.io/moniac/glossary/) defines every term in English "
+        "and Korean.",
         "# 실습 1 · 저량, 유량, 피드백\n\n"
         "저량과 유량, 정상 상태, 단위, 타임스텝, 인과지도를 실습한다. 곽상만·유재국의 "
         "《시스템 다이내믹스 모델링과 시뮬레이션》 3~7장에 해당한다. 셀을 차례로 실행하고, "
-        "마지막의 질문은 직접 풀어 본다.",
+        "마지막의 질문은 직접 풀어 본다. 용어의 정의는 "
+        "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 영어와 한국어로 정리해 두었다.",
     ),
     SETUP,
     md(
         "## 1. The bathtub\n\n"
         "A stock accumulates its inflow minus its outflow. In the `bathtub` model the faucet "
         "adds 5 litres a minute and the drain lets water out in proportion to the level "
-        "(water ÷ drain time, with a drain time of 10 minutes).",
+        "(water ÷ drain time, with a drain time of 10 minutes). `mn.glossary` shows the "
+        "definition of a term in English and Korean.",
         "## 1. 욕조\n\n"
         "저량은 유입량에서 유출량을 뺀 만큼 쌓인다. `bathtub` 모형에서 수도꼭지는 분당 5리터를 "
-        "채우고, 배수구는 물의 양에 비례해 물을 내보낸다(물의 양 ÷ 배수 시간, 배수 시간은 10분).",
+        "채우고, 배수구는 물의 양에 비례해 물을 내보낸다(물의 양 ÷ 배수 시간, 배수 시간은 10분). "
+        "`mn.glossary`는 용어의 정의를 영어와 한국어로 보여 준다.",
     ),
+    code('mn.glossary("stock")', 'mn.glossary("저량")'),
     code('tub = mn.load("bathtub")\ntub'),
     md(
         "The tub starts with 50 litres. At that level the drain lets out 50 ÷ 10 = 5 litres a "
@@ -98,12 +104,12 @@ G1 = [
         'mn.plot_compare(runs, "water");'
     ),
     md(
-        "With `dt = 15` the path zigzags around the new level. That is a numerical artefact: a "
-        "real tub cannot overshoot. `dt_test` halves the time step and reports how much the "
+        "With `dt = 15` the path zigzags around the new level. That is an integration error "
+        "from too large a time step: a real tub cannot overshoot. `dt_test` halves the time step and reports how much the "
         'results move; a fourth-order Runge–Kutta method (`method="rk4"`) stays accurate '
         "with larger steps.",
-        "`dt = 15`이면 경로가 새 수위 위아래로 지그재그를 그린다. 실제 욕조에서는 일어날 수 "
-        "없는 수치 오류다. `dt_test`는 타임스텝을 절반으로 줄였을 때 결과가 얼마나 바뀌는지 "
+        "`dt = 15`이면 경로가 새 수위 위아래로 지그재그를 그린다. 타임스텝이 너무 커서 생긴 "
+        "적분 오차로, 실제 욕조에서는 일어날 수 없다. `dt_test`는 타임스텝을 절반으로 줄였을 때 결과가 얼마나 바뀌는지 "
         '알려 준다. 4차 룽게-쿠타 방법(`method="rk4"`)을 쓰면 더 큰 간격에서도 정확하다.',
     ),
     code('mn.dt_test(tub, params={"faucet_change": 3})'),
@@ -135,7 +141,7 @@ G1 = [
         'k.flow("depreciation", capital * depreciation_rate, source=capital, unit="USD/year")\n'
         "k.check()",
         'k = mn.Model("자본_축적", stop=50, dt=0.25, time_unit="년")\n'
-        '자본 = k.stock("자본", 100, unit="억원", doc="자본 스톡")\n'
+        '자본 = k.stock("자본", 100, unit="억원", doc="자본 저량")\n'
         '저축률 = k.const("저축률", 0.2, unit="1")\n'
         '생산성 = k.const("생산성", 0.25, unit="1/년")\n'
         '감가상각률 = k.const("감가상각률", 0.05, unit="1/년")\n'
@@ -172,7 +178,7 @@ G1 = [
         'instead: the Solow model (`mn.load("solow_growth")`).',
         "s = 0.3이면 강화 루프가 더 강해 자본이 연 s·A − δ = 2.5%씩 늘고, s = 0.1이면 균형 "
         "루프가 더 강해 연 2.5%씩 준다. 이것이 AK 성장 모형이다. 수확 체감(Y = A·K^α)이 있으면 "
-        "자본이 늘수록 강화 루프가 약해져 자본은 균제상태로 수렴한다. 이것이 솔로 "
+        "자본이 늘수록 강화 루프가 약해져 자본은 정상 상태로 수렴한다. 이것이 솔로 "
         '모형(`mn.load("solow_growth")`)이다.',
     ),
     md(
@@ -252,11 +258,13 @@ G2 = [
         "# Guide 2 · Patterns, thought experiments and a decision game\n\n"
         "This guide covers built-in functions, modelling patterns and policy experiments "
         "(chapters 8 to 11 of Kwak and Yoo). It then runs thought experiments on published "
-        "economic models and turns a model into a decision game for experimental economics.",
+        "economic models and turns a model into a decision game for experimental economics. "
+        "The [glossary](https://voidmain443.github.io/moniac/glossary/) defines the terms.",
         "# 실습 2 · 패턴, 사고실험, 의사결정 게임\n\n"
         "내장 함수, 모델링 패턴, 정책실험을 실습한다. 곽상만·유재국 교재의 8~11장에 해당한다. "
         "이어서 논문으로 발표된 경제 모형으로 사고실험을 하고, 모형을 실험경제학용 의사결정 "
-        "게임으로 바꿔 본다.",
+        "게임으로 바꿔 본다. 용어의 정의는 "
+        "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 있다.",
     ),
     SETUP,
     md(
@@ -307,7 +315,7 @@ G2 = [
         "responses to a step in the input differ.",
         "## 2. 지연\n\n"
         "진동은 대부분 지연에서 생긴다. moniac에는 정보 지연(`mn.smooth`, Vensim의 `SMOOTH`), "
-        "물질 지연(`mn.delay`, Vensim의 `DELAY1`·`DELAY3`), 고정 지연(`mn.delay_fixed`, Vensim의 "
+        "물질 지연(`mn.delay`, Vensim의 `DELAY1`·`DELAY3`), 파이프라인 지연(`mn.delay_fixed`, Vensim의 "
         "`DELAY FIXED`)이 있다. 입력이 계단처럼 바뀔 때 각 지연의 반응은 다르다.",
     ),
     code(
@@ -324,7 +332,7 @@ G2 = [
         "반응 = [\n"
         '    d.aux("지수평활", mn.smooth(입력, 4)),\n'
         '    d.aux("지연_3차", mn.delay(입력, 4, order=3)),\n'
-        '    d.aux("고정_지연", mn.delay_fixed(입력, 4, 10)),\n'
+        '    d.aux("파이프라인_지연", mn.delay_fixed(입력, 4, 10)),\n'
         "]\n"
         "mn.plot(d.run(), [입력, *반응]);",
     ),
@@ -344,7 +352,7 @@ G2 = [
         "state?",
         "## 3. 경제 모형으로 하는 사고실험\n\n"
         "### 솔로 모형과 황금률\n\n"
-        "솔로 모형에서 저축률은 소득 수준을 바꾸지만 장기 성장률은 바꾸지 못한다. 균제상태의 "
+        "솔로 모형에서 저축률은 소득 수준을 바꾸지만 장기 성장률은 바꾸지 못한다. 정상 상태의 "
         "소비를 가장 크게 하는 저축률은 얼마인가?",
     ),
     code(
@@ -513,10 +521,11 @@ G3 = [
         "# Guide 3 · Data, calibration and policy\n\n"
         "This guide covers calibration, sensitivity analysis, backcasting and validation "
         "(chapters 11 to 14 of Kwak and Yoo) with Korea's population and a retirement "
-        "savings model.",
+        "savings model. The [glossary](https://voidmain443.github.io/moniac/glossary/) defines the terms.",
         "# 실습 3 · 데이터, 보정, 정책 분석\n\n"
-        "한국 인구 자료와 은퇴 자산 모형으로 보정(캘리브레이션), 민감도 분석, 백캐스팅, 검증을 "
-        "실습한다. 곽상만·유재국 교재의 11~14장에 해당한다.",
+        "한국 인구 자료와 은퇴 자산 모형으로 보정, 민감도 분석, 백캐스팅, 검증을 실습한다. "
+        "곽상만·유재국 교재의 11~14장에 해당한다. 용어의 정의는 "
+        "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 있다.",
     ),
     code(
         'import pandas as pd\n\nimport moniac as mn\n\nmn.set_lang("en")',
@@ -542,11 +551,11 @@ G3 = [
     md(
         "## 2. A logistic model\n\n"
         "Korea's population grew quickly in the 1960s and has hardly changed since 2020. The "
-        "simplest model of growth that slows down is logistic: net growth is proportional to "
+        "simplest model of growth that slows down is logistic growth: net growth is proportional to "
         "the population and to the room left below a capacity.",
         "## 2. 로지스틱 모형\n\n"
         "한국 인구는 1960년대에 빠르게 늘었고 2020년 이후로는 거의 변하지 않았다. 성장이 "
-        "느려지는 가장 단순한 모형은 로지스틱 모형이다. 순증가는 인구에 비례하고, 수용 한계까지 "
+        "느려지는 가장 단순한 모형은 로지스틱 성장 모형이다. 순증가는 인구에 비례하고, 수용 한계까지 "
         "남은 여유에도 비례한다.",
     ),
     code(
@@ -597,19 +606,19 @@ G3 = [
     code("fit.stats"),
     md(
         "The fit is close: R² is 0.999 and the mean absolute percentage error about 0.4%. "
-        "Theil's decomposition puts almost all of the remaining error in the covariance "
+        "Theil's statistics put almost all of the remaining error in the covariance "
         "share (UC close to 1). The error is therefore unsystematic: there is no bias (UM) and "
         "no difference in variance (US).",
-        "적합도는 높다. R²은 0.999이고 평균 절대 백분율 오차는 약 0.4%다. 타일 분해에서 남은 "
+        "적합도는 높다. R²은 0.999이고 평균 절대 백분율 오차는 약 0.4%다. 타일 통계량을 보면 남은 "
         "오차는 거의 모두 공분산 비중(UC가 1에 가까움)에 속한다. 따라서 오차는 체계적이지 않다. "
         "편향(UM)도, 분산 차이(US)도 거의 없다.",
     ),
     md(
         "## 4. Projection with uncertainty\n\n"
-        "Monte Carlo runs draw the parameters from distributions around the estimates. A fan "
+        "A Monte Carlo simulation draws the parameters from distributions around the estimates. A fan "
         "chart shows the median and the central 50% and 90% of the runs.",
         "## 4. 불확실성을 반영한 전망\n\n"
-        "몬테카를로 실행은 추정값 주변의 분포에서 매개변수를 뽑는다. 팬 차트는 중앙값과 실행의 "
+        "몬테카를로 시뮬레이션은 추정값 주변의 분포에서 매개변수를 뽑는다. 팬 차트는 중앙값과 실행의 "
         "가운데 50%, 90% 구간을 보여 준다.",
     ),
     code(

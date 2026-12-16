@@ -10,7 +10,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 `mn`은 `import moniac as mn`을 뜻한다. 메서드는 클래스별로 적었다. `Model.run`은 모형
 `m`에서 `m.run(...)`으로 부르고, `df.sd`는 `m.run()`이 돌려준 결과 표에 붙는 접근자다.
 
-본문 항목 페이지: [Model 클래스](reference/model.md), [변수와 식](reference/variables.md), [식에 쓰는 함수](reference/functions.md), [불러오기와 저장](reference/files.md), [실행 결과](reference/results.md), [구조와 그림](reference/structure.md), [분석](reference/analysis.md), [실험, 시뮬레이터, 게임](reference/experiments.md), [차트](reference/charts.md), [데이터](reference/data.md), [모형 라이브러리](reference/library.md), [Claude로 모형 초안 만들기](reference/llm.md), [언어와 주피터](reference/settings.md), [오류](reference/errors.md).
+본문 항목 페이지: [Model 클래스](reference/model.md), [변수와 식](reference/variables.md), [식에 쓰는 함수](reference/functions.md), [불러오기와 저장](reference/files.md), [실행 결과](reference/results.md), [구조와 그림](reference/structure.md), [분석](reference/analysis.md), [실험, 시뮬레이터, 게임](reference/experiments.md), [차트](reference/charts.md), [데이터](reference/data.md), [모형 라이브러리](reference/library.md), [Claude로 모형 초안 만들기](reference/llm.md), [언어, 용어집, 주피터](reference/settings.md), [오류](reference/errors.md).
 
 ## 모형 만들기와 살펴보기 { #model }
 
@@ -176,7 +176,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 ## 구조와 그림 { #structure }
 
-피드백 루프, 인과 연결, 저량·유량 그림, 스튜디오, 인과 지도를 다룬다.
+피드백 루프, 인과 연결, 저량-유량도, 스튜디오, 인과지도를 다룬다.
 
 | 이름 | 설명 |
 |---|---|
@@ -198,7 +198,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 ## 분석 { #analysis }
 
-정상상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 첫 인자로 받는 함수의 줄임이다.
+정상 상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 첫 인자로 받는 함수의 줄임이다.
 
 | 이름 | 설명 |
 |---|---|
@@ -312,12 +312,13 @@ moniac에 들어 있는 모형이다. 모형마다 무엇을 보여 주는지는
 | [`mn.llm.extract`][moniac.llm.extract] | The model document in an LLM reply: front matter plus the `sd` blocks. |
 | [`mn.llm.LLMAgent`][moniac.llm.LLMAgent] | An LLM decision-maker for `DecisionGame`. |
 
-## 언어와 주피터 { #settings }
+## 언어, 용어집, 주피터 { #settings }
 
 | 이름 | 설명 |
 |---|---|
 | [`mn.set_lang`][moniac.set_lang] | Set the language for messages and plot labels: `"en"` or `"ko"`. |
 | [`mn.get_lang`][moniac.get_lang] | Return the current language code (`"en"` or `"ko"`). |
+| [`mn.glossary`][moniac.terms.glossary] | Look up a system dynamics term in English and Korean (`mn.glossary`). |
 | [`%load_ext moniac`][moniac.jupyter] | Jupyter cell magics. |
 
 ## 오류 { #errors }

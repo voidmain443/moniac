@@ -42,7 +42,8 @@ below it, never from a layer above:
 | 3 | `dsl`, `io`, `data`, `library` | Model files, Vensim import, data connectors, the model library |
 | 4 | `analysis`, `experiment` | Analyses of a model and experiments with it; neither imports the other |
 | 5 | `core` | The engine: elements, compiler, integrators, results |
-| 6 (bottom) | `errors`, `i18n`, `_version` | Shared by all; none imports another |
+| 6 | `terms` | The glossary of SD terms (`mn.glossary`) |
+| 7 (bottom) | `errors`, `i18n`, `_version` | Shared by all; none imports another |
 
 The contract lives in `pyproject.toml` under `[tool.importlinter]`. CI runs
 `lint-imports`, and `tests/test_architecture.py` runs it too and checks that it fails when
@@ -239,7 +240,7 @@ runs ruff and the link check before every commit.
 
 ### 패키지 계층과 코드 규칙
 
-moniac의 패키지는 여섯 계층으로 나뉜다. 모듈은 같은 계층과 그 아래 계층에서만 import하고,
+moniac의 패키지는 일곱 계층으로 나뉜다. 모듈은 같은 계층과 그 아래 계층에서만 import하고,
 위 계층은 import하지 않는다.
 
 | 계층 | 패키지 | 내용 |
@@ -249,7 +250,8 @@ moniac의 패키지는 여섯 계층으로 나뉜다. 모듈은 같은 계층과
 | 3 | `dsl`, `io`, `data`, `library` | 모형 파일, Vensim 가져오기, 데이터 연결, 모형 라이브러리 |
 | 4 | `analysis`, `experiment` | 모형 분석과 실험. 둘은 서로 import하지 않는다 |
 | 5 | `core` | 모형 계산: 요소, 컴파일러, 적분기, 결과 |
-| 6(맨 아래) | `errors`, `i18n`, `_version` | 모든 패키지가 쓴다. 서로 import하지 않는다 |
+| 6 | `terms` | SD 용어집(`mn.glossary`) |
+| 7(맨 아래) | `errors`, `i18n`, `_version` | 모든 패키지가 쓴다. 서로 import하지 않는다 |
 
 계층 규칙은 `pyproject.toml`의 `[tool.importlinter]`에 있다. CI가 `lint-imports`로 검사하고,
 `tests/test_architecture.py`도 같은 검사를 돌린 뒤 `core`가 `viz`를 import하면 검사가 실패하는지

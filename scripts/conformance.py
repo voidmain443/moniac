@@ -120,8 +120,8 @@ RULES: dict[str, dict[str, str]] = {
         "it to whole time steps (0.5, 1.2, 1.5 and 3.7 become 1, 1, 2 and 4 steps at dt 1). "
         "moniac reads it again at every step and interpolates linearly between the stored "
         "inputs. With a delay of zero both return the input of the previous step.",
-        "ko": "지연 시간이 시간 간격의 정수배가 아니거나 실행 중에 바뀌는 `DELAY_FIXED`. "
-        "Vensim은 지연 시간을 시작할 때 한 번만 읽고 시간 간격의 정수배로 반올림한다"
+        "ko": "지연 시간이 타임스텝의 정수배가 아니거나 실행 중에 바뀌는 `DELAY_FIXED`. "
+        "Vensim은 지연 시간을 시작할 때 한 번만 읽고 타임스텝의 정수배로 반올림한다"
         "(dt가 1이면 0.5, 1.2, 1.5, 3.7이 각각 1, 1, 2, 4간격이 된다). moniac은 매 간격마다 "
         "지연 시간을 다시 읽고, 저장한 입력값 사이를 선형 보간한다. 지연 시간이 0이면 두 "
         "도구 모두 한 간격 전의 입력값을 돌려준다.",
@@ -187,7 +187,7 @@ RULES: dict[str, dict[str, str]] = {
         "more numbers, and every call site keeps its draw for the whole step (the stages of "
         "`rk2` and `rk4` reuse it). `PINK_NOISE` scales its white noise so that its standard "
         "deviation is `sd` at any `dt` under Euler.",
-        "ko": "확률 함수는 시간 간격마다 값을 한 번 뽑는다. 그래서 `dt`가 작을수록 더 많은 수를 "
+        "ko": "확률 함수는 타임스텝마다 값을 한 번 뽑는다. 그래서 `dt`가 작을수록 더 많은 수를 "
         "뽑고, 같은 호출 위치는 그 간격 동안 같은 값을 쓴다(`rk2`, `rk4`의 중간 단계도 같은 값을 "
         "쓴다). `PINK_NOISE`는 오일러 방법에서 어떤 `dt`로 실행해도 표준편차가 `sd`가 되도록 "
         "백색잡음의 크기를 조정한다.",
@@ -197,7 +197,7 @@ RULES: dict[str, dict[str, str]] = {
         "specification has to say whether the start, stop, time step and save period may "
         "change during a run. moniac fixes them before the run.",
         "ko": "식으로 정한 시간 설정(`FINAL TIME = IF THEN ELSE(...)`). 시작 시각, 종료 시각, "
-        "시간 간격, 저장 간격이 실행 중에 바뀔 수 있는지 명세가 정해야 한다. moniac은 실행 "
+        "타임스텝, 저장 간격이 실행 중에 바뀔 수 있는지 명세가 정해야 한다. moniac은 실행 "
         "전에 이 값들을 고정한다.",
     },
 }
@@ -221,7 +221,7 @@ NOTES: dict[str, Note] = {
         "Vensim fixes the delay time at its initial value and rounds it to whole time steps; "
         "moniac interpolates and re-reads a delay time that changes (`DT2 = DELAY FIXED(x, "
         "Time/2, 4)`). Delays that are whole numbers of steps agree.",
-        "Vensim은 지연 시간을 초기값으로 고정하고 시간 간격의 정수배로 반올림한다. moniac은 보간하며, "
+        "Vensim은 지연 시간을 초기값으로 고정하고 타임스텝의 정수배로 반올림한다. moniac은 보간하며, "
         "바뀌는 지연 시간(`DT2 = DELAY FIXED(x, Time/2, 4)`)을 매번 다시 읽는다. 지연 시간이 "
         "간격의 정수배인 열은 일치한다.",
         ("delay_fixed",),
@@ -322,8 +322,8 @@ UNSUPPORTED_NOTES: dict[str, dict[str, str]] = {
         "en": "Written as `DELAYN`, the material delays agree with Vensim except a third-order "
         "delay whose stages are shorter than the time step, and the `DELAY FIXED` of 2.5 "
         "steps differs as in `tests/delay_fixed`.",
-        "ko": "`DELAYN`으로 바꾸면 물질 지연은 Vensim과 일치한다. 다만 단계별 지연 시간이 시간 "
-        "간격보다 짧은 3차 지연은 다르고, 2.5간격의 `DELAY FIXED`는 `tests/delay_fixed`와 같은 "
+        "ko": "`DELAYN`으로 바꾸면 물질 지연은 Vensim과 일치한다. 다만 단계별 지연 시간이 "
+        "타임스텝보다 짧은 3차 지연은 다르고, 2.5스텝의 `DELAY FIXED`는 `tests/delay_fixed`와 같은 "
         "이유로 다르다.",
     },
 }
@@ -893,7 +893,7 @@ moniac은 [SDXorg test-models]({repo})의 모형을 실행하고, 각 모형 옆
         "how": "비교 방법",
         "how_body": """\
 - `.mdl` 파일을 하나씩 `mn.read_vensim`으로 읽고, 파일에 적힌 시간 설정과 오일러 방법으로
-  실행하며, 시간 간격마다 결과를 저장한다. `.mdl` 파일이 없는 폴더는 한 줄로 적는다.
+  실행하며, 타임스텝마다 결과를 저장한다. `.mdl` 파일이 없는 폴더는 한 줄로 적는다.
 - 폴더의 `output.csv`나 `output.tab`에 있는 모든 시각에서, 변수 이름이 붙은 모든 열을
   비교한다. 기준 결과와 다르면 폴더의 다른 결과 파일(`output_stella.csv` 등)과도 비교한다.
 - `|moniac − 기준| ≤ rtol·|기준| + atol`이면 일치로 본다. `rtol`은 `1e-6`이고, `atol`은

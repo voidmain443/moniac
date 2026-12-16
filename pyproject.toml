@@ -155,6 +155,7 @@ layers = [
   "dsl : io : data : library",
   "analysis | experiment",
   "core",
+  "terms",
   "errors | i18n | _version",
 ]
 ignore_imports = [

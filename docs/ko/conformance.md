@@ -15,7 +15,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 ## 비교 방법
 
 - `.mdl` 파일을 하나씩 `mn.read_vensim`으로 읽고, 파일에 적힌 시간 설정과 오일러 방법으로
-  실행하며, 시간 간격마다 결과를 저장한다. `.mdl` 파일이 없는 폴더는 한 줄로 적는다.
+  실행하며, 타임스텝마다 결과를 저장한다. `.mdl` 파일이 없는 폴더는 한 줄로 적는다.
 - 폴더의 `output.csv`나 `output.tab`에 있는 모든 시각에서, 변수 이름이 붙은 모든 열을
   비교한다. 기준 결과와 다르면 폴더의 다른 결과 파일(`output_stella.csv` 등)과도 비교한다.
 - `|moniac − 기준| ≤ rtol·|기준| + atol`이면 일치로 본다. `rtol`은 `1e-6`이고, `atol`은
@@ -68,7 +68,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 ### tests/delay_fixed/test_delay_fixed.mdl
 
-**정의의 차이** (차이). Vensim은 지연 시간을 초기값으로 고정하고 시간 간격의 정수배로 반올림한다. moniac은 보간하며, 바뀌는 지연 시간(`DT2 = DELAY FIXED(x, Time/2, 4)`)을 매번 다시 읽는다. 지연 시간이 간격의 정수배인 열은 일치한다.
+**정의의 차이** (차이). Vensim은 지연 시간을 초기값으로 고정하고 타임스텝의 정수배로 반올림한다. moniac은 보간하며, 바뀌는 지연 시간(`DT2 = DELAY FIXED(x, Time/2, 4)`)을 매번 다시 읽는다. 지연 시간이 간격의 정수배인 열은 일치한다.
 
 ### tests/exp/test_exp.mdl
 
@@ -104,15 +104,15 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 단위 테스트를 쓰면서 찾았다.
 
 1. `a`가 음수일 때의 `MODULO(a, b)`. moniac은 파이썬의 `%`처럼 내림 나머지를 돌려주므로 결과의 부호가 `b`를 따른다(`MODULO(-9.1, 3)`은 2.9). Vensim은 C의 `fmod`처럼 `a`의 부호를 유지한다(−0.1). 두 도구 모두 `INTEGER`는 0 쪽으로 버리므로, moniac에서는 `a`가 음수일 때 `a = b·INTEGER(a/b) + MODULO(a, b)`가 성립하지 않는다.
-2. 지연 시간이 시간 간격의 정수배가 아니거나 실행 중에 바뀌는 `DELAY_FIXED`. Vensim은 지연 시간을 시작할 때 한 번만 읽고 시간 간격의 정수배로 반올림한다(dt가 1이면 0.5, 1.2, 1.5, 3.7이 각각 1, 1, 2, 4간격이 된다). moniac은 매 간격마다 지연 시간을 다시 읽고, 저장한 입력값 사이를 선형 보간한다. 지연 시간이 0이면 두 도구 모두 한 간격 전의 입력값을 돌려준다.
+2. 지연 시간이 타임스텝의 정수배가 아니거나 실행 중에 바뀌는 `DELAY_FIXED`. Vensim은 지연 시간을 시작할 때 한 번만 읽고 타임스텝의 정수배로 반올림한다(dt가 1이면 0.5, 1.2, 1.5, 3.7이 각각 1, 1, 2, 4간격이 된다). moniac은 매 간격마다 지연 시간을 다시 읽고, 저장한 입력값 사이를 선형 보간한다. 지연 시간이 0이면 두 도구 모두 한 간격 전의 입력값을 돌려준다.
 3. `RANDOM_NORMAL(lo, hi, mean, sd)`. Vensim은 `[lo, hi]`에서 잘린 정규분포에서 값을 뽑는다. moniac은 범위를 벗어난 값을 `lo`나 `hi`로 바꾸므로 양 끝에 확률이 몰리고 평균이 달라진다. `RANDOM NORMAL(-100, 10, 5, 5)`의 평균은 Vensim에서 3.56이고 moniac에서 4.58이다.
 4. 반복 간격이 0 이하인 `PULSE_TRAIN`. 이제 moniac은 `Query_file`의 기준 결과처럼 `PULSE(start, width)`와 같은 펄스를 한 번 낸다. 이 점검 전에는 펄스가 전혀 나오지 않았다. 반복 간격이 양수이면 moniac은 마지막 펄스를 `end`에서 끊는다. `end`가 새 펄스의 시작만 막아야 하는지는 여기서 확인하지 않았다.
 5. 지연 시간이 0 이하인 평활과 물질 지연(`SMOOTH`, `DELAY1`, `DELAY3`, `DELAYN`과 그 변형). moniac은 지연 시간으로 나누므로 0이면 `SimulationWarning`과 함께 유한하지 않은 값이 나오고, 음수이면 출력이 발산한다. 이런 값을 오류로 거부할지, 지연 없음으로 정의할지 규칙이 필요하다.
 6. `STEP`, `PULSE`, `PULSE_TRAIN`은 `time + dt/2 > start`가 처음 참이 되는 간격에서 바뀐다. 그래서 시작 시각이 두 간격 사이에 있으면 가까운 간격에서 바뀌고, 펄스는 적어도 한 간격 동안 이어진다. `RAMP`는 `start`를 지난 뒤부터 오른다.
 7. 두 정수의 한가운데 있는 값의 `ROUND`. moniac은 NumPy 규칙대로 짝수 쪽으로 반올림한다(`ROUND(2.5)`는 2, `ROUND(3.5)`는 4). 다른 도구와는 비교하지 않았다.
 8. `NPV(stream, rate, init, factor)`는 `df' = -rate·df`로 할인한다. 오일러 방법에서는 `n`번째 간격의 할인 계수가 `(1 - rate·dt)^n`이 되고, 첫 간격부터 `stream·df·factor`를 더한다. 간격마다 복리로 할인하는 도구는 `(1 + rate·dt)^-n`을 쓰며, 둘은 `dt`가 0에 가까워지면 같아진다. 다른 도구와는 비교하지 않았다.
-9. 확률 함수는 시간 간격마다 값을 한 번 뽑는다. 그래서 `dt`가 작을수록 더 많은 수를 뽑고, 같은 호출 위치는 그 간격 동안 같은 값을 쓴다(`rk2`, `rk4`의 중간 단계도 같은 값을 쓴다). `PINK_NOISE`는 오일러 방법에서 어떤 `dt`로 실행해도 표준편차가 `sd`가 되도록 백색잡음의 크기를 조정한다.
-10. 식으로 정한 시간 설정(`FINAL TIME = IF THEN ELSE(...)`). 시작 시각, 종료 시각, 시간 간격, 저장 간격이 실행 중에 바뀔 수 있는지 명세가 정해야 한다. moniac은 실행 전에 이 값들을 고정한다.
+9. 확률 함수는 타임스텝마다 값을 한 번 뽑는다. 그래서 `dt`가 작을수록 더 많은 수를 뽑고, 같은 호출 위치는 그 간격 동안 같은 값을 쓴다(`rk2`, `rk4`의 중간 단계도 같은 값을 쓴다). `PINK_NOISE`는 오일러 방법에서 어떤 `dt`로 실행해도 표준편차가 `sd`가 되도록 백색잡음의 크기를 조정한다.
+10. 식으로 정한 시간 설정(`FINAL TIME = IF THEN ELSE(...)`). 시작 시각, 종료 시각, 타임스텝, 저장 간격이 실행 중에 바뀔 수 있는지 명세가 정해야 한다. moniac은 실행 전에 이 값들을 고정한다.
 
 ## 전체 모형
 
@@ -140,7 +140,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/delay_fixed/test_delay_fixed.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_fixed/test_delay_fixed.mdl) | 차이 | `DT2` (t=50): 625, 기준 2401(상대 오차 7.4e-01); 정의의 차이 |
 | [tests/delay_numeric_error/test_delay_numeric_error.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_numeric_error/test_delay_numeric_error.mdl) | 지원 안 함 | moniac의 `DELAYN`을 Vensim식으로 쓴 `DELAY N`(T12). `DELAYN`으로 바꾸면 모든 열이 Vensim과 일치한다. |
 | [tests/delay_parentheses/test_delay_parentheses.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_parentheses/test_delay_parentheses.mdl) | 통과 |  |
-| [tests/delay_pipeline/test_pipeline_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_pipeline/test_pipeline_delays.mdl) | 지원 안 함 | moniac의 `DELAYN`을 Vensim식으로 쓴 `DELAY N`(T12). `DELAYN`으로 바꾸면 물질 지연은 Vensim과 일치한다. 다만 단계별 지연 시간이 시간 간격보다 짧은 3차 지연은 다르고, 2.5간격의 `DELAY FIXED`는 `tests/delay_fixed`와 같은 이유로 다르다. |
+| [tests/delay_pipeline/test_pipeline_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_pipeline/test_pipeline_delays.mdl) | 지원 안 함 | moniac의 `DELAYN`을 Vensim식으로 쓴 `DELAY N`(T12). `DELAYN`으로 바꾸면 물질 지연은 Vensim과 일치한다. 다만 단계별 지연 시간이 타임스텝보다 짧은 3차 지연은 다르고, 2.5스텝의 `DELAY FIXED`는 `tests/delay_fixed`와 같은 이유로 다르다. |
 | [tests/delay_xmile/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_xmile) | 지원 안 함 | XMILE 읽기(T12): test_delay_xmile.xmile |
 | [tests/delays/test_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delays/test_delays.mdl) | 지원 안 함 | moniac의 `DELAYN`을 Vensim식으로 쓴 `DELAY N`(T12). `DELAY N`을 빼면 `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`는 지연 시간이 바뀐 뒤에도 Vensim과 일치한다. 이 모형의 `DELAY N`은 실행 중에 차수가 바뀌는데, moniac은 이를 허용하지 않는다. |
 | [tests/dynamic_final_time/test_dynamic_final_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/dynamic_final_time/test_dynamic_final_time.mdl) | 통과 |  |

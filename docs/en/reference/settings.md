@@ -1,4 +1,4 @@
-# Language and Jupyter
+# Language, glossary and Jupyter
 
 ::: moniac.set_lang
     options:
@@ -10,6 +10,12 @@
     options:
       heading: "mn.get_lang"
       toc_label: "mn.get_lang"
+      heading_level: 2
+
+::: moniac.terms.glossary
+    options:
+      heading: "mn.glossary"
+      toc_label: "mn.glossary"
       heading_level: 2
 
 ::: moniac.jupyter

@@ -12,7 +12,7 @@ walk-through, start with the [Python guide](python.md); model files have their o
 as `m.run(...)` on a model `m`, and `df.sd` is the accessor on the result table that
 `m.run()` returns.
 
-The entry pages: [Model](reference/model.md), [Variables and equations](reference/variables.md), [Functions for equations](reference/functions.md), [Loading and saving](reference/files.md), [Results](reference/results.md), [Structure and diagrams](reference/structure.md), [Analysis](reference/analysis.md), [Experiments, simulators and games](reference/experiments.md), [Charts](reference/charts.md), [Data](reference/data.md), [Model library](reference/library.md), [Drafting models with Claude](reference/llm.md), [Language and Jupyter](reference/settings.md), [Errors](reference/errors.md).
+The entry pages: [Model](reference/model.md), [Variables and equations](reference/variables.md), [Functions for equations](reference/functions.md), [Loading and saving](reference/files.md), [Results](reference/results.md), [Structure and diagrams](reference/structure.md), [Analysis](reference/analysis.md), [Experiments, simulators and games](reference/experiments.md), [Charts](reference/charts.md), [Data](reference/data.md), [Model library](reference/library.md), [Drafting models with Claude](reference/llm.md), [Language, glossary and Jupyter](reference/settings.md), [Errors](reference/errors.md).
 
 ## Building and inspecting a model { #model }
 
@@ -314,12 +314,13 @@ Needs the `llm` extra (`pip install "moniac[llm]"`) and credentials: sign in wit
 | [`mn.llm.extract`][moniac.llm.extract] | The model document in an LLM reply: front matter plus the `sd` blocks. |
 | [`mn.llm.LLMAgent`][moniac.llm.LLMAgent] | An LLM decision-maker for `DecisionGame`. |
 
-## Language and Jupyter { #settings }
+## Language, glossary and Jupyter { #settings }
 
 | Name | Description |
 |---|---|
 | [`mn.set_lang`][moniac.set_lang] | Set the language for messages and plot labels: `"en"` or `"ko"`. |
 | [`mn.get_lang`][moniac.get_lang] | Return the current language code (`"en"` or `"ko"`). |
+| [`mn.glossary`][moniac.terms.glossary] | Look up a system dynamics term in English and Korean (`mn.glossary`). |
 | [`%load_ext moniac`][moniac.jupyter] | Jupyter cell magics. |
 
 ## Errors { #errors }

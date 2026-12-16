@@ -1,4 +1,4 @@
-# 언어와 주피터
+# 언어, 용어집, 주피터
 
 항목 설명은 코드의 docstring이라 영어로 두었다.
 
@@ -12,6 +12,12 @@
     options:
       heading: "mn.get_lang"
       toc_label: "mn.get_lang"
+      heading_level: 2
+
+::: moniac.terms.glossary
+    options:
+      heading: "mn.glossary"
+      toc_label: "mn.glossary"
       heading_level: 2
 
 ::: moniac.jupyter

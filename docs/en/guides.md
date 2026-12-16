@@ -3,7 +3,8 @@
 The practice guides are Jupyter notebooks in `examples/en` (Korean versions in
 `examples/ko`). Each one takes about an hour and ends with questions to try on your own.
 The notebooks are saved with their outputs, so the charts also show on GitHub; the slider
-and game cells need a running Jupyter kernel.
+and game cells need a running Jupyter kernel. The [glossary](glossary.md) defines every
+term the guides use, in English and Korean.
 
 ```bash
 pip install "moniac[jupyter]" jupyterlab

@@ -1,0 +1,2064 @@
+# The glossary: one English and one Korean term for every concept moniac teaches.
+#
+# Each term has
+#   id          a stable name, also the anchor on the glossary pages (glossary.md#stock)
+#   en, ko      the standard term in English and in Korean
+#   definition  one or two sentences in each language
+#   avoid       synonyms not to use in prose, per language
+#   related     ids of related terms
+#   guide       the practice guide (examples/{en,ko}) where the term first appears, or null
+# Sections follow the chapters of Kwak and Yoo's textbook, as the practice guides do.
+#
+# After editing, run `python scripts/gen_glossary_docs.py` to rewrite docs/{en,ko}/glossary.md.
+# tests/test_glossary.py checks this file, the pages and the guide numbers, and scans the
+# Korean messages, documents and notebooks for the synonyms to avoid.
+
+sections:
+  - id: models
+    title: {en: System dynamics and models, ko: 시스템 다이내믹스와 모형}
+    chapters: [1, 2, 3]
+    terms:
+      - id: system_dynamics
+        en: system dynamics
+        ko: 시스템 다이내믹스
+        definition:
+          en: >-
+            A method that describes a system by its stocks, flows, feedback loops and delays,
+            and explains its behaviour over time from that structure. Jay W. Forrester developed
+            it at MIT in the 1950s.
+          ko: >-
+            시스템의 구조를 저량, 유량, 피드백 루프, 지연으로 나타내고, 그 구조로 시간에 따른
+            행태를 설명하는 분석 방법. 1950년대에 MIT의 제이 포레스터(Jay W. Forrester)가
+            개발했다.
+        avoid: {ko: [시스템 동역학, 시스템 역학]}
+        related: [structure, feedback, stock, flow, systems_thinking]
+        guide: 1
+
+      - id: systems_thinking
+        en: systems thinking
+        ko: 시스템 사고
+        definition:
+          en: >-
+            Seeing a problem as a whole of interacting parts joined by feedback loops, instead
+            of as a one-way chain of causes and effects. Causal loop diagrams are its usual
+            tool.
+          ko: >-
+            문제를 한 방향의 인과 사슬 대신, 서로 영향을 주고받는 요소와 피드백 루프의 전체로
+            보는 사고방식. 주로 인과지도로 표현한다.
+        avoid: {ko: [시스템적 사고, 시스템 씽킹]}
+        related: [system_dynamics, causal_loop_diagram, mental_model]
+        guide: null
+
+      - id: model
+        en: model
+        ko: 모형
+        definition:
+          en: >-
+            A simplified representation of a system, built to answer a question. In moniac a
+            model is a set of variables and their equations, written in Python or as an
+            SD-Markdown document.
+          ko: >-
+            질문에 답하려고 시스템을 단순하게 나타낸 것. moniac의 모형은 변수와 식의 묶음이며,
+            파이썬 코드나 SD-Markdown 문서로 쓴다.
+        avoid: {ko: [모델]}
+        related: [modelling, mental_model, model_boundary, variable]
+        guide: 1
+
+      - id: modelling
+        en: modelling
+        ko: 모델링
+        definition:
+          en: >-
+            The work of building, testing and using a model: setting the question and the
+            boundary, mapping the structure, writing the equations and checking the behaviour
+            against data and theory.
+          ko: >-
+            모형을 만들고 시험하고 활용하는 작업 전체. 질문과 모형 경계를 정하고, 구조를 그리고,
+            식을 쓴 뒤, 행태를 자료와 이론에 비추어 확인한다.
+        related: [model, model_boundary, validation]
+        guide: 1
+
+      - id: mental_model
+        en: mental model
+        ko: 정신 모형
+        definition:
+          en: >-
+            The understanding of a system that a person carries in their head and acts on.
+            Writing a mental model as equations lets its assumptions be tested by simulation.
+          ko: >-
+            사람이 머릿속에 지니고 판단의 근거로 삼는 시스템에 대한 이해. 정신 모형을 식으로
+            옮기면 그 가정을 시뮬레이션으로 시험할 수 있다.
+        avoid: {ko: [멘탈 모델, 정신 모델]}
+        related: [model, systems_thinking]
+        guide: null
+
+      - id: model_boundary
+        en: model boundary
+        ko: 모형 경계
+        definition:
+          en: >-
+            The line between what a model explains, its endogenous variables, and what it takes
+            as given, its exogenous variables. In a stock-and-flow diagram a flow that crosses
+            the boundary ends in a cloud.
+          ko: >-
+            모형이 설명하는 내생 변수와 밖에서 주어지는 외생 변수를 가르는 선. 저량-유량도에서는
+            경계를 넘는 유량의 끝에 구름을 그린다.
+        related: [endogenous_variable, exogenous_variable, cloud]
+        guide: null
+
+      - id: endogenous_variable
+        en: endogenous variable
+        ko: 내생 변수
+        definition:
+          en: >-
+            A variable whose value the model computes from its own structure, such as a stock, a
+            flow or an auxiliary. System dynamics looks for the causes of behaviour in
+            endogenous feedback rather than in outside shocks.
+          ko: >-
+            저량, 유량, 보조변수처럼 모형 안의 식으로 값이 정해지는 변수. 시스템 다이내믹스는
+            행태의 원인을 외부 충격보다 모형 안의 피드백에서 찾는다.
+        related: [exogenous_variable, model_boundary, feedback]
+        guide: null
+
+      - id: exogenous_variable
+        en: exogenous variable
+        ko: 외생 변수
+        definition:
+          en: >-
+            A variable whose values come from outside the model, such as a constant, a data
+            series or a time function. The model uses it as an input and does not explain it.
+          ko: >-
+            상수, 자료 변수, 시간 함수처럼 모형 밖에서 값이 주어지는 변수. 모형 안에서 계산하지
+            않고 입력으로만 받는다.
+        related: [endogenous_variable, data_variable, model_boundary]
+        guide: null
+
+      - id: simulation
+        en: simulation
+        ko: 시뮬레이션
+        definition:
+          en: >-
+            Computing a model's behaviour step by step through time, starting from its initial
+            values and equations. moniac simulates by numerical integration.
+          ko: >-
+            초기값과 식에서 출발해 모형의 행태를 시간 순서대로 한 단계씩 계산하는 일. moniac은
+            수치 적분으로 시뮬레이션한다.
+        avoid: {ko: [모의실험, 모의 실험]}
+        related: [run, integration, time_step]
+        guide: 1
+
+      - id: run
+        en: run
+        ko: 실행
+        definition:
+          en: >-
+            One simulation of a model from its start time to its stop time with one set of
+            parameter values, or its result. `m.run()` returns the result as a pandas DataFrame
+            with one column per variable.
+          ko: >-
+            매개변수 값 한 묶음으로 모형을 시작 시각부터 종료 시각까지 시뮬레이션하는 일, 또는
+            그 결과. `m.run()`은 결과를 변수마다 열이 하나인 pandas DataFrame으로 돌려준다.
+        related: [simulation, scenario, ensemble, default_run]
+        guide: 1
+
+      - id: variable
+        en: variable
+        ko: 변수
+        definition:
+          en: >-
+            A named quantity in a model. moniac has six kinds: stock, flow, auxiliary, constant,
+            lookup and data variable.
+          ko: >-
+            모형에서 이름이 붙은 양. moniac의 변수는 저량, 유량, 보조변수, 상수, 표 함수, 자료
+            변수의 여섯 가지다.
+        related: [stock, flow, auxiliary, constant, lookup, data_variable]
+        guide: 1
+
+      - id: structure
+        en: structure
+        ko: 구조
+        definition:
+          en: >-
+            The stocks, flows, feedback loops and delays of a system and the way they are
+            connected. System dynamics explains behaviour from structure.
+          ko: >-
+            시스템을 이루는 저량, 유량, 피드백 루프, 지연과 그 연결 방식. 시스템 다이내믹스는
+            구조로 행태를 설명한다.
+        related: [behaviour, stock_and_flow_diagram, causal_loop_diagram]
+        guide: 1
+
+      - id: behaviour
+        en: behaviour
+        ko: 행태
+        definition:
+          en: >-
+            How the variables of a system change over time, usually shown as graphs over time.
+            Exponential growth, goal seeking, S-shaped growth and oscillation are typical
+            patterns.
+          ko: >-
+            시스템의 변수가 시간에 따라 변하는 모습. 지수 성장, 목표 추구, S자 성장, 진동이
+            대표적인 행태 유형이다.
+        avoid: {ko: [거동]}
+        related: [behaviour_mode, structure, reference_mode, dynamics]
+        guide: 2
+
+      - id: dynamics
+        en: dynamics
+        ko: 동태
+        definition:
+          en: >-
+            Change over time and its causes. A dynamic model describes how a system moves from
+            one state to the next, not only where it settles.
+          ko: >-
+            시간에 따른 변화와 그 원인. 동태적 모형은 시스템이 결국 어디에 머무는지뿐 아니라 한
+            상태에서 다음 상태로 어떻게 옮겨 가는지를 다룬다.
+        avoid: {ko: [동역학]}
+        related: [behaviour, steady_state]
+        guide: 2
+
+      - id: feedback
+        en: feedback
+        ko: 피드백
+        definition:
+          en: >-
+            The influence of a variable on itself through a chain of causes: a change travels
+            around a closed path of links and comes back. Growth, goal seeking and oscillation
+            all arise from feedback.
+          ko: >-
+            변수의 변화가 인과 연결을 따라 한 바퀴 돌아 그 변수 자신에게 다시 영향을 미치는
+            현상. 성장, 목표 추구, 진동은 모두 피드백에서 생긴다.
+        avoid: {ko: [되먹임, 환류]}
+        related: [feedback_loop, reinforcing_loop, balancing_loop]
+        guide: 1
+
+      - id: thought_experiment
+        en: thought experiment
+        ko: 사고실험
+        definition:
+          en: >-
+            A "what if" question put to a model and answered by running a changed scenario
+            beside the baseline. moniac model files declare their thought experiments in the
+            front matter.
+          ko: >-
+            가정을 바꾸면 결과가 어떻게 달라지는지 모형으로 확인하는 실험. 비교 시나리오를 기준
+            시나리오와 함께 실행해 결과를 비교하며, moniac 모형 파일은 사고실험을 머리말에
+            정의한다.
+        avoid: {ko: [사고 실험, 생각 실험]}
+        related: [scenario, baseline, policy_experiment, front_matter]
+        guide: 1
+
+      - id: scenario
+        en: scenario
+        ko: 시나리오
+        definition:
+          en: >-
+            One set of assumptions for a run: parameter values, inputs and time settings.
+            Comparing scenarios shows how much an assumption changes the result.
+          ko: >-
+            한 번의 실행에 적용하는 가정의 묶음. 매개변수 값, 입력, 시간 설정으로 이루어지며,
+            시나리오끼리 비교하면 어떤 가정이 결과를 얼마나 바꾸는지 알 수 있다.
+        related: [baseline, thought_experiment, run]
+        guide: 1
+
+      - id: baseline
+        en: baseline
+        ko: 기준 시나리오
+        definition:
+          en: >-
+            The scenario that other scenarios are compared with. It is usually the default run,
+            but a thought experiment can set its own.
+          ko: >-
+            다른 시나리오를 비교하는 기준이 되는 시나리오. 보통 기본값 실행과 같지만,
+            사고실험마다 따로 정할 수 있다.
+        avoid: {ko: [베이스라인, 기본 시나리오]}
+        related: [scenario, default_run, thought_experiment]
+        guide: 1
+
+      - id: default_run
+        en: default run
+        ko: 기본값 실행
+        definition:
+          en: >-
+            A run with every constant at the value written in the model. Sliders and the studio
+            draw it as a grey line behind the current run.
+          ko: >-
+            모든 상수를 모형에 적힌 값으로 둔 실행. 슬라이더와 스튜디오에서는 현재 실행 뒤에
+            회색 선으로 그려진다.
+        related: [baseline, run, constant]
+        guide: 1
+
+      - id: policy_experiment
+        en: policy experiment
+        ko: 정책실험
+        definition:
+          en: >-
+            A thought experiment that changes a policy, such as a tax rate or an ordering rule,
+            and compares the outcomes. It tests a policy in the model before it is tried in the
+            real system.
+          ko: >-
+            세율이나 주문 규칙 같은 정책을 바꿔 결과를 비교하는 사고실험. 실제 시스템에 적용하기
+            전에 정책의 효과와 부작용을 모형에서 시험한다.
+        avoid: {ko: [정책 실험]}
+        related: [thought_experiment, decision_rule, optimisation, policy_resistance]
+        guide: 2
+
+      - id: policy_resistance
+        en: policy resistance
+        ko: 정책 저항
+        definition:
+          en: >-
+            The tendency of a system to defeat a policy, because feedback loops respond to it
+            and offset its effect. Widening a road to cut congestion, only to attract more
+            traffic, is a classic case.
+          ko: >-
+            정책에 피드백 루프가 반응하면서 정책의 효과가 상쇄되는 현상. 교통 체증을 줄이려고
+            도로를 넓혔는데 차량이 늘어 체증이 되돌아오는 경우가 대표적이다.
+        related: [feedback_loop, policy_experiment, fixes_that_fail]
+        guide: null
+
+      - id: uncertainty
+        en: uncertainty
+        ko: 불확실성
+        definition:
+          en: >-
+            Not knowing the true value of a parameter, an input or a structural assumption.
+            Monte Carlo runs and sensitivity analysis show how much it changes the results.
+          ko: >-
+            매개변수, 입력, 구조 가정의 참값을 모르는 상태. 몬테카를로 실행과 민감도 분석으로
+            불확실성이 결과를 얼마나 바꾸는지 확인한다.
+        related: [monte_carlo, sensitivity_analysis, fan_chart]
+        guide: 3
+
+      - id: backcasting
+        en: backcasting
+        ko: 백캐스팅
+        definition:
+          en: >-
+            Starting from a target in the future and working back to the policy that reaches it,
+            instead of projecting forward from today. `mn.backcast` searches for such a policy
+            path.
+          ko: >-
+            현재에서 출발해 미래를 전망하는 대신, 미래의 목표에서 출발해 그 목표에 이르는 정책을
+            거꾸로 찾는 방법. `mn.backcast`가 이런 정책 경로를 찾는다.
+        related: [optimisation, policy_experiment]
+        guide: 3
+
+      - id: front_matter
+        en: front matter
+        ko: 머리말
+        definition:
+          en: >-
+            The YAML block between `---` lines at the top of a model file. It holds the title,
+            time settings, labels, references and thought experiments.
+          ko: >-
+            모형 파일 맨 위의 `---` 줄 사이에 쓰는 YAML 블록. 제목, 시간 설정, 이름표, 참고문헌,
+            사고실험을 담는다.
+        avoid: {ko: [프런트 매터, 프론트 매터]}
+        related: [model, thought_experiment]
+        guide: 1
+
+  - id: feedback
+    title: {en: Causal loop diagrams and feedback, ko: 인과지도와 피드백}
+    chapters: [4]
+    terms:
+      - id: causal_loop_diagram
+        en: causal loop diagram
+        ko: 인과지도
+        definition:
+          en: >-
+            A diagram of variables joined by arrows with polarities, drawn to show the feedback
+            loops of a system. moniac reads one written as text, one link per line, with
+            `mn.cld`.
+          ko: >-
+            변수를 극성이 붙은 화살표로 이어 시스템의 피드백 루프를 나타낸 그림. moniac에서는 한
+            줄에 연결 하나씩 텍스트로 적고 `mn.cld`로 읽는다.
+        avoid:
+          ko: [인과 지도, 인과루프도, 인과 루프도, 인과 순환도, 인과관계도, 인과 루프 다이어그램]
+        related: [causal_link, polarity, feedback_loop, stock_and_flow_diagram]
+        guide: 1
+
+      - id: causal_link
+        en: causal link
+        ko: 인과 연결
+        definition:
+          en: >-
+            An arrow from a cause to its effect in a causal loop diagram. Its polarity tells
+            whether the effect moves in the same direction as the cause or the opposite one.
+          ko: >-
+            인과지도에서 원인에서 결과로 향하는 화살표. 극성은 결과가 원인과 같은 방향으로
+            움직이는지, 반대 방향으로 움직이는지를 나타낸다.
+        avoid: {ko: [인과 링크]}
+        related: [polarity, causal_loop_diagram, information_link]
+        guide: null
+
+      - id: polarity
+        en: polarity
+        ko: 극성
+        definition:
+          en: >-
+            The sign of a link or a loop. Other things being equal, a link is positive (+) when
+            the effect changes in the same direction as the cause and negative (−) when it
+            changes in the opposite direction.
+          ko: >-
+            연결이나 루프의 부호. 다른 조건이 같을 때 원인과 결과가 같은 방향으로 변하는 연결은
+            양, 반대 방향으로 변하는 연결은 음이며, 그림에는 +와 −로 표시한다.
+        related: [causal_link, loop_polarity]
+        guide: 1
+
+      - id: loop_polarity
+        en: loop polarity
+        ko: 루프 극성
+        definition:
+          en: >-
+            Whether a feedback loop reinforces or counteracts change. A loop with an even number
+            of negative links is reinforcing and one with an odd number is balancing;
+            `m.loops()` reports "undetermined" when the sign depends on the state.
+          ko: >-
+            피드백 루프가 변화를 키우는지 거스르는지를 나타내는 부호. 음(−)의 연결이 짝수 개면
+            강화 루프, 홀수 개면 균형 루프이며, 부호가 상태에 따라 바뀌면 `m.loops()`는 판별
+            불가로 표시한다.
+        related: [polarity, reinforcing_loop, balancing_loop]
+        guide: null
+
+      - id: feedback_loop
+        en: feedback loop
+        ko: 피드백 루프
+        definition:
+          en: >-
+            A closed path of causal links that leads from a variable back to itself. Every
+            feedback loop is either reinforcing or balancing.
+          ko: >-
+            인과 연결을 따라가면 출발한 변수로 다시 돌아오는 닫힌 경로. 모든 피드백 루프는 강화
+            루프이거나 균형 루프다.
+        avoid: {ko: [피드백 고리, 되먹임 고리, 순환 고리]}
+        related: [feedback, reinforcing_loop, balancing_loop, loop_polarity]
+        guide: 1
+
+      - id: reinforcing_loop
+        en: reinforcing loop
+        ko: 강화 루프
+        definition:
+          en: >-
+            A feedback loop that amplifies change, so that a rise leads to a further rise and a
+            fall to a further fall. Acting alone it gives exponential growth or decline;
+            diagrams mark it R.
+          ko: >-
+            변화를 키우는 피드백 루프. 이 루프만 작동하면 변수는 지수적으로 늘거나 줄며,
+            그림에는 R로 표시한다.
+        avoid:
+          en: [positive loop, positive feedback loop]
+          ko: [양의 피드백 루프, 양의 루프, 양성 루프, 자기강화 루프, 정의 피드백]
+        related: [balancing_loop, exponential_growth, loop_polarity]
+        guide: 1
+
+      - id: balancing_loop
+        en: balancing loop
+        ko: 균형 루프
+        definition:
+          en: >-
+            A feedback loop that counteracts change and moves a variable towards a goal. Acting
+            alone it gives goal seeking, and with a delay it can oscillate; diagrams mark it B.
+          ko: >-
+            변화를 거슬러 변수를 목표 쪽으로 움직이는 피드백 루프. 이 루프만 작동하면 목표
+            추구가, 지연이 함께 있으면 진동이 나타나며, 그림에는 B로 표시한다.
+        avoid:
+          en: [negative loop, negative feedback loop]
+          ko: [음의 피드백 루프, 음의 루프, 음성 루프, 조절 루프, 안정화 루프, 부의 피드백]
+        related: [reinforcing_loop, goal_seeking, oscillation, loop_polarity]
+        guide: 1
+
+      - id: dominant_loop
+        en: dominant loop
+        ko: 지배 루프
+        definition:
+          en: >-
+            The feedback loop that determines a model's behaviour at a given time. When
+            dominance shifts from one loop to another the pattern of behaviour changes, as in
+            S-shaped growth.
+          ko: >-
+            어느 시점에 모형의 행태를 결정하는 피드백 루프. 지배 루프가 바뀌면 S자 성장처럼
+            행태의 유형도 바뀐다.
+        avoid: {ko: [우세 루프, 주도 루프]}
+        related: [s_shaped_growth, nonlinearity, behaviour_mode]
+        guide: 2
+
+      - id: system_archetype
+        en: system archetype
+        ko: 시스템 원형
+        definition:
+          en: >-
+            A combination of feedback loops that recurs across fields and produces a typical
+            problem. Limits to growth, fixes that fail, shifting the burden, the tragedy of the
+            commons and success to the successful are the best known.
+          ko: >-
+            여러 분야에서 비슷한 문제를 일으키는 피드백 루프의 전형적인 조합. 성장의 한계, 단기
+            처방의 역효과, 문제 전가, 공유지의 비극, 성공의 대물림이 대표적이다.
+        avoid: {ko: [시스템 아키타입]}
+        related:
+          - limits_to_growth
+          - fixes_that_fail
+          - shifting_the_burden
+          - tragedy_of_the_commons
+          - success_to_the_successful
+        guide: null
+
+      - id: limits_to_growth
+        en: limits to growth
+        ko: 성장의 한계
+        definition:
+          en: >-
+            An archetype in which a reinforcing loop drives growth until a limited resource
+            strengthens a balancing loop that slows it. The result is S-shaped growth or
+            overshoot and collapse.
+          ko: >-
+            강화 루프로 늘던 변수가 자원의 한계에 가까워지면서 균형 루프가 강해져 성장이
+            느려지는 시스템 원형. 그 결과 S자 성장이나 과잉 성장과 붕괴가 나타난다.
+        related: [system_archetype, s_shaped_growth, overshoot_and_collapse, carrying_capacity]
+        guide: null
+
+      - id: fixes_that_fail
+        en: fixes that fail
+        ko: 단기 처방의 역효과
+        definition:
+          en: >-
+            An archetype in which a quick fix relieves the symptom of a problem, but after a
+            delay its side effects make the problem worse.
+          ko: >-
+            단기 처방으로 문제의 증상은 줄지만, 시간이 지나면 처방의 부작용 때문에 문제가 더
+            커지는 시스템 원형.
+        related: [system_archetype, policy_resistance, shifting_the_burden]
+        guide: null
+
+      - id: shifting_the_burden
+        en: shifting the burden
+        ko: 문제 전가
+        definition:
+          en: >-
+            An archetype in which a symptomatic solution is used again and again instead of a
+            fundamental one, and relying on it weakens the capacity to carry out the fundamental
+            solution.
+          ko: >-
+            근본 해결책 대신 증상만 줄이는 해결책에 계속 기대면서 근본 해결책을 실행할 능력이
+            약해지는 시스템 원형.
+        related: [system_archetype, fixes_that_fail]
+        guide: null
+
+      - id: tragedy_of_the_commons
+        en: tragedy of the commons
+        ko: 공유지의 비극
+        definition:
+          en: >-
+            An archetype in which each user of a shared resource gains by using more of it,
+            until total use exceeds what the resource can renew and it is depleted for everyone.
+          ko: >-
+            공유 자원의 이용자가 저마다 사용량을 늘려 이익을 얻다가, 전체 사용량이 자원의 재생
+            속도를 넘어 자원이 고갈되는 시스템 원형.
+        related: [system_archetype, overshoot_and_collapse]
+        guide: null
+
+      - id: success_to_the_successful
+        en: success to the successful
+        ko: 성공의 대물림
+        definition:
+          en: >-
+            An archetype in which two activities compete for a limited resource and the one that
+            does better at first receives more of it, so the gap keeps widening.
+          ko: >-
+            두 활동이 한정된 자원을 두고 경쟁할 때, 처음에 앞선 쪽이 자원을 더 많이 배분받아
+            격차가 계속 벌어지는 시스템 원형.
+        related: [system_archetype, reinforcing_loop]
+        guide: null
+
+  - id: stocks_flows
+    title: {en: Stocks and flows, ko: 저량과 유량}
+    chapters: [5]
+    terms:
+      - id: stock
+        en: stock
+        ko: 저량
+        definition:
+          en: >-
+            A quantity that accumulates over time, such as water in a tub, capital or debt. It
+            changes only through its flows, and its value at any time is its initial value plus
+            all of its net flow up to then.
+          ko: >-
+            욕조의 물, 자본, 부채처럼 시간이 흐르면서 쌓이는 양. 유량으로만 바뀌며, 어느 시점의
+            값은 초기값에 그때까지의 순유량을 모두 더한 값이다.
+        avoid:
+          en: [level, state variable]
+          ko: [레벨, 스톡, 저장량, 누적량, 상태변수]
+        related: [flow, net_flow, initial_value, integration]
+        guide: 1
+
+      - id: flow
+        en: flow
+        ko: 유량
+        definition:
+          en: >-
+            A rate that fills or drains a stock, measured in the stock's unit per time unit,
+            such as litres per minute or won per year. Flows are the only way a stock changes.
+          ko: >-
+            저량을 채우거나 비우는 흐름의 속도. 단위는 분당 리터나 연간 원처럼 '저량의 단위/시간
+            단위'다.
+        avoid:
+          en: [rate variable]
+          ko: [플로우, 흐름량, 비율변수, 레이트]
+        related: [stock, inflow, outflow, net_flow]
+        guide: 1
+
+      - id: inflow
+        en: inflow
+        ko: 유입량
+        definition:
+          en: >-
+            A flow that adds to a stock, such as births in a population model or investment in a
+            capital model.
+          ko: >-
+            저량에 더해지는 유량. 인구 모형의 출생, 자본 모형의 투자가 유입량이다.
+        related: [outflow, net_flow, flow]
+        guide: 1
+
+      - id: outflow
+        en: outflow
+        ko: 유출량
+        definition:
+          en: >-
+            A flow that drains a stock, such as deaths in a population model or depreciation in
+            a capital model.
+          ko: >-
+            저량에서 빠져나가는 유량. 인구 모형의 사망, 자본 모형의 감가상각이 유출량이다.
+        related: [inflow, net_flow, flow]
+        guide: 1
+
+      - id: net_flow
+        en: net flow
+        ko: 순유량
+        definition:
+          en: >-
+            The sum of a stock's inflows minus the sum of its outflows, which is the speed at
+            which the stock changes. When it is zero the stock stays where it is.
+          ko: >-
+            유입량의 합에서 유출량의 합을 뺀 값. 저량이 변하는 속도이며, 0이면 저량은 그대로다.
+        avoid: {ko: [순흐름]}
+        related: [inflow, outflow, steady_state, integration]
+        guide: null
+
+      - id: auxiliary
+        en: auxiliary
+        ko: 보조변수
+        definition:
+          en: >-
+            A variable recomputed at every moment from other variables, such as output =
+            productivity × capital. Unlike a stock it keeps no past values; auxiliaries break
+            long equations into readable steps.
+          ko: >-
+            '산출 = 생산성 × 자본'처럼 매 시점에 다른 변수의 값으로 다시 계산하는 변수. 저량과
+            달리 과거 값을 저장하지 않으며, 긴 식을 보조변수로 나누면 읽기 쉬워진다.
+        avoid: {ko: [보조 변수, 중간 변수]}
+        related: [stock, constant, equation]
+        guide: null
+
+      - id: constant
+        en: constant
+        ko: 상수
+        definition:
+          en: >-
+            A variable whose value stays fixed during a run, such as a saving rate or a drain
+            time. Constants are the parameters that you change between runs or with sliders.
+          ko: >-
+            저축률이나 배수 시간처럼 한 번의 실행 동안 값이 바뀌지 않는 변수. 실행과 실행
+            사이에, 또는 슬라이더로 바꾸는 매개변수가 상수다.
+        related: [parameter, auxiliary, default_run]
+        guide: 1
+
+      - id: parameter
+        en: parameter
+        ko: 매개변수
+        definition:
+          en: >-
+            A number that sets how strong or how fast a relationship in a model is, such as a
+            growth rate or an adjustment time. In moniac parameters are constants, and
+            calibration estimates them from data.
+          ko: >-
+            성장률이나 조정 시간처럼 모형 안의 관계가 얼마나 강하고 빠른지를 정하는 수.
+            moniac에서는 상수로 정의하며, 보정으로 자료에서 값을 추정한다.
+        avoid: {ko: [파라미터, 모수]}
+        related: [constant, calibration, sensitivity_analysis]
+        guide: 3
+
+      - id: lookup
+        en: lookup
+        ko: 표 함수
+        definition:
+          en: >-
+            A nonlinear relationship given as a table of (x, y) points and read by linear
+            interpolation, also called a table function. Define one with `lookup` and call it as
+            `name(x)`.
+          ko: >-
+            (x, y) 점의 표로 정의하고 선형 보간으로 값을 읽는 비선형 관계. moniac에서는
+            `lookup`(`표`)으로 정의하고 `이름(x)`처럼 부른다.
+        avoid:
+          en: [table function, graphical function]
+          ko: [룩업, 테이블 함수, 그래프 함수, "표(lookup)"]
+        related: [nonlinearity, multiplicative_form, variable]
+        guide: null
+
+      - id: data_variable
+        en: data variable
+        ko: 자료 변수
+        definition:
+          en: >-
+            A variable that reads its values from a time series supplied when the model runs,
+            such as observed GDP. It is an exogenous variable: the model reads it but does not
+            compute it.
+          ko: >-
+            관측된 GDP처럼 실행할 때 넘겨주는 시계열에서 값을 읽는 변수. 모형 안에서 계산하지
+            않는 외생 변수다.
+        avoid: {ko: [데이터 변수]}
+        related: [time_series, exogenous_variable]
+        guide: null
+
+      - id: initial_value
+        en: initial value
+        ko: 초기값
+        definition:
+          en: >-
+            The value of a stock at the start of a run. Together with the flows it determines
+            the whole path of the stock.
+          ko: >-
+            실행을 시작하는 시각의 저량 값. 초기값과 유량이 정해지면 저량의 경로 전체가
+            정해진다.
+        avoid: {ko: [초기치, 시작값]}
+        related: [stock, integration]
+        guide: null
+
+      - id: cloud
+        en: cloud
+        ko: 구름
+        definition:
+          en: >-
+            The symbol drawn where a flow comes from or goes to outside the model boundary: a
+            source or a sink whose contents the model does not track.
+          ko: >-
+            유량이 모형 경계 밖에서 들어오거나 밖으로 나가는 곳에 그리는 기호. 모형이 그 안의
+            양을 추적하지 않는 원천이나 흡수처를 뜻한다.
+        related: [model_boundary, flow, stock_and_flow_diagram]
+        guide: null
+
+      - id: stock_and_flow_diagram
+        en: stock-and-flow diagram
+        ko: 저량-유량도
+        definition:
+          en: >-
+            A diagram of a model's stocks (boxes), flows (pipes with valves), auxiliaries and
+            information links. Unlike a causal loop diagram it shows where quantities
+            accumulate; `m.diagram()` draws it.
+          ko: >-
+            상자로 그린 저량, 밸브가 달린 파이프로 그린 유량, 보조변수, 정보 연결로 모형의
+            구조를 나타낸 그림. 인과지도와 달리 양이 어디에 쌓이는지 보여 주며,
+            `m.diagram()`으로 그린다.
+        avoid:
+          en: [stock-flow diagram]
+          ko: [저량유량도, 저량·유량도, 저량 유량도, 저량-유량 다이어그램, 스톡-플로우 다이어그램, 저량·유량 그림]
+        related: [causal_loop_diagram, stock, flow, information_link, cloud]
+        guide: 1
+
+      - id: information_link
+        en: information link
+        ko: 정보 연결
+        definition:
+          en: >-
+            An arrow in a stock-and-flow diagram that carries the value of one variable into the
+            equation of another. Unlike a flow it moves no material.
+          ko: >-
+            저량-유량도에서 한 변수의 값을 다른 변수의 식으로 전달하는 화살표. 유량과 달리
+            물질을 옮기지 않는다.
+        avoid: {ko: [정보 링크]}
+        related: [causal_link, stock_and_flow_diagram, flow]
+        guide: null
+
+      - id: equation
+        en: equation
+        ko: 식
+        definition:
+          en: >-
+            The rule that gives a variable its value. In Python an equation is an expression of
+            variables; in a model file it follows the `=` sign.
+          ko: >-
+            변수의 값을 정하는 계산 규칙. 파이썬에서는 변수를 조합한 연산식이고, 모형 파일에서는
+            `=` 뒤에 적는다.
+        related: [variable, unit, algebraic_loop]
+        guide: 1
+
+      - id: algebraic_loop
+        en: algebraic loop
+        ko: 대수 루프
+        definition:
+          en: >-
+            A circle of equations in which variables depend on each other at the same moment
+            with no stock in between, so that they cannot be computed one after another. moniac
+            reports it as an error; a stock, a smooth or a delay on the loop resolves it.
+          ko: >-
+            저량을 거치지 않고 같은 시점에 변수끼리 서로를 참조하는 식의 순환. 차례로 계산할 수
+            없어서 moniac은 오류로 알리며, 순환 경로에 저량이나 평활, 지연을 넣으면 해결된다.
+        avoid: {ko: [대수적 루프]}
+        related: [simultaneous_equations, stock, equation]
+        guide: null
+
+      - id: simultaneous_equations
+        en: simultaneous equations
+        ko: 연립방정식
+        definition:
+          en: >-
+            Equations that must be solved together because their variables depend on each other
+            at the same time, as in a model of income determination. A model written with them
+            has an algebraic loop.
+          ko: >-
+            소득 결정식처럼 변수가 같은 시점에 서로에게 의존해 함께 풀어야 하는 방정식의 묶음.
+            이런 식이 들어간 모형에는 대수 루프가 생긴다.
+        avoid: {ko: [동시방정식]}
+        related: [algebraic_loop, multiplier]
+        guide: null
+
+  - id: steady_units
+    title: {en: Integration, steady states and units, ko: 적분, 정상 상태, 단위}
+    chapters: [6]
+    terms:
+      - id: integration
+        en: integration
+        ko: 적분
+        definition:
+          en: >-
+            Adding up a flow over time to find the change in a stock. A stock is the integral of
+            its net flow, written `INTEG(net_flow, initial)` in Vensim notation.
+          ko: >-
+            유량을 시간에 따라 더해 저량의 변화를 구하는 계산. 저량은 순유량의 적분이며, Vensim
+            표기로는 `INTEG(순유량, 초기값)`이다.
+        related: [stock, net_flow, integration_method]
+        guide: 1
+
+      - id: steady_state
+        en: steady state
+        ko: 정상 상태
+        definition:
+          en: >-
+            A state in which every stock stays constant because its inflows equal its outflows.
+            The flows need not be zero: in a bathtub at steady state, water runs in and out at
+            the same rate.
+          ko: >-
+            모든 저량에서 유입량과 유출량이 같아 저량이 변하지 않는 상태. 유량이 0일 필요는
+            없어서, 정상 상태의 욕조에도 물이 같은 속도로 들어오고 나간다.
+        avoid: {ko: [정상상태, 균제상태, 평형 상태]}
+        related: [equilibrium, net_flow, stability, golden_rule]
+        guide: 1
+
+      - id: equilibrium
+        en: equilibrium
+        ko: 균형점
+        definition:
+          en: >-
+            The values of the stocks at a steady state. `m.equilibrium()` finds them from the
+            equations and judges their stability from the eigenvalues.
+          ko: >-
+            정상 상태일 때 각 저량의 값. `m.equilibrium()`은 식에서 균형점을 구하고 고유값으로
+            안정성을 판별한다.
+        avoid: {ko: [평형점]}
+        related: [steady_state, stability, eigenvalue]
+        guide: 2
+
+      - id: stability
+        en: stability
+        ko: 안정성
+        definition:
+          en: >-
+            Whether a system pushed slightly away from an equilibrium returns to it, which makes
+            the equilibrium stable, or moves further away, which makes it unstable.
+          ko: >-
+            균형점에서 조금 벗어난 시스템이 균형점으로 돌아오는지를 나타내는 성질. 돌아오면
+            안정, 더 멀어지면 불안정이라고 한다.
+        related: [equilibrium, eigenvalue, oscillation]
+        guide: 1
+
+      - id: eigenvalue
+        en: eigenvalue
+        ko: 고유값
+        definition:
+          en: >-
+            A number obtained from a model's equations linearised around an equilibrium. If
+            every eigenvalue has a negative real part the equilibrium is stable, and a nonzero
+            imaginary part means oscillation.
+          ko: >-
+            균형점 근처에서 모형의 식을 선형으로 근사해 구한 수. 모든 고유값의 실수부가 음수면
+            균형점이 안정하고, 허수부가 0이 아니면 진동이 나타난다.
+        related: [equilibrium, stability]
+        guide: null
+
+      - id: unit
+        en: unit
+        ko: 단위
+        definition:
+          en: >-
+            The measure attached to a variable, such as people, won/year or 1/year. moniac
+            checks that every equation adds and compares only quantities in the same unit.
+          ko: >-
+            명, 원/년, 1/년처럼 변수에 붙는 측정 기준. moniac은 모든 식에서 단위가 같은 양끼리만
+            더하고 비교하는지 검사한다.
+        related: [unit_check, dimensionless, flow]
+        guide: 1
+
+      - id: dimensionless
+        en: dimensionless
+        ko: 무차원
+        definition:
+          en: >-
+            Having no unit, like a ratio, a fraction or a multiplier; written `[1]` or `[dmnl]`.
+            Functions such as `EXP` and `LN` take only dimensionless arguments.
+          ko: >-
+            비율이나 승수처럼 단위가 없음. `[1]`이나 `[무차원]`으로 표기하며, `EXP`와 `LN` 같은
+            함수에는 무차원 값만 넣을 수 있다.
+        avoid: {ko: [무단위]}
+        related: [unit, multiplicative_form]
+        guide: null
+
+      - id: unit_check
+        en: unit check
+        ko: 단위 검사
+        definition:
+          en: >-
+            Inferring the unit of every equation and reporting where units do not match, such as
+            a flow whose unit is not the stock's unit per time unit. `m.check()` returns an
+            empty list when every unit is consistent.
+          ko: >-
+            모든 식의 단위를 추론해 맞지 않는 곳을 찾는 검사. 유량의 단위가 '저량의 단위/시간
+            단위'와 다른 경우가 대표적이며, 단위가 모두 맞으면 `m.check()`가 빈 목록을 돌려준다.
+        avoid: {ko: [단위 점검, 차원 검사]}
+        related: [unit, structural_validation]
+        guide: null
+
+      - id: time_constant
+        en: time constant
+        ko: 시간 상수
+        definition:
+          en: >-
+            The characteristic time in which a part of a system responds, such as a drain time,
+            an adjustment time or an average delay. A first-order system closes about 63% of a
+            gap in one time constant.
+          ko: >-
+            배수 시간, 조정 시간, 평균 지연 시간처럼 시스템의 한 부분이 반응하는 데 걸리는 특성
+            시간. 1차 시스템은 시간 상수 한 번 동안 목표와의 차이를 약 63% 줄인다.
+        avoid: {ko: [시정수]}
+        related: [adjustment_time, time_step, order, goal_seeking]
+        guide: 1
+
+      - id: adjustment_time
+        en: adjustment time
+        ko: 조정 시간
+        definition:
+          en: >-
+            The time a decision maker takes to close the gap between a goal and the current
+            state, as in correction = (goal − stock) / adjustment time. Short adjustment times
+            respond quickly but invite oscillation when there are delays.
+          ko: >-
+            목표와 현재 상태의 차이를 줄이는 데 걸리는 시간. '조정량 = (목표 − 저량) / 조정
+            시간'의 분모이며, 짧을수록 빠르게 반응하지만 지연이 있으면 진동하기 쉽다.
+        related: [time_constant, goal_seeking, stock_management]
+        guide: null
+
+      - id: order
+        en: order
+        ko: 차수
+        definition:
+          en: >-
+            The number of stocks in a delay or a system. A first-order delay has one stock and
+            responds at once; a third-order delay has three and responds in an S shape.
+          ko: >-
+            지연이나 시스템에 들어 있는 저량의 수. 1차 지연은 저량이 하나라서 곧바로 반응하고,
+            3차 지연은 저량이 셋이라서 S자 모양으로 반응한다.
+        related: [delay, material_delay, time_constant]
+        guide: null
+
+  - id: time
+    title: {en: Time and numerical integration, ko: 시간과 수치 적분}
+    chapters: [7]
+    terms:
+      - id: time_step
+        en: time step
+        ko: 타임스텝
+        definition:
+          en: >-
+            The interval `dt` by which a simulation advances from one calculation to the next.
+            It should be small compared with the shortest time constant, usually a quarter of it
+            or less.
+          ko: >-
+            시뮬레이션이 한 번 계산할 때마다 앞으로 나아가는 시간 `dt`. 가장 짧은 시간 상수보다
+            충분히 작아야 하며, 보통 그 4분의 1 이하로 잡는다.
+        avoid: {ko: [시간 간격, 시간 단계, 타임 스텝, 시간 스텝]}
+        related: [integration_method, time_step_test, time_constant, integration_error]
+        guide: 1
+
+      - id: integration_method
+        en: integration method
+        ko: 적분 방법
+        definition:
+          en: >-
+            The numerical rule that advances the stocks from one time step to the next. moniac
+            offers Euler's method (the default), Runge–Kutta methods and SciPy's adaptive
+            integrators.
+          ko: >-
+            저량의 값을 한 타임스텝에서 다음 타임스텝으로 계산해 나가는 수치 계산 규칙. moniac은
+            오일러 방법(기본값), 룽게-쿠타 방법, SciPy의 적응형 적분기를 제공한다.
+        related: [euler_method, runge_kutta, adaptive_integrator, integration]
+        guide: null
+
+      - id: euler_method
+        en: Euler's method
+        ko: 오일러 방법
+        definition:
+          en: >-
+            The simplest integration method: each stock moves by its net flow times `dt`. It is
+            the convention in system dynamics and is accurate when `dt` is small.
+          ko: >-
+            저량에 '순유량 × dt'를 더해 다음 값을 구하는 가장 단순한 적분 방법. 시스템
+            다이내믹스의 관례이며, `dt`가 충분히 작을 때 정확하다.
+        avoid: {ko: [오일러법, 오일러 방식]}
+        related: [integration_method, runge_kutta, time_step]
+        guide: 1
+
+      - id: runge_kutta
+        en: Runge–Kutta method
+        ko: 룽게-쿠타 방법
+        definition:
+          en: >-
+            An integration method that evaluates the flows several times within each time step
+            and averages them, with much smaller errors than Euler's method at the same `dt`.
+            moniac has `rk2` and `rk4`.
+          ko: >-
+            한 타임스텝 안에서 유량을 여러 번 계산해 가중 평균하는 적분 방법. 같은 `dt`에서
+            오일러 방법보다 오차가 훨씬 작으며, moniac에는 `rk2`와 `rk4`가 있다.
+        avoid: {ko: [룽게쿠타, 룽게-쿠타법]}
+        related: [integration_method, euler_method]
+        guide: 1
+
+      - id: adaptive_integrator
+        en: adaptive integrator
+        ko: 적응형 적분기
+        definition:
+          en: >-
+            An integration method that changes its step size as it goes, taking short steps
+            where variables change fast. moniac uses SciPy's (`rk45`, `radau` and others).
+          ko: >-
+            변수가 빠르게 변하는 구간에서는 짧게, 느리게 변하는 구간에서는 길게 계산 간격을
+            바꾸는 적분 방법. moniac은 SciPy의 적분기(`rk45`, `radau` 등)를 이용한다.
+        related: [integration_method, runge_kutta]
+        guide: 2
+
+      - id: integration_error
+        en: integration error
+        ko: 적분 오차
+        definition:
+          en: >-
+            The difference between a simulated path and the exact solution of the equations,
+            caused by a finite time step. Too large a `dt` can even create oscillations that the
+            real system does not have.
+          ko: >-
+            타임스텝이 유한해서 생기는, 시뮬레이션 경로와 식의 정확한 해 사이의 차이. `dt`가
+            너무 크면 실제 시스템에 없는 진동까지 나타난다.
+        avoid: {ko: [적분 오류, 수치 오류]}
+        related: [time_step, time_step_test, euler_method]
+        guide: 1
+
+      - id: time_step_test
+        en: time step test
+        ko: 타임스텝 시험
+        definition:
+          en: >-
+            Running a model again with half the time step and comparing the results. If they
+            change noticeably `dt` is too large; `mn.dt_test` runs this test.
+          ko: >-
+            타임스텝을 절반으로 줄여 다시 실행하고 결과를 비교하는 시험. 결과가 눈에 띄게
+            달라지면 `dt`를 줄여야 하며, `mn.dt_test`로 실행한다.
+        avoid: {ko: [시간 간격 시험]}
+        related: [time_step, integration_error, validation]
+        guide: null
+
+      - id: time_function
+        en: time function
+        ko: 시간 함수
+        definition:
+          en: >-
+            A built-in function of time used as a test input: `STEP` jumps to a new level,
+            `PULSE` is 1 for a short while and `RAMP` rises at a constant slope. They show how a
+            model responds to a change.
+          ko: >-
+            모형이 변화에 어떻게 반응하는지 시험할 때 입력으로 넣는, 시간에 따라 값이 정해진
+            내장 함수. `STEP`은 정한 시각에 새 수준으로 바뀌고, `PULSE`는 잠깐 1이 되며,
+            `RAMP`는 일정한 기울기로 늘어난다.
+        related: [built_in_function, exogenous_variable]
+        guide: null
+
+  - id: functions
+    title: {en: Built-in functions and delays, ko: 내장 함수와 지연}
+    chapters: [8]
+    terms:
+      - id: built_in_function
+        en: built-in function
+        ko: 내장 함수
+        definition:
+          en: >-
+            A function that moniac provides for equations, such as `SMOOTH`, `DELAY3`, `STEP` or
+            `XIDZ`. Their Python names are listed in `mn.functions` and `mn.FUNCTION_GROUPS`.
+          ko: >-
+            `SMOOTH`, `DELAY3`, `STEP`, `XIDZ`처럼 moniac이 식에 쓰도록 제공하는 함수. 파이썬
+            이름은 `mn.functions`와 `mn.FUNCTION_GROUPS`에 있다.
+        avoid: {ko: [빌트인 함수]}
+        related: [stateful_function, time_function, macro]
+        guide: 2
+
+      - id: stateful_function
+        en: stateful function
+        ko: 상태 함수
+        definition:
+          en: >-
+            A built-in function that keeps hidden stocks of its own, such as the smooths and
+            delays, `TREND` and `NPV`. Its output depends on past inputs, not only on the
+            current one.
+          ko: >-
+            평활, 지연, `TREND`, `NPV`처럼 내부에 저량을 두는 내장 함수. 현재 입력뿐 아니라 과거
+            입력에 따라 출력이 정해진다.
+        related: [built_in_function, delay, exponential_smoothing]
+        guide: null
+
+      - id: macro
+        en: macro
+        ko: 매크로
+        definition:
+          en: >-
+            A piece of model structure with inputs and outputs, defined once and reused in
+            several places. moniac plans to provide macros as modules.
+          ko: >-
+            입력과 출력이 있는 모형 구조를 한 번 정의해 여러 곳에서 재사용하는 단위. moniac은
+            매크로를 모듈로 제공할 계획이다.
+        related: [built_in_function, subscript]
+        guide: null
+
+      - id: delay
+        en: delay
+        ko: 지연
+        definition:
+          en: >-
+            A process whose output lags behind its input, such as shipping goods or forming
+            expectations. Delays in balancing loops are the most common cause of oscillation;
+            causal loop diagrams mark them with `||`.
+          ko: >-
+            배송이나 기대 형성처럼 출력이 입력보다 늦게 따라가는 과정. 균형 루프 안의 지연은
+            진동의 가장 흔한 원인이며, 인과지도에서는 연결 위에 `||`로 표시한다.
+        avoid: {ko: [딜레이]}
+        related: [material_delay, information_delay, pipeline_delay, delay_time, oscillation]
+        guide: 1
+
+      - id: material_delay
+        en: material delay
+        ko: 물질 지연
+        definition:
+          en: >-
+            A delay in a flow of physical things, such as goods in transit or people in
+            training, that conserves what passes through it. `DELAY1`, `DELAY3` and `DELAYN` in
+            a model file, `mn.delay` in Python.
+          ko: >-
+            배송 중인 물건이나 교육 중인 사람처럼 흐르는 양이 보존되는 지연. 모형 파일에서는
+            `DELAY1`, `DELAY3`, `DELAYN`, 파이썬에서는 `mn.delay`로 쓴다.
+        avoid: {ko: [물리적 지연, 재료 지연]}
+        related: [delay, information_delay, order, supply_line]
+        guide: 2
+
+      - id: information_delay
+        en: information delay
+        ko: 정보 지연
+        definition:
+          en: >-
+            A delay in perceiving or reporting a value, such as averaging sales before acting on
+            them. Nothing is conserved; it is modelled with exponential smoothing (`SMOOTH`,
+            `mn.smooth`).
+          ko: >-
+            판매량을 평균해 판단하는 것처럼 값을 인지하거나 보고하는 데 걸리는 지연. 보존되는
+            양이 없으며, 지수 평활(`SMOOTH`, `mn.smooth`)로 나타낸다.
+        related: [delay, exponential_smoothing, material_delay]
+        guide: 2
+
+      - id: pipeline_delay
+        en: pipeline delay
+        ko: 파이프라인 지연
+        definition:
+          en: >-
+            A delay that passes its input on unchanged after exactly a fixed time, like a
+            conveyor belt. `DELAY_FIXED` in a model file, `mn.delay_fixed` in Python.
+          ko: >-
+            컨베이어 벨트처럼 입력을 정확히 정해진 시간 뒤에 그대로 내보내는 지연. 모형
+            파일에서는 `DELAY_FIXED`, 파이썬에서는 `mn.delay_fixed`다.
+        avoid: {ko: [고정 지연]}
+        related: [delay, material_delay]
+        guide: 2
+
+      - id: exponential_smoothing
+        en: exponential smoothing
+        ko: 지수 평활
+        definition:
+          en: >-
+            An average that moves towards the latest input by a fixed fraction of the gap per
+            unit of time, so recent values weigh most. It is a first-order information delay,
+            `SMOOTH(x, τ)`.
+          ko: >-
+            최근 입력과의 차이를 시간 단위마다 일정 비율씩 줄여 가는 평균. 최근 값일수록
+            가중치가 크며, 1차 정보 지연인 `SMOOTH(x, τ)`가 이 계산을 한다.
+        avoid: {ko: [스무딩, 평활화]}
+        related: [information_delay, adaptive_expectations]
+        guide: null
+
+      - id: delay_time
+        en: delay time
+        ko: 지연 시간
+        definition:
+          en: >-
+            The average time between the input and the output of a delay. First- and third-order
+            delays with the same delay time differ in the shape of their response, not in its
+            average.
+          ko: >-
+            지연의 입력과 출력 사이에 걸리는 평균 시간. 지연 시간이 같으면 1차 지연과 3차 지연은
+            반응의 모양만 다르고 평균은 같다.
+        related: [delay, order, time_constant]
+        guide: 2
+
+      - id: adaptive_expectations
+        en: adaptive expectations
+        ko: 적응적 기대
+        definition:
+          en: >-
+            Expectations that move towards the latest observation by a fraction of the error
+            each period, computed like exponential smoothing. `TREND` and `FORECAST` apply the
+            same idea to trends.
+          ko: >-
+            예측과 실제의 차이를 기간마다 일정 비율씩 반영해 고쳐 가는 기대. 계산은 지수 평활과
+            같고, `TREND`와 `FORECAST`는 같은 방식으로 추세를 추정한다.
+        avoid: {ko: [적응 기대, 적응형 기대]}
+        related: [exponential_smoothing, information_delay]
+        guide: null
+
+      - id: random_number
+        en: random number
+        ko: 난수
+        definition:
+          en: >-
+            A value drawn from a probability distribution. `RANDOM_UNIFORM` and `RANDOM_NORMAL`
+            draw a new one at every time step, and a seed makes the draws repeatable.
+          ko: >-
+            확률분포에서 뽑은 값. `RANDOM_UNIFORM`과 `RANDOM_NORMAL`은 타임스텝마다 새 값을
+            뽑으며, 시드를 정하면 같은 값이 되풀이된다.
+        related: [random_seed, monte_carlo]
+        guide: null
+
+      - id: random_seed
+        en: random seed
+        ko: 난수 시드
+        definition:
+          en: >-
+            The starting value of a random number generator. The same seed gives the same draws,
+            so a run with random numbers can be repeated exactly.
+          ko: >-
+            난수 생성기의 출발값. 시드가 같으면 같은 난수가 나오므로 난수를 쓴 실행을 똑같이
+            되풀이할 수 있다.
+        avoid: {ko: [씨앗값, 시드값]}
+        related: [random_number, monte_carlo]
+        guide: null
+
+  - id: patterns
+    title: {en: Patterns of behaviour and common structures, ko: 행태 유형과 기본 구조}
+    chapters: [9]
+    terms:
+      - id: behaviour_mode
+        en: behaviour mode
+        ko: 행태 유형
+        definition:
+          en: >-
+            A characteristic shape of behaviour over time, such as exponential growth, goal
+            seeking, S-shaped growth, oscillation or overshoot and collapse. Each mode points to
+            a particular feedback structure.
+          ko: >-
+            지수 성장, 목표 추구, S자 성장, 진동, 과잉 성장과 붕괴처럼 시간에 따른 행태의
+            전형적인 모양. 행태 유형마다 그 행태를 만드는 피드백 구조가 따로 있다.
+        avoid: {ko: [행동 패턴, 행태 모드]}
+        related: [behaviour, reference_mode, dominant_loop]
+        guide: null
+
+      - id: exponential_growth
+        en: exponential growth
+        ko: 지수 성장
+        definition:
+          en: >-
+            Growth in proportion to the current size, so that the quantity doubles in equal
+            intervals of time. It appears when a reinforcing loop dominates.
+          ko: >-
+            현재 크기에 비례해 늘어나는 성장. 같은 시간이 지날 때마다 두 배가 되며, 강화 루프가
+            지배할 때 나타난다.
+        avoid: {ko: [기하급수적 성장, 지수적 성장]}
+        related: [reinforcing_loop, doubling_time, exponential_decay]
+        guide: 2
+
+      - id: exponential_decay
+        en: exponential decay
+        ko: 지수 감소
+        definition:
+          en: >-
+            Decline in proportion to the current size, so that the quantity halves in equal
+            intervals of time, as when a tub drains with the tap closed.
+          ko: >-
+            현재 크기에 비례해 줄어드는 감소. 수도꼭지를 잠근 욕조의 물처럼 같은 시간이 지날
+            때마다 절반이 된다.
+        avoid: {ko: [지수 붕괴, 지수 감쇠, 지수적 감소]}
+        related: [exponential_growth, goal_seeking, balancing_loop]
+        guide: null
+
+      - id: doubling_time
+        en: doubling time
+        ko: 배가 시간
+        definition:
+          en: >-
+            The time a quantity in exponential growth takes to double, about 70 divided by the
+            growth rate in percent.
+          ko: >-
+            지수 성장하는 양이 두 배가 되는 데 걸리는 시간. 70을 백분율 성장률로 나눈 값과
+            비슷하다.
+        avoid: {ko: [배증 시간]}
+        related: [exponential_growth]
+        guide: null
+
+      - id: goal_seeking
+        en: goal seeking
+        ko: 목표 추구
+        definition:
+          en: >-
+            Behaviour in which a variable approaches a goal more and more slowly as the gap
+            shrinks. It appears when a balancing loop without long delays dominates.
+          ko: >-
+            목표와의 차이가 줄수록 더 천천히 목표에 다가가는 행태. 지연이 길지 않은 균형 루프가
+            지배할 때 나타난다.
+        avoid: {ko: [목표 탐색, 목표 지향]}
+        related: [balancing_loop, adjustment_time, time_constant]
+        guide: 1
+
+      - id: s_shaped_growth
+        en: S-shaped growth
+        ko: S자 성장
+        definition:
+          en: >-
+            Growth that starts exponentially and levels off at a limit, as dominance shifts from
+            a reinforcing loop to a balancing loop. Logistic growth and Bass diffusion are
+            examples.
+          ko: >-
+            처음에는 지수적으로 늘다가 한계에 가까워지며 멈추는 성장. 지배 루프가 강화 루프에서
+            균형 루프로 바뀔 때 나타나며, 로지스틱 성장과 배스 확산이 그 예다.
+        avoid: {ko: [S형 성장, S자형 성장, 시그모이드 성장]}
+        related: [dominant_loop, logistic_growth, bass_diffusion, limits_to_growth]
+        guide: 2
+
+      - id: logistic_growth
+        en: logistic growth
+        ko: 로지스틱 성장
+        definition:
+          en: >-
+            S-shaped growth in which the net growth rate falls in a straight line as the stock
+            approaches the carrying capacity: growth = r × N × (1 − N/K).
+          ko: >-
+            저량이 수용 한계에 가까워질수록 순증가율이 직선으로 낮아지는 S자 성장. 식은 '순증가
+            = r × N × (1 − N/K)'다.
+        related: [s_shaped_growth, carrying_capacity]
+        guide: 3
+
+      - id: carrying_capacity
+        en: carrying capacity
+        ko: 수용 한계
+        definition:
+          en: >-
+            The largest population or stock that an environment can sustain. In the logistic
+            model growth stops when the stock reaches it.
+          ko: >-
+            환경이 유지할 수 있는 인구나 저량의 최대 크기. 로지스틱 모형에서는 저량이 수용
+            한계에 이르면 성장이 멈춘다.
+        avoid: {ko: [환경 수용력, 수용 능력]}
+        related: [logistic_growth, limits_to_growth]
+        guide: 3
+
+      - id: oscillation
+        en: oscillation
+        ko: 진동
+        definition:
+          en: >-
+            Behaviour that rises and falls around a goal or an equilibrium. It appears when a
+            balancing loop acts through a delay, so that corrections overshoot.
+          ko: >-
+            목표나 균형점을 중심으로 오르내리는 행태. 균형 루프에 지연이 있어 조정이 목표를
+            지나칠 때 나타난다.
+        avoid: {ko: [파동, 오실레이션]}
+        related: [balancing_loop, delay, business_cycle, eigenvalue]
+        guide: 2
+
+      - id: overshoot_and_collapse
+        en: overshoot and collapse
+        ko: 과잉 성장과 붕괴
+        definition:
+          en: >-
+            Growth that passes a limit and then falls steeply because the limit itself is
+            eroded, as when a population depletes a resource it depends on.
+          ko: >-
+            한계를 넘어 성장한 뒤 급격히 줄어드는 행태. 인구가 자신이 의존하는 자원을 고갈시키는
+            경우처럼 한계 자체가 줄어들 때 나타난다.
+        avoid: {ko: [오버슈트와 붕괴]}
+        related: [limits_to_growth, tragedy_of_the_commons, s_shaped_growth]
+        guide: null
+
+      - id: bass_diffusion
+        en: Bass diffusion model
+        ko: 배스 확산 모형
+        definition:
+          en: >-
+            A model of how a new product spreads: people adopt it because of advertising
+            (innovators) or through contact with earlier adopters (imitators), which gives
+            S-shaped adoption.
+          ko: >-
+            신제품이 퍼지는 과정을 나타낸 모형. 광고를 보고 채택하는 혁신자와 앞선 채택자와의
+            접촉으로 채택하는 모방자 때문에 채택자 수가 S자 모양으로 늘어난다.
+        avoid: {ko: [바스 확산, 베이스 확산]}
+        related: [s_shaped_growth, reinforcing_loop]
+        guide: null
+
+      - id: aging_chain
+        en: aging chain
+        ko: 노화 사슬
+        definition:
+          en: >-
+            A series of stocks that people or things pass through in order, such as age groups
+            or the stages of a project. The outflow of each stock is the inflow of the next.
+          ko: >-
+            연령층이나 프로젝트 단계처럼 사람이나 물건이 차례로 거쳐 가는 저량의 연쇄. 각 저량의
+            유출량이 다음 저량의 유입량이 된다.
+        avoid: {ko: [연령 사슬, 에이징 체인]}
+        related: [stock, material_delay, subscript]
+        guide: null
+
+      - id: supply_line
+        en: supply line
+        ko: 공급선
+        definition:
+          en: >-
+            The stock of goods ordered but not yet received. Decision makers who neglect it
+            order too much, which explains much of the oscillation in the beer game.
+          ko: >-
+            주문했지만 아직 받지 못한 물건의 저량. 의사결정자가 공급선을 소홀히 하면 과잉 주문을
+            하게 되며, 맥주 게임에서 나타나는 진동의 상당 부분이 이 때문이다.
+        avoid: {ko: [공급 라인]}
+        related: [stock_management, beer_game, material_delay, bounded_rationality]
+        guide: 2
+
+      - id: stock_management
+        en: stock management structure
+        ko: 재고 관리 구조
+        definition:
+          en: >-
+            A decision structure that keeps a stock near its goal by ordering enough to replace
+            losses and close the gap, taking the supply line into account. It is the core of the
+            beer game.
+          ko: >-
+            손실을 보충하고 목표와의 차이를 줄일 만큼 주문해 저량을 목표 근처로 유지하는
+            의사결정 구조. 공급선을 얼마나 고려하는지가 진동의 크기를 좌우하며, 맥주 게임의 핵심
+            구조다.
+        related: [supply_line, beer_game, adjustment_time, decision_rule]
+        guide: null
+
+      - id: beer_game
+        en: beer game
+        ko: 맥주 게임
+        definition:
+          en: >-
+            A role-playing simulation of a four-stage supply chain, developed at MIT. Each
+            player orders from the next stage with a delay, and the orders usually oscillate and
+            grow larger upstream.
+          ko: >-
+            MIT에서 개발한, 4단계 공급망을 역할극으로 운영하는 시뮬레이션 게임. 참가자는 지연을
+            두고 다음 단계에 주문하며, 주문량은 대개 진동하면서 상류로 갈수록 커진다.
+        avoid: {ko: [비어 게임]}
+        related: [supply_line, stock_management, decision_game, bounded_rationality]
+        guide: 2
+
+  - id: connecting
+    title: {en: Connecting variables, ko: 변수 연결}
+    chapters: [10]
+    terms:
+      - id: multiplicative_form
+        en: multiplicative form
+        ko: 곱 결합
+        definition:
+          en: >-
+            Combining several effects on a variable by multiplying a normal value by
+            dimensionless effect multipliers, so that each effect scales the others.
+          ko: >-
+            정상값에 무차원 효과 승수를 곱해 여러 요인의 영향을 결합하는 방식. 한 요인의 효과가
+            다른 요인의 효과 크기에 따라 달라진다.
+        related: [additive_form, lookup, dimensionless]
+        guide: null
+
+      - id: additive_form
+        en: additive form
+        ko: 합 결합
+        definition:
+          en: >-
+            Combining several effects on a variable by adding their contributions, so that each
+            effect acts independently of the others.
+          ko: >-
+            여러 요인의 기여를 더해 변수의 값을 정하는 방식. 각 요인의 효과가 다른 요인과
+            관계없이 따로 작용한다.
+        related: [multiplicative_form]
+        guide: null
+
+      - id: nonlinearity
+        en: nonlinearity
+        ko: 비선형성
+        definition:
+          en: >-
+            A relationship in which the effect is not proportional to the cause, such as
+            saturation or a threshold. Lookups and products of variables make a model nonlinear,
+            which lets the dominant loop change over time.
+          ko: >-
+            포화나 문턱처럼 결과가 원인에 비례하지 않는 관계. 표 함수나 변수끼리의 곱이 들어가면
+            모형이 비선형이 되며, 그래서 시간이 지나면서 지배 루프가 바뀔 수 있다.
+        related: [lookup, dominant_loop, multiplicative_form]
+        guide: null
+
+      - id: subscript
+        en: subscript
+        ko: 첨자
+        definition:
+          en: >-
+            An index that turns one variable into an array over a dimension, such as regions or
+            age groups, so that one equation defines every element. moniac plans named
+            dimensions for this.
+          ko: >-
+            지역이나 연령층 같은 차원으로 변수 하나를 배열로 만드는 색인. 식 하나로 모든 원소를
+            정의할 수 있으며, moniac은 이름 있는 차원으로 지원할 계획이다.
+        avoid: {ko: [서브스크립트, 아래첨자]}
+        related: [aging_chain, macro]
+        guide: null
+
+      - id: seasonality
+        en: seasonality
+        ko: 계절 요인
+        definition:
+          en: >-
+            Variation that repeats within a year, such as higher demand in winter. A model can
+            generate it with `SIN` or read it from a data series.
+          ko: >-
+            겨울철 수요 증가처럼 한 해 안에서 되풀이되는 변동. `SIN` 함수로 만들거나 자료
+            시계열에서 읽어 모형에 넣는다.
+        related: [data_variable, time_series]
+        guide: null
+
+  - id: experiments
+    title: {en: "Experiments, calibration and optimisation", ko: "실험, 보정, 최적화"}
+    chapters: [11, 12]
+    terms:
+      - id: calibration
+        en: calibration
+        ko: 보정
+        definition:
+          en: >-
+            Estimating parameter values so that a model's output fits observed data as closely
+            as possible, usually by least squares. `mn.calibrate` does this and reports fit
+            statistics.
+          ko: >-
+            모형의 결과가 관측 자료에 가장 가깝도록 매개변수 값을 추정하는 일. 보통 최소제곱법을
+            이용하며, `mn.calibrate`는 적합 통계도 함께 보고한다.
+        avoid: {ko: [캘리브레이션, 교정]}
+        related: [parameter, goodness_of_fit, time_series]
+        guide: 3
+
+      - id: optimisation
+        en: optimisation
+        ko: 최적화
+        definition:
+          en: >-
+            Searching for the parameter values that minimise or maximise an objective, such as
+            total cost or final consumption. `mn.optimize` finds a policy this way.
+          ko: >-
+            총비용이나 최종 소비 같은 목표를 가장 작게 또는 가장 크게 하는 매개변수 값을 찾는
+            일. `mn.optimize`로 정책을 찾을 수 있다.
+        related: [policy_experiment, backcasting, calibration]
+        guide: 2
+
+      - id: goodness_of_fit
+        en: goodness of fit
+        ko: 적합도
+        definition:
+          en: >-
+            How closely simulated values match observed data, measured with statistics such as
+            R², the mean absolute percentage error and Theil's statistics.
+          ko: >-
+            시뮬레이션 값이 관측 자료와 얼마나 가까운지를 나타내는 정도. R², 평균 절대 백분율
+            오차, 타일 통계량 같은 지표로 측정한다.
+        related: [calibration, mape, theil_statistics, behaviour_reproduction_test]
+        guide: 3
+
+      - id: mape
+        en: mean absolute percentage error
+        ko: 평균 절대 백분율 오차
+        definition:
+          en: >-
+            The average absolute error as a percentage of the observed values (MAPE). A MAPE of
+            0.4% means that simulated values differ from the data by 0.4% on average.
+          ko: >-
+            관측값 대비 오차의 절댓값을 백분율로 나타내 평균한 값(MAPE). 0.4%라면 시뮬레이션
+            값이 관측값과 평균 0.4% 차이 난다.
+        related: [goodness_of_fit, theil_statistics]
+        guide: 3
+
+      - id: theil_statistics
+        en: Theil statistics
+        ko: 타일 통계량
+        definition:
+          en: >-
+            The split of the mean squared error into bias (UM), unequal variation (US) and
+            unequal covariation (UC). When most of the error falls in UC it is unsystematic,
+            which is what a good model shows.
+          ko: >-
+            평균제곱오차를 편향, 분산 차이, 공분산 차이의 세 비중으로 나눈 통계량. 세 비중은 UM,
+            US, UC로 표기하며, 오차가 대부분 UC에 속하면 체계적인 오차가 거의 없다고 본다.
+        avoid: {ko: [테일 통계량]}
+        related: [goodness_of_fit, mape, behaviour_reproduction_test]
+        guide: 3
+
+      - id: sensitivity_analysis
+        en: sensitivity analysis
+        ko: 민감도 분석
+        definition:
+          en: >-
+            Studying how much the results change when parameters or assumptions change, one at a
+            time or many at once. `mn.sweep`, `mn.sample` and `mn.monte_carlo` support it.
+          ko: >-
+            매개변수나 가정을 하나씩, 또는 여러 개를 한꺼번에 바꿨을 때 결과가 얼마나 달라지는지
+            분석하는 일. moniac에서는 `mn.sweep`, `mn.sample`, `mn.monte_carlo`로 분석한다.
+        avoid: {ko: [감도 분석, 감응도 분석, 민감성 분석]}
+        related: [uncertainty, monte_carlo, latin_hypercube, parameter]
+        guide: 3
+
+      - id: monte_carlo
+        en: Monte Carlo simulation
+        ko: 몬테카를로 시뮬레이션
+        definition:
+          en: >-
+            Running a model many times with parameters drawn from probability distributions, to
+            see the range of possible outcomes. moniac computes all the runs at once as one
+            NumPy ensemble.
+          ko: >-
+            확률분포에서 뽑은 매개변수로 모형을 여러 번 실행해 결과가 어느 범위에 퍼지는지 보는
+            방법. moniac은 모든 실행을 NumPy 앙상블 하나로 한꺼번에 계산한다.
+        avoid: {ko: [몬테 카를로, 몬테칼로]}
+        related: [ensemble, uncertainty, fan_chart, latin_hypercube, random_number]
+        guide: 3
+
+      - id: latin_hypercube
+        en: Latin hypercube sampling
+        ko: 라틴 하이퍼큐브 표본추출
+        definition:
+          en: >-
+            Drawing parameter sets so that the range of each parameter is covered evenly, with
+            fewer runs than simple random sampling. It is the default of `mn.sample` and
+            `mn.monte_carlo`.
+          ko: >-
+            매개변수마다 범위를 같은 확률의 구간으로 나눠 구간마다 표본을 하나씩 뽑는 방법. 단순
+            무작위 추출보다 적은 실행으로 범위 전체를 고르게 살피며, `mn.sample`과
+            `mn.monte_carlo`의 기본값이다.
+        avoid: {ko: [라틴 하이퍼큐브 샘플링]}
+        related: [monte_carlo, sensitivity_analysis]
+        guide: null
+
+      - id: ensemble
+        en: ensemble
+        ko: 앙상블
+        definition:
+          en: >-
+            Many runs of one model computed together, one per parameter set. moniac's `Ensemble`
+            holds them as a time × variable × run array.
+          ko: >-
+            매개변수 묶음마다 하나씩, 한 모형을 여러 번 실행해 함께 계산한 결과. moniac의
+            `Ensemble`은 이를 시간 × 변수 × 실행 배열로 담는다.
+        related: [run, monte_carlo, fan_chart]
+        guide: null
+
+      - id: fan_chart
+        en: fan chart
+        ko: 팬 차트
+        definition:
+          en: >-
+            A chart of an ensemble that shades bands around the median, such as the middle 50%
+            and 90% of runs, so that growing uncertainty shows as a widening band.
+          ko: >-
+            앙상블의 중앙값 주위에 실행의 가운데 50%, 90% 구간을 색으로 칠한 그래프. 불확실성이
+            커질수록 구간의 폭이 넓어진다.
+        related: [ensemble, monte_carlo, uncertainty]
+        guide: 3
+
+      - id: decision_rule
+        en: decision rule
+        ko: 의사결정 규칙
+        definition:
+          en: >-
+            The rule by which a decision maker sets a flow or a policy from the information at
+            hand, such as ordering to cover demand plus a fraction of the inventory gap. In
+            system dynamics policies are written as decision rules.
+          ko: >-
+            의사결정자가 주어진 정보로 유량이나 정책을 정하는 규칙. '수요에 재고 부족분의 일정
+            비율을 더해 주문한다'가 그 예이며, 시스템 다이내믹스에서는 정책을 의사결정 규칙으로
+            표현한다.
+        avoid: {ko: [결정 규칙]}
+        related: [policy_experiment, decision_game, stock_management, bounded_rationality]
+        guide: null
+
+      - id: decision_game
+        en: decision game
+        ko: 의사결정 게임
+        definition:
+          en: >-
+            A simulation in which a person, a rule or a language model makes a decision every
+            period while the model runs, as in the beer game. `mn.DecisionGame` turns any model
+            into one.
+          ko: >-
+            맥주 게임처럼 모형이 실행되는 동안 사람, 규칙, 언어 모형이 기간마다 결정을 내리는
+            시뮬레이션. `mn.DecisionGame`으로 어떤 모형이든 의사결정 게임으로 바꿀 수 있다.
+        avoid: {ko: [결정 게임]}
+        related: [beer_game, decision_rule, experimental_economics, language_model]
+        guide: 2
+
+      - id: bounded_rationality
+        en: bounded rationality
+        ko: 제한된 합리성
+        definition:
+          en: >-
+            Deciding with limited information and simple rules of thumb instead of full
+            optimisation. It explains why players of the beer game give too little weight to the
+            supply line.
+          ko: >-
+            모든 정보를 고려해 최적화하는 대신 제한된 정보와 단순한 경험칙으로 의사결정하는 것.
+            맥주 게임 참가자가 공급선을 충분히 고려하지 않는 이유가 여기에 있다.
+        avoid: {ko: [한정 합리성, 제한적 합리성]}
+        related: [decision_rule, supply_line, beer_game]
+        guide: null
+
+      - id: experimental_economics
+        en: experimental economics
+        ko: 실험경제학
+        definition:
+          en: >-
+            The study of economic behaviour through controlled experiments with people. Decision
+            games let experimenters compare people, rules and language models on the same model.
+          ko: >-
+            사람이 참여하는 통제된 실험으로 경제 행동을 연구하는 분야. 의사결정 게임으로 같은
+            모형에서 사람, 규칙, 언어 모형의 결정을 비교할 수 있다.
+        related: [decision_game, bounded_rationality]
+        guide: 2
+
+      - id: agent_based_model
+        en: agent-based model
+        ko: 행위자 기반 모형
+        definition:
+          en: >-
+            A model of many individual agents, each with its own state and rules, whose
+            interactions produce the behaviour of the whole. System dynamics works with
+            aggregate stocks instead.
+          ko: >-
+            저마다 상태와 규칙을 지닌 개별 행위자를 여럿 두고, 행위자 사이의 상호작용으로 전체
+            행태를 설명하는 모형. 시스템 다이내믹스는 개체 대신 집계된 저량을 다룬다.
+        avoid: {ko: [에이전트 기반 모형, 에이전트 기반 모델]}
+        related: [system_dynamics, model]
+        guide: null
+
+      - id: language_model
+        en: language model
+        ko: 언어 모형
+        definition:
+          en: >-
+            A model of text, such as Claude, that can draft a model from a description or make
+            the decisions in a game. `moniac.llm` runs and checks the models it writes before
+            accepting them.
+          ko: >-
+            Claude처럼 글을 생성하는 모형. 설명을 받아 모형 초안을 쓰거나 게임에서 결정을
+            내리며, `moniac.llm`은 언어 모형이 쓴 모형을 실행하고 검사한 뒤에 받아들인다.
+        avoid: {ko: [언어 모델]}
+        related: [decision_game, model]
+        guide: 2
+
+  - id: validation
+    title: {en: Data and validation, ko: 자료와 검증}
+    chapters: [13, 14]
+    terms:
+      - id: time_series
+        en: time series
+        ko: 시계열
+        definition:
+          en: >-
+            Observations of a variable at successive times, such as yearly population. moniac
+            takes them as pandas Series for data variables, calibration and fit statistics.
+          ko: >-
+            연도별 인구처럼 한 변수를 시간 순서대로 관측한 값. moniac은 자료 변수, 보정, 적합
+            통계에서 시계열을 pandas Series로 받는다.
+        related: [data_variable, calibration, goodness_of_fit]
+        guide: null
+
+      - id: reference_mode
+        en: reference mode
+        ko: 기준 행태
+        definition:
+          en: >-
+            The pattern of behaviour over time that a model should explain, sketched from data
+            or from description before modelling starts.
+          ko: >-
+            모델링을 시작하기 전에 자료나 서술로 정리해 두는, 모형이 설명해야 할 시간에 따른
+            행태.
+        avoid: {ko: [레퍼런스 모드, 참조 모드]}
+        related: [behaviour_mode, behaviour_reproduction_test, validation]
+        guide: null
+
+      - id: validation
+        en: validation
+        ko: 검증
+        definition:
+          en: >-
+            Building confidence that a model is fit for its purpose by testing its structure and
+            its behaviour. A good fit to data alone does not validate a model.
+          ko: >-
+            구조와 행태를 시험해 모형이 목적에 맞게 쓸 만한지 확인하는 과정. 자료에 잘 맞는다는
+            것만으로는 검증이 끝나지 않는다.
+        avoid: {ko: [밸리데이션]}
+        related:
+          - structural_validation
+          - behaviour_reproduction_test
+          - extreme_conditions_test
+          - time_step_test
+        guide: 3
+
+      - id: structural_validation
+        en: structural validation
+        ko: 구조 검증
+        definition:
+          en: >-
+            Checking that a model's structure agrees with what is known about the real system:
+            units, conservation of material, causal links and behaviour under extreme
+            conditions.
+          ko: >-
+            모형의 구조가 실제 시스템에 대해 알려진 사실과 맞는지 확인하는 검증. 단위, 물질
+            보존, 인과 연결, 극단 조건에서의 행태를 시험한다.
+        related: [validation, unit_check, extreme_conditions_test]
+        guide: 3
+
+      - id: behaviour_reproduction_test
+        en: behaviour reproduction test
+        ko: 행태 재현 시험
+        definition:
+          en: >-
+            Checking whether a model reproduces the reference mode and historical data, with fit
+            statistics such as R² and Theil's statistics.
+          ko: >-
+            모형이 기준 행태와 과거 자료를 재현하는지 R²나 타일 통계량 같은 적합 통계로 확인하는
+            시험.
+        related: [validation, reference_mode, goodness_of_fit, theil_statistics]
+        guide: null
+
+      - id: extreme_conditions_test
+        en: extreme conditions test
+        ko: 극단 조건 시험
+        definition:
+          en: >-
+            Running a model with inputs at extreme values, such as zero or ten times normal, to
+            check that it still behaves plausibly. `mn.extreme_conditions` sets each constant to
+            both extremes in turn.
+          ko: >-
+            입력을 0이나 평소의 10배 같은 극단값으로 바꿔도 모형이 그럴듯하게 움직이는지
+            확인하는 시험. `mn.extreme_conditions`는 상수를 하나씩 두 극단값으로 바꿔 실행한다.
+        avoid: {ko: [극한 조건 시험]}
+        related: [structural_validation, validation]
+        guide: null
+
+  - id: economics
+    title: {en: Economics, ko: 경제학}
+    chapters: []
+    terms:
+      - id: capital_accumulation
+        en: capital accumulation
+        ko: 자본 축적
+        definition:
+          en: >-
+            The growth of the capital stock through investment net of depreciation: dK/dt =
+            investment − depreciation.
+          ko: >-
+            투자에서 감가상각을 뺀 만큼 자본이 늘어나는 과정. 식으로 쓰면 dK/dt = 투자 −
+            감가상각이다.
+        related: [depreciation, saving_rate, golden_rule, stock]
+        guide: 1
+
+      - id: depreciation
+        en: depreciation
+        ko: 감가상각
+        definition:
+          en: >-
+            The loss of capital through wear and obsolescence, usually a fixed fraction of the
+            capital stock per year. It is an outflow of capital.
+          ko: >-
+            마모와 노후화로 자본이 줄어드는 것. 보통 해마다 자본의 일정 비율로 두며, 자본의
+            유출량이다.
+        related: [capital_accumulation, outflow]
+        guide: 1
+
+      - id: saving_rate
+        en: saving rate
+        ko: 저축률
+        definition:
+          en: >-
+            The fraction of income that is saved. Growth models such as Solow's assume that
+            saving is invested.
+          ko: >-
+            소득 가운데 저축하는 비율. 솔로 모형 같은 성장 모형에서는 저축이 모두 투자된다고
+            본다.
+        related: [capital_accumulation, golden_rule]
+        guide: 1
+
+      - id: diminishing_returns
+        en: diminishing returns
+        ko: 수확 체감
+        definition:
+          en: >-
+            The property that each additional unit of an input adds less output than the one
+            before, as with capital in Y = A·K^α when α < 1. It makes growth that relies on
+            adding capital slow down.
+          ko: >-
+            투입을 한 단위 늘릴 때마다 늘어나는 산출이 점점 작아지는 성질. α < 1인 Y = A·K^α가
+            그 예이며, 이 때문에 자본을 늘려 얻는 성장은 점점 느려진다.
+        related: [capital_accumulation, golden_rule, nonlinearity]
+        guide: 1
+
+      - id: golden_rule
+        en: golden rule
+        ko: 황금률
+        definition:
+          en: >-
+            The saving rate that gives the highest consumption per worker in the steady state.
+            In the Solow model with Cobb–Douglas production it equals the capital share α
+            (Phelps, 1961).
+          ko: >-
+            정상 상태의 1인당 소비를 가장 크게 하는 저축률. 콥-더글러스 생산함수를 쓴 솔로
+            모형에서는 자본소득분배율 α와 같다(Phelps, 1961).
+        related: [saving_rate, capital_share, steady_state]
+        guide: 2
+
+      - id: capital_share
+        en: capital share
+        ko: 자본소득분배율
+        definition:
+          en: >-
+            The share of income paid to capital, α in a Cobb–Douglas production function.
+          ko: >-
+            국민소득에서 자본소득이 차지하는 비율. 콥-더글러스 생산함수에서는 α다.
+        avoid: {ko: [자본 몫, 자본 분배율]}
+        related: [wage_share, golden_rule]
+        guide: 2
+
+      - id: wage_share
+        en: wage share
+        ko: 노동소득분배율
+        definition:
+          en: >-
+            The share of income paid as wages. In the Goodwin model it cycles together with the
+            employment rate.
+          ko: >-
+            국민소득에서 노동소득이 차지하는 비율. 굿윈 모형에서는 고용률과 함께 순환한다.
+        avoid: {ko: [임금 몫, 노동 몫, 노동분배율, 임금 분배율]}
+        related: [employment_rate, capital_share, phillips_curve]
+        guide: null
+
+      - id: employment_rate
+        en: employment rate
+        ko: 고용률
+        definition:
+          en: >-
+            Employment as a fraction of the labour force, which is one minus the unemployment
+            rate. Statistics Korea's employment rate divides by the population aged 15 and over
+            instead, so the two differ.
+          ko: >-
+            경제활동인구 가운데 취업자의 비율로, 1에서 실업률을 뺀 값. 통계청의 고용률은 15세
+            이상 인구를 기준으로 하므로 모형의 고용률과 다르다.
+        related: [wage_share, phillips_curve, business_cycle]
+        guide: 2
+
+      - id: phillips_curve
+        en: Phillips curve
+        ko: 필립스 곡선
+        definition:
+          en: >-
+            The relationship between unemployment and the growth of wages or prices. In the
+            Goodwin model wages grow faster the higher the employment rate.
+          ko: >-
+            실업률과 임금이나 물가의 상승률 사이의 관계. 굿윈 모형에서는 고용률이 높을수록
+            임금이 빠르게 오른다.
+        related: [employment_rate, wage_share]
+        guide: null
+
+      - id: multiplier
+        en: multiplier
+        ko: 승수
+        definition:
+          en: >-
+            The ratio of the total change in income to the change in spending that caused it. It
+            exceeds one because spending becomes someone else's income; in a causal loop diagram
+            it is a reinforcing loop through consumption.
+          ko: >-
+            지출 변화가 불러온 소득 변화의 총량을 처음 지출 변화로 나눈 값. 지출이 다른 사람의
+            소득이 되므로 1보다 크며, 인과지도에서는 소비를 거치는 강화 루프다.
+        related: [reinforcing_loop, simultaneous_equations, business_cycle]
+        guide: 1
+
+      - id: business_cycle
+        en: business cycle
+        ko: 경기 순환
+        definition:
+          en: >-
+            Recurring expansions and contractions of output and employment. System dynamics
+            explains cycles endogenously, through delays in inventories, investment or credit.
+          ko: >-
+            산출과 고용이 확장과 수축을 되풀이하는 현상. 시스템 다이내믹스는 재고, 투자, 신용의
+            지연으로 경기 순환을 내생적으로 설명한다.
+        related: [oscillation, delay, employment_rate, debt_ratio]
+        guide: null
+
+      - id: debt_ratio
+        en: debt ratio
+        ko: 부채 비율
+        definition:
+          en: >-
+            Debt divided by output or income. In the Keen–Minsky model a debt ratio that keeps
+            rising ends in a crisis.
+          ko: >-
+            부채를 산출이나 소득으로 나눈 비율. 킨-민스키 모형에서는 부채 비율이 끝없이 오르면
+            위기로 이어진다.
+        related: [business_cycle, stock]
+        guide: 2
+
+      - id: sfc_model
+        en: stock-flow consistent model
+        ko: 저량-유량 일관 모형
+        definition:
+          en: >-
+            A macroeconomic model in which every flow leaves one sector and enters another and
+            every financial asset is another sector's liability, so the accounts always balance.
+            Godley and Lavoie's SIM is the simplest example.
+          ko: >-
+            모든 유량이 한 부문에서 나가 다른 부문으로 들어가고 모든 금융자산이 다른 부문의
+            부채여서 회계가 늘 맞는 거시경제 모형. 고들리와 라부아의 SIM 모형이 가장 단순한
+            예다.
+        avoid: {ko: [스톡-플로우 일관 모형, 저량유량 일관 모형]}
+        related: [stock, flow, simultaneous_equations]
+        guide: null
