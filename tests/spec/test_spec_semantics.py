@@ -1,0 +1,485 @@
+"""Rules of docs/en/spec/semantics.md: the time grid, initial values, the order of
+equations, integration methods, values and runs."""
+
+from __future__ import annotations
+
+import math
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import moniac as mn
+
+GROWTH = "stock s = 1\nflow f: -> s = s + time"
+
+
+def run(text: str, **kw) -> pd.DataFrame:
+    return mn.parse(text).run(**kw)
+
+
+# --------------------------------------------------------------------------
+# the time grid
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.spec("SEM-TIME-1")
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"dt": 0},
+        {"dt": -1},
+        {"start": 5, "stop": 5},
+        {"start": 6, "stop": 5},
+        {"stop": math.inf},
+        {"dt": math.nan},
+    ],
+)
+def test_invalid_time_settings(settings):
+    with pytest.raises(mn.SimulationError, match="time settings"):
+        run(GROWTH, **settings)
+
+
+@pytest.mark.spec("SEM-TIME-2")
+@pytest.mark.parametrize("start,stop,dt", [(0, 1, 0.1), (1990, 2000, 0.25), (-1, 2, 0.3)])
+def test_times_of_the_grid(start, stop, dt):
+    df = run(GROWTH, start=start, stop=stop, dt=dt)
+    n = round((stop - start) / dt)
+    assert df.index.tolist() == [start + k * dt for k in range(n + 1)]
+
+
+@pytest.mark.spec("SEM-TIME-3")
+@pytest.mark.parametrize("dt,last,rows", [(0.35, 10.15, 30), (0.3, 9.9, 34), (0.4, 10.0, 26)])
+def test_a_run_whose_length_is_not_a_whole_number_of_steps(dt, last, rows):
+    df = run(GROWTH, stop=10, dt=dt)
+    assert len(df) == rows
+    assert df.index[-1] == pytest.approx(last)
+
+
+@pytest.mark.spec("SEM-TIME-4")
+def test_reserved_names_in_equations():
+    df = run(
+        "aux t = time\naux step = dt\naux first = initial_time\naux last = final_time\n"
+        "aux every = saveper",
+        start=1,
+        stop=3,
+        dt=0.5,
+        saveper=1,
+    )
+    assert df["t"].tolist() == [1, 2, 3]
+    assert set(df["step"]) == {0.5}
+    assert set(df["first"]) == {1} and set(df["last"]) == {3} and set(df["every"]) == {1}
+
+
+@pytest.mark.spec("SEM-TIME-5")
+@pytest.mark.parametrize(
+    "stop,dt,saveper,times",
+    [
+        (10, 1, 3, [0, 3, 6, 9, 10]),
+        (2, 0.25, 0.6, [0, 0.5, 1, 1.5, 2]),
+        (2, 1, 0.5, [0, 1, 2]),
+        (2, 0.5, None, [0, 0.5, 1, 1.5, 2]),
+    ],
+)
+def test_saved_times(stop, dt, saveper, times):
+    df = run(GROWTH, stop=stop, dt=dt, saveper=saveper)
+    assert df.index.tolist() == times
+    full = run(GROWTH, stop=stop, dt=dt)
+    assert df["s"].tolist() == full.loc[times, "s"].tolist()
+
+
+@pytest.mark.spec("SEM-TIME-6")
+@pytest.mark.parametrize(
+    "dt,saveper,times",
+    [
+        (1, 3, [0, 3, 6, 9, 10]),
+        (0.5, None, list(np.arange(0, 10.5, 0.5))),
+        (1, 0.5, list(range(11))),
+    ],
+)
+def test_saved_times_of_adaptive_methods(dt, saveper, times):
+    df = run(GROWTH, stop=10, dt=dt, saveper=saveper, method="rk45")
+    assert df.index.tolist() == times
+
+
+# --------------------------------------------------------------------------
+# initial values
+# --------------------------------------------------------------------------
+
+
+COMPUTED = "const a = 2\nconst b = a * 10\naux y = b"
+
+
+@pytest.mark.spec("SEM-INIT-1")
+def test_computed_constants():
+    assert run(COMPUTED, stop=1)["y"].tolist() == [20, 20]
+    assert run(COMPUTED, stop=1, a=3)["y"].tolist() == [30, 30]
+    assert run(COMPUTED, stop=1, b=5)["y"].tolist() == [5, 5]
+    assert run("aux y = b\nconst b = a * 10\nconst a = 2", stop=1)["y"].tolist() == [20, 20]
+
+
+@pytest.mark.spec("SEM-INIT-2")
+def test_constants_that_vary_in_time():
+    assert run(COMPUTED, stop=2, a=lambda t: t + 1)["y"].tolist() == [10, 20, 30]
+    series = pd.Series([1.0, 3.0], index=[0, 2])
+    assert run(COMPUTED, stop=2, a=series)["y"].tolist() == [10, 20, 30]
+
+
+@pytest.mark.spec("SEM-INIT-3")
+def test_initial_values_follow_their_inputs():
+    df = run("stock a = b0 * 2\naux b0 = c + time\nstock c = 5", start=3, stop=4)
+    assert df["a"].iloc[0] == 16
+    assert run("stock s = time\nflow f: -> s = 0", start=3, stop=4)["s"].tolist() == [3, 3]
+
+
+@pytest.mark.spec("SEM-INIT-4")
+@pytest.mark.parametrize(
+    "text,error",
+    [
+        ("stock s = RANDOM_UNIFORM(0, 1)", mn.EquationError),
+        ("stock s = SMOOTH(1, 2)", mn.EquationError),
+        ("stock s = DELAY_FIXED(1, 2, 0)", mn.EquationError),
+        ("const c = SMOOTH(1, 2)\naux y = c", mn.EquationError),
+        ("const c = time\naux y = c", mn.ModelError),
+        ("aux x = 1\nconst c = x\naux y = c", mn.ModelError),
+    ],
+)
+def test_what_initial_values_may_not_use(text, error):
+    with pytest.raises(error):
+        run(text, stop=1)
+
+
+@pytest.mark.spec("SEM-INIT-5")
+@pytest.mark.parametrize(
+    "text,cycle",
+    [
+        ("stock a = b\nstock b = a", "a → b → a"),
+        ("const a = b + 1\nconst b = a + 1\naux y = a", "a → b → a"),
+        ("aux a = SMOOTH(b, 1)\naux b = a + 1", "a(…) → b → a"),
+    ],
+)
+def test_initial_values_in_a_circle(text, cycle):
+    with pytest.raises(mn.ModelError, match="circle") as info:
+        run(text, stop=1)
+    assert cycle in str(info.value)
+
+
+# --------------------------------------------------------------------------
+# within a step
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.spec("SEM-STEP-1")
+def test_values_come_from_the_stocks_of_the_step():
+    forward = "stock s = 1\nflow f: -> s = g\naux g = s * 2\naux h = g + s"
+    backward = "aux h = g + s\naux g = s * 2\nflow f: -> s = g\nstock s = 1"
+    a, b = run(forward, stop=3), run(backward, stop=3)
+    pd.testing.assert_frame_equal(a[["s", "f", "g", "h"]], b[["s", "f", "g", "h"]])
+    assert a["s"].tolist() == [1, 3, 9, 27]
+    assert (a["g"] == 2 * a["s"]).all() and (a["h"] == a["g"] + a["s"]).all()
+
+
+@pytest.mark.spec("SEM-STEP-2")
+def test_the_rate_of_change_of_a_stock():
+    df = run("stock s = 10\nflow a: -> s = 3\nflow b: -> s = 2\nflow c: s -> = 4", stop=2)
+    assert df["s"].tolist() == [10, 11, 12]
+    df = run("stock s = 10\nstock t = 0\nflow m: s -> t = 1", stop=2)
+    assert df["s"].tolist() == [10, 9, 8] and df["t"].tolist() == [0, 1, 2]
+
+
+@pytest.mark.spec("SEM-LOOP-1")
+@pytest.mark.parametrize(
+    "text,cycle",
+    [
+        ("aux a = b\naux b = c\naux c = a", "a → b → c → a"),
+        ("stock s = 1\nflow f: -> s = g\naux g = f", "f → g → f"),
+        ("aux a = TREND(b, 1, 0)\naux b = a + 1", "a(…) → b → a"),
+        ("aux a = SAMPLE_IF_TRUE(1, b, 0)\naux b = a + 1", "a(…) → b → a"),
+        ("aux a = FORECAST(b, 1, 1)\naux b = a + 1", "a(…) → b → a"),
+    ],
+)
+def test_algebraic_loops(text, cycle):
+    with pytest.raises(mn.AlgebraicLoopError, match="algebraic loop") as info:
+        run(text, stop=1)
+    assert cycle in str(info.value)
+
+
+@pytest.mark.spec("SEM-LOOP-1")
+@pytest.mark.parametrize(
+    "function",
+    [
+        "SMOOTHI(b, 1, 0)",
+        "SMOOTH3I(b, 1, 0)",
+        "SMOOTHN(b, 1, 0, 2)",
+        "DELAY1I(b, 1, 0)",
+        "DELAY3I(b, 1, 0)",
+        "DELAYN(b, 1, 0, 2)",
+        "DELAY_FIXED(b, 1, 0)",
+        "NPV(b, 0.1, 0, 1)",
+    ],
+)
+def test_loops_through_functions_with_memory(function):
+    df = run(f"aux a = {function}\naux b = a + 1", stop=3)
+    assert np.isfinite(df["a"]).all()
+
+
+@pytest.mark.spec("SEM-LOOP-1")
+def test_a_loop_through_a_stock():
+    df = run("stock s = 1\nflow f: -> s = g\naux g = s * 0.5", stop=2)
+    assert df["s"].tolist() == [1, 1.5, 2.25]
+
+
+# --------------------------------------------------------------------------
+# integration methods
+# --------------------------------------------------------------------------
+
+
+def rates(t: float, s: float) -> float:
+    return s + t
+
+
+@pytest.mark.spec("SEM-INT-1")
+def test_euler():
+    dt, s = 0.5, 1.0
+    expected = [s]
+    for k in range(4):
+        s = s + dt * rates(k * dt, s)
+        expected.append(s)
+    assert run(GROWTH, stop=2, dt=dt)["s"].tolist() == pytest.approx(expected, rel=1e-15)
+
+
+@pytest.mark.spec("SEM-INT-2")
+def test_heun():
+    dt, s = 0.5, 1.0
+    expected = [s]
+    for k in range(4):
+        t = k * dt
+        k1 = rates(t, s)
+        k2 = rates(t + dt, s + dt * k1)
+        s = s + dt / 2 * (k1 + k2)
+        expected.append(s)
+    assert run(GROWTH, stop=2, dt=dt, method="rk2")["s"].tolist() == pytest.approx(
+        expected, rel=1e-14
+    )
+
+
+@pytest.mark.spec("SEM-INT-3")
+def test_classical_runge_kutta():
+    dt, s = 0.5, 1.0
+    expected = [s]
+    for k in range(4):
+        t = k * dt
+        k1 = rates(t, s)
+        k2 = rates(t + dt / 2, s + dt / 2 * k1)
+        k3 = rates(t + dt / 2, s + dt / 2 * k2)
+        k4 = rates(t + dt, s + dt * k3)
+        s = s + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        expected.append(s)
+    assert run(GROWTH, stop=2, dt=dt, method="rk4")["s"].tolist() == pytest.approx(
+        expected, rel=1e-14
+    )
+
+
+@pytest.mark.spec("SEM-INT-4")
+@pytest.mark.parametrize("method", ["rk2", "rk4"])
+def test_recorded_values_are_those_of_the_first_stage(method):
+    df = run(GROWTH + "\naux seen = time", stop=2, dt=0.5, method=method)
+    assert (df["f"] == df["s"] + df.index).all()
+    assert df["seen"].tolist() == df.index.tolist()
+
+
+@pytest.mark.spec("SEM-INT-5")
+@pytest.mark.parametrize("method", ["rk45", "rk23", "dop853", "radau", "bdf", "lsoda"])
+def test_adaptive_methods(method):
+    df = run("stock s = 1\nflow f: -> s = s", stop=1, method=method)
+    assert df["s"].iloc[-1] == pytest.approx(math.e, rel=1e-5)
+
+
+@pytest.mark.spec("SEM-INT-5")
+@pytest.mark.parametrize(
+    "equation",
+    [
+        "RANDOM_UNIFORM(0, 1)",
+        "RANDOM_NORMAL(0, 1, 0, 1)",
+        "PINK_NOISE(0, 1, 1)",
+        "DELAY_FIXED(time, 1, 0)",
+        "SAMPLE_IF_TRUE(time > 1, time, 0)",
+        "dt",
+        "TIME_STEP",
+    ],
+)
+def test_what_adaptive_methods_cannot_run(equation):
+    with pytest.raises(mn.SimulationError, match="cannot run"):
+        run(f"aux y = {equation}", stop=1, method="rk45")
+
+
+@pytest.mark.spec("SEM-INT-6")
+def test_an_adaptive_method_that_stops_early():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        df = run("stock s = 1\nflow f: -> s = s * s", stop=3, method="rk45")
+    assert any("rk45 stopped at t=1" in str(w.message) for w in caught)
+    assert np.isnan(df.loc[2:, "s"]).all()
+
+
+# --------------------------------------------------------------------------
+# values
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.spec("SEM-VAL-1")
+@pytest.mark.parametrize(
+    "equation,value",
+    [
+        ("1 / z", math.inf),
+        ("-1 / z", -math.inf),
+        ("z / z", math.nan),
+        ("one / z ** -1", 0.0),
+        ("z ** -1", math.inf),
+        ("(-8) * one ** (1 / 3)", -8.0),
+        ("(-8 * one) ** (1 / 3)", math.nan),
+        ("(10 * one) ** 400", math.inf),
+        ("LN(z)", -math.inf),
+        ("SQRT(-one)", math.nan),
+        ("EXP(1000 * one)", math.inf),
+        ("z // z", math.nan),
+        ("one % z", math.nan),
+    ],
+)
+def test_ieee_arithmetic(equation, value):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        got = run(f"const z = 0\nconst one = 1\naux y = {equation}", stop=1)["y"].iloc[0]
+    assert got == value or (math.isnan(value) and math.isnan(got))
+
+
+@pytest.mark.spec("SEM-VAL-1")
+@pytest.mark.xfail(
+    strict=True,
+    reason="moniac bug: arithmetic on number literals alone follows Python's rules "
+    "(ZeroDivisionError, TypeError, OverflowError) instead of IEEE",
+)
+@pytest.mark.parametrize(
+    "equation,value",
+    [
+        ("1 / 0", math.inf),
+        ("0 ** -1", math.inf),
+        ("(-8) ** (1 / 3)", math.nan),
+        ("10 ** 400", math.inf),
+    ],
+)
+def test_ieee_arithmetic_on_literals(equation, value):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        got = run(f"aux y = {equation}", stop=1)["y"].iloc[0]
+    assert got == value or (math.isnan(value) and math.isnan(got))
+
+
+@pytest.mark.spec("SEM-VAL-2")
+def test_a_warning_names_the_first_value_that_is_not_finite():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        df = run("const z = 0\nstock s = 1\nflow f: -> s = 1\naux y = 1 / (s - 2) + z", stop=3)
+    messages = [str(w.message) for w in caught if issubclass(w.category, mn.SimulationWarning)]
+    assert len(messages) == 1
+    assert "'y' at time 1" in messages[0]
+    assert df["y"].tolist() == [-1, math.inf, 1, 0.5]
+
+
+@pytest.mark.spec("SEM-VAL-3")
+@pytest.mark.parametrize(
+    "equation,value",
+    [
+        ("2 < 3", 1),
+        ("2 > 3", 0),
+        ("2 and 3", 1),
+        ("0 or 0", 0),
+        ("not 0.5", 0),
+        ("AND(2, -1)", 1),
+        ("OR(0, 0.1)", 1),
+        ("NOT(-3)", 0),
+        ("IF_THEN_ELSE(0.5, 1, 2)", 1),
+        ("IF_THEN_ELSE(-0.5, 1, 2)", 1),
+        ("IF_THEN_ELSE(0, 1, 2)", 2),
+        ("1 if 0.0 else 2", 2),
+    ],
+)
+def test_truth_values(equation, value):
+    assert run(f"aux y = {equation}", stop=1)["y"].iloc[0] == value
+
+
+@pytest.mark.spec("SEM-VAL-4")
+def test_the_branch_not_taken():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        df = run(
+            "const a = 0\naux y = IF_THEN_ELSE(a > 0, 1 / a, 0)\naux w = LN(a) if a > 0 else -1",
+            stop=1,
+        )
+    assert df["y"].tolist() == [0, 0] and df["w"].tolist() == [-1, -1]
+
+
+@pytest.mark.spec("SEM-VAL-5")
+@pytest.mark.parametrize(
+    "equation,value",
+    [
+        ("-7 // 2", -4),
+        ("7 // 2", 3),
+        ("-7 % 3", 2),
+        ("7 % -3", -2),
+        ("7.5 % 2", 1.5),
+        ("2 ** 0.5", math.sqrt(2)),
+        ("one * -7 // 2", -4),
+        ("one * -7 % 3", 2),
+    ],
+)
+def test_floor_division_and_remainder(equation, value):
+    assert run(f"const one = 1\naux y = {equation}", stop=1)["y"].iloc[0] == value
+
+
+# --------------------------------------------------------------------------
+# runs
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.spec("SEM-RUN-1")
+def test_the_columns_of_a_run():
+    text = "aux y = SMOOTH(c, 1)\nconst c = 2\nstock s = 1\nflow f: -> s = y\ndata d = 1"
+    df = run(text, stop=1)
+    assert df.index.name == "time"
+    assert list(df.columns) == ["y", "s", "f", "d"]
+    assert list(run(text, stop=1, include_constants=True).columns) == ["y", "s", "f", "d", "c"]
+
+
+@pytest.mark.spec("SEM-RUN-2")
+def test_what_a_run_may_change():
+    text = "const rate = 1\nlookup g = (0, 0), (1, 1)\ndata d\naux y = rate + g(time) + d"
+    df = run(text, stop=1, rate=2, g=[(0, 5), (1, 5)], data={"d": pd.Series([1.0], index=[0])})
+    assert df["y"].tolist() == [8, 8]
+    with pytest.raises(mn.ModelError, match="Did you mean 'rate'"):
+        run(text, stop=1, rat=2)
+    with pytest.raises(mn.ModelError):
+        run(text, stop=1, y=2)
+
+
+@pytest.mark.spec("SEM-RUN-3")
+def test_ensembles():
+    text = "const a = 1\nconst b = 1\nstock s = 0\nflow f: -> s = a * b + s * 0.1"
+    runs = mn.parse(text).run(a=[1, 2, 3], b=np.array([4, 5, 6]), stop=3)
+    assert np.asarray(runs).shape[2] == 3
+    for params, single in runs.runs():
+        alone = run(text, stop=3, a=params["a"], b=params["b"])
+        pd.testing.assert_frame_equal(single, alone, check_names=False, check_like=True)
+    with pytest.raises(mn.ModelError, match="same length"):
+        mn.parse(text).run(a=[1, 2], b=[1, 2, 3], stop=1)
+
+
+@pytest.mark.spec("SEM-RUN-4")
+def test_series_of_inputs():
+    series = pd.Series([1.0, np.nan, 3.0], index=[1, 2, 3])
+    df = run("data d\naux y = d", stop=4, data={"d": series})
+    assert df["y"].tolist() == [1, 1, 2, 3, 3]
+    dates = pd.Series([1.0, 3.0], index=pd.to_datetime(["2000-01-01", "2002-01-01"]))
+    df = run("data d\naux y = d", start=2000, stop=2002, data={"d": dates})
+    assert df["y"].tolist() == pytest.approx([1, 2, 3], abs=0.01)

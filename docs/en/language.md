@@ -9,6 +9,8 @@ or the reply of a language model.
 An SD-Markdown model is either plain model code or a Markdown document that contains
 model code in fenced `sd` blocks. `mn.parse(text)` and `mn.load(path)` accept both. The
 [glossary](glossary.md) defines the system dynamics terms used here in English and Korean.
+This page explains the language with examples; the [specification](spec/language.md) defines
+it rule by rule, with its grammar.
 
 ## Documents
 
@@ -123,7 +125,7 @@ step, so it holds the same sample with every fixed-step method.
 
 ## Simulation settings
 
-```text
+```sd
 @sim start=0 stop=100 dt=0.25 method=rk4 saveper=1 time_unit=year
 ```
 
@@ -183,7 +185,7 @@ game:
 
 A `cld` block, `mn.cld(text)` or the `%%cld` magic reads qualitative diagrams:
 
-```text
+```cld
 income -> consumption (+)
 consumption -> income (+)
 interest_rate -> investment (-)

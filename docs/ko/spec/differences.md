@@ -1,0 +1,41 @@
+# Vensim과 Stella
+
+이 페이지는 영어 명세 [Vensim and Stella](https://voidmain443.github.io/moniac/spec/differences/)
+페이지의 번역이다. 영어 원문과 번역이 다르면 영어 원문을 따른다.
+
+이 페이지는 참고용이다. 이 명세와 Vensim, Stella 사이의 차이 가운데 확인한 것만 적었다. 각 차이는
+[SDXorg 테스트 모형](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f)의
+모형과 그 기준 결과, 또는 moniac의 테스트로 확인했다. 비교 전체는 [적합성 점검](../conformance.md)
+페이지에 있다. 이 페이지를 쓰면서 두 도구를 실행하지는 않았고, 확인하지 않은 차이는 적지 않았다.
+
+Stella와의 차이는 아직 확인하지 못했다. Stella용 테스트 모형은 XMILE 파일인데, moniac 0.2는 아직
+XMILE을 읽지 못한다.
+
+## 명세가 고른 의미 { #semantic-choices }
+
+다음 차이는 명세가 고른 의미에서 생긴다. 모두 잠정 규칙이고, 버전 1.0을 위한
+[열린 질문](open-questions.md)에도 들어 있다.
+
+| 주제 | 이 명세 | Vensim | 확인에 쓴 것 |
+|---|---|---|---|
+| 음수의 `MODULO` | 나누는 수의 부호를 따른다. `MODULO(-9.1, 3)`은 2.9다([FN-MATH-4](functions.md#FN-MATH-4)) | 나뉘는 수의 부호를 따른다. 결과는 −0.1 | [`tests/rounding/test_rounding.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.mdl), `tests/subscripted_round`(Vensim 7.3.4) |
+| 지연 시간이 타임스텝의 정수배가 아니거나 바뀌는 `DELAY FIXED` | 저장한 입력 사이를 보간하고, 지연 시간을 매 타임스텝 읽는다([FN-FIXED-2](functions.md#FN-FIXED-2)) | 지연 시간을 시작할 때 한 번 읽고 타임스텝의 정수배로 반올림한다 | [`tests/delay_fixed/test_delay_fixed.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_fixed/test_delay_fixed.mdl) |
+| 경계 밖의 `RANDOM NORMAL` | 뽑은 값을 가까운 경계로 자른다([FN-RAND-5](functions.md#FN-RAND-5)) | 경계에서 잘린 정규분포에서 뽑는다. `RANDOM NORMAL(-100, 10, 5, 5)`의 평균은 3.56이고, 이 명세로는 4.58이다 | `random/random_normal`. Vensim PLE 10.1.4로 50만 번 뽑은 `normal_vensim.tab` |
+
+## 도구 사이의 차이 { #differences-between-tools }
+
+다음 차이는 규칙에서 생기지 않는다. moniac이 무엇을 계산하는지는 명세가 이미 정해 두었다.
+
+| 주제 | 이 명세 | Vensim | 확인에 쓴 것 |
+|---|---|---|---|
+| 정밀도 | IEEE 754 배정밀도 실수([SEM-VAL-1](semantics.md#SEM-VAL-1)) | 맥용 Vensim 6.3과 Vensim PLE 7.1은 이 기준 결과를 단정밀도로 계산했다 | [`tests/exp/test_exp.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.mdl), [`tests/lookups_with_expr/test_lookups_with_expr.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_with_expr/test_lookups_with_expr.mdl), [`samples/SIR/SIR.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.mdl), [`samples/Roessler_Chaos/roessler_chaos.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Roessler_Chaos/roessler_chaos.mdl) |
+| 난수 | 호출마다 자기 NumPy 난수 흐름에서 뽑는다([FN-RAND-3](functions.md#FN-RAND-3)) | 자체 생성기를 쓰므로 같은 모형에서도 다른 수가 나온다 | [`samples/Query_file/Query_file.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Query_file/Query_file.mdl) |
+| 시간 설정 | 실행 전에 정해진다([SEM-TIME-1](semantics.md#SEM-TIME-1)) | 실행 중에 바뀌는 식일 수 있다 | [`tests/control_vars/test_control_vars.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/control_vars/test_control_vars.mdl) |
+
+## 이름 { #names }
+
+Vensim은 일부 함수 이름을 `DELAY FIXED`, `IF THEN ELSE`처럼 공백을 넣어 쓰며, SD-Markdown도 이런
+이름을 읽는다([LANG-EXPR-7](language.md#LANG-EXPR-7)). 테스트 모형
+[`tests/arguments/test_arguments.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl)은
+`SMOOTHN`을 `SMOOTH N`으로 쓰는데, SD-Markdown 0.1은 이 이름을 읽지 못한다. `SMOOTHN`으로 고쳐
+쓰면 모든 열이 Vensim과 일치한다.

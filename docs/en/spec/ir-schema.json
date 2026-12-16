@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "moniac model IR",
+  "description": "The JSON form of a moniac model's intermediate representation (IR), version 0.1. Every way of writing a model (the Python API, SD-Markdown, the Vensim reader) produces this form, and the compiler checks and runs it. Writers sort keys, indent by two spaces, put each equation on one line and leave out fields that hold their default value.",
+  "type": "object",
+  "required": ["moniac_ir", "name", "settings", "elements"],
+  "additionalProperties": false,
+  "properties": {
+    "moniac_ir": {
+      "description": "The version of the IR, MAJOR.MINOR. A reader accepts documents of its own major version and an equal or lower minor version.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "name": {
+      "description": "The model's name.",
+      "type": "string"
+    },
+    "settings": {"$ref": "#/$defs/settings"},
+    "elements": {
+      "description": "The elements, in the order they were defined. The order sets the order of the columns of a run; it does not change the results. Names are unique.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/element"}
+    },
+    "meta": {
+      "description": "Further information as JSON values: the front matter of a model file (title, description, labels, references, thought experiments) without the keys that 'name' and 'settings' hold.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "number": {
+      "description": "A number. The values JSON cannot hold are the strings 'Infinity', '-Infinity' and 'NaN'.",
+      "oneOf": [
+        {"type": "number"},
+        {"enum": ["Infinity", "-Infinity", "NaN"]}
+      ]
+    },
+    "text": {
+      "description": "A text in one language, or an object from language code to text, such as {\"en\": \"Debt\", \"ko\": \"부채\"}.",
+      "oneOf": [
+        {"type": "string"},
+        {"type": "object", "additionalProperties": {"type": "string"}}
+      ]
+    },
+    "identifier": {
+      "description": "The name of an element: a Python identifier, NFKC-normalised. Names that start with two underscores belong to hidden elements of the expanded IR.",
+      "type": "string",
+      "minLength": 1
+    },
+    "points": {
+      "description": "(x, y) pairs.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [{"$ref": "#/$defs/number"}, {"$ref": "#/$defs/number"}],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "settings": {
+      "description": "Simulation settings: the time grid and the integration method.",
+      "type": "object",
+      "required": ["start", "stop", "dt", "method"],
+      "additionalProperties": false,
+      "properties": {
+        "start": {"description": "The first time.", "$ref": "#/$defs/number"},
+        "stop": {"description": "The last time.", "$ref": "#/$defs/number"},
+        "dt": {"description": "The time step.", "$ref": "#/$defs/number"},
+        "saveper": {"description": "The interval between saved times; left out to save every step.", "$ref": "#/$defs/number"},
+        "method": {"description": "The integration method: 'euler', 'rk2', 'rk4', or an adaptive SciPy method such as 'rk45'.", "type": "string"},
+        "time_unit": {"description": "The unit of time, such as 'year'.", "type": "string"}
+      }
+    },
+    "data": {
+      "description": "The values of a data element that the model carries with it. A data element without them gets its values at run time.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {"description": "One value for every time.", "$ref": "#/$defs/number"},
+        "points": {"description": "(time, value) pairs, sorted by time and interpolated linearly in between.", "$ref": "#/$defs/points"}
+      }
+    },
+    "element": {
+      "description": "One named element of a model. Which fields apply depends on 'kind'.",
+      "type": "object",
+      "required": ["name", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/identifier"},
+        "kind": {
+          "description": "stock (a level that integrates its rate), flow (a rate that drains one stock and fills another), aux (an auxiliary computed at every step), const (a constant), lookup (a table function) or data (a time series).",
+          "enum": ["stock", "flow", "aux", "const", "lookup", "data"]
+        },
+        "equation": {"description": "The equation of a flow or auxiliary, the initial value of a stock, or the expression of a computed constant.", "$ref": "#/$defs/expression"},
+        "rate": {"description": "A stock's net rate of change, when given directly (written INTEG(rate, initial)); otherwise its flows define it. In the expanded IR every stock has it.", "$ref": "#/$defs/expression"},
+        "value": {"description": "A constant's value; runs may override it.", "$ref": "#/$defs/number"},
+        "unit": {"description": "The unit as written, such as 'people/year'.", "type": "string"},
+        "doc": {"description": "A description.", "$ref": "#/$defs/text"},
+        "label": {"description": "A display label.", "$ref": "#/$defs/text"},
+        "source": {"description": "The stock a flow drains; left out for a flow from outside the model.", "$ref": "#/$defs/identifier"},
+        "target": {"description": "The stock a flow fills; left out for a flow that leaves the model.", "$ref": "#/$defs/identifier"},
+        "inflows": {"description": "Flows that fill this stock, named from the stock's side.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "outflows": {"description": "Flows that drain this stock, named from the stock's side.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "points": {"description": "A lookup's (x, y) points, interpolated linearly in between.", "$ref": "#/$defs/points"},
+        "extrapolate": {"description": "Whether a lookup extends its first and last segments beyond its points; by default it holds the end values.", "type": "boolean"},
+        "data": {"$ref": "#/$defs/data"},
+        "dims": {"description": "The names of the element's dimensions; left out for a single value.", "type": "array", "items": {"type": "string"}},
+        "owner": {"description": "Expanded IR only: for an element that a stateful function added, the element whose equation called the function.", "$ref": "#/$defs/identifier"}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"enum": ["flow", "aux"]}}}, "then": {"required": ["equation"]}},
+        {"if": {"properties": {"kind": {"const": "const"}}}, "then": {"oneOf": [{"required": ["value"]}, {"required": ["equation"]}]}},
+        {"if": {"properties": {"kind": {"const": "lookup"}}}, "then": {"required": ["points"]}}
+      ]
+    },
+    "expression": {
+      "description": "An expression tree. The set of node types is closed: number, name, call, unary, binary, compare, conditional and points.",
+      "oneOf": [
+        {"$ref": "#/$defs/number_node"},
+        {"$ref": "#/$defs/name_node"},
+        {"$ref": "#/$defs/call_node"},
+        {"$ref": "#/$defs/unary_node"},
+        {"$ref": "#/$defs/binary_node"},
+        {"$ref": "#/$defs/compare_node"},
+        {"$ref": "#/$defs/conditional_node"},
+        {"$ref": "#/$defs/points_node"}
+      ]
+    },
+    "number_node": {
+      "description": "A number literal. An integer literal is written as an integer (2) and a decimal one with a point (2.0); both mean the same value. A minus sign in an equation is a unary node.",
+      "type": "object",
+      "required": ["type", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "number"},
+        "value": {"$ref": "#/$defs/number"}
+      }
+    },
+    "name_node": {
+      "description": "A reference to an element, or to a reserved name: time, dt (also time_step), initial_time, final_time, saveper (all case-insensitive) and PI.",
+      "type": "object",
+      "required": ["type", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "name"},
+        "id": {"description": "The name as written.", "type": "string"}
+      }
+    },
+    "call_node": {
+      "description": "A call of a built-in function (case-insensitive: smooth and SMOOTH are the same), a lookup, or a Python function of the model.",
+      "type": "object",
+      "required": ["type", "func", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "call"},
+        "func": {"description": "The function's name as written.", "type": "string"},
+        "args": {"description": "The arguments, in order.", "type": "array", "items": {"$ref": "#/$defs/expression"}},
+        "site": {"description": "Expanded IR only: the number of the call's random stream (random functions), history (DELAY_FIXED) or held value (SAMPLE_IF_TRUE).", "type": "integer", "minimum": 1}
+      }
+    },
+    "unary_node": {
+      "description": "A unary operation.",
+      "type": "object",
+      "required": ["type", "op", "operand"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "unary"},
+        "op": {"description": "Plus, minus, or logical negation.", "enum": ["+", "-", "not"]},
+        "operand": {"$ref": "#/$defs/expression"}
+      }
+    },
+    "binary_node": {
+      "description": "A binary operation: arithmetic, or the logical 'and' and 'or' (non-zero is true). A chain such as a and b and c nests to the left.",
+      "type": "object",
+      "required": ["type", "op", "left", "right"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "binary"},
+        "op": {"description": "'//' is floor division and '**' the power.", "enum": ["+", "-", "*", "/", "//", "%", "**", "and", "or"]},
+        "left": {"$ref": "#/$defs/expression"},
+        "right": {"$ref": "#/$defs/expression"}
+      }
+    },
+    "compare_node": {
+      "description": "A comparison, possibly chained (0 <= x < 1): it holds when every neighbouring pair holds, with each operand computed once. The result is 1 or 0.",
+      "type": "object",
+      "required": ["type", "ops", "operands"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "compare"},
+        "ops": {"type": "array", "minItems": 1, "items": {"enum": ["==", "!=", "<", "<=", ">", ">="]}},
+        "operands": {"description": "One more operand than operators.", "type": "array", "minItems": 2, "items": {"$ref": "#/$defs/expression"}}
+      }
+    },
+    "conditional_node": {
+      "description": "'then' where 'test' is non-zero and 'else' elsewhere: the inline form (then if test else else) of IF_THEN_ELSE(test, then, else). Both branches are computed.",
+      "type": "object",
+      "required": ["type", "test", "then", "else"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "conditional"},
+        "test": {"$ref": "#/$defs/expression"},
+        "then": {"$ref": "#/$defs/expression"},
+        "else": {"$ref": "#/$defs/expression"}
+      }
+    },
+    "points_node": {
+      "description": "A literal table of (x, y) points: the second argument of WITH_LOOKUP, and nowhere else.",
+      "type": "object",
+      "required": ["type", "points"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "points"},
+        "points": {"$ref": "#/$defs/points"}
+      }
+    }
+  }
+}
