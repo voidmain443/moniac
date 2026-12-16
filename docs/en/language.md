@@ -53,6 +53,11 @@ Korean keywords are equivalent: `저량` (stock), `유량` (flow), `보조`/`보
 Names are Unicode identifiers: letters, digits and underscores, not starting with a digit.
 `time`, `dt`, `TIME_STEP`, `INITIAL_TIME`, `FINAL_TIME`, `SAVEPER` and `PI` are reserved.
 
+Numbers are written as in Python (`0.03`, `2e6`). A number too large for a float, such as
+`1e309`, is infinity, the form Python itself writes: `m.const("cap", math.inf)` is saved
+as `const cap = 1e309`, which turns a limit such as `MIN(cap, demand)` off. NaN has no
+written form, so a constant cannot be NaN.
+
 A `#` starts a comment. A comment on a definition line becomes the variable's
 documentation.
 

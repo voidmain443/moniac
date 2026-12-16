@@ -277,6 +277,40 @@ def test_json_keeps_non_finite_numbers():
     assert mn.from_ir(again).run()["x"].iloc[-1] == 4
 
 
+def test_infinite_constants_work_end_to_end(tmp_path):
+    m = mn.Model("limits", stop=2)
+    m.const("cap", math.inf)
+    m.const("floor", -np.float64(math.inf))
+    m.aux("x", "MIN(cap, 3) + MAX(floor, 1)")
+    assert m.params == {"cap": math.inf, "floor": -math.inf}
+    assert m.run()["x"].tolist() == [4, 4, 4]
+    assert "v_cap = _p['cap']" in m.source()
+    text = m.to_markdown()
+    assert "const cap = 1e309" in text and "const floor = -1e309" in text
+    assert mn.parse(text).to_ir().elements == m.to_ir().elements
+    assert ir.Model.from_json(m.to_ir().to_json()) == m.to_ir()
+    m.save(tmp_path / "limits.json")
+    m.save(tmp_path / "limits.md")
+    for path in ("limits.json", "limits.md"):
+        assert mn.load(tmp_path / path).run()["x"].tolist() == [4, 4, 4]
+    m.set(cap=2)
+    assert m.run()["x"].iloc[-1] == 3
+    m.set(cap=math.inf)
+    assert m.params["cap"] == math.inf
+
+
+def test_a_nan_constant_is_refused_where_it_is_defined():
+    m = mn.Model("nan")
+    with pytest.raises(ModelError, match="constant 'c' cannot be NaN"):
+        m.const("c", math.nan)
+    m.const("c", 1)
+    with pytest.raises(ModelError, match="'c'"):
+        m.set(c=np.float64("nan"))
+    model_ir = ir.Model("nan", ir.Settings(stop=1), (ir.Element("c", "const", value=math.nan),))
+    with pytest.raises(ModelError, match="NaN"):
+        mn.from_ir(model_ir)
+
+
 def test_data_given_as_a_function_cannot_be_stored():
     m = mn.Model("fn")
     m.data("d", lambda t: t)

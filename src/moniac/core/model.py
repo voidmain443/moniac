@@ -66,10 +66,21 @@ def _equation_text(value) -> str:
     if isinstance(value, numbers.Integral):
         return str(int(value))
     if isinstance(value, numbers.Real):
-        return repr(float(value))
+        v = float(value)
+        # infinity as ast.unparse writes it: a number literal that reads back as inf
+        return repr(v) if not math.isinf(v) else ("1e309" if v > 0 else "-1e309")
     if isinstance(value, (np.ndarray, list, tuple)):
         raise TypeError(msg("expr_array"))
     return str(value).strip()
+
+
+def _refuse_nan(name: str, value) -> None:
+    """Raise :class:`ModelError` when a constant's value is NaN: a model file cannot
+    write it. Infinity works (``1e309`` in a model file)."""
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
+    if isinstance(value, numbers.Real) and math.isnan(value):
+        raise ModelError(msg("const_nan", name=name))
 
 
 def _name(value) -> str:
@@ -246,8 +257,9 @@ class Model(ModelFacade):
         """Add a constant (parameter) and return it.
 
         ``value`` is a number, or an expression of other constants that is computed
-        again whenever they change.
+        again whenever they change. Infinity (``math.inf``) is a number too; NaN is not.
         """
+        _refuse_nan(normalize_name(name), value)
         text = _equation_text(value)
         if is_number(text):
             element = Element(name, "const", value=float(text), unit=unit, doc=doc, label=label)
@@ -323,6 +335,7 @@ class Model(ModelFacade):
             if e is None or e.kind != "const":
                 raise ModelError(msg("unknown_param", name=name, hint=""))
             self._functions.update(functions_used([value]))
+            _refuse_nan(name, value)
             text = _equation_text(value)
             if not is_number(text):
                 e.value, e.equation = None, text

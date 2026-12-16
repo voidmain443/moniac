@@ -92,6 +92,10 @@ All notable changes are listed here. The format follows
   arguments in order. Equations have no keyword arguments, so `SMOOTH(x, time=3)` read as
   `SMOOTH(x, time = 3)` and ran without an error. Comparisons stay legal as conditions
   and inputs and in arithmetic.
+- Infinite constants work everywhere: `m.const("cap", math.inf)` runs, `m.set` takes
+  infinity, and SD-Markdown and JSON keep it (`const cap = 1e309`, the form Python
+  writes). Before, the constant became the equation `inf`, an unknown name. A NaN constant
+  now raises a `ModelError` where it is defined, because a model file cannot write it.
 
 ### Changed
 

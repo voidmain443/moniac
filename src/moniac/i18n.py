@@ -107,6 +107,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{name}() takes {expected} argument(s) but got {got} (in '{owner}')",
         "ko": "{name}() 함수의 인수는 {expected}개인데 {got}개를 넣었습니다 (사용 위치: '{owner}')",
     },
+    "const_nan": {
+        "en": "constant '{name}' cannot be NaN, which a model file has no way to write; give "
+        "a number (infinity, math.inf, is one)",
+        "ko": "상수 '{name}'의 값은 NaN일 수 없습니다. 모형 파일에 NaN을 적을 방법이 없기 "
+        "때문입니다. 숫자를 쓰세요(무한대 math.inf는 쓸 수 있습니다)",
+    },
     "comparison_argument": {
         "en": "{name}() in '{owner}' cannot take a comparison as argument {pos} ({role}): "
         "{arg}. Equations have no keyword arguments, so time=3 reads as the comparison "
