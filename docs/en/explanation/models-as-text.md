@@ -30,7 +30,7 @@ print(m.to_text())       # the whole model as SD-Markdown definitions
 
 `m.to_text()` prints the definitions as a model file holds them:
 
-```text
+```sd
 @sim start=0 stop=40 dt=1 method=euler time_unit=year
 
 stock wealth = 100 [dollars]

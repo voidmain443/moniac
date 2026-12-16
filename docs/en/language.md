@@ -117,7 +117,7 @@ stocks to the model, so they integrate with the same method as the visible stock
 
 ## Simulation settings
 
-```text
+```sd
 @sim start=0 stop=100 dt=0.25 method=rk4 saveper=1 time_unit=year
 ```
 
@@ -177,7 +177,7 @@ game:
 
 A `cld` block, `mn.cld(text)` or the `%%cld` magic reads qualitative diagrams:
 
-```text
+```cld
 income -> consumption (+)
 consumption -> income (+)
 interest_rate -> investment (-)

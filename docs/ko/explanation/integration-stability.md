@@ -56,7 +56,7 @@ for method in ("rk4", "euler"):
 
 Keen(1995)은 굿윈 모형에 기업 부채를 더했다. 이 모형의 임금은 비선형 필립스 곡선을 따른다.
 
-```text
+```sd
 wage_growth = phi1 / (1 - employment_rate) ^ 2 - phi0
 ```
 

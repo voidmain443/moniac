@@ -208,7 +208,7 @@ title: {ko: 가계 부채, en: Household debt}
 time: {start: 0, stop: 50, dt: 0.25, unit: 년}
 experiments:
   - id: rate_hike
-    question: {ko: 금리가 두 배가 되면 부채는 어떻게 되나?, en: What happens if the interest rate doubles?}
+    question: {ko: "금리가 두 배가 되면 부채는 어떻게 되나?", en: "What happens if the interest rate doubles?"}
     params: {금리: 0.10}
     watch: [부채]
 ---

@@ -118,7 +118,7 @@ Vensim 모형에서 공백이 든 이름은 밑줄로 잇는다. 예를 들어 `
 
 ## 시뮬레이션 설정
 
-```text
+```sd
 @sim start=0 stop=100 dt=0.25 method=rk4 saveper=1 time_unit=년
 ```
 
@@ -177,7 +177,7 @@ game:
 
 `cld` 블록, `mn.cld(text)`, `%%cld` 매직은 정성적인 인과지도를 읽는다.
 
-```text
+```cld
 소득 -> 소비 (+)
 소비 -> 소득 (+)
 금리 -> 투자 (-)

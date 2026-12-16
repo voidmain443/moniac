@@ -59,7 +59,7 @@ twenty. With Euler at the same step it rises from 0.9061 to 0.9223. The library 
 Keen (1995) added corporate debt to Goodwin's model. Its wages follow a nonlinear Phillips
 curve:
 
-```text
+```sd
 wage_growth = phi1 / (1 - employment_rate) ^ 2 - phi0
 ```
 

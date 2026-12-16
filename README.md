@@ -213,7 +213,7 @@ labels:
   ko: {debt: 부채, interest_rate: 금리}
 experiments:
   - id: rate_hike
-    question: {en: What happens if the interest rate doubles?, ko: 금리가 두 배가 되면 부채는 어떻게 되나?}
+    question: {en: "What happens if the interest rate doubles?", ko: "금리가 두 배가 되면 부채는 어떻게 되나?"}
     params: {interest_rate: 0.10}
     watch: [debt]
 ---
