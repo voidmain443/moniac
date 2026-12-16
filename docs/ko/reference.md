@@ -2192,7 +2192,7 @@ One row per library model: title, domain, behaviour pattern and reference.
 ### `mn.library.load`
 
 ```python
-mn.library.load(name: str)
+mn.library.load(name: str) -> Model
 ```
 
 A library model as a `Model` (also `mn.load(name)`).

@@ -19,6 +19,15 @@ def test_catalog_lists_every_model():
     assert (cat["reference"] != "").all()
 
 
+def test_model_files_are_read_as_package_resources():
+    name = NAMES[0]
+    assert library.read(name) == library.path(name).read_text(encoding="utf-8")
+    assert library.path(name).parent == library.MODELS_DIR
+    assert mn.load(name).path == library.path(name).resolve()
+    with pytest.raises(KeyError, match="Did you mean"):
+        library.path(name[:-1] + "x")
+
+
 @pytest.mark.parametrize("name", NAMES)
 def test_model_runs_without_warnings_and_units_check(name):
     m = mn.load(name)
