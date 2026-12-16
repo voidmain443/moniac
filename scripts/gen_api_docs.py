@@ -87,11 +87,13 @@ SECTIONS = [
         {"en": "Building and inspecting a model", "ko": "모형 만들기와 살펴보기"},
         {
             "en": "`stock`, `flow`, `aux`, `const`, `lookup` and `data` add a variable to the "
-            "model and return it; `set` and `copy` return a model. A model gives its variables "
+            "model and return it; `set`, `with_params` and `copy` return a model, and only "
+            "`set` changes the model it is called on. A model gives its variables "
             'by name, `m["k"]`, `m["k", "y"]` or `m.k`, and iterating over it gives every '
             "variable.",
             "ko": "`stock`, `flow`, `aux`, `const`, `lookup`, `data`는 모형에 변수를 더하고 그 "
-            "변수를 돌려주며, `set`과 `copy`는 모형을 돌려준다. 모형에서 변수를 꺼낼 때는 "
+            "변수를 돌려주며, `set`, `with_params`, `copy`는 모형을 돌려준다. 이 가운데 "
+            "부른 모형 자체를 바꾸는 것은 `set`뿐이다. 모형에서 변수를 꺼낼 때는 "
             '`m["k"]`, `m["k", "y"]`, `m.k`처럼 쓰고, 모형을 순회하면 모든 변수가 나온다.',
         },
         [
@@ -106,6 +108,7 @@ SECTIONS = [
             ("Model.remove", "moniac.Model.remove"),
             ("Model.set", "moniac.Model.set"),
             ("Model.copy", "moniac.Model.copy"),
+            ("Model.with_params", "moniac.Model.with_params"),
             ("Model.invalidate", "moniac.Model.invalidate"),
             ("Model.params", "moniac.Model.params"),
             ("Model.stocks", "moniac.Model.stocks"),
@@ -131,10 +134,13 @@ SECTIONS = [
         {
             "en": "Operators on variables build an `Expr`, and comparisons a `Condition`; "
             "moniac stores `str(expr)` as the equation. A variable is also a `str` equal to its "
-            "name, so it works as a column name, a dictionary key or a chart label.",
+            "name, so it works as a column name, a dictionary key or a chart label. The "
+            "methods of `Expr` build the same equations as the functions of the same name, so "
+            "they chain: `price.smooth(2).trend(5)`.",
             "ko": "변수에 연산자를 쓰면 `Expr`가, 비교 연산자를 쓰면 `Condition`이 만들어지고, "
             "moniac은 `str(expr)`을 식으로 저장한다. 변수는 자기 이름과 같은 `str`이기도 해서 "
-            "열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다.",
+            "열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다. `Expr`의 메서드는 이름이 같은 "
+            "함수와 같은 식을 만들기 때문에 `price.smooth(2).trend(5)`처럼 이어 쓸 수 있다.",
         },
         [
             ("mn.Variable", "moniac.Variable"),
@@ -149,6 +155,15 @@ SECTIONS = [
             ("Variable.outflows", "moniac.core.symbolic.Variable.outflows"),
             ("Variable.element", "moniac.core.symbolic.Variable.element"),
             ("mn.Expr", "moniac.Expr"),
+            ("Expr.smooth", "moniac.core.symbolic.Expr.smooth"),
+            ("Expr.delay", "moniac.core.symbolic.Expr.delay"),
+            ("Expr.delay_fixed", "moniac.core.symbolic.Expr.delay_fixed"),
+            ("Expr.trend", "moniac.core.symbolic.Expr.trend"),
+            ("Expr.forecast", "moniac.core.symbolic.Expr.forecast"),
+            ("Expr.initial", "moniac.core.symbolic.Expr.initial"),
+            ("Expr.npv", "moniac.core.symbolic.Expr.npv"),
+            ("Expr.sample_if", "moniac.core.symbolic.Expr.sample_if"),
+            ("Expr.clip", "moniac.core.symbolic.Expr.clip"),
             ("mn.Condition", "moniac.Condition"),
             ("mn.Lookup", "moniac.Lookup"),
             ("Lookup.points", "moniac.core.symbolic.Lookup.points"),
@@ -312,27 +327,42 @@ SECTIONS = [
         {"en": "Analysis", "ko": "분석"},
         {
             "en": "Steady states, sensitivity, calibration, policy search and validation. The "
-            "`Model` methods are shortcuts for the functions with the model as first argument.",
+            "`Model` methods are shortcuts for the functions with the model as first argument, "
+            "and no analysis changes the model it receives. The result objects all answer "
+            "`summary()`, `to_frame()`, `plot()` and `model` (`AnalysisResult`).",
             "ko": "정상 상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 "
-            "첫 인자로 받는 함수의 줄임이다.",
+            "첫 인자로 받는 함수의 줄임이고, 어떤 분석도 넘겨받은 모형을 바꾸지 않는다. 분석 "
+            "결과 객체는 모두 `summary()`, `to_frame()`, `plot()`, `model`을 갖췄다"
+            "(`AnalysisResult`).",
         },
         [
             ("Model.equilibrium", "moniac.Model.equilibrium"),
             ("mn.equilibrium", "moniac.analysis.equilibrium.equilibrium"),
             ("EquilibriumResult", "moniac.analysis.equilibrium.EquilibriumResult"),
+            ("EquilibriumResult.plot", "moniac.analysis.equilibrium.EquilibriumResult.plot"),
             ("Model.sweep", "moniac.Model.sweep"),
             ("mn.sweep", "moniac.analysis.sensitivity.sweep"),
             ("Model.monte_carlo", "moniac.Model.monte_carlo"),
             ("mn.monte_carlo", "moniac.analysis.sensitivity.monte_carlo"),
             ("mn.sample", "moniac.analysis.sensitivity.sample"),
+            ("Model.calibrate", "moniac.Model.calibrate"),
             ("mn.calibrate", "moniac.analysis.calibration.calibrate"),
             ("CalibrationResult", "moniac.analysis.calibration.CalibrationResult"),
             ("CalibrationResult.plot", "moniac.analysis.calibration.CalibrationResult.plot"),
+            ("Model.optimize", "moniac.Model.optimize"),
             ("mn.optimize", "moniac.analysis.optimize.optimize"),
             ("OptimizeResult", "moniac.analysis.optimize.OptimizeResult"),
+            ("OptimizeResult.plot", "moniac.analysis.optimize.OptimizeResult.plot"),
+            ("Model.backcast", "moniac.Model.backcast"),
             ("mn.backcast", "moniac.analysis.optimize.backcast"),
             ("BackcastResult", "moniac.analysis.optimize.BackcastResult"),
             ("BackcastResult.plot", "moniac.analysis.optimize.BackcastResult.plot"),
+            ("AnalysisResult", "moniac.analysis.protocol.AnalysisResult"),
+            ("AnalysisResult.summary", "moniac.analysis.protocol.AnalysisResult.summary"),
+            ("AnalysisResult.to_frame", "moniac.analysis.protocol.AnalysisResult.to_frame"),
+            ("AnalysisResult.plot", "moniac.analysis.protocol.AnalysisResult.plot"),
+            ("AnalysisResult.model", "moniac.analysis.protocol.AnalysisResult.model"),
+            ("Summary", "moniac.analysis.protocol.Summary"),
             ("mn.fit_stats", "moniac.analysis.validation.fit_stats"),
             ("mn.fit_table", "moniac.analysis.validation.fit_table"),
             ("mn.dt_test", "moniac.analysis.validation.dt_test"),

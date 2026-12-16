@@ -622,6 +622,76 @@ back.achieved
 
 With `knots=[...]` the control becomes a path through those times instead of one value.
 
+## Method chains
+
+The functions for delays and smoothing are also methods of every variable and expression,
+as `s.rolling(4).mean()` is in pandas. A method builds the same equation as the function
+of the same name with the expression as its first argument, so `demand.smooth(4)` is
+`mn.smooth(demand, 4)`, and a chain reads from left to right in the order of the
+calculation:
+
+```python
+chain = mn.Model("chain", stop=40, dt=0.25, time_unit="week")
+demand = chain.aux("demand", 100 + mn.step(20, 5), unit="units/week")
+expected = chain.aux("expected_demand", demand.smooth(4), unit="units/week")
+growth = chain.aux("demand_growth", demand.smooth(2).trend(5), unit="1/week")
+inventory = chain.stock("inventory", 400, unit="units")
+desired = chain.const("desired_inventory", 400, unit="units")
+adjustment = chain.const("adjustment_time", 2, unit="week")
+orders = chain.aux(
+    "orders", expected + ((desired - inventory) / adjustment).clip(0), unit="units/week"
+)
+chain.flow("arrivals", orders.delay(3, order=3), target=inventory, unit="units/week")
+chain.flow("sales", demand, source=inventory, unit="units/week")
+chain.check()
+expected.equation   # 'SMOOTH(demand, 4)'
+orders.equation     # 'expected_demand + MAX((desired_inventory - inventory) / adjustment_time, 0)'
+```
+
+The methods are `smooth`, `delay`, `delay_fixed`, `trend`, `forecast`, `initial`, `npv`,
+`sample_if` and `clip`. `clip` takes a lower and an upper limit, as `numpy.clip` does, and
+either may be left out: `x.clip(0)` keeps `x` from going below zero.
+
+`with_params` changes constants in a copy and leaves the model as it is, where `set`
+changes the model itself. It takes the same arguments as `set`:
+
+```python
+cautious = chain.with_params(desired_inventory=600)
+chain.params["desired_inventory"], cautious.params["desired_inventory"]   # (400.0, 600.0)
+chain.with_params(adjustment_time=4).run()[inventory].iloc[-1]
+```
+
+Calibration, optimisation and backcasting are methods of the model too, like `sweep`,
+`monte_carlo` and `equilibrium`. `m.calibrate(data, params)` is
+`mn.calibrate(m, data, params)` and takes the same keywords. No analysis changes the model
+it receives:
+
+```python
+fit = korea.calibrate(
+    data, {rate: (0.005, 0.1), capacity: (30e6, 100e6), initial: (20e6, 30e6)}
+)
+fitted = korea.with_params(fit.params)   # korea keeps its own values
+best = solow.optimize("final:consumption", {s: (0.05, 0.9)}, maximize=True)
+back = plan.backcast({"wealth": (95, 5000)}, {"annual_spending": (4000, 9000)})
+```
+
+The results of these analyses and of `equilibrium` share four members. `summary()` gives a
+headline and short tables, which a notebook shows as HTML. `to_frame()` gives the values
+found as a table, one row per constant with its bounds, and `plot()` draws the result.
+`model` is the model behind the result.
+
+```python
+fit.summary()                # the estimates and the fit statistics
+best.to_frame()              # value, lower and upper bound of each constant
+back.plot()                  # the run with the policy, the targets as diamonds
+solow.equilibrium().plot()   # the eigenvalues in the complex plane
+```
+
+Where two results used different names for the same thing, both names now work: `fit.run`
+is `fit.simulated`, the run with the estimates, and `back.params` is `back.controls`, the
+policy found. The `model` of a calibration is a copy with the estimates; for the other
+analyses it is the model analysed.
+
 ## Test the model
 
 ```python

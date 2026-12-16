@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
@@ -14,7 +13,9 @@ from ..core.results import Ensemble
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
 from ..errors import ModelError
+from ..i18n import msg
 from ._facade import CalibrationResultFacade
+from .protocol import Summary
 from .validation import fit_table
 
 if TYPE_CHECKING:
@@ -27,10 +28,15 @@ _PENALTY = 1e6
 class CalibrationResult(CalibrationResultFacade):
     """What :func:`calibrate` found.
 
+    It answers the calls of every analysis result
+    (:class:`~moniac.analysis.protocol.AnalysisResult`): :meth:`summary`,
+    :meth:`to_frame`, :meth:`plot` and ``model``.
+
     Attributes
     ----------
     params:
-        The estimates, ``{name: value}``.
+        The estimates, ``{name: value}``; ``m.with_params(fit.params)`` gives the
+        fitted model.
     success, message, nfev:
         Whether the optimiser converged, its message and the number of model runs.
     cost:
@@ -38,9 +44,12 @@ class CalibrationResult(CalibrationResultFacade):
     stats:
         Fit statistics per target variable (``fit_table``).
     simulated, observed:
-        The run with the estimates and the data it was fitted to.
-    model, method, bounds:
-        The model, the optimiser and the bounds used.
+        The run with the estimates and the data it was fitted to. ``run`` is another
+        name for ``simulated``, as in the other results.
+    model:
+        A copy of the model with the estimates; the model passed in is unchanged.
+    method, bounds:
+        The optimiser and the bounds used.
     """
 
     params: dict
@@ -49,7 +58,7 @@ class CalibrationResult(CalibrationResultFacade):
     stats: pd.DataFrame
     simulated: pd.DataFrame
     observed: pd.DataFrame
-    model: object
+    model: Model
     method: str
     nfev: int
     message: str = ""
@@ -59,15 +68,35 @@ class CalibrationResult(CalibrationResultFacade):
         p = ", ".join(f"{k}={v:.6g}" for k, v in self.params.items())
         return f"<Calibration {'ok' if self.success else 'not converged'} ({self.method}, {self.nfev} runs): {p}>"
 
-    def _repr_html_(self) -> str:
-        p = pd.Series(self.params, name="estimate").to_frame()
-        p["lower"] = [self.bounds.get(k, (np.nan, np.nan))[0] for k in p.index]
-        p["upper"] = [self.bounds.get(k, (np.nan, np.nan))[1] for k in p.index]
-        cols = [c for c in ("n", "rmse", "mape", "R2", "UM", "US", "UC") if c in self.stats.columns]
-        return (
-            f"<div><p><b>{html.escape(repr(self))}</b></p>{p._repr_html_()}"
-            f"{self.stats[cols].astype(float).round(4)._repr_html_()}</div>"
+    @property
+    def run(self) -> pd.DataFrame:
+        """The run with the estimates: another name for ``simulated``."""
+        return self.simulated
+
+    def to_frame(self) -> pd.DataFrame:
+        """The estimates, one row per constant: ``value``, ``lower`` and ``upper`` bound."""
+        nan = (np.nan, np.nan)
+        return pd.DataFrame(
+            {
+                "value": [float(v) for v in self.params.values()],
+                "lower": [self.bounds.get(k, nan)[0] for k in self.params],
+                "upper": [self.bounds.get(k, nan)[1] for k in self.params],
+            },
+            index=pd.Index(list(self.params), name="name"),
         )
+
+    def summary(self) -> Summary:
+        """The estimates and the fit statistics (RMSE, MAPE, R² and Theil's U shares)."""
+        status = msg("converged" if self.success else "not_converged")
+        title = msg(
+            "summary_calibration", method=self.method, nfev=self.nfev, status=status, cost=self.cost
+        )
+        cols = [c for c in ("n", "rmse", "mape", "R2", "UM", "US", "UC") if c in self.stats.columns]
+        fit = cast(pd.DataFrame, self.stats[cols]).astype(float).round(4)
+        return Summary(title, {"values": self.to_frame(), "fit": fit})
+
+    def _repr_html_(self) -> str:
+        return self.summary()._repr_html_()
 
 
 def _bounds(params: dict) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray | None]:

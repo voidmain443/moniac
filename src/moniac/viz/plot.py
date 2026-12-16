@@ -6,8 +6,9 @@
 * :func:`plot_ensemble` — fan chart (median and bands across runs)
 * :func:`plot_fit` — simulation against observed data
 
-:func:`plot_runs`, :func:`plot_scenarios` and :func:`plot_backcast` draw what the
-``plot()`` methods of ensembles, experiment results and backcasts return.
+:func:`plot_runs`, :func:`plot_scenarios`, :func:`plot_backcast`, :func:`plot_optimum`
+and :func:`plot_eigenvalues` draw what the ``plot()`` methods of ensembles, experiment
+results, backcasts, optimisations and equilibria return.
 """
 
 from __future__ import annotations
@@ -28,7 +29,8 @@ from .style import INK, INK_SECONDARY, PALETTE, SURFACE, ensure_font, style_axes
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from ..analysis.optimize import BackcastResult
+    from ..analysis.equilibrium import EquilibriumResult
+    from ..analysis.optimize import BackcastResult, OptimizeResult
     from ..core.results import Ensemble
     from ..experiment.scenarios import ExperimentResult
 
@@ -407,4 +409,52 @@ def plot_backcast(
                 )
     except Exception:  # pragma: no cover - cosmetic only
         pass
+    return ax
+
+
+def plot_optimum(
+    result: OptimizeResult, columns: str | Sequence[str] | None = None, **kwargs
+) -> Axes | np.ndarray:
+    """What ``OptimizeResult.plot()`` draws: the run with the best constants.
+
+    By default it shows the variable the objective names (``"final:GDP"`` shows ``GDP``),
+    or the stocks when the objective is a function.
+    """
+    if columns is None and ":" in result.objective:
+        name = result.objective.rsplit(":", 1)[1]
+        columns = name if name in result.run.columns else None
+    return plot(result.run, columns, **kwargs)
+
+
+def plot_eigenvalues(
+    result: EquilibriumResult,
+    *,
+    ax: Axes | None = None,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """What ``EquilibriumResult.plot()`` draws: the eigenvalues in the complex plane.
+
+    The shaded left half is where every eigenvalue of a stable equilibrium lies; points
+    above or below the horizontal axis come with oscillation.
+    """
+    plt = pyplot()
+    ev = np.asarray(result.eigenvalues, dtype=complex)
+    if ax is None:
+        _, ax = plt.subplots(layout="constrained", figsize=figsize or (5.5, 4.2))
+    span = float(np.max(np.abs(ev))) * 1.25 if ev.size else 1.0
+    span = span or 1.0
+    ax.axvspan(-span, 0, color=PALETTE[0], alpha=0.07, linewidth=0)
+    ax.axhline(0, color=INK_SECONDARY, linewidth=1)
+    ax.axvline(0, color=INK_SECONDARY, linewidth=1)
+    ax.plot(np.real(ev), np.imag(ev), "o", color=PALETTE[0], markersize=8, markeredgecolor=SURFACE)
+    ax.set_xlim(-span, span)
+    ax.set_ylim(-span, span)
+    ax.set_xlabel(label("real_part"))
+    ax.set_ylabel(label("imag_part"))
+    shown = title if title is not None else result.stability
+    ensure_font(shown)
+    ax.set_title(shown, loc="left", color=INK)
+    style_axes(ax)
+    sync_fonts(ax.figure)
     return ax

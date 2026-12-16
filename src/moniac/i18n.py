@@ -176,6 +176,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{expr}' is an expression, not a variable; give the variable itself or its name",
         "ko": "'{expr}'는 식입니다. 변수나 변수 이름을 넘기십시오",
     },
+    "expr_clip": {
+        "en": "clip() needs a lower limit, an upper limit or both",
+        "ko": "clip()에는 하한과 상한 가운데 하나 이상을 주어야 합니다",
+    },
     "no_variable": {
         "en": "this model has no variable '{name}'.{hint}",
         "ko": "이 모형에는 '{name}' 변수가 없습니다.{hint}",
@@ -290,6 +294,23 @@ MESSAGES: dict[str, dict[str, str]] = {
     "observed": {"en": "observed", "ko": "관측값"},
     "simulated": {"en": "simulated", "ko": "시뮬레이션"},
     "target": {"en": "target", "ko": "목표"},
+    # --- summaries of analysis results (moniac.analysis.protocol) -----------
+    "converged": {"en": "converged", "ko": "수렴"},
+    "not_converged": {"en": "not converged", "ko": "수렴하지 않음"},
+    "summary_calibration": {
+        "en": "Calibration ({method}, {nfev} runs): {status}, cost {cost:.4g}",
+        "ko": "보정({method}, 실행 {nfev}회): {status}, 비용 {cost:.4g}",
+    },
+    "summary_optimize": {
+        "en": "Optimisation ({nfev} runs): {status}, {objective} = {value:.6g}",
+        "ko": "최적화(실행 {nfev}회): {status}, {objective} = {value:.6g}",
+    },
+    "summary_backcast": {
+        "en": "Backcast: {status}, largest gap to a target {gap:.4g}",
+        "ko": "백캐스팅: {status}, 목표와의 최대 차이 {gap:.4g}",
+    },
+    "real_part": {"en": "real part", "ko": "실수부"},
+    "imag_part": {"en": "imaginary part", "ko": "허수부"},
     # --- explorer (sliders) ----------------------------------------------
     "explore_default": {"en": "default", "ko": "기본값"},
     "explore_current": {"en": "current", "ko": "현재 값"},

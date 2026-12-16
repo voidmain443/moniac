@@ -14,7 +14,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 ## 모형 만들기와 살펴보기 { #model }
 
-`stock`, `flow`, `aux`, `const`, `lookup`, `data`는 모형에 변수를 더하고 그 변수를 돌려주며, `set`과 `copy`는 모형을 돌려준다. 모형에서 변수를 꺼낼 때는 `m["k"]`, `m["k", "y"]`, `m.k`처럼 쓰고, 모형을 순회하면 모든 변수가 나온다.
+`stock`, `flow`, `aux`, `const`, `lookup`, `data`는 모형에 변수를 더하고 그 변수를 돌려주며, `set`, `with_params`, `copy`는 모형을 돌려준다. 이 가운데 부른 모형 자체를 바꾸는 것은 `set`뿐이다. 모형에서 변수를 꺼낼 때는 `m["k"]`, `m["k", "y"]`, `m.k`처럼 쓰고, 모형을 순회하면 모든 변수가 나온다.
 
 | 이름 | 설명 |
 |---|---|
@@ -29,6 +29,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`Model.remove`][moniac.Model.remove] | Delete a variable. |
 | [`Model.set`][moniac.Model.set] | Change the default value of constants: `m.set(birth_rate=0.04)`. |
 | [`Model.copy`][moniac.Model.copy] | Independent copy of the model (optionally renamed). |
+| [`Model.with_params`][moniac.Model.with_params] | A copy of the model with new values for constants; this model stays as it is. |
 | [`Model.invalidate`][moniac.Model.invalidate] | Forget the compiled form, so the next run compiles the model again. |
 | [`Model.params`][moniac.Model.params] | Current constant values (computed constants are evaluated). |
 | [`Model.stocks`][moniac.Model.stocks] | Names of the stocks. |
@@ -49,7 +50,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 ## 변수와 식 { #variables }
 
-변수에 연산자를 쓰면 `Expr`가, 비교 연산자를 쓰면 `Condition`이 만들어지고, moniac은 `str(expr)`을 식으로 저장한다. 변수는 자기 이름과 같은 `str`이기도 해서 열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다.
+변수에 연산자를 쓰면 `Expr`가, 비교 연산자를 쓰면 `Condition`이 만들어지고, moniac은 `str(expr)`을 식으로 저장한다. 변수는 자기 이름과 같은 `str`이기도 해서 열 이름, 딕셔너리 키, 차트 이름표로 쓸 수 있다. `Expr`의 메서드는 이름이 같은 함수와 같은 식을 만들기 때문에 `price.smooth(2).trend(5)`처럼 이어 쓸 수 있다.
 
 | 이름 | 설명 |
 |---|---|
@@ -65,6 +66,15 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`Variable.outflows`][moniac.core.symbolic.Variable.outflows] | For a stock: the flows that drain it. |
 | [`Variable.element`][moniac.core.symbolic.Variable.element] | The `Element` that defines this variable. |
 | [`mn.Expr`][moniac.Expr] | An equation built from model variables with Python operators. |
+| [`Expr.smooth`][moniac.core.symbolic.Expr.smooth] | Exponential smoothing over `time`: `x.smooth(4)` is `mn.smooth(x, 4)`. |
+| [`Expr.delay`][moniac.core.symbolic.Expr.delay] | Material delay with average delay `time`: `x.delay(3)` is `mn.delay(x, 3)`. |
+| [`Expr.delay_fixed`][moniac.core.symbolic.Expr.delay_fixed] | The value `time` time units ago: `x.delay_fixed(2, 0)` is `mn.delay_fixed(x, 2, 0)`. |
+| [`Expr.trend`][moniac.core.symbolic.Expr.trend] | Fractional growth rate averaged over `time`: `x.trend(5)` is `mn.trend(x, 5)`. |
+| [`Expr.forecast`][moniac.core.symbolic.Expr.forecast] | Extrapolation `horizon` ahead: `x.forecast(5, 10)` is `mn.forecast(x, 5, 10)`. |
+| [`Expr.initial`][moniac.core.symbolic.Expr.initial] | The value at the start of the run: `x.initial()` is `mn.initial(x)`. |
+| [`Expr.npv`][moniac.core.symbolic.Expr.npv] | Net present value discounted at `rate`: `x.npv(0.05)` is `mn.npv(x, 0.05)`. |
+| [`Expr.sample_if`][moniac.core.symbolic.Expr.sample_if] | Sampled while `condition` holds and held otherwise: `mn.sample_if_true`. |
+| [`Expr.clip`][moniac.core.symbolic.Expr.clip] | Limited to `lower` and `upper`, either of which may be left out, as in NumPy. |
 | [`mn.Condition`][moniac.Condition] | The result of a comparison, for `where` and `& \| ~`. |
 | [`mn.Lookup`][moniac.Lookup] | A table function (Vensim lookup). Call it with an input to use it in an equation: |
 | [`Lookup.points`][moniac.core.symbolic.Lookup.points] | The `(x, y)` points of the table. |
@@ -198,26 +208,37 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 ## 분석 { #analysis }
 
-정상 상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 첫 인자로 받는 함수의 줄임이다.
+정상 상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 첫 인자로 받는 함수의 줄임이고, 어떤 분석도 넘겨받은 모형을 바꾸지 않는다. 분석 결과 객체는 모두 `summary()`, `to_frame()`, `plot()`, `model`을 갖췄다(`AnalysisResult`).
 
 | 이름 | 설명 |
 |---|---|
 | [`Model.equilibrium`][moniac.Model.equilibrium] | Find a steady state and classify its stability. |
 | [`mn.equilibrium`][moniac.analysis.equilibrium.equilibrium] | Find stock values where every net flow is zero, then classify stability. |
 | [`EquilibriumResult`][moniac.analysis.equilibrium.EquilibriumResult] | What `equilibrium` found. |
+| [`EquilibriumResult.plot`][moniac.analysis.equilibrium.EquilibriumResult.plot] | The eigenvalues in the complex plane, with the stable half shaded. |
 | [`Model.sweep`][moniac.Model.sweep] | Run once per value of `param` (vectorised). |
 | [`mn.sweep`][moniac.analysis.sensitivity.sweep] | Run once for every value of `param`. |
 | [`Model.monte_carlo`][moniac.Model.monte_carlo] | Monte Carlo runs with parameters drawn from `dists`. |
 | [`mn.monte_carlo`][moniac.analysis.sensitivity.monte_carlo] | `n` runs with parameters drawn from `dists`. |
 | [`mn.sample`][moniac.analysis.sensitivity.sample] | Draw `n` parameter sets. `method`: `"lhs"` (Latin hypercube) or `"random"`. |
+| [`Model.calibrate`][moniac.Model.calibrate] | Estimate constants by fitting the model to data: `mn.calibrate(m, data, params)`. |
 | [`mn.calibrate`][moniac.analysis.calibration.calibrate] | Estimate constants by fitting the model to data. |
 | [`CalibrationResult`][moniac.analysis.calibration.CalibrationResult] | What `calibrate` found. |
 | [`CalibrationResult.plot`][moniac.analysis.calibration.CalibrationResult.plot] | Simulated lines against the data points, one panel per target. |
+| [`Model.optimize`][moniac.Model.optimize] | Constants that minimise or maximise an objective: `mn.optimize(m, objective, params)`. |
 | [`mn.optimize`][moniac.analysis.optimize.optimize] | Find constants (within bounds) that minimise — or maximise — an objective. |
 | [`OptimizeResult`][moniac.analysis.optimize.OptimizeResult] | What `optimize` found. |
+| [`OptimizeResult.plot`][moniac.analysis.optimize.OptimizeResult.plot] | The run with the best constants: the objective's variable, or else the stocks. |
+| [`Model.backcast`][moniac.Model.backcast] | The policy that reaches future targets: `mn.backcast(m, targets, controls)`. |
 | [`mn.backcast`][moniac.analysis.optimize.backcast] | Find the policy that reaches future targets. |
 | [`BackcastResult`][moniac.analysis.optimize.BackcastResult] | What `backcast` found. |
 | [`BackcastResult.plot`][moniac.analysis.optimize.BackcastResult.plot] | The run with the policy, with the targets as diamonds. |
+| [`AnalysisResult`][moniac.analysis.protocol.AnalysisResult] | What every analysis result answers: `summary()`, `to_frame()`, `plot()`, `model`. |
+| [`AnalysisResult.summary`][moniac.analysis.protocol.AnalysisResult.summary] | A headline and short tables, shown as HTML in a notebook. |
+| [`AnalysisResult.to_frame`][moniac.analysis.protocol.AnalysisResult.to_frame] | The values the analysis found, as a table. |
+| [`AnalysisResult.plot`][moniac.analysis.protocol.AnalysisResult.plot] | A chart of the result (matplotlib). |
+| [`AnalysisResult.model`][moniac.analysis.protocol.AnalysisResult.model] | The model behind the result. Analyses never change the model they receive. |
+| [`Summary`][moniac.analysis.protocol.Summary] | A short report of an analysis result: a headline and one or more small tables. |
 | [`mn.fit_stats`][moniac.analysis.validation.fit_stats] | Fit statistics for two equally long sequences (NaN pairs are dropped). |
 | [`mn.fit_table`][moniac.analysis.validation.fit_table] | Fit statistics per variable: simulation interpolated at the data times. |
 | [`mn.dt_test`][moniac.analysis.validation.dt_test] | Integration-error test: rerun with `dt / factor` and compare. |

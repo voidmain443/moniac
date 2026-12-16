@@ -16,7 +16,7 @@ The entry pages: [Model](reference/model.md), [Variables and equations](referenc
 
 ## Building and inspecting a model { #model }
 
-`stock`, `flow`, `aux`, `const`, `lookup` and `data` add a variable to the model and return it; `set` and `copy` return a model. A model gives its variables by name, `m["k"]`, `m["k", "y"]` or `m.k`, and iterating over it gives every variable.
+`stock`, `flow`, `aux`, `const`, `lookup` and `data` add a variable to the model and return it; `set`, `with_params` and `copy` return a model, and only `set` changes the model it is called on. A model gives its variables by name, `m["k"]`, `m["k", "y"]` or `m.k`, and iterating over it gives every variable.
 
 | Name | Description |
 |---|---|
@@ -31,6 +31,7 @@ The entry pages: [Model](reference/model.md), [Variables and equations](referenc
 | [`Model.remove`][moniac.Model.remove] | Delete a variable. |
 | [`Model.set`][moniac.Model.set] | Change the default value of constants: `m.set(birth_rate=0.04)`. |
 | [`Model.copy`][moniac.Model.copy] | Independent copy of the model (optionally renamed). |
+| [`Model.with_params`][moniac.Model.with_params] | A copy of the model with new values for constants; this model stays as it is. |
 | [`Model.invalidate`][moniac.Model.invalidate] | Forget the compiled form, so the next run compiles the model again. |
 | [`Model.params`][moniac.Model.params] | Current constant values (computed constants are evaluated). |
 | [`Model.stocks`][moniac.Model.stocks] | Names of the stocks. |
@@ -51,7 +52,7 @@ The entry pages: [Model](reference/model.md), [Variables and equations](referenc
 
 ## Variables and equations { #variables }
 
-Operators on variables build an `Expr`, and comparisons a `Condition`; moniac stores `str(expr)` as the equation. A variable is also a `str` equal to its name, so it works as a column name, a dictionary key or a chart label.
+Operators on variables build an `Expr`, and comparisons a `Condition`; moniac stores `str(expr)` as the equation. A variable is also a `str` equal to its name, so it works as a column name, a dictionary key or a chart label. The methods of `Expr` build the same equations as the functions of the same name, so they chain: `price.smooth(2).trend(5)`.
 
 | Name | Description |
 |---|---|
@@ -67,6 +68,15 @@ Operators on variables build an `Expr`, and comparisons a `Condition`; moniac st
 | [`Variable.outflows`][moniac.core.symbolic.Variable.outflows] | For a stock: the flows that drain it. |
 | [`Variable.element`][moniac.core.symbolic.Variable.element] | The `Element` that defines this variable. |
 | [`mn.Expr`][moniac.Expr] | An equation built from model variables with Python operators. |
+| [`Expr.smooth`][moniac.core.symbolic.Expr.smooth] | Exponential smoothing over `time`: `x.smooth(4)` is `mn.smooth(x, 4)`. |
+| [`Expr.delay`][moniac.core.symbolic.Expr.delay] | Material delay with average delay `time`: `x.delay(3)` is `mn.delay(x, 3)`. |
+| [`Expr.delay_fixed`][moniac.core.symbolic.Expr.delay_fixed] | The value `time` time units ago: `x.delay_fixed(2, 0)` is `mn.delay_fixed(x, 2, 0)`. |
+| [`Expr.trend`][moniac.core.symbolic.Expr.trend] | Fractional growth rate averaged over `time`: `x.trend(5)` is `mn.trend(x, 5)`. |
+| [`Expr.forecast`][moniac.core.symbolic.Expr.forecast] | Extrapolation `horizon` ahead: `x.forecast(5, 10)` is `mn.forecast(x, 5, 10)`. |
+| [`Expr.initial`][moniac.core.symbolic.Expr.initial] | The value at the start of the run: `x.initial()` is `mn.initial(x)`. |
+| [`Expr.npv`][moniac.core.symbolic.Expr.npv] | Net present value discounted at `rate`: `x.npv(0.05)` is `mn.npv(x, 0.05)`. |
+| [`Expr.sample_if`][moniac.core.symbolic.Expr.sample_if] | Sampled while `condition` holds and held otherwise: `mn.sample_if_true`. |
+| [`Expr.clip`][moniac.core.symbolic.Expr.clip] | Limited to `lower` and `upper`, either of which may be left out, as in NumPy. |
 | [`mn.Condition`][moniac.Condition] | The result of a comparison, for `where` and `& \| ~`. |
 | [`mn.Lookup`][moniac.Lookup] | A table function (Vensim lookup). Call it with an input to use it in an equation: |
 | [`Lookup.points`][moniac.core.symbolic.Lookup.points] | The `(x, y)` points of the table. |
@@ -200,26 +210,37 @@ Feedback loops, causal links, stock-and-flow diagrams, the studio and causal loo
 
 ## Analysis { #analysis }
 
-Steady states, sensitivity, calibration, policy search and validation. The `Model` methods are shortcuts for the functions with the model as first argument.
+Steady states, sensitivity, calibration, policy search and validation. The `Model` methods are shortcuts for the functions with the model as first argument, and no analysis changes the model it receives. The result objects all answer `summary()`, `to_frame()`, `plot()` and `model` (`AnalysisResult`).
 
 | Name | Description |
 |---|---|
 | [`Model.equilibrium`][moniac.Model.equilibrium] | Find a steady state and classify its stability. |
 | [`mn.equilibrium`][moniac.analysis.equilibrium.equilibrium] | Find stock values where every net flow is zero, then classify stability. |
 | [`EquilibriumResult`][moniac.analysis.equilibrium.EquilibriumResult] | What `equilibrium` found. |
+| [`EquilibriumResult.plot`][moniac.analysis.equilibrium.EquilibriumResult.plot] | The eigenvalues in the complex plane, with the stable half shaded. |
 | [`Model.sweep`][moniac.Model.sweep] | Run once per value of `param` (vectorised). |
 | [`mn.sweep`][moniac.analysis.sensitivity.sweep] | Run once for every value of `param`. |
 | [`Model.monte_carlo`][moniac.Model.monte_carlo] | Monte Carlo runs with parameters drawn from `dists`. |
 | [`mn.monte_carlo`][moniac.analysis.sensitivity.monte_carlo] | `n` runs with parameters drawn from `dists`. |
 | [`mn.sample`][moniac.analysis.sensitivity.sample] | Draw `n` parameter sets. `method`: `"lhs"` (Latin hypercube) or `"random"`. |
+| [`Model.calibrate`][moniac.Model.calibrate] | Estimate constants by fitting the model to data: `mn.calibrate(m, data, params)`. |
 | [`mn.calibrate`][moniac.analysis.calibration.calibrate] | Estimate constants by fitting the model to data. |
 | [`CalibrationResult`][moniac.analysis.calibration.CalibrationResult] | What `calibrate` found. |
 | [`CalibrationResult.plot`][moniac.analysis.calibration.CalibrationResult.plot] | Simulated lines against the data points, one panel per target. |
+| [`Model.optimize`][moniac.Model.optimize] | Constants that minimise or maximise an objective: `mn.optimize(m, objective, params)`. |
 | [`mn.optimize`][moniac.analysis.optimize.optimize] | Find constants (within bounds) that minimise — or maximise — an objective. |
 | [`OptimizeResult`][moniac.analysis.optimize.OptimizeResult] | What `optimize` found. |
+| [`OptimizeResult.plot`][moniac.analysis.optimize.OptimizeResult.plot] | The run with the best constants: the objective's variable, or else the stocks. |
+| [`Model.backcast`][moniac.Model.backcast] | The policy that reaches future targets: `mn.backcast(m, targets, controls)`. |
 | [`mn.backcast`][moniac.analysis.optimize.backcast] | Find the policy that reaches future targets. |
 | [`BackcastResult`][moniac.analysis.optimize.BackcastResult] | What `backcast` found. |
 | [`BackcastResult.plot`][moniac.analysis.optimize.BackcastResult.plot] | The run with the policy, with the targets as diamonds. |
+| [`AnalysisResult`][moniac.analysis.protocol.AnalysisResult] | What every analysis result answers: `summary()`, `to_frame()`, `plot()`, `model`. |
+| [`AnalysisResult.summary`][moniac.analysis.protocol.AnalysisResult.summary] | A headline and short tables, shown as HTML in a notebook. |
+| [`AnalysisResult.to_frame`][moniac.analysis.protocol.AnalysisResult.to_frame] | The values the analysis found, as a table. |
+| [`AnalysisResult.plot`][moniac.analysis.protocol.AnalysisResult.plot] | A chart of the result (matplotlib). |
+| [`AnalysisResult.model`][moniac.analysis.protocol.AnalysisResult.model] | The model behind the result. Analyses never change the model they receive. |
+| [`Summary`][moniac.analysis.protocol.Summary] | A short report of an analysis result: a headline and one or more small tables. |
 | [`mn.fit_stats`][moniac.analysis.validation.fit_stats] | Fit statistics for two equally long sequences (NaN pairs are dropped). |
 | [`mn.fit_table`][moniac.analysis.validation.fit_table] | Fit statistics per variable: simulation interpolated at the data times. |
 | [`mn.dt_test`][moniac.analysis.validation.dt_test] | Integration-error test: rerun with `dt / factor` and compare. |

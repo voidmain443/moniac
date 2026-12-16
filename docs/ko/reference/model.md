@@ -72,6 +72,12 @@
       toc_label: "Model.copy"
       heading_level: 3
 
+::: moniac.Model.with_params
+    options:
+      heading: "Model.with_params"
+      toc_label: "Model.with_params"
+      heading_level: 3
+
 ::: moniac.Model.invalidate
     options:
       heading: "Model.invalidate"
@@ -270,6 +276,24 @@
     options:
       heading: "Model.monte_carlo"
       toc_label: "Model.monte_carlo"
+      heading_level: 3
+
+::: moniac.Model.calibrate
+    options:
+      heading: "Model.calibrate"
+      toc_label: "Model.calibrate"
+      heading_level: 3
+
+::: moniac.Model.optimize
+    options:
+      heading: "Model.optimize"
+      toc_label: "Model.optimize"
+      heading_level: 3
+
+::: moniac.Model.backcast
+    options:
+      heading: "Model.backcast"
+      toc_label: "Model.backcast"
       heading_level: 3
 
 ## 실험, 시뮬레이터, 게임 { #experiments }

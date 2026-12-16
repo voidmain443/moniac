@@ -1,6 +1,6 @@
 # Variables and equations
 
-Operators on variables build an `Expr`, and comparisons a `Condition`; moniac stores `str(expr)` as the equation. A variable is also a `str` equal to its name, so it works as a column name, a dictionary key or a chart label.
+Operators on variables build an `Expr`, and comparisons a `Condition`; moniac stores `str(expr)` as the equation. A variable is also a `str` equal to its name, so it works as a column name, a dictionary key or a chart label. The methods of `Expr` build the same equations as the functions of the same name, so they chain: `price.smooth(2).trend(5)`.
 
 ::: moniac.Variable
     options:
@@ -75,6 +75,60 @@ Operators on variables build an `Expr`, and comparisons a `Condition`; moniac st
       toc_label: "mn.Expr"
       heading_level: 2
       merge_init_into_class: false
+
+::: moniac.core.symbolic.Expr.smooth
+    options:
+      heading: "Expr.smooth"
+      toc_label: "Expr.smooth"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.delay
+    options:
+      heading: "Expr.delay"
+      toc_label: "Expr.delay"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.delay_fixed
+    options:
+      heading: "Expr.delay_fixed"
+      toc_label: "Expr.delay_fixed"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.trend
+    options:
+      heading: "Expr.trend"
+      toc_label: "Expr.trend"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.forecast
+    options:
+      heading: "Expr.forecast"
+      toc_label: "Expr.forecast"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.initial
+    options:
+      heading: "Expr.initial"
+      toc_label: "Expr.initial"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.npv
+    options:
+      heading: "Expr.npv"
+      toc_label: "Expr.npv"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.sample_if
+    options:
+      heading: "Expr.sample_if"
+      toc_label: "Expr.sample_if"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.clip
+    options:
+      heading: "Expr.clip"
+      toc_label: "Expr.clip"
+      heading_level: 2
 
 ::: moniac.Condition
     options:

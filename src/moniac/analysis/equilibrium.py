@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 from dataclasses import dataclass
 
 import numpy as np
@@ -13,6 +12,8 @@ from ..core.model import Model, prepare_inputs
 from ..core.symbolic import plain
 from ..errors import SimulationError
 from ..i18n import get_lang, msg
+from ._facade import EquilibriumResultFacade
+from .protocol import Summary
 
 _LABELS = {
     "stable": {"en": "stable", "ko": "안정"},
@@ -25,8 +26,12 @@ _LABELS = {
 
 
 @dataclass
-class EquilibriumResult:
+class EquilibriumResult(EquilibriumResultFacade):
     """What :func:`equilibrium` found.
+
+    It answers the calls of every analysis result
+    (:class:`~moniac.analysis.protocol.AnalysisResult`): :meth:`summary`,
+    :meth:`to_frame`, :meth:`plot` and ``model``.
 
     Attributes
     ----------
@@ -40,6 +45,8 @@ class EquilibriumResult:
         A sentence such as ``"stable, damped oscillation"``.
     period:
         Period of the oscillation in time units, when the eigenvalues are complex.
+    model:
+        The model analysed; it is unchanged.
     """
 
     success: bool
@@ -50,6 +57,7 @@ class EquilibriumResult:
     stability: str
     period: float | None
     residual: float
+    model: Model | None = None
 
     def __repr__(self) -> str:
         period = f", {msg('period')}≈{self.period:.4g}" if self.period else ""
@@ -57,16 +65,26 @@ class EquilibriumResult:
         head = msg("eq_found") if self.success else msg("eq_not_found")
         return f"<{head}: {state}; {self.stability}{period}>"
 
+    def to_frame(self) -> pd.DataFrame:
+        """The stocks at the steady state, one row each with its ``value``."""
+        frame = self.stocks.astype(float).to_frame("value")
+        frame.index.name = "name"
+        return frame
+
+    def summary(self) -> Summary:
+        """Whether a steady state was found, its stability, the stocks and the eigenvalues."""
+        head = msg("eq_found") if self.success else msg("eq_not_found")
+        period = f", {msg('period')} ≈ {self.period:.4g}" if self.period else ""
+        eigenvalues = pd.DataFrame(
+            {"real": np.real(self.eigenvalues), "imag": np.imag(self.eigenvalues)}
+        )
+        return Summary(
+            f"{head}: {self.stability}{period}",
+            {"values": self.to_frame(), "eigenvalues": eigenvalues},
+        )
+
     def _repr_html_(self) -> str:
-        ev = ", ".join(
-            f"{z.real:.4g}{z.imag:+.4g}i" if abs(z.imag) > 1e-12 else f"{z.real:.4g}"
-            for z in self.eigenvalues
-        )
-        period = f"<br>{msg('period')} ≈ {self.period:.4g}" if self.period else ""
-        return (
-            f"<div><p><b>{'✓' if self.success else '✗'} {html.escape(self.stability)}</b>{period}"
-            f"<br><small>eigenvalues: {html.escape(ev)}</small></p>{self.stocks.to_frame('value')._repr_html_()}</div>"
-        )
+        return self.summary()._repr_html_()
 
 
 def _jacobian(f, x: np.ndarray) -> np.ndarray:
@@ -146,6 +164,7 @@ def equilibrium(
         labels.append(s if node.user else f"{node.owner}·{s.strip('_')}")
     _, rec = ev(t_eval, x)
     return EquilibriumResult(
+        model=model,
         success=success,
         stocks=pd.Series(
             {s: x[i] for i, s in enumerate(comp.stock_names) if comp.nodes[s].user},
