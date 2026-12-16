@@ -42,6 +42,7 @@ nav:
   - Practice guides: guides.md
   - Gallery: gallery.md
   - API reference: reference.md
+  - Conformance: conformance.md
   - Roadmap: roadmap.md
 
 markdown_extensions:
