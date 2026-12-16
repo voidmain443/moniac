@@ -221,6 +221,9 @@ class CompiledModel:
             "    _DT, _T0, _T1, _SAVEPER = _np.float64((_ctx.dt, _ctx.t0, _ctx.t1, _ctx.saveper))"
         )
         L.append(f"    _PI = _np.float64({math.pi!r})")
+        # lookups first: a computed constant may call one (LANG-DEF-6)
+        for lk in self.lookups:
+            L.append(f"    _lk_{lk} = _lk[{lk!r}]")
         for c in consts:
             if c not in dyn:
                 L.append(f"    v_{c} = _p[{c!r}]")
@@ -229,8 +232,6 @@ class CompiledModel:
                 L.append(
                     f"    v_{c} = _p[{c!r}] if {c!r} in _p else ({self.code(self.nodes[c].expr)})"
                 )
-        for lk in self.lookups:
-            L.append(f"    _lk_{lk} = _lk[{lk!r}]")
         for d in dyn_literal + data_vars:
             L.append(f"    _dy_{d} = _dyn[{d!r}]")
         per_time = [f"v_{c} = _dy_{c}(t)" for c in dyn_literal]

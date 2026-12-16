@@ -290,12 +290,12 @@ def test_constants():
 
 
 @pytest.mark.spec("LANG-DEF-6", "FN-CALL-3")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: a computed constant that calls a lookup fails with UnboundLocalError",
-)
 def test_a_constant_computed_with_a_lookup():
-    assert values("lookup g = (0, 1), (5, 6)\nconst c = g(2)\naux y = c") == [3, 3, 3]
+    text = "lookup g = (0, 1), (5, 6)\nconst c = g(2)\nconst d = c * g(10)\naux y = c + d"
+    assert values(text) == [21, 21, 21]
+    assert mn.parse(text).params == {"c": 3, "d": 18}
+    changed = mn.parse(text).run(stop=1, params={"g": [(0, 10), (5, 60)]})
+    assert changed["y"].tolist() == [1830, 1830]
 
 
 @pytest.mark.spec("LANG-DEF-7")

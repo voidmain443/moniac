@@ -118,9 +118,6 @@ value. Any other expression makes it a computed constant, which may use numbers,
 constants, `dt`, `initial_time`, `final_time`, `saveper`, `PI`, lookups and pure functions,
 and nothing else; using `time` or any other element is an error.
 
-Not met yet: a computed constant that calls a lookup stops moniac with a Python error
-(`UnboundLocalError`). The test of this case is marked as an expected failure.
-
 **LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression` defines an auxiliary, computed at
 every step from the values it uses.
 

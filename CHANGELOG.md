@@ -129,6 +129,9 @@ All notable changes are listed here. The format follows
   `TypeError`, `OverflowError`). The same holds for `PI`, `dt`, `INITIAL_TIME`,
   `FINAL_TIME` and `SAVEPER`, so `1 / (dt - dt)` is infinite too, and a whole number too
   large for a double (a 1 with 400 zeros) in an equation reads as infinity.
+- A computed constant may call a lookup (`const c = g(2)`), as LANG-DEF-6 says, in a run
+  and in `m.params`; before, the run stopped with an `UnboundLocalError` and `m.params`
+  with a `NameError`.
 
 ### Changed
 

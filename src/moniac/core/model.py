@@ -471,6 +471,7 @@ class Model(ModelFacade):
                 code = comp.code(comp.nodes[name].expr)
                 ns = comp.namespace()
                 ns.update({"v_" + k: v for k, v in env.items()})
+                ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
                 reserved = (self.dt, self.start, self.stop, math.pi, self.saveper or self.dt)
                 for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_SAVEPER"), reserved):
                     ns[key] = np.float64(value)
