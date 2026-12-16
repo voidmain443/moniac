@@ -250,10 +250,10 @@ SECTIONS = [
         {"en": "Results", "ko": "실행 결과"},
         {
             "en": "A single run is a DataFrame with the `df.sd` helpers; many runs are an "
-            "`Ensemble`. Tables are pandas unless `mn.options.dataframe` says `\"polars\"`; "
+            '`Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; '
             "polars tables have the same `df.sd` helpers.",
             "ko": "한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 "
-            "`Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `\"polars\"`로 "
+            '`Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 '
             "바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다.",
         },
         [
