@@ -110,6 +110,10 @@ All notable changes are listed here. The format follows
   `moniac.core.frames.TableLike`, which names pandas, polars and pyarrow tables, so a type
   checker accepts a polars table where moniac does. The alias imports neither polars nor
   pyarrow.
+- The glossary test scans every Korean page under `docs/ko/`, the how-to, explanation and
+  reference pages in subfolders included (not the guides that `scripts/build_docs.py`
+  generates); before, it read only the top folder. The pages in the subfolders use the
+  standard terms already.
 
 ### Changed
 

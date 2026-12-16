@@ -21,11 +21,14 @@ SCANNED = [
     "src/moniac/i18n.py",
     "src/moniac/llm.py",
     "src/moniac/library/models/*.md",
-    "docs/ko/*.md",
+    "docs/ko/**/*.md",
     "examples/ko/*.ipynb",
     "README.ko.md",
 ]
 SKIPPED = {"docs/ko/glossary.md"}
+# Generated from the notebooks by scripts/build_docs.py and not committed: the notebooks
+# under examples/ko are scanned instead.
+SKIPPED_FOLDERS = ("docs/ko/guides/",)
 
 # Quotations and names that keep a synonym on purpose: (file, synonym, text on the line, why).
 ALLOWED = [
@@ -199,7 +202,12 @@ def _scanned_files() -> list[Path]:
     files = []
     for pattern in SCANNED:
         files += sorted(ROOT.glob(pattern))
-    return [f for f in files if str(f.relative_to(ROOT)) not in SKIPPED]
+    return [
+        f
+        for f in files
+        if (rel := f.relative_to(ROOT).as_posix()) not in SKIPPED
+        and not rel.startswith(SKIPPED_FOLDERS)
+    ]
 
 
 def find_synonyms(path: Path) -> list[str]:
@@ -234,6 +242,16 @@ def test_no_synonyms_to_avoid():
     assert any(f.name == "i18n.py" for f in files)
     found = [line for f in files for line in find_synonyms(f)]
     assert not found, "synonyms to avoid (see src/moniac/glossary.yaml):\n" + "\n".join(found)
+
+
+@pytest.mark.skipif(not CHECKOUT, reason="the documentation is not in the sdist")
+def test_the_scan_covers_every_korean_page_but_the_generated_guides():
+    scanned = {f.relative_to(ROOT).as_posix() for f in _scanned_files()}
+    pages = {f.relative_to(ROOT).as_posix() for f in (ROOT / "docs" / "ko").rglob("*.md")}
+    expected = {p for p in pages if not p.startswith("docs/ko/guides/")} - SKIPPED
+    assert expected <= scanned
+    assert {"docs/ko/howto/errors.md", "docs/ko/reference/model.md"} <= scanned
+    assert not any(p.startswith("docs/ko/guides/") for p in scanned)
 
 
 def test_the_scan_reports_file_line_and_standard_term(tmp_path, monkeypatch):
