@@ -163,10 +163,15 @@ Setup and checks (Python 3.11 or newer, [uv](https://docs.astral.sh/uv/)):
 ```bash
 uv run --extra dev --extra jupyter pytest           # all tests
 uvx ruff check . && uvx ruff format --check .       # lint and format
+python scripts/check_links.py                       # links in the documentation
 MONIAC_NOTEBOOK_TESTS=1 uv run --extra dev --extra jupyter pytest tests/test_notebooks.py
 MONIAC_NETWORK_TESTS=1 uv run --extra dev pytest -m network   # only if you touch data sources
-uvx zensical build --strict -f mkdocs.yml && uvx zensical build --strict -f mkdocs.ko.yml
+uv run --extra docs python scripts/build_docs.py    # both sites, strict, with notebook pages
 ```
+
+A new documentation page goes into `nav` of both `mkdocs.yml` and `mkdocs.ko.yml`, under
+Learn, How-to, Reference or Explanation; `scripts/build_docs.py` fails when a page is
+missing from the nav.
 
 A task is done when:
 

@@ -18,7 +18,7 @@ strike out (~~like this~~) what does not apply. -->
   python scripts/check_links.py                       # links in the documentation
   MONIAC_NOTEBOOK_TESTS=1 uv run --extra dev --extra jupyter pytest tests/test_notebooks.py
   MONIAC_NETWORK_TESTS=1 uv run --extra dev pytest -m network   # only if you touch data sources
-  uvx zensical build --strict -f mkdocs.yml && uvx zensical build --strict -f mkdocs.ko.yml
+  uv run --extra docs python scripts/build_docs.py    # both sites, strict, with notebook pages
   ```
 - [ ] Every user-facing text exists in English and Korean: messages in `src/moniac/i18n.py`,
   pages under `docs/en/` and `docs/ko/` with the same file names, notebooks under
