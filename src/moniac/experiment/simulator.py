@@ -15,14 +15,21 @@ through the run, so a decision rule is ordinary Python::
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pandas as pd
 
 from ..core import functions as F
 from ..core.integrator import FIXED_STEP, Stepper
-from ..core.model import _time_function
+from ..core.model import prepare_inputs, resolve_time
 from ..core.symbolic import as_name
+from ..core.timeutil import time_function
 from ..errors import SimulationError
+
+if TYPE_CHECKING:
+    from ..core.model import Model
 
 
 class Simulator:
@@ -44,19 +51,19 @@ class Simulator:
 
     def __init__(
         self,
-        model,
-        params=None,
+        model: Model,
+        params: Mapping | None = None,
         *,
-        start=None,
-        stop=None,
-        dt=None,
-        method=None,
+        start: float | None = None,
+        stop: float | None = None,
+        dt: float | None = None,
+        method: str | None = None,
         seed: int | None = 0,
-        data=None,
+        data: pd.DataFrame | Mapping | None = None,
     ):
         self.model = model
-        t0, t1, step, _ = model._resolve_time(start, stop, dt, None)
-        self._values, self._dynamic, self._lookups, size, _ = model._inputs(params, data)
+        t0, t1, step, _ = resolve_time(model, start, stop, dt, None)
+        self._values, self._dynamic, self._lookups, size, _ = prepare_inputs(model, params, data)
         if size is not None:
             raise SimulationError("Simulator runs one model at a time; pass scalar parameters")
         self.comp = model.compiled
@@ -126,7 +133,7 @@ class Simulator:
         """``for t in sim:`` steps through the run one ``dt`` per turn (see :meth:`steps`)."""
         return self.steps()
 
-    def steps(self, every: float | None = None):
+    def steps(self, every: float | None = None) -> Iterator[float]:
         """Iterate over the run, advancing between the turns of a ``for`` loop.
 
         Yields the current time first, then advances ``every`` time units (one
@@ -145,7 +152,7 @@ class Simulator:
             if self.time <= before:
                 return
 
-    def set(self, params=None, /, **kwargs) -> Simulator:
+    def set(self, params: Mapping | None = None, /, **kwargs) -> Simulator:
         """Change constants from the current time onwards: ``sim.set(tax_rate=0.3)``.
 
         A value can also be a function of time or a pandas Series, as in :meth:`Model.run`.
@@ -156,7 +163,7 @@ class Simulator:
             if e is None or e.kind != "const":
                 raise SimulationError(f"'{name}' is not a constant of this model")
             if callable(value) or isinstance(value, (pd.Series, pd.DataFrame)):
-                self._dynamic[name] = _time_function(value, name)
+                self._dynamic[name] = time_function(value, name)
             else:
                 self._values[name] = float(value)
                 self._dynamic.pop(name, None)

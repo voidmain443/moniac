@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -247,7 +248,7 @@ SPECIAL: dict[str, tuple[int, int]] = {"WITH_LOOKUP": (2, 2), "INTEG": (2, 2)}
 @dataclass(frozen=True)
 class Builtin:
     name: str
-    fn: object
+    fn: Callable | None
     kind: str
     min_args: int
     max_args: int | None

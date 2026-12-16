@@ -5,20 +5,26 @@ from __future__ import annotations
 import html
 import warnings
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
 
+from ..core.results import Ensemble
 from ..core.symbolic import plain
-from ..data.timeutil import time_values
+from ..core.timeutil import time_values
 from ..errors import ModelError
+from ._facade import CalibrationResultFacade
 from .validation import fit_table
+
+if TYPE_CHECKING:
+    from ..core.model import Model
 
 _PENALTY = 1e6
 
 
 @dataclass
-class CalibrationResult:
+class CalibrationResult(CalibrationResultFacade):
     """What :func:`calibrate` found.
 
     Attributes
@@ -48,12 +54,6 @@ class CalibrationResult:
     nfev: int
     message: str = ""
     bounds: dict = field(default_factory=dict)
-
-    def plot(self, **kwargs):
-        """Simulated lines against the data points, one panel per target."""
-        from ..viz.plot import plot_fit
-
-        return plot_fit(self.simulated, self.observed, list(self.stats.index), **kwargs)
 
     def __repr__(self) -> str:
         p = ", ".join(f"{k}={v:.6g}" for k, v in self.params.items())
@@ -88,9 +88,156 @@ def _bounds(params: dict) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray
     return names, np.array(lo), np.array(hi), (np.array(x0) if has_x0 else None)
 
 
+class FitObjective:
+    """How far a model's runs are from the observed data: what the solvers minimise.
+
+    Built once per calibration from the targets: for each, the data points, the scale
+    that normalises its errors and its weight. ``nfev`` counts the model runs.
+    """
+
+    def __init__(
+        self,
+        model: Model,
+        names: list[str],
+        series: list[tuple[str, np.ndarray, np.ndarray, float, float]],
+        run_kwargs: dict,
+    ):
+        self.model = model
+        self.names = names
+        self.series = series
+        self.run_kwargs = run_kwargs
+        self.nfev = 0
+
+    @classmethod
+    def build(
+        cls,
+        model: Model,
+        observed: pd.DataFrame,
+        targets: dict[str, str],
+        names: list[str],
+        *,
+        weights: dict | None,
+        normalize: bool,
+        run_kwargs: dict,
+    ) -> FitObjective:
+        """The objective for ``targets`` (``{model variable: data column}``)."""
+        series = []
+        for var, col in targets.items():
+            frame = observed[[col]].dropna()
+            t = frame.index.to_numpy(dtype=float)
+            y = np.asarray(frame[col], dtype=float)
+            scale = float(np.std(y)) if normalize else 1.0
+            if not scale:
+                scale = float(np.mean(np.abs(y))) or 1.0
+            w = float((weights or {}).get(var, 1.0)) ** 0.5
+            series.append((var, t, y, scale, w))
+        return cls(model, names, series, run_kwargs)
+
+    def residuals_from(self, df: pd.DataFrame) -> np.ndarray:
+        """Weighted, scaled errors of one run at the data points (non-finite: a penalty)."""
+        parts = []
+        tt = df.index.to_numpy(dtype=float)
+        for var, t, y, scale, w in self.series:
+            sim = np.interp(t, tt, df[var].to_numpy(dtype=float))
+            r = (sim - y) / scale * w
+            parts.append(np.where(np.isfinite(r), r, _PENALTY))
+        return np.concatenate(parts)
+
+    def residuals(self, theta) -> np.ndarray:
+        """Run the model with the constants ``theta`` and return its residuals."""
+        self.nfev += 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            df = self.model.run(dict(zip(self.names, theta)), **self.run_kwargs)
+        return self.residuals_from(cast(pd.DataFrame, df))  # scalar constants: one run
+
+    def sse(self, theta) -> float:
+        """Sum of squared residuals for the constants ``theta``."""
+        r = self.residuals(theta)
+        return float(r @ r)
+
+    def ensemble_costs(self, thetas) -> np.ndarray:
+        """Sum of squared residuals for every column of ``thetas``, all in one ensemble run."""
+        thetas = np.atleast_2d(thetas)
+        self.nfev += thetas.shape[1]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ens = self.model.run(
+                {n: thetas[i] for i, n in enumerate(self.names)}, **self.run_kwargs
+            )
+        ens = cast(Ensemble, ens)  # array constants: an ensemble
+        costs = np.zeros(ens.n_runs)
+        for var, t, y, scale, w in self.series:
+            data = ens[var].to_numpy()
+            sim = np.stack([np.interp(t, ens.times, data[:, j]) for j in range(ens.n_runs)], axis=1)
+            r = (sim - y[:, None]) / scale * w
+            r = np.where(np.isfinite(r), r, _PENALTY)
+            costs += np.sum(r**2, axis=0)
+        return costs
+
+
+def solve(
+    objective: FitObjective,
+    method: str,
+    start: np.ndarray,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    *,
+    seed: int | None = 0,
+    maxiter: int | None = None,
+    popsize: int = 15,
+) -> tuple[np.ndarray, bool, str]:
+    """Minimise ``objective`` within the bounds; returns ``(best, success, message)``.
+
+    ``method`` is ``"least_squares"``, ``"differential_evolution"`` (``"de"``,
+    ``"global"``) or ``"nelder-mead"`` (``"nelder_mead"``, ``"simplex"``).
+    """
+    from scipy import optimize
+
+    if method == "least_squares":
+        sol = optimize.least_squares(
+            objective.residuals, start, bounds=(lo, hi), x_scale="jac", max_nfev=maxiter
+        )
+        return sol.x, bool(sol.success), str(sol.message)
+    if method in ("differential_evolution", "de", "global"):
+        sol = optimize.differential_evolution(
+            objective.ensemble_costs,
+            list(zip(lo, hi)),
+            seed=seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
+            maxiter=maxiter or 200,
+            popsize=popsize,
+            vectorized=True,
+            updating="deferred",
+            polish=False,
+            tol=1e-8,
+        )
+        local = optimize.least_squares(objective.residuals, sol.x, bounds=(lo, hi), x_scale="jac")
+        best = local.x if float(local.cost * 2) <= float(sol.fun) else sol.x
+        return best, bool(sol.success), str(sol.message)
+    if method in ("nelder-mead", "nelder_mead", "simplex"):
+        sol = optimize.minimize(
+            objective.sse,
+            start,
+            method="Nelder-Mead",
+            bounds=list(zip(lo, hi)),
+            options={"maxiter": maxiter or 2000, "xatol": 1e-8, "fatol": 1e-12},
+        )
+        return sol.x, bool(sol.success), str(sol.message)
+    raise ValueError(f"unknown method {method!r}")
+
+
+def _start(model: Model, names: list[str], lo, hi, x0) -> np.ndarray:
+    """Starting values: given ones, else the model's, else the middle of the bounds."""
+    defaults = model.params
+    start = np.array([defaults.get(n, np.nan) for n in names])
+    if x0 is not None:
+        start = np.where(np.isnan(x0), start, x0)
+    return np.where(np.isnan(start) | (start < lo) | (start > hi), (lo + hi) / 2, start)
+
+
 def calibrate(
-    model,
-    data,
+    model: Model,
+    data: pd.DataFrame | pd.Series,
     params: dict,
     *,
     targets: dict | None = None,
@@ -124,11 +271,7 @@ def calibrate(
         (global; all candidates of a generation run as one ensemble) or
         ``"nelder-mead"``.
     """
-    params = plain(params)
-    targets = plain(targets)
-    weights = plain(weights)
-    from scipy import optimize
-
+    params, targets, weights = plain(params), plain(targets), plain(weights)
     obs = data.to_frame(data.name or "value") if isinstance(data, pd.Series) else data.copy()
     obs.index = pd.Index(time_values(obs.index), name="time")
     targets = dict(targets or {c: c for c in obs.columns if c in model.elements})
@@ -138,113 +281,32 @@ def calibrate(
         )
     run_kwargs = dict(run_kwargs or {})
     names, lo, hi, x0 = _bounds(params)
-    defaults = model.params
-    start = np.array([defaults.get(n, np.nan) for n in names])
-    if x0 is not None:
-        start = np.where(np.isnan(x0), start, x0)
-    start = np.where(np.isnan(start) | (start < lo) | (start > hi), (lo + hi) / 2, start)
-
-    series = []
-    for var, col in targets.items():
-        frame = obs[[col]].dropna()
-        t = frame.index.to_numpy(dtype=float)
-        y = frame[col].to_numpy(dtype=float)
-        scale = float(np.std(y)) if normalize else 1.0
-        if not scale:
-            scale = float(np.mean(np.abs(y))) or 1.0
-        w = float((weights or {}).get(var, 1.0)) ** 0.5
-        series.append((var, t, y, scale, w))
-
-    def residuals_from(df) -> np.ndarray:
-        parts = []
-        tt = df.index.to_numpy(dtype=float)
-        for var, t, y, scale, w in series:
-            sim = np.interp(t, tt, df[var].to_numpy(dtype=float))
-            r = (sim - y) / scale * w
-            parts.append(np.where(np.isfinite(r), r, _PENALTY))
-        return np.concatenate(parts)
-
-    nfev = 0
-
-    def residuals(theta) -> np.ndarray:
-        nonlocal nfev
-        nfev += 1
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            df = model.run(dict(zip(names, theta)), **run_kwargs)
-        return residuals_from(df)
-
-    def sse(theta) -> float:
-        r = residuals(theta)
-        return float(r @ r)
-
+    start = _start(model, names, lo, hi, x0)
+    objective = FitObjective.build(
+        model, obs, targets, names, weights=weights, normalize=normalize, run_kwargs=run_kwargs
+    )
     method_l = method.lower()
-    if method_l == "least_squares":
-        sol = optimize.least_squares(
-            residuals, start, bounds=(lo, hi), x_scale="jac", max_nfev=maxiter
-        )
-        best, success, message = sol.x, bool(sol.success), str(sol.message)
-    elif method_l in ("differential_evolution", "de", "global"):
-
-        def cost_vectorized(thetas):
-            nonlocal nfev
-            thetas = np.atleast_2d(thetas)
-            nfev += thetas.shape[1]
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                ens = model.run({n: thetas[i] for i, n in enumerate(names)}, **run_kwargs)
-            costs = np.zeros(ens.n_runs)
-            for var, t, y, scale, w in series:
-                data = ens.values[:, ens._index(var), :]
-                sim = np.stack(
-                    [np.interp(t, ens.times, data[:, j]) for j in range(ens.n_runs)], axis=1
-                )
-                r = (sim - y[:, None]) / scale * w
-                r = np.where(np.isfinite(r), r, _PENALTY)
-                costs += np.sum(r**2, axis=0)
-            return costs
-
-        sol = optimize.differential_evolution(
-            cost_vectorized,
-            list(zip(lo, hi)),
-            seed=seed,
-            maxiter=maxiter or 200,
-            popsize=popsize,
-            vectorized=True,
-            updating="deferred",
-            polish=False,
-            tol=1e-8,
-        )
-        local = optimize.least_squares(residuals, sol.x, bounds=(lo, hi), x_scale="jac")
-        best = local.x if float(local.cost * 2) <= float(sol.fun) else sol.x
-        success, message = bool(sol.success), str(sol.message)
-    elif method_l in ("nelder-mead", "nelder_mead", "simplex"):
-        sol = optimize.minimize(
-            sse,
-            start,
-            method="Nelder-Mead",
-            bounds=list(zip(lo, hi)),
-            options={"maxiter": maxiter or 2000, "xatol": 1e-8, "fatol": 1e-12},
-        )
-        best, success, message = sol.x, bool(sol.success), str(sol.message)
-    else:
-        raise ValueError(f"unknown method {method!r}")
+    best, success, message = solve(
+        objective, method_l, start, lo, hi, seed=seed, maxiter=maxiter, popsize=popsize
+    )
     best = np.clip(best, lo, hi)
     fitted = model.copy()
     fitted.set(**{n: float(v) for n, v in zip(names, best)})
-    simulated = fitted.run(**run_kwargs)
-    observed = obs.rename(columns={col: var for var, col in targets.items()})
-    stats = fit_table(simulated, observed[list(targets)], list(targets))
+    simulated = cast(pd.DataFrame, fitted.run(**run_kwargs))
+    observed = cast(pd.DataFrame, obs.rename(columns={col: var for var, col in targets.items()}))
+    observed = cast(pd.DataFrame, observed[list(targets)])
+    stats = fit_table(simulated, observed, list(targets))
+    cost = objective.sse(best)
     return CalibrationResult(
         params={n: float(v) for n, v in zip(names, best)},
         success=success,
-        cost=sse(best),
+        cost=cost,
         stats=stats,
         simulated=simulated,
-        observed=observed[list(targets)],
+        observed=observed,
         model=fitted,
         method=method_l,
-        nfev=nfev,
+        nfev=objective.nfev,
         message=message,
         bounds={n: (float(a), float(b)) for n, a, b in zip(names, lo, hi)},
     )

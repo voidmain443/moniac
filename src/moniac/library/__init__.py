@@ -9,38 +9,56 @@ m.experiments                 # thought experiments that come with it
 from __future__ import annotations
 
 import difflib
+from importlib import resources
+from importlib.resources.abc import Traversable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from ..i18n import pick
 
+if TYPE_CHECKING:
+    from ..core.model import Model
+
 __all__ = ["catalog", "load", "names", "path", "read"]
 
-MODELS_DIR = Path(__file__).parent / "models"
+
+def _models() -> Traversable:
+    # Read through importlib.resources, so the files are found however the package is
+    # installed, as the studio finds its page.
+    return resources.files(__name__).joinpath("models")
+
+
+#: The folder of the model files (a path on the file system, as pip installs moniac).
+MODELS_DIR = Path(str(_models()))
 
 
 def names() -> list[str]:
     """Ids of the library models, sorted."""
-    return sorted(p.stem for p in MODELS_DIR.glob("*.md"))
+    return sorted(p.name.removesuffix(".md") for p in _models().iterdir() if p.name.endswith(".md"))
+
+
+def _file(name: str) -> Traversable:
+    f = _models().joinpath(f"{name}.md")
+    if not f.is_file():
+        options = difflib.get_close_matches(name, names(), n=3, cutoff=0.5)
+        hint = f" Did you mean {', '.join(options)}?" if options else ""
+        raise KeyError(f"no library model '{name}'.{hint} Available: {', '.join(names())}")
+    return f
 
 
 def path(name: str) -> Path:
     """Path of a library model file; suggests close names for a typo."""
-    p = MODELS_DIR / f"{name}.md"
-    if not p.exists():
-        options = difflib.get_close_matches(name, names(), n=3, cutoff=0.5)
-        hint = f" Did you mean {', '.join(options)}?" if options else ""
-        raise KeyError(f"no library model '{name}'.{hint} Available: {', '.join(names())}")
-    return p
+    return Path(str(_file(name)))
 
 
 def read(name: str) -> str:
     """The Markdown source of a library model."""
-    return path(name).read_text(encoding="utf-8")
+    return _file(name).read_text(encoding="utf-8")
 
 
-def load(name: str):
+def load(name: str) -> Model:
     """A library model as a :class:`~moniac.Model` (also ``mn.load(name)``)."""
     from ..dsl.parser import parse_file
 

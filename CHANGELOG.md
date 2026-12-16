@@ -43,6 +43,13 @@ All notable changes are listed here. The format follows
   by task and one page per part of the API rendered from the docstrings (mkdocstrings),
   the `moniac` command has a reference page, the language selector stays on the same
   page, and one sitemap lists both languages. `scripts/build_docs.py` builds it all.
+- The packages follow fixed layers, checked by import-linter in CI: methods such as
+  `Model.diagram()` and `Model.loops()` now live in small `_facade` modules, `Model.run()`
+  and the other public entry points carry type annotations (pyright reports no errors in
+  `core`, `dsl` and `analysis`), the library models are read through
+  `importlib.resources`, and `CONTRIBUTING.md` lists the layers and the code rules.
+  `Model.invalidate()` is new: it makes the next run compile the model again, after an
+  element was changed in place.
 
 ## [0.1.0] - 2026-12-15
 

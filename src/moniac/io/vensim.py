@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 from ..core.elements import Element
-from ..core.expr import _MULTIWORD_RE, is_number
+from ..core.expr import is_number, join_multiword
 from ..core.model import Model
 from ..errors import ParseError
 
@@ -132,8 +132,7 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
         patterns.append((re.compile(rx, re.IGNORECASE), ident))
 
     def rename(expr: str) -> str:
-        for rx, rep in _MULTIWORD_RE:
-            expr = rx.sub(rep, expr)
+        expr = join_multiword(expr)
         for rx, ident in patterns:
             expr = rx.sub(ident, expr)
         return expr
@@ -172,9 +171,9 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
         expr = rename(rhs)
         integ = re.match(r"^INTEG\s*\((.*)\)\s*$", expr, re.IGNORECASE)
         if integ:
-            from ..dsl.parser import _split_top_level
+            from ..dsl.parser import split_top_level
 
-            parts = _split_top_level(integ.group(1))
+            parts = split_top_level(integ.group(1))
             if len(parts) != 2:
                 raise ParseError(f"cannot read INTEG of '{lhs}'")
             model.add(Element(ident, "stock", equation=parts[1], net=parts[0], unit=unit, doc=doc))
@@ -244,4 +243,4 @@ def _recover_flows(model: Model) -> None:
             else:
                 e.source = s
         model.elements[s].net = None
-    model._compiled = None
+    model.invalidate()

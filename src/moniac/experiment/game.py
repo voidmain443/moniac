@@ -17,15 +17,20 @@ results compared.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from ..errors import SimulationError
+from ._facade import DecisionGameFacade
 from .simulator import Simulator
 
+if TYPE_CHECKING:
+    from ..core.model import Model
 
-class DecisionGame:
+
+class DecisionGame(DecisionGameFacade):
     """A model in which one constant is decided every ``period`` by a person or a program.
 
     :meth:`from_model` reads the parameters below from a model file's ``game:`` section.
@@ -48,9 +53,9 @@ class DecisionGame:
 
     def __init__(
         self,
-        model,
+        model: Model,
         decision: str,
-        observe=None,
+        observe: Sequence[str] | None = None,
         *,
         period: float = 1.0,
         horizon: float | None = None,
@@ -77,7 +82,7 @@ class DecisionGame:
         self._log: list[dict] = []
 
     @classmethod
-    def from_model(cls, model, **overrides) -> DecisionGame:
+    def from_model(cls, model: Model, **overrides) -> DecisionGame:
         """Build the game described in the model's front matter (``game:``).
 
         ``game: {decision, switch, observe, period, horizon, score, minimize}``;
@@ -145,52 +150,3 @@ class DecisionGame:
     def score(self) -> float | None:
         """The score so far (None when the game has no score)."""
         return None if self.score_fn is None else float(self.score_fn(self.history))
-
-    # ------------------------------------------------------------------
-    def widget(self, chart: list[str] | None = None):
-        """Play the game in Jupyter (requires ``ipywidgets``)."""
-        try:
-            import ipywidgets as W
-            from IPython.display import clear_output, display
-        except ImportError as exc:  # pragma: no cover - optional dependency
-            raise ImportError(
-                "DecisionGame.widget() needs ipywidgets: pip install 'moniac[jupyter]'"
-            ) from exc
-        import matplotlib.pyplot as plt
-
-        from ..i18n import get_lang
-        from ..viz.plot import plot
-
-        ko = get_lang() == "ko"
-        chart = chart or self.observe
-        box = W.FloatText(
-            value=float(self.model.params.get(self.decision, 0.0)),
-            description=self.decision,
-            layout=W.Layout(width="260px"),
-        )
-        button = W.Button(description="결정" if ko else "Decide", button_style="primary")
-        out = W.Output()
-
-        def refresh():
-            with out:
-                clear_output(wait=True)
-                obs = pd.Series(self.observation(), name=f"t = {self.time:g}").to_frame()
-                display(obs)
-                fig, ax = plt.subplots(figsize=(7, 3.2))
-                plot(self.history, chart, ax=ax, title=self.title)
-                plt.show()
-                if self.done:
-                    msg = "게임이 끝났습니다." if ko else "Game over."
-                    if self.score is not None:
-                        msg += f" score = {self.score:.4g}"
-                    display(W.HTML(f"<b>{msg}</b>"))
-
-        def on_click(_):
-            if not self.done:
-                self.decide(box.value)
-            button.disabled = self.done
-            refresh()
-
-        button.on_click(on_click)
-        refresh()
-        return W.VBox([W.HBox([box, button]), out])

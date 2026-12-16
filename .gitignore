@@ -10,6 +10,7 @@ dist/
 # Tools
 .pytest_cache/
 .ruff_cache/
+.import_linter_cache/
 .coverage
 coverage.xml
 coverage.json

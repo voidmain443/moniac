@@ -72,6 +72,12 @@
       toc_label: "Model.copy"
       heading_level: 3
 
+::: moniac.Model.invalidate
+    options:
+      heading: "Model.invalidate"
+      toc_label: "Model.invalidate"
+      heading_level: 3
+
 ::: moniac.Model.params
     options:
       heading: "Model.params"

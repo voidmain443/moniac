@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import re
+from typing import cast
 
 from ..errors import EquationError
 from ..i18n import msg
@@ -109,12 +110,21 @@ def is_number(text: str) -> bool:
     return bool(_NUMBER_RE.match(text.strip().replace("_", "")))
 
 
+def join_multiword(text: str) -> str:
+    """Write Vensim function names that contain spaces with underscores.
+
+    ``IF THEN ELSE(a, b, c)`` becomes ``IF_THEN_ELSE(a, b, c)``; other text is unchanged.
+    """
+    for rx, rep in _MULTIWORD_RE:
+        text = rx.sub(rep, text)
+    return text
+
+
 def preprocess(text: str) -> str:
     """Rewrite Vensim spellings and typographic symbols into Python syntax."""
     s = text.strip().translate(_CHAR_MAP)
     s = s.replace("≤", "<=").replace("≥", ">=").replace("≠", "!=")
-    for rx, rep in _MULTIWORD_RE:
-        s = rx.sub(rep, s)
+    s = join_multiword(s)
     s = _LOOKUP_RANGE_RE.sub("", s)
     s = re.sub(r":AND:", " and ", s, flags=re.IGNORECASE)
     s = re.sub(r":OR:", " or ", s, flags=re.IGNORECASE)
@@ -151,6 +161,15 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
             if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
                 raise EquationError(msg("equation_unsupported", owner=owner, what=repr(node.value)))
     return tree.body
+
+
+def call_name(node: ast.Call) -> str:
+    """The name of the function a checked call node calls.
+
+    :func:`parse_expr` lets through only calls of plain names, so ``node.func`` is an
+    :class:`ast.Name`.
+    """
+    return cast(ast.Name, node.func).id
 
 
 def names_and_calls(tree: ast.AST) -> tuple[list[str], list[ast.Call]]:

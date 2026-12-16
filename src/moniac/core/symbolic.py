@@ -29,6 +29,7 @@ import keyword
 import math
 import numbers
 from collections.abc import Callable, Iterable, Mapping
+from typing import Any, TypeVar, overload
 
 import numpy as np
 
@@ -431,11 +432,11 @@ class Variable(Expr, str):
                 outs.append(f.name)
         return ins, outs
 
-    def _ref(self, name: str | None):
+    def _ref(self, name: str | None) -> Any:
         if name is None:
             return None
         if name in self.model.elements:
-            return self.model._handle(name)
+            return self.model[name]
         return name
 
     @property
@@ -446,7 +447,7 @@ class Variable(Expr, str):
         return self.model.params[self.name]
 
     def __repr__(self) -> str:
-        from ..dsl.writer import definition_line
+        from ._facade import definition_line
 
         try:
             return f"<{definition_line(self.element)}>"
@@ -483,10 +484,11 @@ class Lookup(str):
     def _no_math(self, *_):
         raise TypeError(msg("lookup_value", name=self.name))
 
-    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _no_math
+    # str has its own +, * and % methods; a table function has no arithmetic at all.
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _no_math  # pyright: ignore[reportAssignmentType]
     __truediv__ = __rtruediv__ = __pow__ = __rpow__ = __neg__ = _no_math
 
-    def __call__(self, x) -> Expr:
+    def __call__(self, x) -> Expr | float | np.ndarray:
         if not isinstance(x, Expr) and not _broadcast((x,)):
             return F.LookupTable(self.points, self.model.elements[self.name].extrapolate)(x)
         if _broadcast((x,)):
@@ -526,7 +528,7 @@ class Lookup(str):
         return self.name
 
     def __repr__(self) -> str:
-        from ..dsl.writer import definition_line
+        from ._facade import definition_line
 
         try:
             return f"<{definition_line(self.model.elements[self.name])}>"
@@ -543,6 +545,21 @@ def as_name(value) -> str:
     if isinstance(value, Expr):
         raise TypeError(msg("expr_not_name", expr=str(value)))
     raise TypeError(msg("expr_operand", what=type(value).__name__))
+
+
+_T = TypeVar("_T")
+
+
+@overload
+def plain(value: Variable | Lookup) -> str: ...
+@overload
+def plain(value: Mapping) -> dict: ...
+@overload
+def plain(value: list) -> list: ...
+@overload
+def plain(value: tuple) -> tuple: ...
+@overload
+def plain(value: _T) -> _T: ...
 
 
 def plain(value):
@@ -650,7 +667,9 @@ def _pure(fname: str, *args):
         if _broadcast(args):
             return _elementwise(lambda *xs: _call(fname, *xs), args)
         return _call(fname, *args)
-    return F.BUILTINS[fname].fn(*args)
+    fn = F.BUILTINS[fname].fn
+    assert fn is not None  # every pure built-in has a NumPy function
+    return fn(*args)
 
 
 def where(condition, x, y):
@@ -773,7 +792,7 @@ def interp(x, xp, fp=None):
     ``interp(x, [0, 1, 2], [1.0, 0.8, 0.2])`` or ``interp(x, [(0, 1.0), (1, 0.8), (2, 0.2)])``.
     The output is held flat outside the table.
     """
-    points = _points(xp, fp)
+    points = lookup_points(xp, fp)
     if not _symbolic(x):
         return F.LookupTable(points)(x)
     node, funcs = _node(x)
@@ -787,7 +806,7 @@ def interp(x, xp, fp=None):
     )
 
 
-def _points(xp, fp=None) -> list[tuple[float, float]]:
+def lookup_points(xp, fp=None) -> list[tuple[float, float]]:
     """``(x, y)`` pairs from pairs, from ``x`` and ``y`` sequences or from a pandas Series."""
     if fp is None and hasattr(xp, "index") and hasattr(xp, "to_numpy"):
         fp, xp = xp.to_numpy(dtype=float), np.asarray(xp.index, dtype=float)

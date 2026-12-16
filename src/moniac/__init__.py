@@ -207,7 +207,7 @@ __all__ = [
 ]
 
 
-def load(name_or_path) -> Model:
+def load(name_or_path: "str | PathLike[str]") -> Model:
     """Load a model file (``.md``/``.sd``/``.mdl``) or a model from the built-in library."""
     from pathlib import Path
 
@@ -281,6 +281,8 @@ def __dir__() -> list[str]:
 
 
 if _typing.TYPE_CHECKING:  # the lazy names, for editors and type checkers
+    from os import PathLike
+
     from . import analysis as analysis
     from . import data as data
     from . import experiment as experiment

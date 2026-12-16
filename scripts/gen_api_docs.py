@@ -106,6 +106,7 @@ SECTIONS = [
             ("Model.remove", "moniac.Model.remove"),
             ("Model.set", "moniac.Model.set"),
             ("Model.copy", "moniac.Model.copy"),
+            ("Model.invalidate", "moniac.Model.invalidate"),
             ("Model.params", "moniac.Model.params"),
             ("Model.stocks", "moniac.Model.stocks"),
             ("Model.flows", "moniac.Model.flows"),

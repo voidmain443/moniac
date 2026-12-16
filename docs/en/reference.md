@@ -31,6 +31,7 @@ The entry pages: [Model](reference/model.md), [Variables and equations](referenc
 | [`Model.remove`][moniac.Model.remove] | Delete a variable. |
 | [`Model.set`][moniac.Model.set] | Change the default value of constants: `m.set(birth_rate=0.04)`. |
 | [`Model.copy`][moniac.Model.copy] | Independent copy of the model (optionally renamed). |
+| [`Model.invalidate`][moniac.Model.invalidate] | Forget the compiled form, so the next run compiles the model again. |
 | [`Model.params`][moniac.Model.params] | Current constant values (computed constants are evaluated). |
 | [`Model.stocks`][moniac.Model.stocks] | Names of the stocks. |
 | [`Model.flows`][moniac.Model.flows] | Names of the flows. |

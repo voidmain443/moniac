@@ -54,7 +54,7 @@ class Element:
     series: object | None = None
     # bookkeeping
     line: int | None = None
-    label: dict | None = None
+    label: str | dict | None = None
 
     def describe(self) -> str:
         """Equation text as it would appear in the model language."""

@@ -25,6 +25,7 @@ import pandas as pd
 
 from ..errors import ParseError
 from ..i18n import msg
+from ._facade import CLDFacade
 
 _ARROW_RE = re.compile(r"\s*(?:-+>|→|⟶)\s*")
 _TAIL_RE = re.compile(
@@ -47,7 +48,7 @@ def _polarity(text: str | None) -> tuple[str, bool]:
     return "+", delay
 
 
-class CLD:
+class CLD(CLDFacade):
     """A causal loop diagram: named variables joined by signed links."""
 
     def __init__(self, links: list[dict] | None = None, title: str | None = None):
@@ -117,33 +118,6 @@ class CLD:
         if "stocks" in frame.columns:
             frame = frame.drop(columns=["stocks"])
         return frame
-
-    def diagram(self, *, style: str = "sketch", positions=None, **kwargs):
-        """The diagram: variables on a circle with curved signed links and loop markers
-        (``style="sketch"``, SVG), or Mermaid text (``style="mermaid"``)."""
-        if style == "mermaid":
-            from ..viz.diagram import cld_diagram
-
-            return cld_diagram(self, **kwargs)
-        if style != "sketch":
-            raise ValueError(f"style must be 'sketch' or 'mermaid', not {style!r}")
-        from ..viz.sketch import cld_sketch
-
-        return cld_sketch(self, positions=positions)
-
-    def _repr_markdown_(self) -> str:
-        from ..viz.diagram import markdown_table
-
-        text = self.diagram(style="mermaid").to_markdown()
-        loops = self.loops()
-        if len(loops):
-            text += "\n\n" + markdown_table(loops.drop(columns=["variables"]))
-        return text
-
-    def _repr_html_(self) -> str:
-        loops = self.loops()
-        table = loops.drop(columns=["variables"]).to_html() if len(loops) else ""
-        return f"<div>{self.diagram().svg}</div>{table}"
 
     def __repr__(self) -> str:
         return f"<CLD: {len(self.variables)} variables, {len(self.links)} links>"

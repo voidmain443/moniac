@@ -21,12 +21,21 @@ import difflib
 import heapq
 import itertools
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
+from types import CodeType
 
 from ..errors import AlgebraicLoopError, EquationError, ModelError, UndefinedNameError
 from ..i18n import msg
 from . import functions as F
-from .expr import literal_number, literal_points, names_and_calls, parse_expr, reserved_kind
+from .expr import (
+    call_name,
+    literal_number,
+    literal_points,
+    names_and_calls,
+    parse_expr,
+    reserved_kind,
+)
 
 _RESERVED_CODE = {
     "time": "t",
@@ -85,6 +94,19 @@ def _name(identifier: str) -> ast.Name:
     return ast.Name(id=identifier, ctx=ast.Load())
 
 
+def did_you_mean(name: str, pool) -> str:
+    """A "did you mean ...?" hint with up to three close matches of ``name`` in ``pool``.
+
+    Empty when nothing is close. Error messages about unknown names end with it.
+    """
+    options = difflib.get_close_matches(name, list(pool), n=3, cutoff=0.6)
+    if not options:
+        options = [p for p in pool if p.lower() == name.lower()][:3]
+    if not options:
+        return ""
+    return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
+
+
 class CompiledModel:
     """A model turned into generated Python functions.
 
@@ -94,14 +116,14 @@ class CompiledModel:
     def __init__(self, model):
         self.model = model
         # Python functions the equations call (moniac.vectorize), by name
-        self.functions: dict = dict(getattr(model, "_functions", None) or {})
+        self.functions: dict = dict(getattr(model, "functions", None) or {})
         self.nodes: dict[str, Node] = {}
         self.lookups: dict[str, F.LookupTable] = {}
         self.user_trees: dict[str, ast.AST] = {}
         self.inflows: dict[str, list[str]] = {}
         self.outflows: dict[str, list[str]] = {}
         self.sources: dict[frozenset, str] = {}
-        self._factories: dict[frozenset, object] = {}
+        self._factories: dict[frozenset, Callable] = {}
         self._k = itertools.count(1)
         self._site = itertools.count(1)
         self._build()
@@ -219,7 +241,7 @@ class CompiledModel:
         class _Expander(ast.NodeTransformer):
             def visit_Call(self, node):
                 self.generic_visit(node)
-                fname = node.func.id
+                fname = call_name(node)
                 if fname in comp.lookups:
                     return node
                 up = F.canonical(fname)
@@ -237,7 +259,7 @@ class CompiledModel:
                 if up == "INTEG":
                     raise EquationError(msg("stateful_here", name=up, owner=owner))
                 if b.kind == "random":
-                    node._moniac_site = next(comp._site)
+                    node._moniac_site = next(comp._site)  # pyright: ignore[reportAttributeAccessIssue]
                 return node
 
         return _Expander().visit(tree)
@@ -269,138 +291,18 @@ class CompiledModel:
             )
         return int(value)
 
-    def _stateful(self, up: str, args: list[ast.AST], owner: str) -> ast.AST:
-        k = next(self._k)
-        base = f"__{k}"
-
-        def ref(arg: ast.AST, suffix: str) -> ast.AST:
-            if isinstance(arg, ast.Name) or literal_number(arg) is not None:
-                return arg
-            name = f"{base}_{suffix}"
-            self._add(Node(name, "haux", expr=arg, owner=owner, user=False))
-            return _name(name)
-
-        def hstock(name: str, init: ast.AST, rate: ast.AST) -> None:
-            self._add(
-                Node(name, "hstock", init=copy.deepcopy(init), rate=rate, owner=owner, user=False)
-            )
-
-        def haux(name: str, expr: ast.AST) -> None:
-            self._add(Node(name, "haux", expr=expr, owner=owner, user=False))
-
-        if up in ("SMOOTH", "SMOOTHI", "SMOOTH3", "SMOOTH3I", "SMOOTHN"):
-            x = ref(args[0], "in")
-            tau = ref(args[1], "tau")
-            init = x if up in ("SMOOTH", "SMOOTH3") else ref(args[2], "init")
-            n = {"SMOOTH": 1, "SMOOTHI": 1, "SMOOTH3": 3, "SMOOTH3I": 3}.get(up) or self._int_arg(
-                args[3], owner, up
-            )
-            prev = x
-            for i in range(1, n + 1):
-                s = base if n == 1 else f"{base}_s{i}"
-                hstock(s, init, _P(f"({_src(prev)} - {s}) / (({_src(tau)}) / {n})"))
-                prev = _name(s)
-            return prev
-
-        if up in ("DELAY1", "DELAY1I", "DELAY3", "DELAY3I", "DELAYN"):
-            x = ref(args[0], "in")
-            tau = ref(args[1], "tau")
-            init = x if up in ("DELAY1", "DELAY3") else ref(args[2], "init")
-            n = {"DELAY1": 1, "DELAY1I": 1, "DELAY3": 3, "DELAY3I": 3}.get(up) or self._int_arg(
-                args[3], owner, up
-            )
-            stage = f"(({_src(tau)}) / {n})"
-            inflow = x
-            for i in range(1, n + 1):
-                s, o = f"{base}_s{i}", f"{base}_o{i}"
-                hstock(s, _P(f"({_src(init)}) * {stage}"), _P(f"{_src(inflow)} - {o}"))
-                haux(o, _P(f"{s} / {stage}"))
-                inflow = _name(o)
-            return inflow
-
-        if up == "TREND":
-            x, avg, g0 = ref(args[0], "in"), ref(args[1], "avg"), ref(args[2], "init")
-            hstock(
-                base,
-                _P(f"{_src(x)} / (1 + ({_src(g0)}) * ({_src(avg)}))"),
-                _P(f"({_src(x)} - {base}) / ({_src(avg)})"),
-            )
-            haux(f"{base}_o", _P(f"ZIDZ({_src(x)} - {base}, {base} * ({_src(avg)}))"))
-            return _name(f"{base}_o")
-
-        if up == "FORECAST":
-            x, avg, h = ref(args[0], "in"), ref(args[1], "avg"), ref(args[2], "horizon")
-            hstock(base, x, _P(f"({_src(x)} - {base}) / ({_src(avg)})"))
-            haux(
-                f"{base}_o",
-                _P(
-                    f"{_src(x)} * (1 + ZIDZ({_src(x)} - {base}, {base} * ({_src(avg)})) * ({_src(h)}))"
-                ),
-            )
-            return _name(f"{base}_o")
-
-        if up == "INITIAL":
-            x = ref(args[0], "in")
-            hstock(base, x, _P("0.0"))
-            return _name(base)
-
-        if up == "NPV":
-            stream, rate, init, factor = (
-                ref(a, s) for a, s in zip(args, ("in", "rate", "init", "factor"))
-            )
-            df = f"{base}_df"
-            hstock(df, _P("1.0"), _P(f"-({_src(rate)}) * {df}"))
-            hstock(base, init, _P(f"({_src(stream)}) * {df} * ({_src(factor)})"))
-            return _name(base)
-
-        if up == "PINK_NOISE":
-            mean, sd, tau = ref(args[0], "mean"), ref(args[1], "sd"), ref(args[2], "tau")
-            seed = args[3] if len(args) > 3 else ast.Constant(0)
-            white = ast.Call(func=_name("_PINK_WHITE"), args=[mean, sd, tau, seed], keywords=[])
-            white._moniac_site = next(self._site)
-            haux(f"{base}_w", white)
-            hstock(base, mean, _P(f"({base}_w - {base}) / ({_src(tau)})"))
-            return _name(base)
-
-        if up == "SAMPLE_IF_TRUE":
-            cond, x, init = ref(args[0], "cond"), ref(args[1], "in"), ref(args[2], "init")
-            hstock(base, init, _P(f"IF_THEN_ELSE({_src(cond)}, ({_src(x)} - {base}) / DT, 0.0)"))
-            haux(f"{base}_o", _P(f"IF_THEN_ELSE({_src(cond)}, {_src(x)}, {base})"))
-            return _name(f"{base}_o")
-
-        if up == "DELAY_FIXED":
-            x, d, init = ref(args[0], "in"), ref(args[1], "delay"), ref(args[2], "init")
-            self._add(
-                Node(
-                    base,
-                    "dfixed",
-                    owner=owner,
-                    user=False,
-                    site=next(self._site),
-                    df_input=x,
-                    df_delay=d,
-                    df_init=init,
-                )
-            )
-            return _name(base)
-
-        raise EquationError(
-            msg("unknown_function", name=up, owner=owner, hint="")
-        )  # pragma: no cover
+    def _stateful(self, up: str, args: list[ast.expr], owner: str) -> ast.expr:
+        """Expand one stateful call into hidden nodes; return the expression replacing it."""
+        expand = STATEFUL_EXPANDERS.get(up)
+        if expand is None:  # pragma: no cover - every stateful built-in has an expander
+            raise EquationError(msg("unknown_function", name=up, owner=owner, hint=""))
+        return expand(Expansion(self, owner), up, args)
 
     # ------------------------------------------------------------------
     # validation and ordering
     # ------------------------------------------------------------------
     def _visible_names(self) -> list[str]:
         return [n for n, v in self.nodes.items() if v.user] + list(self.model.lookup_names)
-
-    def _hint(self, name: str, pool) -> str:
-        options = difflib.get_close_matches(name, list(pool), n=3, cutoff=0.6)
-        if not options:
-            options = [p for p in pool if p.lower() == name.lower()][:3]
-        if not options:
-            return ""
-        return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
 
     def _validate(self) -> None:
         for node in list(self.nodes.values()):
@@ -421,11 +323,11 @@ class CompiledModel:
                                 "undefined_name",
                                 name=nm,
                                 owner=owner,
-                                hint=self._hint(nm, self._visible_names()),
+                                hint=did_you_mean(nm, self._visible_names()),
                             )
                         )
                 for call in calls:
-                    fname = call.func.id
+                    fname = call_name(call)
                     if fname in self.lookups:
                         if len(call.args) != 1:
                             raise EquationError(
@@ -454,7 +356,7 @@ class CompiledModel:
                                 "unknown_function",
                                 name=fname,
                                 owner=owner,
-                                hint=self._hint(fname.upper(), F.PUBLIC_FUNCTIONS),
+                                hint=did_you_mean(fname.upper(), F.PUBLIC_FUNCTIONS),
                             )
                         )
                     b = F.BUILTINS[up]
@@ -462,6 +364,7 @@ class CompiledModel:
                         raise EquationError(msg("stateful_here", name=up, owner=owner))
                     self._check_arity(b, call, owner)
             if node.kind == "cexpr":
+                assert node.expr is not None  # a computed constant always has its expression
                 names, _ = names_and_calls(node.expr)
                 for nm in names:
                     rk = reserved_kind(nm)
@@ -527,8 +430,19 @@ class CompiledModel:
     # ------------------------------------------------------------------
     # code generation
     # ------------------------------------------------------------------
-    def code(self, tree: ast.AST) -> str:
+    def code(self, tree: ast.AST | None) -> str:
+        """Python source for a checked equation tree, as the generated functions use it."""
+        assert tree is not None, "a compiled node is missing its equation"
         return ast.unparse(_CodeGen(self).visit(copy.deepcopy(tree)))
+
+    def compile_expr(self, tree: ast.AST, filename: str = "<moniac expr>") -> CodeType:
+        """A code object for one equation tree, for ``eval`` in :meth:`namespace`.
+
+        Variables are read as ``v_<name>`` and lookups as ``_lk_<name>``; the caller puts
+        them in the namespace. :mod:`moniac.analysis.loops` uses it to evaluate single
+        equations.
+        """
+        return compile(self.code(tree), filename, "eval")
 
     def _stmt(self, name: str) -> str:
         node = self.nodes[name]
@@ -603,7 +517,7 @@ class CompiledModel:
             found.append("DELAY_FIXED")
         return found
 
-    def factory(self, dynamic: frozenset = frozenset()):
+    def factory(self, dynamic: frozenset = frozenset()) -> Callable[..., tuple[Callable, Callable]]:
         """Compiled factory ``f(params, lookups, dynamic, ctx) -> (init, eval)``."""
         key = frozenset(dynamic)
         fn = self._factories.get(key)
@@ -624,6 +538,175 @@ class CompiledModel:
         return ns
 
 
+# --------------------------------------------------------------------------
+# stateful functions: one expander per function (or family of orders)
+# --------------------------------------------------------------------------
+class Expansion:
+    """The hidden stocks and auxiliaries that one stateful call adds to a compiled model.
+
+    Hidden names start with ``__<k>`` (``k`` counts the stateful calls), so they never
+    clash with user names, and they keep the call's owner for error messages.
+    """
+
+    def __init__(self, comp: CompiledModel, owner: str):
+        self.comp = comp
+        self.owner = owner
+        self.base = f"__{next(comp._k)}"
+
+    def ref(self, arg: ast.expr, suffix: str) -> ast.expr:
+        """``arg`` itself when it is a name or a number, else a hidden auxiliary for it."""
+        if isinstance(arg, ast.Name) or literal_number(arg) is not None:
+            return arg
+        name = f"{self.base}_{suffix}"
+        self.haux(name, arg)
+        return _name(name)
+
+    def hstock(self, name: str, init: ast.AST, rate: ast.AST) -> None:
+        """Add a hidden stock with an initial value and a rate of change."""
+        self.comp._add(
+            Node(name, "hstock", init=copy.deepcopy(init), rate=rate, owner=self.owner, user=False)
+        )
+
+    def haux(self, name: str, expr: ast.AST) -> None:
+        """Add a hidden auxiliary."""
+        self.comp._add(Node(name, "haux", expr=expr, owner=self.owner, user=False))
+
+    def order(self, up: str, args: list[ast.expr], fixed: dict[str, int]) -> int:
+        """The number of stages: fixed by the function's name, or its fourth argument."""
+        return fixed.get(up) or self.comp._int_arg(args[3], self.owner, up)
+
+
+Expander = Callable[[Expansion, str, list[ast.expr]], ast.expr]
+
+
+def _smooth(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """SMOOTH, SMOOTHI, SMOOTH3, SMOOTH3I, SMOOTHN: a chain of first-order smooths."""
+    x = ex.ref(args[0], "in")
+    tau = ex.ref(args[1], "tau")
+    init = x if up in ("SMOOTH", "SMOOTH3") else ex.ref(args[2], "init")
+    n = ex.order(up, args, {"SMOOTH": 1, "SMOOTHI": 1, "SMOOTH3": 3, "SMOOTH3I": 3})
+    prev = x
+    for i in range(1, n + 1):
+        s = ex.base if n == 1 else f"{ex.base}_s{i}"
+        ex.hstock(s, init, _P(f"({_src(prev)} - {s}) / (({_src(tau)}) / {n})"))
+        prev = _name(s)
+    return prev
+
+
+def _delay(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """DELAY1, DELAY1I, DELAY3, DELAY3I, DELAYN: a chain of first-order material delays."""
+    x = ex.ref(args[0], "in")
+    tau = ex.ref(args[1], "tau")
+    init = x if up in ("DELAY1", "DELAY3") else ex.ref(args[2], "init")
+    n = ex.order(up, args, {"DELAY1": 1, "DELAY1I": 1, "DELAY3": 3, "DELAY3I": 3})
+    stage = f"(({_src(tau)}) / {n})"
+    inflow = x
+    for i in range(1, n + 1):
+        s, o = f"{ex.base}_s{i}", f"{ex.base}_o{i}"
+        ex.hstock(s, _P(f"({_src(init)}) * {stage}"), _P(f"{_src(inflow)} - {o}"))
+        ex.haux(o, _P(f"{s} / {stage}"))
+        inflow = _name(o)
+    return inflow
+
+
+def _trend(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """TREND: fractional growth rate of the input against its smoothed value."""
+    x, avg, g0 = ex.ref(args[0], "in"), ex.ref(args[1], "avg"), ex.ref(args[2], "init")
+    base = ex.base
+    ex.hstock(
+        base,
+        _P(f"{_src(x)} / (1 + ({_src(g0)}) * ({_src(avg)}))"),
+        _P(f"({_src(x)} - {base}) / ({_src(avg)})"),
+    )
+    ex.haux(f"{base}_o", _P(f"ZIDZ({_src(x)} - {base}, {base} * ({_src(avg)}))"))
+    return _name(f"{base}_o")
+
+
+def _forecast(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """FORECAST: extrapolate the input's trend over a horizon."""
+    x, avg, h = ex.ref(args[0], "in"), ex.ref(args[1], "avg"), ex.ref(args[2], "horizon")
+    base = ex.base
+    ex.hstock(base, x, _P(f"({_src(x)} - {base}) / ({_src(avg)})"))
+    ex.haux(
+        f"{base}_o",
+        _P(f"{_src(x)} * (1 + ZIDZ({_src(x)} - {base}, {base} * ({_src(avg)})) * ({_src(h)}))"),
+    )
+    return _name(f"{base}_o")
+
+
+def _initial(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """INITIAL: the input's value at the start, held."""
+    x = ex.ref(args[0], "in")
+    ex.hstock(ex.base, x, _P("0.0"))
+    return _name(ex.base)
+
+
+def _npv(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """NPV: present value of a stream, with a discount-factor stock."""
+    stream, rate, init, factor = (
+        ex.ref(a, s) for a, s in zip(args, ("in", "rate", "init", "factor"))
+    )
+    base = ex.base
+    df = f"{base}_df"
+    ex.hstock(df, _P("1.0"), _P(f"-({_src(rate)}) * {df}"))
+    ex.hstock(base, init, _P(f"({_src(stream)}) * {df} * ({_src(factor)})"))
+    return _name(base)
+
+
+def _pink_noise(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """PINK_NOISE: white noise smoothed by a first-order stock."""
+    mean, sd, tau = ex.ref(args[0], "mean"), ex.ref(args[1], "sd"), ex.ref(args[2], "tau")
+    seed = args[3] if len(args) > 3 else ast.Constant(0)
+    white = ast.Call(func=_name("_PINK_WHITE"), args=[mean, sd, tau, seed], keywords=[])
+    white._moniac_site = next(ex.comp._site)  # pyright: ignore[reportAttributeAccessIssue]
+    base = ex.base
+    ex.haux(f"{base}_w", white)
+    ex.hstock(base, mean, _P(f"({base}_w - {base}) / ({_src(tau)})"))
+    return _name(base)
+
+
+def _sample_if_true(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """SAMPLE_IF_TRUE: take the input while the condition holds, keep it otherwise."""
+    cond, x, init = ex.ref(args[0], "cond"), ex.ref(args[1], "in"), ex.ref(args[2], "init")
+    base = ex.base
+    ex.hstock(base, init, _P(f"IF_THEN_ELSE({_src(cond)}, ({_src(x)} - {base}) / DT, 0.0)"))
+    ex.haux(f"{base}_o", _P(f"IF_THEN_ELSE({_src(cond)}, {_src(x)}, {base})"))
+    return _name(f"{base}_o")
+
+
+def _delay_fixed(ex: Expansion, up: str, args: list[ast.expr]) -> ast.expr:
+    """DELAY_FIXED: a pipeline that returns the input exactly ``delay`` time units later."""
+    x, d, init = ex.ref(args[0], "in"), ex.ref(args[1], "delay"), ex.ref(args[2], "init")
+    ex.comp._add(
+        Node(
+            ex.base,
+            "dfixed",
+            owner=ex.owner,
+            user=False,
+            site=next(ex.comp._site),
+            df_input=x,
+            df_delay=d,
+            df_init=init,
+        )
+    )
+    return _name(ex.base)
+
+
+#: The expander of every stateful built-in, by canonical name. A new stateful built-in
+#: in :mod:`moniac.core.functions` needs an entry here.
+STATEFUL_EXPANDERS: dict[str, Expander] = {
+    **dict.fromkeys(("SMOOTH", "SMOOTHI", "SMOOTH3", "SMOOTH3I", "SMOOTHN"), _smooth),
+    **dict.fromkeys(("DELAY1", "DELAY1I", "DELAY3", "DELAY3I", "DELAYN"), _delay),
+    "TREND": _trend,
+    "FORECAST": _forecast,
+    "INITIAL": _initial,
+    "NPV": _npv,
+    "PINK_NOISE": _pink_noise,
+    "SAMPLE_IF_TRUE": _sample_if_true,
+    "DELAY_FIXED": _delay_fixed,
+}
+
+
 class _CodeGen(ast.NodeTransformer):
     """Rewrite a checked equation AST into executable Python."""
 
@@ -637,18 +720,20 @@ class _CodeGen(ast.NodeTransformer):
         return _name("v_" + node.id)
 
     def visit_Call(self, node: ast.Call):
-        fname = node.func.id
+        fname = call_name(node)
         args = [self.visit(a) for a in node.args]
         if fname in self.comp.lookups:
             return ast.Call(func=_name("_lk_" + fname), args=args, keywords=[])
         if fname in self.comp.functions and F.canonical(fname) is None:
             return ast.Call(func=_name("_U_" + fname), args=args, keywords=[])
         up = F.canonical(fname)
+        assert up is not None  # _validate let only known functions through
         b = F.BUILTINS[up]
         if b.kind == "time":
             args = [_name("t"), _name("_ctx"), *args]
         elif b.kind == "random":
-            args = [_name("t"), _name("_ctx"), ast.Constant(node._moniac_site), *args]
+            site = node._moniac_site  # pyright: ignore[reportAttributeAccessIssue]
+            args = [_name("t"), _name("_ctx"), ast.Constant(site), *args]
         return ast.Call(func=_name("_F_" + up), args=args, keywords=[])
 
     def visit_IfExp(self, node: ast.IfExp):

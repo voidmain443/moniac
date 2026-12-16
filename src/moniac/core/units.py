@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
 from ..i18n import msg
 from . import functions as F
-from .expr import literal_number, parse_expr, reserved_kind
+from .expr import call_name, literal_number, parse_expr, reserved_kind
 
 _DIMLESS_WORDS = {
     "1",
@@ -89,7 +90,7 @@ class Unit:
     dims: tuple[tuple[str, Fraction], ...] = ()
 
     @staticmethod
-    def of(mapping: dict[str, Fraction]) -> Unit:
+    def of(mapping: Mapping[str, Fraction | int]) -> Unit:
         return Unit(tuple(sorted((k, Fraction(v)) for k, v in mapping.items() if v != 0)))
 
     def as_dict(self) -> dict[str, Fraction]:
@@ -370,7 +371,7 @@ class _Inferrer:
         return base**e
 
     def call(self, node: ast.Call, owner):
-        fname = node.func.id
+        fname = call_name(node)
         if fname in self.model.elements and self.model.elements[fname].kind == "lookup":
             for a in node.args:
                 self.infer(a, owner)

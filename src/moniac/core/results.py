@@ -16,11 +16,18 @@ the runs and ``ens.to_long()`` gives a tidy table for pandas, seaborn or polars.
 from __future__ import annotations
 
 import html
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import pandas as pd
 
 from ..i18n import label, msg
+from ._facade import EnsembleFacade, SDAccessorFacade
+
+if TYPE_CHECKING:
+    import polars as pl
+    from numpy.typing import ArrayLike
 
 
 def _fmt(v) -> str:
@@ -38,11 +45,16 @@ def _polars():
     return pl
 
 
-class Ensemble:
+class Ensemble(EnsembleFacade):
     """Many runs of one model, stored as a ``time × variable × run`` array."""
 
     def __init__(
-        self, times, names, values, params: pd.DataFrame | None = None, meta: dict | None = None
+        self,
+        times: ArrayLike,
+        names: Iterable[str],
+        values: ArrayLike,
+        params: pd.DataFrame | None = None,
+        meta: dict | None = None,
     ):
         self.times = np.asarray(times, dtype=float)
         self.names = list(names)
@@ -81,7 +93,7 @@ class Ensemble:
         out = self.values if dtype is None else self.values.astype(dtype, copy=False)
         return out.copy() if copy else out
 
-    def runs(self):
+    def runs(self) -> Iterator[tuple[pd.Series, pd.DataFrame]]:
         """Iterate over the runs: ``for params, df in ens.runs(): ...``.
 
         ``params`` is a Series with the values that set the run (its ``name`` is the
@@ -129,13 +141,15 @@ class Ensemble:
             name=name,
         )
 
-    def quantiles(self, name: str, q=(0.05, 0.25, 0.5, 0.75, 0.95)) -> pd.DataFrame:
+    def quantiles(
+        self, name: str, q: Sequence[float] = (0.05, 0.25, 0.5, 0.75, 0.95)
+    ) -> pd.DataFrame:
         """Quantiles across runs at every time (columns are the quantiles)."""
         data = self.values[:, self._index(name), :]
         qs = np.nanquantile(data, q, axis=1).T
         return pd.DataFrame(qs, index=pd.Index(self.times, name="time"), columns=list(q))
 
-    def at(self, time: float, name: str | None = None):
+    def at(self, time: float, name: str | None = None) -> pd.DataFrame | pd.Series:
         """Values at ``time`` (linear interpolation) for every run."""
         names = [name] if name else self.names
         out = {}
@@ -145,7 +159,7 @@ class Ensemble:
         frame = pd.DataFrame(out, index=pd.RangeIndex(self.n_runs, name="run"))
         return frame[name] if name else frame
 
-    def final(self, name: str | None = None):
+    def final(self, name: str | None = None) -> pd.DataFrame | pd.Series:
         """Final values of every run, next to the parameters that produced them."""
         last = pd.DataFrame(
             self.values[-1].T, columns=self.names, index=pd.RangeIndex(self.n_runs, name="run")
@@ -154,7 +168,9 @@ class Ensemble:
             return last[name]
         return pd.concat([self.params.reset_index(drop=True), last], axis=1).rename_axis("run")
 
-    def probability(self, name: str, predicate, at: str | float = "final") -> float:
+    def probability(
+        self, name: str, predicate: Callable[[float], bool], at: str | float = "final"
+    ) -> float:
         """Share of runs for which ``predicate(value)`` is true.
 
         ``at`` is ``"final"``, ``"min"``, ``"max"`` or a time.
@@ -171,7 +187,10 @@ class Ensemble:
         return float(np.mean([bool(predicate(v)) for v in vals]))
 
     def sensitivity(
-        self, name: str, at: str | float = "final", method: str = "spearman"
+        self,
+        name: str,
+        at: str | float = "final",
+        method: Literal["spearman", "pearson", "src"] = "spearman",
     ) -> pd.Series:
         """Correlation between each varied parameter and the output.
 
@@ -193,8 +212,9 @@ class Ensemble:
             return pd.Series(coef[:-1], index=X.columns, name=name)
         frame = X.copy()
         frame["__y"] = y
-        corr = frame.corr(method=method)["__y"].drop("__y")
-        return corr.rename(name)
+        corr = frame.corr(method=method).pop("__y").drop("__y")
+        corr.name = name
+        return corr
 
     def to_long(self) -> pd.DataFrame:
         """Long table: ``run, time, variable, value`` (plus parameter columns)."""
@@ -211,7 +231,7 @@ class Ensemble:
             frame = frame.merge(self.params.reset_index(), on="run", how="left")
         return frame
 
-    def to_polars(self):
+    def to_polars(self) -> pl.DataFrame:
         """The long table of :meth:`to_long` as a polars DataFrame (needs ``polars``)."""
         pl = _polars()
         n_t, n_v, n_r = self.values.shape
@@ -230,7 +250,8 @@ class Ensemble:
 
     def varying(self) -> list[str]:
         """Parameters that differ between runs."""
-        return [c for c in self.params.columns if self.params[c].nunique() > 1]
+        counts = self.params.nunique().to_dict()
+        return [c for c in self.params.columns if counts[c] > 1]
 
     def run_labels(self) -> list[str]:
         """A label per run: the value when one parameter varies, else ``"a=1, b=2"``."""
@@ -243,23 +264,6 @@ class Ensemble:
             ", ".join(f"{c}={_fmt(row[c])}" for c in varying) for _, row in self.params.iterrows()
         ]
 
-    def plot(self, name: str, kind: str = "auto", **kwargs):
-        """One line per run for small sweeps (up to 8 runs), otherwise a fan chart.
-
-        ``kind="lines"`` or ``kind="fan"`` forces the form.
-        """
-        from ..viz.plot import plot_compare, plot_ensemble
-
-        if kind == "lines" or (kind == "auto" and self.n_runs <= 8):
-            runs = {lab: self.run(i) for i, lab in enumerate(self.run_labels())}
-            varying = self.varying()
-            if len(varying) == 1:
-                kwargs.setdefault(
-                    "legend_title", (self.meta.get("labels") or {}).get(varying[0], varying[0])
-                )
-            return plot_compare(runs, name, **kwargs)
-        return plot_ensemble(self, name, **kwargs)
-
     def __repr__(self) -> str:
         return f"<Ensemble: {self.n_runs} runs × {len(self.names)} variables × {len(self.times)} times>"
 
@@ -270,23 +274,11 @@ class Ensemble:
 
 
 @pd.api.extensions.register_dataframe_accessor("sd")
-class SDAccessor:
+class SDAccessor(SDAccessorFacade):
     """``df.sd``: system dynamics helpers on a result table."""
 
     def __init__(self, df: pd.DataFrame):
         self._df = df
-
-    def plot(self, columns=None, **kwargs):
-        """Line chart of the chosen columns (all stocks by default)."""
-        from ..viz.plot import plot
-
-        return plot(self._df, columns, **kwargs)
-
-    def phase(self, x: str, y: str, **kwargs):
-        """Phase plot: ``y`` against ``x``."""
-        from ..viz.plot import plot_phase
-
-        return plot_phase(self._df, x, y, **kwargs)
 
     def units(self) -> dict:
         """Unit of every column that has one."""
@@ -301,7 +293,7 @@ class SDAccessor:
             .melt(id_vars="time", var_name="variable", value_name="value")
         )
 
-    def to_polars(self):
+    def to_polars(self) -> pl.DataFrame:
         """The table as a polars DataFrame, with time as the first column (needs ``polars``)."""
         pl = _polars()
         cols = {"time": self._df.index.to_numpy(dtype=float)}
@@ -318,12 +310,6 @@ class SDAccessor:
             },
             name=time,
         )
-
-    def fit(self, observed: pd.DataFrame | pd.Series, columns=None) -> pd.DataFrame:
-        """Fit statistics (RMSE, MAPE, Theil decomposition) against data."""
-        from ..analysis.validation import fit_table
-
-        return fit_table(self._df, observed, columns)
 
     def time_label(self) -> str:
         """Axis label for time, with the time unit: ``"time (year)"``."""

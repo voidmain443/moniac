@@ -11,15 +11,22 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
 
 from ..core.symbolic import plain
-from ..data.timeutil import time_values
+from ..core.timeutil import time_values
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
+    from ..core.model import Model
 
 
-def fit_stats(simulated, observed) -> dict:
+def fit_stats(simulated: ArrayLike, observed: ArrayLike) -> dict:
     """Fit statistics for two equally long sequences (NaN pairs are dropped)."""
     s = np.asarray(simulated, dtype=float)
     a = np.asarray(observed, dtype=float)
@@ -62,7 +69,11 @@ def _observed_frame(observed) -> pd.DataFrame:
     return observed
 
 
-def fit_table(simulated: pd.DataFrame, observed, columns=None) -> pd.DataFrame:
+def fit_table(
+    simulated: pd.DataFrame,
+    observed: pd.DataFrame | pd.Series,
+    columns: Sequence[str] | None = None,
+) -> pd.DataFrame:
     """Fit statistics per variable: simulation interpolated at the data times."""
     columns = plain(columns)
     obs = _observed_frame(observed)
@@ -80,7 +91,12 @@ def fit_table(simulated: pd.DataFrame, observed, columns=None) -> pd.DataFrame:
 
 
 def dt_test(
-    model, factor: int = 2, columns=None, params=None, tolerance: float = 0.01, **run_kwargs
+    model: Model,
+    factor: int = 2,
+    columns: Sequence[str] | None = None,
+    params: Mapping | None = None,
+    tolerance: float = 0.01,
+    **run_kwargs,
 ) -> pd.DataFrame:
     """Integration-error test: rerun with ``dt / factor`` and compare.
 
@@ -89,7 +105,7 @@ def dt_test(
     """
     columns = plain(columns)
     params = plain(params)
-    base = model.run(params, **run_kwargs)
+    base = cast(pd.DataFrame, model.run(params, **run_kwargs))
     dt = base.attrs.get("dt", model.dt)
     fine = model.run(
         params,
@@ -97,6 +113,7 @@ def dt_test(
         saveper=dt / factor,
         **{k: v for k, v in run_kwargs.items() if k not in ("dt", "saveper")},
     )
+    fine = cast(pd.DataFrame, fine)
     cols = list(columns) if columns is not None else list(base.columns)
     t = base.index.to_numpy(dtype=float)
     out = {}
@@ -110,7 +127,7 @@ def dt_test(
 
 
 def extreme_conditions(
-    model, cases: dict | None = None, factor: float = 10.0, **run_kwargs
+    model: Model, cases: dict | None = None, factor: float = 10.0, **run_kwargs
 ) -> pd.DataFrame:
     """Run extreme cases and report NaN/infinite values and negative stocks.
 
@@ -129,7 +146,7 @@ def extreme_conditions(
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
-                df = model.run(params, **run_kwargs)
+                df = cast(pd.DataFrame, model.run(params, **run_kwargs))
             except Exception as exc:  # report, keep going
                 rows.append({"case": case, "variable": "", "problem": f"error: {exc}"})
                 continue

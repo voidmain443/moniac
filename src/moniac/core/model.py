@@ -9,7 +9,9 @@ import math
 import numbers
 import warnings
 from collections.abc import Callable, Iterable, Mapping
+from os import PathLike
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -17,12 +19,17 @@ import pandas as pd
 from ..errors import ModelError, SimulationError, SimulationWarning
 from ..i18n import get_lang, label, msg, pick
 from . import functions as F
-from .compiler import CompiledModel
+from ._facade import ModelFacade
+from .compiler import CompiledModel, did_you_mean
 from .elements import Element, normalize_name
 from .expr import is_number
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
-from .symbolic import Expr, Lookup, Variable, as_name, functions_used
+from .symbolic import Expr, Lookup, Variable, as_name, functions_used, lookup_points
+from .timeutil import time_function
+
+if TYPE_CHECKING:
+    from .units import Issue
 
 Number = int | float
 
@@ -65,7 +72,7 @@ def _name(value) -> str:
     return normalize_name(as_name(value))
 
 
-class Model:
+class Model(ModelFacade):
     """A system dynamics model.
 
     Build it in Python: every builder method returns a :class:`~moniac.Variable`, and
@@ -124,7 +131,7 @@ class Model:
         element.name = normalize_name(element.name)
         self._functions.update(functions_used(values))
         self._elements[element.name] = element
-        self._compiled = None
+        self.invalidate()
         return self
 
     def _handle(self, name: str) -> Variable | Lookup:
@@ -171,7 +178,7 @@ class Model:
             initial,
             net,
         )
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def flow(
         self,
@@ -202,7 +209,7 @@ class Model:
             ),
             equation,
         )
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def aux(
         self,
@@ -220,7 +227,7 @@ class Model:
             ),
             equation,
         )
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def const(
         self,
@@ -242,15 +249,15 @@ class Model:
         else:
             element = Element(name, "const", equation=text, unit=unit, doc=doc, label=label)
         self._put(element, value)
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def lookup(
         self,
         name: str,
-        points=None,
+        points: Iterable | None = None,
         *,
-        x=None,
-        y=None,
+        x: Iterable[float] | None = None,
+        y: Iterable[float] | None = None,
         unit: str | None = None,
         doc: str | None = None,
         extrapolate: bool = False,
@@ -262,22 +269,20 @@ class Model:
         sequences, or as a pandas Series (index = x). Between points the output is
         interpolated linearly; outside them it is held flat unless ``extrapolate=True``.
         """
-        from .symbolic import _points
-
         if points is None and x is None:
             raise TypeError(msg("lookup_empty"))
-        pts = tuple(_points(points, None) if points is not None else _points(x, y))
+        pts = tuple(lookup_points(points, None) if points is not None else lookup_points(x, y))
         self._put(
             Element(
                 name, "lookup", points=pts, unit=unit, doc=doc, extrapolate=extrapolate, label=label
             )
         )
-        return self._handle(normalize_name(name))
+        return Lookup(self, normalize_name(name))
 
     def data(
         self,
         name: str,
-        series=None,
+        series: pd.Series | None = None,
         *,
         unit: str | None = None,
         doc: str | None = None,
@@ -288,12 +293,12 @@ class Model:
         Leave ``series`` out to supply it later with ``run(data=...)``.
         """
         self._put(Element(name, "data", series=series, unit=unit, doc=doc, label=label))
-        return self._handle(normalize_name(name))
+        return Variable(self, normalize_name(name))
 
     def remove(self, name: str | Variable) -> Model:
         """Delete a variable."""
         del self._elements[_name(name)]
-        self._compiled = None
+        self.invalidate()
         return self
 
     def set(self, values: Mapping | None = None, /, **kwargs) -> Model:
@@ -311,11 +316,20 @@ class Model:
             text = _equation_text(value)
             if not is_number(text):
                 e.value, e.equation = None, text
-                self._compiled = None
+                self.invalidate()
             else:
                 if e.value is None:
-                    self._compiled = None
+                    self.invalidate()
                 e.value, e.equation = float(text), None
+        return self
+
+    def invalidate(self) -> Model:
+        """Forget the compiled form, so the next run compiles the model again.
+
+        The builder methods do this themselves. Call it after changing an element in
+        place, for example ``m.elements["births"].equation = "..."``.
+        """
+        self._compiled = None
         return self
 
     def copy(self, name: str | None = None) -> Model:
@@ -324,7 +338,7 @@ class Model:
         new._elements = {k: copy.deepcopy(v) for k, v in self._elements.items()}
         new._functions = dict(self._functions)
         new.meta = copy.deepcopy(self.meta)
-        new._compiled = None
+        new.invalidate()
         if name:
             new.name = name
         return new
@@ -526,35 +540,9 @@ class Model:
         return "".join(parts)
 
     # ------------------------------------------------------------------
-    # text formats
+    # text formats (from_text, from_file, to_text and to_markdown are in _facade)
     # ------------------------------------------------------------------
-    @classmethod
-    def from_text(cls, text: str, name: str | None = None) -> Model:
-        """Same as :func:`moniac.parse`."""
-        from ..dsl.parser import parse
-
-        return parse(text, name=name)
-
-    @classmethod
-    def from_file(cls, path) -> Model:
-        """Same as :func:`moniac.parse_file`."""
-        from ..dsl.parser import parse_file
-
-        return parse_file(path)
-
-    def to_text(self) -> str:
-        """The model in the moniac language (equations only)."""
-        from ..dsl.writer import to_text
-
-        return to_text(self)
-
-    def to_markdown(self) -> str:
-        """A literate Markdown document with front matter and an ``sd`` block."""
-        from ..dsl.writer import to_markdown
-
-        return to_markdown(self)
-
-    def save(self, path) -> None:
+    def save(self, path: str | PathLike[str]) -> None:
         """Save as a Markdown model file (``.md``).
 
         A model whose equations call Python functions (:class:`~moniac.vectorize`)
@@ -567,72 +555,6 @@ class Model:
     # ------------------------------------------------------------------
     # running
     # ------------------------------------------------------------------
-    def _resolve_time(self, start, stop, dt, saveper):
-        t0 = self.start if start is None else float(start)
-        t1 = self.stop if stop is None else float(stop)
-        step = self.dt if dt is None else float(dt)
-        if not (step > 0 and t1 > t0 and math.isfinite(t0) and math.isfinite(t1)):
-            raise SimulationError(msg("bad_time", start=t0, stop=t1, dt=step))
-        save = (
-            saveper if saveper is not None else (self.saveper if self.saveper is not None else step)
-        )
-        save = max(float(save), step)
-        return t0, t1, step, save
-
-    def _inputs(self, params: Mapping | None, data) -> tuple[dict, dict, dict, int | None, dict]:
-        comp = self.compiled
-        values: dict[str, object] = {}
-        for n, e in self._elements.items():
-            if e.kind == "const" and e.value is not None:
-                values[n] = np.float64(e.value)
-        dynamic: dict[str, Callable] = {}
-        lookups = dict(comp.lookups)
-        sizes: dict[str, int] = {}
-        varied: dict[str, np.ndarray] = {}
-        for raw_name, val in (params or {}).items():
-            name = normalize_name(as_name(raw_name))
-            e = self._elements.get(name)
-            if e is None or e.kind not in ("const", "lookup", "data"):
-                hint = comp._hint(
-                    name,
-                    self.names("const") + self.lookup_names + self.names("data") + [*RUN_OPTIONS],
-                )
-                raise ModelError(msg("unknown_param", name=name, hint=hint))
-            if e.kind == "lookup":
-                lookups[name] = (
-                    val if isinstance(val, F.LookupTable) else F.LookupTable(val, e.extrapolate)
-                )
-            elif e.kind == "data":
-                dynamic[name] = _time_function(val, name)
-            elif isinstance(val, pd.Series) or (callable(val) and not isinstance(val, np.ndarray)):
-                dynamic[name] = _time_function(val, name)
-            elif isinstance(val, (list, tuple, np.ndarray)):
-                arr = np.asarray(val, dtype=float).ravel()
-                sizes[name] = len(arr)
-                values[name] = arr
-                varied[name] = arr
-            else:
-                values[name] = np.float64(val)
-        frame = None
-        if data is not None:
-            frame = data if isinstance(data, Mapping) else {c: data[c] for c in data.columns}
-        for n, e in self._elements.items():
-            if e.kind != "data" or n in dynamic:
-                continue
-            if frame is not None and n in frame:
-                dynamic[n] = _time_function(frame[n], n)
-            elif e.series is not None:
-                dynamic[n] = _time_function(e.series, n)
-            else:
-                raise SimulationError(msg("missing_data", name=n))
-        size = None
-        if sizes:
-            distinct = set(sizes.values())
-            if len(distinct) != 1:
-                raise ModelError(msg("ensemble_size", sizes=sizes))
-            size = distinct.pop()
-        return values, dynamic, lookups, size, varied
-
     def run(
         self,
         params: Mapping | None = None,
@@ -643,11 +565,11 @@ class Model:
         saveper: Number | None = None,
         method: str | None = None,
         seed: int | None = 0,
-        data=None,
+        data: pd.DataFrame | Mapping | None = None,
         include_constants: bool = False,
         replicates: int | None = None,
         **overrides,
-    ):
+    ) -> pd.DataFrame | Ensemble:
         """Simulate the model.
 
         ``m.run(saving_rate=0.3)`` runs with one constant changed, so a ``for`` loop
@@ -684,13 +606,13 @@ class Model:
         pandas.DataFrame for a single run, :class:`Ensemble` when any parameter
         is an array.
         """
-        t0, t1, step, save = self._resolve_time(start, stop, dt, saveper)
+        t0, t1, step, save = resolve_time(self, start, stop, dt, saveper)
         method = (method or self.method or "euler").lower()
         if method not in METHODS:
             raise SimulationError(f"unknown method {method!r}; use one of {METHODS}")
         if overrides:
             params = {**{as_name(k): v for k, v in (params or {}).items()}, **overrides}
-        values, dynamic, lookups, size, varied = self._inputs(params, data)
+        values, dynamic, lookups, size, varied = prepare_inputs(self, params, data)
         if replicates is not None:
             if size is not None and size != int(replicates):
                 raise ModelError(
@@ -756,156 +678,100 @@ class Model:
         )
 
     # ------------------------------------------------------------------
-    # analysis shortcuts
+    # analysis shortcuts (loops, links, diagram, studio, equilibrium, sweep,
+    # monte_carlo, explore, simulator and experiment are in _facade)
     # ------------------------------------------------------------------
-    def check(self, units: bool = True):
+    def check(self, units: bool = True) -> list[Issue]:
         """Structural and unit checks; returns a list of issues (empty is good)."""
         from .units import check_model
 
         _ = self.compiled  # structural errors raise here
         return check_model(self) if units else []
 
-    def loops(self, **kwargs) -> pd.DataFrame:
-        """Feedback loops with their polarity (R = reinforcing, B = balancing)."""
-        from ..analysis.loops import loops
-
-        return loops(self, **kwargs)
-
-    def links(self, **kwargs) -> pd.DataFrame:
-        """Causal links with their polarity."""
-        from ..analysis.loops import links
-
-        return links(self, **kwargs)
-
-    def diagram(
-        self,
-        kind: str = "sfd",
-        *,
-        style: str = "sketch",
-        run=None,
-        baseline=None,
-        positions=None,
-        lang: str | None = None,
-        **kwargs,
-    ):
-        """Stock-and-flow (``"sfd"``) or causal loop (``"cld"``) diagram.
-
-        The default ``style="sketch"`` draws the model in system dynamics notation as
-        SVG: stocks as boxes, flows as pipes with valves, curved links marked with
-        their polarity, and R/B markers for the feedback loops. ``run=`` (a result,
-        or ``True`` to run the model) puts a small graph of each variable's behaviour
-        into the diagram and ``baseline=`` adds a second run in grey. A layout saved
-        from :meth:`studio` is used when there is one. ``style="mermaid"`` gives the
-        Mermaid text diagram (``direction=``, ``constants=``, ``polarity=``).
-        """
-        if style == "mermaid":
-            from ..viz.diagram import model_diagram
-
-            return model_diagram(self, kind=kind, **kwargs)
-        if style != "sketch":
-            raise ValueError(f"style must be 'sketch' or 'mermaid', not {style!r}")
-        from ..viz.sketch import cld_sketch, sketch
-
-        if kind == "cld":
-            from ..dsl.cld import CLD
-
-            return cld_sketch(CLD.from_model(self), positions=positions)
-        if kind != "sfd":
-            raise ValueError(f"kind must be 'sfd' or 'cld', not {kind!r}")
-        if run is True:
-            run = self.run()
-        if baseline is True:
-            baseline = self.run()
-        return sketch(self, run=run, baseline=baseline, positions=positions, lang=lang, **kwargs)
-
-    def studio(
-        self,
-        *,
-        port: int | None = None,
-        open_browser: bool = True,
-        lang: str | None = None,
-        **kwargs,
-    ):
-        """Open the model in moniac studio, a page served from this computer.
-
-        The page shows the stock-and-flow diagram with a slider on every constant
-        and a small graph in every variable; moving a slider re-runs the model at
-        once, and a time player fills the stocks and runs the flows. Returns the
-        running :class:`moniac.viz.studio.Studio`: ``.url`` is its address,
-        ``.show()`` embeds it in a local notebook and ``.stop()`` ends it. Other
-        keywords go to :meth:`run`.
-        """
-        from ..viz.studio import studio
-
-        return studio(self, port=port, open_browser=open_browser, lang=lang, **kwargs)
-
-    def equilibrium(self, **kwargs):
-        """Find a steady state and classify its stability."""
-        from ..analysis.equilibrium import equilibrium
-
-        return equilibrium(self, **kwargs)
-
-    def sweep(self, param: str | Variable, values, **kwargs) -> Ensemble:
-        """Run once per value of ``param`` (vectorised)."""
-        from ..analysis.sensitivity import sweep
-
-        return sweep(self, as_name(param), values, **kwargs)
-
-    def monte_carlo(self, dists: Mapping | None = None, n: int = 200, **kwargs) -> Ensemble:
-        """Monte Carlo runs with parameters drawn from ``dists``."""
-        from ..analysis.sensitivity import monte_carlo
-
-        return monte_carlo(self, dists, n=n, **kwargs)
-
-    def explore(self, params=None, watch=None, **kwargs):
-        """Sliders for constants that re-run the model and redraw it (Jupyter).
-
-        ``params`` names the constants to put on sliders (default: every constant
-        with a number value, up to 12) and ``watch`` the variables to draw
-        (default: the stocks, up to 4). ``ranges={"name": (min, max)}`` overrides
-        a slider's range; other keywords go to :meth:`run`. The run with the
-        default values stays on the chart in grey. See
-        :class:`moniac.viz.explore.Explorer`.
-        """
-        from ..viz.explore import Explorer
-
-        return Explorer(self, params, watch, **kwargs)
-
-    def simulator(self, **kwargs):
-        """Step-by-step simulator for interactive use and decision games."""
-        from ..experiment.simulator import Simulator
-
-        return Simulator(self, **kwargs)
-
     @property
     def experiments(self) -> list[dict]:
         """Thought experiments shipped with the model (from its front matter)."""
         return list(self.meta.get("experiments") or [])
 
-    def experiment(self, id: str | None = None, **run_kwargs):
-        """Run a thought experiment from the model file: baseline vs. scenario."""
-        from ..experiment.scenarios import run_thought_experiment
 
-        return run_thought_experiment(self, id, **run_kwargs)
+def resolve_time(
+    model: Model,
+    start: Number | None,
+    stop: Number | None,
+    dt: Number | None,
+    saveper: Number | None,
+) -> tuple[float, float, float, float]:
+    """``(start, stop, dt, saveper)`` of a run: the overrides, else the model's settings."""
+    t0 = model.start if start is None else float(start)
+    t1 = model.stop if stop is None else float(stop)
+    step = model.dt if dt is None else float(dt)
+    if not (step > 0 and t1 > t0 and math.isfinite(t0) and math.isfinite(t1)):
+        raise SimulationError(msg("bad_time", start=t0, stop=t1, dt=step))
+    save = (
+        saveper if saveper is not None else (model.saveper if model.saveper is not None else step)
+    )
+    save = max(float(save), step)
+    return t0, t1, step, save
 
 
-def _time_function(value, name: str) -> Callable:
-    """Turn a Series, DataFrame column, (times, values) pair, number or callable into f(t)."""
-    from ..data.timeutil import time_values
+def prepare_inputs(
+    model: Model, params: Mapping | None, data: pd.DataFrame | Mapping | None
+) -> tuple[dict, dict, dict, int | None, dict]:
+    """What the generated code needs for one run.
 
-    if isinstance(value, F.TimeSeriesInput):
-        return value
-    if isinstance(value, pd.DataFrame):
-        if value.shape[1] != 1:
-            raise ModelError(f"data for '{name}' must be a single column")
-        value = value.iloc[:, 0]
-    if isinstance(value, pd.Series):
-        return F.TimeSeriesInput(time_values(value.index), value.to_numpy(dtype=float), name)
-    if isinstance(value, tuple) and len(value) == 2:
-        return F.TimeSeriesInput(value[0], value[1], name)
-    if isinstance(value, (int, float, np.floating)):
-        v = float(value)
-        return lambda t: v
-    if callable(value):
-        return value
-    raise ModelError(f"cannot use {type(value).__name__} as a time series for '{name}'")
+    Returns ``(values, dynamic, lookups, size, varied)``: constant values by name,
+    time-varying inputs as functions of time, lookup tables, the ensemble size (None
+    for a single run) and the constants given as arrays.
+    """
+    comp = model.compiled
+    values: dict[str, object] = {}
+    for n, e in model.elements.items():
+        if e.kind == "const" and e.value is not None:
+            values[n] = np.float64(e.value)
+    dynamic: dict[str, Callable] = {}
+    lookups = dict(comp.lookups)
+    sizes: dict[str, int] = {}
+    varied: dict[str, np.ndarray] = {}
+    for raw_name, val in (params or {}).items():
+        name = normalize_name(as_name(raw_name))
+        e = model.elements.get(name)
+        if e is None or e.kind not in ("const", "lookup", "data"):
+            hint = did_you_mean(
+                name,
+                model.names("const") + model.lookup_names + model.names("data") + [*RUN_OPTIONS],
+            )
+            raise ModelError(msg("unknown_param", name=name, hint=hint))
+        if e.kind == "lookup":
+            lookups[name] = (
+                val if isinstance(val, F.LookupTable) else F.LookupTable(val, e.extrapolate)
+            )
+        elif e.kind == "data":
+            dynamic[name] = time_function(val, name)
+        elif isinstance(val, pd.Series) or (callable(val) and not isinstance(val, np.ndarray)):
+            dynamic[name] = time_function(val, name)
+        elif isinstance(val, (list, tuple, np.ndarray)):
+            arr = np.asarray(val, dtype=float).ravel()
+            sizes[name] = len(arr)
+            values[name] = arr
+            varied[name] = arr
+        else:
+            values[name] = np.float64(val)
+    frame = None
+    if data is not None:
+        frame = data if isinstance(data, Mapping) else {c: data[c] for c in data.columns}
+    for n, e in model.elements.items():
+        if e.kind != "data" or n in dynamic:
+            continue
+        if frame is not None and n in frame:
+            dynamic[n] = time_function(frame[n], n)
+        elif e.series is not None:
+            dynamic[n] = time_function(e.series, n)
+        else:
+            raise SimulationError(msg("missing_data", name=n))
+    size = None
+    if sizes:
+        distinct = set(sizes.values())
+        if len(distinct) != 1:
+            raise ModelError(msg("ensemble_size", sizes=sizes))
+        size = distinct.pop()
+    return values, dynamic, lookups, size, varied

@@ -10,6 +10,8 @@ git clone <repository-url> && cd moniac
 uv venv && uv pip install -e ".[dev,all]"     # or: python -m venv .venv && pip install -e ".[dev,all]"
 pytest                                        # unit tests, library replications, README examples
 ruff check src tests && ruff format src tests
+lint-imports                                  # package layers (see "Package layers" below)
+pyright src/moniac/core src/moniac/dsl src/moniac/analysis   # types: no errors allowed here
 MONIAC_NETWORK_TESTS=1 pytest -m network      # optional: live data connectors
 ```
 
@@ -27,6 +29,84 @@ MONIAC_NETWORK_TESTS=1 pytest -m network      # optional: live data connectors
 | `examples/household_debt.md` | A model file in both languages, used in the READMEs with `moniac studio` |
 | `docs/` | Documentation source, the development blueprint and task specifications |
 | `scripts/` | `make_notebooks.py` (practice notebooks), `make_gallery.py` (gallery pages and images), `make_studio_screenshot.py` (studio pictures, needs Chrome), `gen_library_docs.py` (library pages) and `gen_api_docs.py` (API reference) |
+
+## Package layers
+
+The packages of moniac form layers. A module imports from its own layer and the layers
+below it, never from a layer above:
+
+| Layer | Packages | Contents |
+|---|---|---|
+| 1 (top) | `cli`, `jupyter`, `llm` | The `moniac` command, notebook magics, LLM helpers |
+| 2 | `viz` | Charts, diagrams, sliders, the studio |
+| 3 | `dsl`, `io`, `data`, `library` | Model files, Vensim import, data connectors, the model library |
+| 4 | `analysis`, `experiment` | Analyses of a model and experiments with it; neither imports the other |
+| 5 | `core` | The engine: elements, compiler, integrators, results |
+| 6 (bottom) | `errors`, `i18n`, `_version` | Shared by all; none imports another |
+
+The contract lives in `pyproject.toml` under `[tool.importlinter]`. CI runs
+`lint-imports`, and `tests/test_architecture.py` runs it too and checks that it fails when
+`core` imports `viz`. Imports under `if TYPE_CHECKING:` count as well. Inside the package,
+import a name from the module that defines it (`from ..core.model import Model`), not
+from `moniac`: the root package imports every layer, so `import moniac` in `core` would
+reach upwards. A new package or top-level module goes into a layer in the contract;
+modules left out are not checked.
+
+### Facades
+
+Some objects of an inner layer offer convenience methods that need an outer one:
+`Model.diagram()` draws with `viz`, `Model.loops()` runs `analysis`, `df.sd.plot()` plots
+with `viz`. Such a method lives in the package's `_facade.py` as a mixin that the class
+inherits, and it does one lazy import and one call, passing its arguments through:
+
+```python
+class ModelFacade:
+    def loops(self, **kwargs) -> pd.DataFrame:
+        """Feedback loops with their polarity (R = reinforcing, B = balancing)."""
+        from ..analysis.loops import loops
+
+        return loops(cast("Model", self), **kwargs)
+```
+
+The work stays in the outer package; the facade only connects the two. `core`,
+`analysis`, `experiment` and `dsl` have one (`core/_facade.py` holds the methods of
+`Model`, `Ensemble` and the `.sd` accessor). The contract allows outward imports in
+these modules only (`ignore_imports`), and `tests/test_architecture.py` checks that every
+facade method keeps the shape above. To add a convenience method: write the function in
+the outer package, add a method to the mixin, and run `python scripts/gen_api_docs.py`.
+Types from outer layers are imported under `if TYPE_CHECKING:` with
+`from __future__ import annotations`, and the mixin uses `cast("Model", self)` where it
+passes itself on.
+
+### Code rules
+
+Reviews check these rules:
+
+| Rule | Why |
+|---|---|
+| Import an outer layer only in the package's `_facade.py` | CI can check the direction of every dependency |
+| Do not use a name that starts with an underscore outside its module | A change to internals breaks one module at most |
+| Split modules at about 600 lines and functions at about 60 | Reviews and tests stay small |
+| New error classes inherit from `MoniacError` | Users catch every moniac error with `except mn.MoniacError` |
+| User-visible text lives in `i18n.py`, in English and Korean | The two languages change together |
+| Never build a file path from what a model file says (its front matter, for example) | Model files are shared text; in the 1.0 review, front matter `source` and `id` could move the file the studio writes |
+
+When another module needs a private helper, give it a public name and a docstring in
+the module that owns it (for example `CompiledModel.compile_expr()` and
+`Model.invalidate()`). `tests/test_architecture.py` fails on an import of a `_`-prefixed
+name from another module; the `_facade` and `_version` modules and dunder names are the
+exceptions.
+
+### Types
+
+The public entry points carry type annotations: `moniac.load`, `Model`, `Ensemble`, the
+functions of `analysis` and `experiment`, and `viz/plot.py`. CI runs pyright in basic
+mode (`[tool.pyright]` in `pyproject.toml`): `core`, `dsl` and `analysis` must have no
+errors, and the other packages are reported without failing the build. A new public
+function in those three packages needs annotations. Use `assert` or `typing.cast` to
+narrow a type, such as the result of `Model.run()`, which is a table for one run and an
+`Ensemble` for many, and `# pyright: ignore[rule]` with a reason only where a library's
+stubs disagree with a version moniac supports.
 
 ## Adding a model to the library
 
@@ -156,3 +236,59 @@ runs ruff and the link check before every commit.
   CI가 실패한다. `pyproject.toml`이 허용하는 가장 낮은 버전에서 테스트가 실패하거나 문서의
   상대 링크가 깨져도(`python scripts/check_links.py`) 마찬가지다. `uvx pre-commit install`을
   한 번 실행해 두면 커밋할 때마다 ruff와 링크 검사가 먼저 돈다.
+
+### 패키지 계층과 코드 규칙
+
+moniac의 패키지는 여섯 계층으로 나뉜다. 모듈은 같은 계층과 그 아래 계층에서만 import하고,
+위 계층은 import하지 않는다.
+
+| 계층 | 패키지 | 내용 |
+|---|---|---|
+| 1(맨 위) | `cli`, `jupyter`, `llm` | `moniac` 명령, 노트북 매직, LLM 도우미 |
+| 2 | `viz` | 그래프, 구조도, 슬라이더, 스튜디오 |
+| 3 | `dsl`, `io`, `data`, `library` | 모형 파일, Vensim 가져오기, 데이터 연결, 모형 라이브러리 |
+| 4 | `analysis`, `experiment` | 모형 분석과 실험. 둘은 서로 import하지 않는다 |
+| 5 | `core` | 모형 계산: 요소, 컴파일러, 적분기, 결과 |
+| 6(맨 아래) | `errors`, `i18n`, `_version` | 모든 패키지가 쓴다. 서로 import하지 않는다 |
+
+계층 규칙은 `pyproject.toml`의 `[tool.importlinter]`에 있다. CI가 `lint-imports`로 검사하고,
+`tests/test_architecture.py`도 같은 검사를 돌린 뒤 `core`가 `viz`를 import하면 검사가 실패하는지
+확인한다. `if TYPE_CHECKING:` 아래의 import도 검사 대상이다.
+
+패키지 안에서는 이름을 정의한 모듈에서 가져온다(`from ..core.model import Model`).
+최상위 `moniac` 패키지는 모든 계층을 import하므로, `core`에서 `import moniac`을 쓰면 위 계층에
+닿는다. 계층 규칙에 없는 모듈은 검사하지 않는다. 따라서 새 패키지나 최상위 모듈을 만들면
+계층 규칙에도 넣는다.
+
+안쪽 계층의 객체가 바깥 계층을 쓰는 편의 메서드를 제공할 때가 있다. 예를 들어
+`Model.diagram()`은 `viz`로 구조도를 그리고, `Model.loops()`는 `analysis`로 피드백 루프를 찾는다.
+이런 메서드를 퍼사드라 하며, 그 패키지의 `_facade.py`에 믹스인으로 두고 클래스가 상속한다.
+퍼사드 메서드는 메서드 안에서 한 번 import하고 한 번 호출하며, 인수는 그대로 넘긴다(위
+"Facades"의 예).
+
+계산은 바깥 패키지가 하고, 퍼사드는 둘을 연결만 한다. 퍼사드는 `core`, `analysis`,
+`experiment`, `dsl`에 있고, 계층 규칙은 이 모듈에서만 바깥 import를 허용한다(`ignore_imports`).
+퍼사드 메서드가 이 형태를 지키는지는 `tests/test_architecture.py`가 검사한다.
+
+리뷰에서 확인하는 규칙은 아래와 같다.
+
+| 규칙 | 이유 |
+|---|---|
+| 바깥 계층 import는 각 패키지의 `_facade.py`에서만 한다 | 의존 방향을 CI가 검사할 수 있다 |
+| 밑줄로 시작하는 이름은 모듈 밖에서 쓰지 않는다 | 내부를 고칠 때 깨지는 범위가 한 모듈에 머문다 |
+| 모듈은 600줄, 함수는 60줄 안팎에서 나눈다 | 리뷰와 시험 단위가 작아진다 |
+| 새 오류 클래스는 `MoniacError`를 상속한다 | 사용자가 `except mn.MoniacError`로 한꺼번에 처리한다 |
+| 사용자에게 보이는 문구는 `i18n.py`에 영어와 한국어로 둔다 | 두 언어가 함께 바뀐다 |
+| 파일 경로를 모형 파일 내용(머리말 등)으로 정하지 않는다 | 모형 파일은 남과 나누는 글이다. 1.0 검토 때 머리말의 `source`와 `id`로 스튜디오가 쓰는 파일의 위치를 바꿀 수 있었다 |
+
+다른 모듈이 내부 함수를 써야 하면, 그 함수를 가진 모듈에서 밑줄 없는 이름과 docstring을 붙여
+공개한다(`CompiledModel.compile_expr()`, `Model.invalidate()`가 그 예다). 다른 모듈에서 밑줄로
+시작하는 이름을 import하면 `tests/test_architecture.py`가 실패한다. `_facade`와 `_version`
+모듈, `__all__` 같은 이름은 예외다.
+
+공개 진입점(`moniac.load`, `Model`, `Ensemble`, `analysis`와 `experiment`의 함수, `viz/plot.py`)에는
+타입 주석을 단다. CI는 pyright를 basic 모드로 실행한다. `core`, `dsl`, `analysis`에서는 오류가
+없어야 하고, 다른 패키지의 오류는 보고만 한다. `Model.run()`처럼 결과의 타입이 경우에 따라
+다르면(한 번 실행하면 표, 여러 번이면 `Ensemble`) `assert`나 `typing.cast`로 좁힌다.
+다만 `# pyright: ignore[규칙]`은 라이브러리의 타입 정보가 moniac이 지원하는 버전과 맞지 않을
+때만 붙이고, 이유를 함께 적는다.

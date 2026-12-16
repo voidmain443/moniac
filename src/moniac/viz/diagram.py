@@ -1,5 +1,9 @@
 """Stock-and-flow and causal loop diagrams as Mermaid text.
 
+:func:`draw_model` and :func:`draw_cld` are what ``Model.diagram()`` and
+``CLD.diagram()`` call: they pick the SVG sketch (:mod:`moniac.viz.sketch`) or the
+Mermaid text of this module.
+
 Mermaid renders natively in GitHub Markdown, JupyterLab 4.1+ and VS Code
 1.121+. In other front ends (Google Colab, classic Notebook) use
 ``diagram.html()`` / ``diagram.show("html")``, which loads mermaid.js from a
@@ -182,3 +186,63 @@ def markdown_table(frame) -> str:
         cells = [str(idx)] + [str(v) for v in row.tolist()]
         out.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
     return "\n".join(out)
+
+
+def draw_model(
+    model,
+    kind: str = "sfd",
+    *,
+    style: str = "sketch",
+    run=None,
+    baseline=None,
+    positions=None,
+    lang: str | None = None,
+    **kwargs,
+):
+    """The diagram :meth:`moniac.Model.diagram` returns (see there for the options)."""
+    if style == "mermaid":
+        return model_diagram(model, kind=kind, **kwargs)
+    if style != "sketch":
+        raise ValueError(f"style must be 'sketch' or 'mermaid', not {style!r}")
+    from .sketch import cld_sketch, sketch
+
+    if kind == "cld":
+        from ..dsl.cld import CLD
+
+        return cld_sketch(CLD.from_model(model), positions=positions)
+    if kind != "sfd":
+        raise ValueError(f"kind must be 'sfd' or 'cld', not {kind!r}")
+    if run is True:
+        run = model.run()
+    if baseline is True:
+        baseline = model.run()
+    return sketch(model, run=run, baseline=baseline, positions=positions, lang=lang, **kwargs)
+
+
+def draw_cld(cld, *, style: str = "sketch", positions=None, **kwargs):
+    """The diagram :meth:`moniac.CLD.diagram` returns: SVG sketch or Mermaid text."""
+    if style == "mermaid":
+        return cld_diagram(cld, **kwargs)
+    if style != "sketch":
+        raise ValueError(f"style must be 'sketch' or 'mermaid', not {style!r}")
+    from .sketch import cld_sketch
+
+    return cld_sketch(cld, positions=positions)
+
+
+def cld_markdown(cld) -> str:
+    """A causal loop diagram as Markdown: the Mermaid block and the table of loops."""
+    text = cld_diagram(cld).to_markdown()
+    loops = cld.loops()
+    if len(loops):
+        text += "\n\n" + markdown_table(loops.drop(columns=["variables"]))
+    return text
+
+
+def cld_html(cld) -> str:
+    """A causal loop diagram as HTML: the SVG sketch and the table of loops."""
+    from .sketch import cld_sketch
+
+    loops = cld.loops()
+    table = loops.drop(columns=["variables"]).to_html() if len(loops) else ""
+    return f"<div>{cld_sketch(cld).svg}</div>{table}"

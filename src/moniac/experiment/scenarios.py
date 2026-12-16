@@ -11,6 +11,8 @@ res.table(["k", "y"])
 from __future__ import annotations
 
 import html
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
@@ -18,15 +20,25 @@ import pandas as pd
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import pick
+from ._facade import ExperimentResultFacade
+
+if TYPE_CHECKING:
+    from ..core.model import Model
 
 
-class ExperimentResult:
+class ExperimentResult(ExperimentResultFacade):
     """The runs of an experiment, one result table per scenario.
 
     ``result["policy"]`` is one table; iterating gives the scenario names.
     """
 
-    def __init__(self, results: dict, question: str | None = None, watch=None, model=None):
+    def __init__(
+        self,
+        results: dict[str, pd.DataFrame],
+        question: str | None = None,
+        watch: Iterable[str] | None = None,
+        model: Model | None = None,
+    ):
         self.results = results
         self.question = question
         self.watch = list(watch or [])
@@ -38,7 +50,9 @@ class ExperimentResult:
     def __iter__(self):
         return iter(self.results)
 
-    def table(self, columns=None, at="final") -> pd.DataFrame:
+    def table(
+        self, columns: Sequence[str] | None = None, at: str | float = "final"
+    ) -> pd.DataFrame:
         """Scenario × variable table of final values (or values at a time)."""
         columns = plain(columns)
         first = next(iter(self.results.values()))
@@ -61,18 +75,6 @@ class ExperimentResult:
                 )
         return pd.DataFrame(rows).T
 
-    def plot(self, column: str | None = None, **kwargs):
-        """One variable across the scenarios (default: the first watched one)."""
-        column = plain(column)
-        from ..viz.plot import plot_compare
-
-        column = column or (
-            self.watch[0] if self.watch else next(iter(self.results.values())).columns[0]
-        )
-        if "title" not in kwargs and self.question:
-            kwargs["title"] = self.question
-        return plot_compare(self.results, column, **kwargs)
-
     def __repr__(self) -> str:
         return f"<ExperimentResult: {', '.join(self.results)}>"
 
@@ -93,7 +95,7 @@ class Experiment:
     Keywords given here go to every :meth:`Model.run`.
     """
 
-    def __init__(self, model, **run_kwargs):
+    def __init__(self, model: Model, **run_kwargs):
         self.model = model
         self.run_kwargs = run_kwargs
         self.scenarios: dict[str, dict] = {}
@@ -109,13 +111,13 @@ class Experiment:
         """Run every scenario and return an :class:`ExperimentResult`."""
         kwargs = {**self.run_kwargs, **run_kwargs}
         results = {
-            name: self.model.run(params or None, **kwargs)
+            name: cast(pd.DataFrame, self.model.run(params or None, **kwargs))
             for name, params in self.scenarios.items()
         }
         return ExperimentResult(results, model=self.model)
 
 
-def run_thought_experiment(model, id: str | None = None, **run_kwargs) -> ExperimentResult:
+def run_thought_experiment(model: Model, id: str | None = None, **run_kwargs) -> ExperimentResult:
     """Run a thought experiment declared in the model's front matter.
 
     Front matter format::

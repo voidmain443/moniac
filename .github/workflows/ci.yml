@@ -24,6 +24,20 @@ jobs:
       - run: uvx ruff check .
       - run: uvx ruff format --check .
 
+  boundaries:
+    name: boundaries and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the package layers (import-linter)
+        run: uv run --python 3.13 --extra dev lint-imports --no-cache
+      - name: Type-check core, dsl and analysis (pyright, must pass)
+        run: uv run --python 3.13 --extra dev pyright src/moniac/core src/moniac/dsl src/moniac/analysis
+      - name: Type-check every package (pyright, report only)
+        continue-on-error: true
+        run: uv run --python 3.13 --extra dev pyright
+
   test:
     name: test (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
