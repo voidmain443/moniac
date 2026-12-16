@@ -83,6 +83,23 @@ jobs:
           MONIAC_NETWORK_TESTS: "1"
         run: uv run --python 3.13 --extra dev pytest -m network
 
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the relative links and images in the documentation
+        run: uv run --no-project --python 3.13 scripts/check_links.py
+
+  external-links:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check every web address in the documentation
+        run: uv run --no-project --python 3.13 scripts/check_links.py --external
+
   package:
     runs-on: ubuntu-latest
     steps:

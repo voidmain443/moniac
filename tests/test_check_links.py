@@ -1,0 +1,200 @@
+"""scripts/check_links.py: relative links and images resolve, code is not a link."""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if not (ROOT / "scripts").is_dir():
+    # the sdist ships the package and tests, not the documentation and its scripts
+    pytest.skip("documentation tests need a repository checkout", allow_module_level=True)
+
+_spec = importlib.util.spec_from_file_location("check_links", ROOT / "scripts" / "check_links.py")
+check_links = sys.modules["check_links"] = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check_links)
+
+PAGE = """# Guide
+
+See [the other page](other.md), [its section](other.md#second-part) and
+![a picture](img/chart.png "Chart"). Back to [the top](#guide).
+
+<img src="img/chart.png" alt=""> and <a href='other.md'>a tag</a>.
+
+[ref]: other.md
+
+Write links as `[text](missing.md)`, or with two backticks: ``a `](nowhere.md)` b``.
+
+```markdown
+[not a link](missing-in-fence.md)
+```
+
+~~~~
+```
+[still in the fence](missing-in-tilde-fence.md)
+~~~~
+
+<!-- [commented out](missing-in-comment.md) -->
+
+External: [PyPI](https://pypi.org/project/moniac/), [mail](mailto:someone@example.org),
+<https://example.net/page>.
+"""
+
+OTHER = """# Other
+
+## Second part
+
+## 저량과 유량
+
+## Errors { #errors }
+
+## The `run()` method
+
+## Notes
+
+## Notes
+
+```markdown
+## Not a heading
+```
+"""
+
+
+@pytest.fixture
+def site(tmp_path):
+    (tmp_path / "img").mkdir()
+    (tmp_path / "img" / "chart.png").write_bytes(b"")
+    (tmp_path / "other.md").write_text(OTHER, encoding="utf-8")
+    page = tmp_path / "page.md"
+    page.write_text(PAGE, encoding="utf-8")
+    return tmp_path, page
+
+
+def broken(root, path):
+    return check_links.check_relative([path], root)[1]
+
+
+def test_links_images_tags_and_references_are_found(site):
+    root, page = site
+    targets = [link.target for link in check_links.links(page)]
+    assert targets == [
+        "other.md",
+        "other.md#second-part",
+        "img/chart.png",
+        "#guide",
+        "img/chart.png",
+        "other.md",
+        "other.md",
+        "https://pypi.org/project/moniac/",
+        "mailto:someone@example.org",
+        "https://example.net/page",
+    ]
+    assert [link.line for link in check_links.links(page)][:4] == [3, 3, 4, 4]
+    assert broken(root, page) == []
+
+
+def test_code_spans_fences_and_comments_are_not_links(site):
+    root, page = site
+    found = " ".join(link.target for link in check_links.links(page))
+    assert "missing" not in found and "nowhere" not in found
+
+
+def test_a_broken_link_or_image_is_reported_with_its_line(site):
+    root, page = site
+    page.write_text(PAGE + "\n[gone](gone.md) and ![gone](img/gone.svg)\n", encoding="utf-8")
+    errors = broken(root, page)
+    assert len(errors) == 2
+    line = PAGE.count("\n") + 2
+    assert errors[0] == f"page.md:{line}: gone.md (no such file)"
+    assert errors[1].startswith(f"page.md:{line}: img/gone.svg")
+
+
+@pytest.mark.parametrize(
+    ("anchor", "ok"),
+    [
+        ("second-part", True),
+        ("저량과-유량", True),  # GitHub keeps Korean letters in the anchor
+        ("errors", True),  # an explicit { #errors }
+        ("the-run-method", True),  # code in a heading keeps its text
+        ("notes-1", True),  # the second "Notes" on GitHub
+        ("notes_1", True),  # ... and on the documentation site
+        ("_1", True),  # the site's anchor for the Korean heading, which has no ASCII
+        ("not-a-heading", False),  # inside a code block
+        ("third-part", False),
+    ],
+)
+def test_anchors_must_name_a_heading(site, anchor, ok):
+    root, page = site
+    page.write_text(f"[x](other.md#{anchor})\n", encoding="utf-8")
+    assert (broken(root, page) == []) is ok
+
+
+def test_absolute_empty_and_outside_targets_fail(site):
+    root, page = site
+    page.write_text("[a](/other.md) [b]() [c](../../outside.md)\n", encoding="utf-8")
+    reasons = [error.split("(", 1)[1] for error in broken(root, page)]
+    assert [r.split(":")[0].split(" ")[0] for r in reasons] == ["absolute", "empty", "points"]
+
+
+def test_one_line_triple_backticks_are_code_not_a_fence(site):
+    root, page = site
+    page.write_text("Use ```[x](a.md)``` here.\n\n[gone](gone.md)\n", encoding="utf-8")
+    assert [link.target for link in check_links.links(page)] == ["gone.md"]
+
+
+def test_the_spelling_of_a_file_name_must_match_exactly(site):
+    root, page = site
+    page.write_text("[x](Other.md) ![y](IMG/chart.png)\n", encoding="utf-8")
+    assert len(broken(root, page)) == 2  # also on macOS and Windows, which ignore case
+
+
+def test_targets_with_spaces_parentheses_and_encoding(site):
+    root, page = site
+    (root / "a file (1).md").write_text("# A\n", encoding="utf-8")
+    page.write_text("[x](<a file (1).md>) [y](a%20file%20(1).md#a)\n", encoding="utf-8")
+    assert broken(root, page) == []
+
+
+def test_external_check_sorts_failures_from_refusals(site, monkeypatch):
+    root, page = site
+    statuses = {
+        "https://ok.example.net/": 200,
+        "https://gone.example.net/": 404,
+        "https://bots.example.net/": 403,
+        "https://down.example.net/": "Name or service not known",
+    }
+    page.write_text(
+        "".join(f"[x]({url}#part)\n" for url in statuses)
+        + "[local](http://localhost:8000/) [y](https://ok.example.net/)\n",
+        encoding="utf-8",
+    )
+    asked = []
+
+    def fetch(url, timeout):
+        asked.append(url)
+        return statuses[url]
+
+    monkeypatch.setattr(check_links, "_fetch", fetch)
+    count, errors, warnings = check_links.check_external([page], root)
+    assert count == 4 and sorted(asked) == sorted(statuses)
+    assert [e.split(": ", 1)[1] for e in errors] == [
+        "https://down.example.net/ (Name or service not known)",
+        "https://gone.example.net/ (404)",
+    ]
+    assert warnings == ["page.md:3: https://bots.example.net/ (403)"]
+
+
+def test_the_repository_has_no_broken_links():
+    files = check_links.default_files()
+    assert ROOT / "docs" / "LICENSE.md" in files
+    assert ROOT / "docs" / "blueprint" / "tasks" / "README.md" in files
+    count, errors = check_links.check_relative(files)
+    assert count > 100
+    assert errors == []
+
+
+def test_main_exits_1_on_a_broken_link(site, capsys):
+    root, page = site
+    assert check_links.main([str(page)]) == 1  # page.md lives outside the repository
+    assert "points outside the repository" in capsys.readouterr().err
