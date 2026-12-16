@@ -1,3 +1,5 @@
+import warnings
+
 import pytest
 
 import moniac as mn
@@ -49,3 +51,27 @@ def test_experiment_table_and_plot():
     t = res.table(["k", "consumption"])
     assert t.loc["high", "k"] > t.loc["base", "k"]
     assert res.plot("k") is not None
+
+
+def test_simulator_warns_when_it_replaces_an_adaptive_method():
+    keen = mn.load("keen_minsky")  # method: rk45
+    with pytest.warns(mn.SimulationWarning, match=r"'rk45'.*rk4 with dt=0\.1;.*smaller dt"):
+        sim = keen.simulator()
+    assert sim.method == "rk4"
+    with pytest.warns(mn.SimulationWarning, match="lsoda"):
+        mn.load("population").simulator(method="lsoda")
+    mn.set_lang("ko")
+    with pytest.warns(mn.SimulationWarning, match=r"적응형 적분기\(rk45\).*dt=0\.001의 rk4"):
+        keen.simulator(dt=0.001)
+    with pytest.warns(mn.SimulationWarning, match="rk45"):
+        mn.DecisionGame(keen, decision=keen.names("const")[0])
+
+
+def test_simulator_keeps_a_fixed_step_method_and_refuses_an_unknown_one():
+    keen = mn.load("keen_minsky")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert keen.simulator(method="rk4").method == "rk4"
+        assert mn.load("population").simulator(method="euler").method == "euler"
+    with pytest.raises(SimulationError, match="rk5"):
+        keen.simulator(method="rk5")

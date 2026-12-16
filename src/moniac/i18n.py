@@ -276,6 +276,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "data variable '{name}' has no series; pass it with run(data={{'{name}': series}})",
         "ko": "자료 변수 '{name}'에 값이 없습니다. run(data={{'{name}': series}})로 넘기세요",
     },
+    "simulator_method": {
+        "en": "the step-by-step simulator cannot use the adaptive method '{method}', so it "
+        "runs rk4 with dt={dt}; if the run grows unstable, choose a smaller dt or a "
+        "fixed-step method (euler, rk2 or rk4)",
+        "ko": "단계별 시뮬레이터는 적응형 적분기({method})를 쓸 수 없어 dt={dt}의 rk4로 "
+        "계산합니다. 계산이 불안정해지면 dt를 줄이거나 고정 타임스텝 방법(euler, rk2, rk4)을 "
+        "지정하세요",
+    },
     # --- model IR ----------------------------------------------------------
     "random_here": {
         "en": "{name}() draws a new number at every time step and cannot be used in '{owner}' here; use it in an auxiliary",
