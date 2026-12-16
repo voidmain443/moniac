@@ -200,6 +200,17 @@ Model.copy(name: str | None = None) -> Model
 
 Independent copy of the model (optionally renamed).
 
+### `Model.invalidate`
+
+```python
+Model.invalidate() -> Model
+```
+
+Forget the compiled form, so the next run compiles the model again.
+
+The builder methods do this themselves. Call it after changing an element in
+place, for example `m.elements["births"].equation = "..."`.
+
 ### `Model.params`
 
 ```python
@@ -1243,7 +1254,7 @@ Model.studio(
     open_browser: bool = True,
     lang: str | None = None,
     **kwargs,
-)
+) -> Studio
 ```
 
 Open the model in moniac studio, a page served from this computer.
@@ -1258,7 +1269,7 @@ keywords go to `run`.
 ### `Model.explore`
 
 ```python
-Model.explore(params=None, watch=None, **kwargs)
+Model.explore(params=None, watch=None, **kwargs) -> Explorer
 ```
 
 Sliders for constants that re-run the model and redraw it (Jupyter).
@@ -1372,7 +1383,7 @@ The diagram: variables on a circle with curved signed links and loop markers
 ### `Model.equilibrium`
 
 ```python
-Model.equilibrium(**kwargs)
+Model.equilibrium(**kwargs) -> EquilibriumResult
 ```
 
 Find a steady state and classify its stability.
@@ -1657,7 +1668,7 @@ Thought experiments shipped with the model (from its front matter).
 ### `Model.experiment`
 
 ```python
-Model.experiment(id: str | None = None, **run_kwargs)
+Model.experiment(id: str | None = None, **run_kwargs) -> ExperimentResult
 ```
 
 Run a thought experiment from the model file: baseline vs. scenario.
@@ -1719,7 +1730,7 @@ One variable across the scenarios (default: the first watched one).
 ### `Model.simulator`
 
 ```python
-Model.simulator(**kwargs)
+Model.simulator(**kwargs) -> Simulator
 ```
 
 Step-by-step simulator for interactive use and decision games.

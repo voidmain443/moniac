@@ -12,13 +12,14 @@ import pandas as pd
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
 from ..errors import ModelError
+from ._facade import CalibrationResultFacade
 from .validation import fit_table
 
 _PENALTY = 1e6
 
 
 @dataclass
-class CalibrationResult:
+class CalibrationResult(CalibrationResultFacade):
     """What :func:`calibrate` found.
 
     Attributes
@@ -48,12 +49,6 @@ class CalibrationResult:
     nfev: int
     message: str = ""
     bounds: dict = field(default_factory=dict)
-
-    def plot(self, **kwargs):
-        """Simulated lines against the data points, one panel per target."""
-        from ..viz.plot import plot_fit
-
-        return plot_fit(self.simulated, self.observed, list(self.stats.index), **kwargs)
 
     def __repr__(self) -> str:
         p = ", ".join(f"{k}={v:.6g}" for k, v in self.params.items())

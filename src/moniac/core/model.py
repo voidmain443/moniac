@@ -17,6 +17,7 @@ import pandas as pd
 from ..errors import ModelError, SimulationError, SimulationWarning
 from ..i18n import get_lang, label, msg, pick
 from . import functions as F
+from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
 from .elements import Element, normalize_name
 from .expr import is_number
@@ -66,7 +67,7 @@ def _name(value) -> str:
     return normalize_name(as_name(value))
 
 
-class Model:
+class Model(ModelFacade):
     """A system dynamics model.
 
     Build it in Python: every builder method returns a :class:`~moniac.Variable`, and
@@ -534,34 +535,8 @@ class Model:
         return "".join(parts)
 
     # ------------------------------------------------------------------
-    # text formats
+    # text formats (from_text, from_file, to_text and to_markdown are in _facade)
     # ------------------------------------------------------------------
-    @classmethod
-    def from_text(cls, text: str, name: str | None = None) -> Model:
-        """Same as :func:`moniac.parse`."""
-        from ..dsl.parser import parse
-
-        return parse(text, name=name)
-
-    @classmethod
-    def from_file(cls, path) -> Model:
-        """Same as :func:`moniac.parse_file`."""
-        from ..dsl.parser import parse_file
-
-        return parse_file(path)
-
-    def to_text(self) -> str:
-        """The model in the moniac language (equations only)."""
-        from ..dsl.writer import to_text
-
-        return to_text(self)
-
-    def to_markdown(self) -> str:
-        """A literate Markdown document with front matter and an ``sd`` block."""
-        from ..dsl.writer import to_markdown
-
-        return to_markdown(self)
-
     def save(self, path) -> None:
         """Save as a Markdown model file (``.md``).
 
@@ -698,7 +673,8 @@ class Model:
         )
 
     # ------------------------------------------------------------------
-    # analysis shortcuts
+    # analysis shortcuts (loops, links, diagram, studio, equilibrium, sweep,
+    # monte_carlo, explore, simulator and experiment are in _facade)
     # ------------------------------------------------------------------
     def check(self, units: bool = True):
         """Structural and unit checks; returns a list of issues (empty is good)."""
@@ -707,128 +683,10 @@ class Model:
         _ = self.compiled  # structural errors raise here
         return check_model(self) if units else []
 
-    def loops(self, **kwargs) -> pd.DataFrame:
-        """Feedback loops with their polarity (R = reinforcing, B = balancing)."""
-        from ..analysis.loops import loops
-
-        return loops(self, **kwargs)
-
-    def links(self, **kwargs) -> pd.DataFrame:
-        """Causal links with their polarity."""
-        from ..analysis.loops import links
-
-        return links(self, **kwargs)
-
-    def diagram(
-        self,
-        kind: str = "sfd",
-        *,
-        style: str = "sketch",
-        run=None,
-        baseline=None,
-        positions=None,
-        lang: str | None = None,
-        **kwargs,
-    ):
-        """Stock-and-flow (``"sfd"``) or causal loop (``"cld"``) diagram.
-
-        The default ``style="sketch"`` draws the model in system dynamics notation as
-        SVG: stocks as boxes, flows as pipes with valves, curved links marked with
-        their polarity, and R/B markers for the feedback loops. ``run=`` (a result,
-        or ``True`` to run the model) puts a small graph of each variable's behaviour
-        into the diagram and ``baseline=`` adds a second run in grey. A layout saved
-        from :meth:`studio` is used when there is one. ``style="mermaid"`` gives the
-        Mermaid text diagram (``direction=``, ``constants=``, ``polarity=``).
-        """
-        if style == "mermaid":
-            from ..viz.diagram import model_diagram
-
-            return model_diagram(self, kind=kind, **kwargs)
-        if style != "sketch":
-            raise ValueError(f"style must be 'sketch' or 'mermaid', not {style!r}")
-        from ..viz.sketch import cld_sketch, sketch
-
-        if kind == "cld":
-            from ..dsl.cld import CLD
-
-            return cld_sketch(CLD.from_model(self), positions=positions)
-        if kind != "sfd":
-            raise ValueError(f"kind must be 'sfd' or 'cld', not {kind!r}")
-        if run is True:
-            run = self.run()
-        if baseline is True:
-            baseline = self.run()
-        return sketch(self, run=run, baseline=baseline, positions=positions, lang=lang, **kwargs)
-
-    def studio(
-        self,
-        *,
-        port: int | None = None,
-        open_browser: bool = True,
-        lang: str | None = None,
-        **kwargs,
-    ):
-        """Open the model in moniac studio, a page served from this computer.
-
-        The page shows the stock-and-flow diagram with a slider on every constant
-        and a small graph in every variable; moving a slider re-runs the model at
-        once, and a time player fills the stocks and runs the flows. Returns the
-        running :class:`moniac.viz.studio.Studio`: ``.url`` is its address,
-        ``.show()`` embeds it in a local notebook and ``.stop()`` ends it. Other
-        keywords go to :meth:`run`.
-        """
-        from ..viz.studio import studio
-
-        return studio(self, port=port, open_browser=open_browser, lang=lang, **kwargs)
-
-    def equilibrium(self, **kwargs):
-        """Find a steady state and classify its stability."""
-        from ..analysis.equilibrium import equilibrium
-
-        return equilibrium(self, **kwargs)
-
-    def sweep(self, param: str | Variable, values, **kwargs) -> Ensemble:
-        """Run once per value of ``param`` (vectorised)."""
-        from ..analysis.sensitivity import sweep
-
-        return sweep(self, as_name(param), values, **kwargs)
-
-    def monte_carlo(self, dists: Mapping | None = None, n: int = 200, **kwargs) -> Ensemble:
-        """Monte Carlo runs with parameters drawn from ``dists``."""
-        from ..analysis.sensitivity import monte_carlo
-
-        return monte_carlo(self, dists, n=n, **kwargs)
-
-    def explore(self, params=None, watch=None, **kwargs):
-        """Sliders for constants that re-run the model and redraw it (Jupyter).
-
-        ``params`` names the constants to put on sliders (default: every constant
-        with a number value, up to 12) and ``watch`` the variables to draw
-        (default: the stocks, up to 4). ``ranges={"name": (min, max)}`` overrides
-        a slider's range; other keywords go to :meth:`run`. The run with the
-        default values stays on the chart in grey. See
-        :class:`moniac.viz.explore.Explorer`.
-        """
-        from ..viz.explore import Explorer
-
-        return Explorer(self, params, watch, **kwargs)
-
-    def simulator(self, **kwargs):
-        """Step-by-step simulator for interactive use and decision games."""
-        from ..experiment.simulator import Simulator
-
-        return Simulator(self, **kwargs)
-
     @property
     def experiments(self) -> list[dict]:
         """Thought experiments shipped with the model (from its front matter)."""
         return list(self.meta.get("experiments") or [])
-
-    def experiment(self, id: str | None = None, **run_kwargs):
-        """Run a thought experiment from the model file: baseline vs. scenario."""
-        from ..experiment.scenarios import run_thought_experiment
-
-        return run_thought_experiment(self, id, **run_kwargs)
 
 
 def resolve_time(model: Model, start, stop, dt, saveper) -> tuple[float, float, float, float]:

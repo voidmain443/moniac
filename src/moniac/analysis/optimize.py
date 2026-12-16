@@ -17,6 +17,7 @@ import pandas as pd
 
 from ..core.symbolic import plain
 from ..errors import ModelError
+from ._facade import BackcastResultFacade
 
 
 def _parse_objective(objective):
@@ -171,7 +172,7 @@ def optimize(
 
 
 @dataclass
-class BackcastResult:
+class BackcastResult(BackcastResultFacade):
     """What :func:`backcast` found.
 
     Attributes
@@ -191,31 +192,6 @@ class BackcastResult:
     achieved: pd.DataFrame
     success: bool
     message: str
-
-    def plot(self, columns=None, **kwargs):
-        """The run with the policy, with the targets as diamonds."""
-        from ..viz.plot import plot
-
-        cols = columns or list(dict.fromkeys(self.achieved["variable"]))
-        ax = plot(self.run, cols, **kwargs)
-        try:
-            from ..viz.style import INK_SECONDARY, SURFACE
-
-            for r in self.achieved.itertuples(index=False):
-                if hasattr(ax, "plot"):
-                    ax.plot(
-                        [r.time],
-                        [r.target],
-                        marker="D",
-                        markersize=8,
-                        color=INK_SECONDARY,
-                        markeredgecolor=SURFACE,
-                        markeredgewidth=2,
-                        linestyle="none",
-                    )
-        except Exception:  # pragma: no cover - cosmetic only
-            pass
-        return ax
 
     def __repr__(self) -> str:
         return f"<Backcast {'ok' if self.success else 'not converged'}: max gap {self.achieved['gap'].abs().max():.4g}>"

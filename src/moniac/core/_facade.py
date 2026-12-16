@@ -1,0 +1,216 @@
+"""The methods of ``core`` objects that call the outer packages.
+
+``core`` is the bottom layer of moniac: its modules import nothing outside ``core``,
+``errors`` and ``i18n``. The convenience methods that reach outwards, such as
+``m.diagram()``, ``m.loops()`` and ``df.sd.plot()``, live in this module as mixins that
+:class:`~moniac.Model`, :class:`~moniac.Ensemble` and the ``.sd`` accessor inherit. Each
+method does one lazy import and one call, so the work stays in the outer package.
+The import-linter contract in ``pyproject.toml`` allows these imports for this module
+only.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from ..analysis.equilibrium import EquilibriumResult
+    from ..experiment.scenarios import ExperimentResult
+    from ..experiment.simulator import Simulator
+    from ..viz.explore import Explorer
+    from ..viz.studio import Studio
+    from .elements import Element
+    from .model import Model
+    from .results import Ensemble
+    from .symbolic import Variable
+
+
+def definition_line(element: Element) -> str:
+    """One element as a line of the moniac language (``Variable`` and ``Lookup`` reprs)."""
+    from ..dsl.writer import definition_line
+
+    return definition_line(element)
+
+
+class ModelFacade:
+    """Methods of :class:`~moniac.Model` that call ``dsl``, ``analysis``, ``experiment``
+    and ``viz``."""
+
+    @classmethod
+    def from_text(cls, text: str, name: str | None = None) -> Model:
+        """Same as :func:`moniac.parse`."""
+        from ..dsl.parser import parse
+
+        return parse(text, name=name)
+
+    @classmethod
+    def from_file(cls, path) -> Model:
+        """Same as :func:`moniac.parse_file`."""
+        from ..dsl.parser import parse_file
+
+        return parse_file(path)
+
+    def to_text(self) -> str:
+        """The model in the moniac language (equations only)."""
+        from ..dsl.writer import to_text
+
+        return to_text(cast("Model", self))
+
+    def to_markdown(self) -> str:
+        """A literate Markdown document with front matter and an ``sd`` block."""
+        from ..dsl.writer import to_markdown
+
+        return to_markdown(cast("Model", self))
+
+    def loops(self, **kwargs) -> pd.DataFrame:
+        """Feedback loops with their polarity (R = reinforcing, B = balancing)."""
+        from ..analysis.loops import loops
+
+        return loops(cast("Model", self), **kwargs)
+
+    def links(self, **kwargs) -> pd.DataFrame:
+        """Causal links with their polarity."""
+        from ..analysis.loops import links
+
+        return links(cast("Model", self), **kwargs)
+
+    def diagram(
+        self,
+        kind: str = "sfd",
+        *,
+        style: str = "sketch",
+        run=None,
+        baseline=None,
+        positions=None,
+        lang: str | None = None,
+        **kwargs,
+    ):
+        """Stock-and-flow (``"sfd"``) or causal loop (``"cld"``) diagram.
+
+        The default ``style="sketch"`` draws the model in system dynamics notation as
+        SVG: stocks as boxes, flows as pipes with valves, curved links marked with
+        their polarity, and R/B markers for the feedback loops. ``run=`` (a result,
+        or ``True`` to run the model) puts a small graph of each variable's behaviour
+        into the diagram and ``baseline=`` adds a second run in grey. A layout saved
+        from :meth:`studio` is used when there is one. ``style="mermaid"`` gives the
+        Mermaid text diagram (``direction=``, ``constants=``, ``polarity=``).
+        """
+        from ..viz.diagram import draw_model
+
+        return draw_model(
+            cast("Model", self),
+            kind,
+            style=style,
+            run=run,
+            baseline=baseline,
+            positions=positions,
+            lang=lang,
+            **kwargs,
+        )
+
+    def studio(
+        self,
+        *,
+        port: int | None = None,
+        open_browser: bool = True,
+        lang: str | None = None,
+        **kwargs,
+    ) -> Studio:
+        """Open the model in moniac studio, a page served from this computer.
+
+        The page shows the stock-and-flow diagram with a slider on every constant
+        and a small graph in every variable; moving a slider re-runs the model at
+        once, and a time player fills the stocks and runs the flows. Returns the
+        running :class:`moniac.viz.studio.Studio`: ``.url`` is its address,
+        ``.show()`` embeds it in a local notebook and ``.stop()`` ends it. Other
+        keywords go to :meth:`run`.
+        """
+        from ..viz.studio import studio
+
+        return studio(
+            cast("Model", self), port=port, open_browser=open_browser, lang=lang, **kwargs
+        )
+
+    def equilibrium(self, **kwargs) -> EquilibriumResult:
+        """Find a steady state and classify its stability."""
+        from ..analysis.equilibrium import equilibrium
+
+        return equilibrium(cast("Model", self), **kwargs)
+
+    def sweep(self, param: str | Variable, values, **kwargs) -> Ensemble:
+        """Run once per value of ``param`` (vectorised)."""
+        from ..analysis.sensitivity import sweep
+
+        return sweep(cast("Model", self), param, values, **kwargs)
+
+    def monte_carlo(self, dists: Mapping | None = None, n: int = 200, **kwargs) -> Ensemble:
+        """Monte Carlo runs with parameters drawn from ``dists``."""
+        from ..analysis.sensitivity import monte_carlo
+
+        return monte_carlo(cast("Model", self), dists, n=n, **kwargs)
+
+    def explore(self, params=None, watch=None, **kwargs) -> Explorer:
+        """Sliders for constants that re-run the model and redraw it (Jupyter).
+
+        ``params`` names the constants to put on sliders (default: every constant
+        with a number value, up to 12) and ``watch`` the variables to draw
+        (default: the stocks, up to 4). ``ranges={"name": (min, max)}`` overrides
+        a slider's range; other keywords go to :meth:`run`. The run with the
+        default values stays on the chart in grey. See
+        :class:`moniac.viz.explore.Explorer`.
+        """
+        from ..viz.explore import Explorer
+
+        return Explorer(cast("Model", self), params, watch, **kwargs)
+
+    def simulator(self, **kwargs) -> Simulator:
+        """Step-by-step simulator for interactive use and decision games."""
+        from ..experiment.simulator import Simulator
+
+        return Simulator(cast("Model", self), **kwargs)
+
+    def experiment(self, id: str | None = None, **run_kwargs) -> ExperimentResult:
+        """Run a thought experiment from the model file: baseline vs. scenario."""
+        from ..experiment.scenarios import run_thought_experiment
+
+        return run_thought_experiment(cast("Model", self), id, **run_kwargs)
+
+
+class EnsembleFacade:
+    """Methods of :class:`~moniac.Ensemble` that call ``viz``."""
+
+    def plot(self, name: str, kind: str = "auto", **kwargs):
+        """One line per run for small sweeps (up to 8 runs), otherwise a fan chart.
+
+        ``kind="lines"`` or ``kind="fan"`` forces the form.
+        """
+        from ..viz.plot import plot_runs
+
+        return plot_runs(cast("Ensemble", self), name, kind, **kwargs)
+
+
+class SDAccessorFacade:
+    """Methods of the ``df.sd`` accessor that call ``viz`` and ``analysis``."""
+
+    _df: pd.DataFrame
+
+    def plot(self, columns=None, **kwargs):
+        """Line chart of the chosen columns (all stocks by default)."""
+        from ..viz.plot import plot
+
+        return plot(self._df, columns, **kwargs)
+
+    def phase(self, x: str, y: str, **kwargs):
+        """Phase plot: ``y`` against ``x``."""
+        from ..viz.plot import plot_phase
+
+        return plot_phase(self._df, x, y, **kwargs)
+
+    def fit(self, observed: pd.DataFrame | pd.Series, columns=None) -> pd.DataFrame:
+        """Fit statistics (RMSE, MAPE, Theil decomposition) against data."""
+        from ..analysis.validation import fit_table
+
+        return fit_table(self._df, observed, columns)

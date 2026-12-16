@@ -1,0 +1,30 @@
+"""The methods of ``dsl`` objects that call ``viz``.
+
+``dsl`` sits below ``viz`` in the layers, so its modules do not import ``viz``. The
+drawing methods of :class:`~moniac.CLD` live here as a mixin; each does one lazy import
+and one call. The import-linter contract in ``pyproject.toml`` allows these imports for
+this module only.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from .cld import CLD
+
+
+class CLDFacade:
+    """Methods of :class:`~moniac.CLD` that call ``viz``."""
+
+    def diagram(self, *, style: str = "sketch", positions=None, **kwargs):
+        """The diagram: variables on a circle with curved signed links and loop markers
+        (``style="sketch"``, SVG), or Mermaid text (``style="mermaid"``)."""
+        from ..viz.diagram import draw_cld
+
+        return draw_cld(cast("CLD", self), style=style, positions=positions, **kwargs)
+
+    def _repr_markdown_(self) -> str:
+        from ..viz.diagram import cld_markdown
+
+        return cld_markdown(cast("CLD", self))

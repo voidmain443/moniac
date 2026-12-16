@@ -18,9 +18,10 @@ import pandas as pd
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import pick
+from ._facade import ExperimentResultFacade
 
 
-class ExperimentResult:
+class ExperimentResult(ExperimentResultFacade):
     """The runs of an experiment, one result table per scenario.
 
     ``result["policy"]`` is one table; iterating gives the scenario names.
@@ -60,18 +61,6 @@ class ExperimentResult:
                     {c: float(np.interp(float(at), t, df[c].to_numpy(dtype=float))) for c in cols}
                 )
         return pd.DataFrame(rows).T
-
-    def plot(self, column: str | None = None, **kwargs):
-        """One variable across the scenarios (default: the first watched one)."""
-        column = plain(column)
-        from ..viz.plot import plot_compare
-
-        column = column or (
-            self.watch[0] if self.watch else next(iter(self.results.values())).columns[0]
-        )
-        if "title" not in kwargs and self.question:
-            kwargs["title"] = self.question
-        return plot_compare(self.results, column, **kwargs)
 
     def __repr__(self) -> str:
         return f"<ExperimentResult: {', '.join(self.results)}>"

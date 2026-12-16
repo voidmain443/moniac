@@ -5,6 +5,9 @@
 * :func:`plot_compare` — one variable across scenarios
 * :func:`plot_ensemble` — fan chart (median and bands across runs)
 * :func:`plot_fit` — simulation against observed data
+
+:func:`plot_runs`, :func:`plot_scenarios` and :func:`plot_backcast` draw what the
+``plot()`` methods of ensembles, experiment results and backcasts return.
 """
 
 from __future__ import annotations
@@ -341,3 +344,56 @@ def plot_fit(
         fig.suptitle(title, x=0.01, ha="left", color=INK)
     sync_fonts(axes.flat[0].figure)
     return axes
+
+
+def plot_runs(ens, name: str, kind: str = "auto", **kwargs):
+    """What :meth:`moniac.Ensemble.plot` draws: one line per run, or a fan chart.
+
+    Up to 8 runs get one line each (:func:`plot_compare`), more get a fan chart
+    (:func:`plot_ensemble`); ``kind="lines"`` or ``kind="fan"`` forces the form.
+    """
+    if kind == "lines" or (kind == "auto" and ens.n_runs <= 8):
+        runs = {lab: ens.run(i) for i, lab in enumerate(ens.run_labels())}
+        varying = ens.varying()
+        if len(varying) == 1:
+            kwargs.setdefault(
+                "legend_title", (ens.meta.get("labels") or {}).get(varying[0], varying[0])
+            )
+        return plot_compare(runs, name, **kwargs)
+    return plot_ensemble(ens, name, **kwargs)
+
+
+def plot_scenarios(result, column: str | None = None, **kwargs):
+    """What ``ExperimentResult.plot()`` draws: one variable across the scenarios.
+
+    The variable defaults to the first watched one and the title to the question.
+    """
+    column = plain(column)
+    column = column or (
+        result.watch[0] if result.watch else next(iter(result.results.values())).columns[0]
+    )
+    if "title" not in kwargs and result.question:
+        kwargs["title"] = result.question
+    return plot_compare(result.results, column, **kwargs)
+
+
+def plot_backcast(result, columns=None, **kwargs):
+    """What ``BackcastResult.plot()`` draws: the run with the policy, targets as diamonds."""
+    cols = columns or list(dict.fromkeys(result.achieved["variable"]))
+    ax = plot(result.run, cols, **kwargs)
+    try:
+        for r in result.achieved.itertuples(index=False):
+            if hasattr(ax, "plot"):
+                ax.plot(
+                    [r.time],
+                    [r.target],
+                    marker="D",
+                    markersize=8,
+                    color=INK_SECONDARY,
+                    markeredgecolor=SURFACE,
+                    markeredgewidth=2,
+                    linestyle="none",
+                )
+    except Exception:  # pragma: no cover - cosmetic only
+        pass
+    return ax

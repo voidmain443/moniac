@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from ..i18n import label, msg
+from ._facade import EnsembleFacade, SDAccessorFacade
 
 
 def _fmt(v) -> str:
@@ -38,7 +39,7 @@ def _polars():
     return pl
 
 
-class Ensemble:
+class Ensemble(EnsembleFacade):
     """Many runs of one model, stored as a ``time × variable × run`` array."""
 
     def __init__(
@@ -243,23 +244,6 @@ class Ensemble:
             ", ".join(f"{c}={_fmt(row[c])}" for c in varying) for _, row in self.params.iterrows()
         ]
 
-    def plot(self, name: str, kind: str = "auto", **kwargs):
-        """One line per run for small sweeps (up to 8 runs), otherwise a fan chart.
-
-        ``kind="lines"`` or ``kind="fan"`` forces the form.
-        """
-        from ..viz.plot import plot_compare, plot_ensemble
-
-        if kind == "lines" or (kind == "auto" and self.n_runs <= 8):
-            runs = {lab: self.run(i) for i, lab in enumerate(self.run_labels())}
-            varying = self.varying()
-            if len(varying) == 1:
-                kwargs.setdefault(
-                    "legend_title", (self.meta.get("labels") or {}).get(varying[0], varying[0])
-                )
-            return plot_compare(runs, name, **kwargs)
-        return plot_ensemble(self, name, **kwargs)
-
     def __repr__(self) -> str:
         return f"<Ensemble: {self.n_runs} runs × {len(self.names)} variables × {len(self.times)} times>"
 
@@ -270,23 +254,11 @@ class Ensemble:
 
 
 @pd.api.extensions.register_dataframe_accessor("sd")
-class SDAccessor:
+class SDAccessor(SDAccessorFacade):
     """``df.sd``: system dynamics helpers on a result table."""
 
     def __init__(self, df: pd.DataFrame):
         self._df = df
-
-    def plot(self, columns=None, **kwargs):
-        """Line chart of the chosen columns (all stocks by default)."""
-        from ..viz.plot import plot
-
-        return plot(self._df, columns, **kwargs)
-
-    def phase(self, x: str, y: str, **kwargs):
-        """Phase plot: ``y`` against ``x``."""
-        from ..viz.plot import plot_phase
-
-        return plot_phase(self._df, x, y, **kwargs)
 
     def units(self) -> dict:
         """Unit of every column that has one."""
@@ -318,12 +290,6 @@ class SDAccessor:
             },
             name=time,
         )
-
-    def fit(self, observed: pd.DataFrame | pd.Series, columns=None) -> pd.DataFrame:
-        """Fit statistics (RMSE, MAPE, Theil decomposition) against data."""
-        from ..analysis.validation import fit_table
-
-        return fit_table(self._df, observed, columns)
 
     def time_label(self) -> str:
         """Axis label for time, with the time unit: ``"time (year)"``."""

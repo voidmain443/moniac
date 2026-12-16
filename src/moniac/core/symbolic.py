@@ -446,7 +446,7 @@ class Variable(Expr, str):
         return self.model.params[self.name]
 
     def __repr__(self) -> str:
-        from ..dsl.writer import definition_line
+        from ._facade import definition_line
 
         try:
             return f"<{definition_line(self.element)}>"
@@ -526,7 +526,7 @@ class Lookup(str):
         return self.name
 
     def __repr__(self) -> str:
-        from ..dsl.writer import definition_line
+        from ._facade import definition_line
 
         try:
             return f"<{definition_line(self.model.elements[self.name])}>"
