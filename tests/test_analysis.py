@@ -111,3 +111,16 @@ def test_dt_test_and_extreme_conditions():
     assert mn.dt_test(m, method="euler")["ok"].all()
     report = mn.extreme_conditions(m, cases={"no births": {"birth_rate": 0}})
     assert report.empty
+
+
+def test_dt_test_refuses_adaptive_methods():
+    keen = mn.load("keen_minsky")  # method: rk45
+    with pytest.raises(mn.SimulationError, match=r"adaptive method 'rk45'.*method='rk4'"):
+        mn.dt_test(keen)
+    with pytest.raises(mn.SimulationError, match="'lsoda'"):
+        mn.dt_test(mn.parse(POP), method="LSODA")
+    mn.set_lang("ko")
+    with pytest.raises(mn.SimulationError, match=r"적응형 적분기\(radau\)"):
+        mn.dt_test(keen, method="radau")
+    report = mn.dt_test(keen, method="rk4", dt=0.05, columns=["employment_rate"])
+    assert not report["ok"].any()  # rk4 at dt = 0.05 is not good enough for this model

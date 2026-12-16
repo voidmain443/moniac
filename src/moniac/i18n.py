@@ -284,6 +284,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "계산합니다. 계산이 불안정해지면 dt를 줄이거나 고정 타임스텝 방법(euler, rk2, rk4)을 "
         "지정하세요",
     },
+    "dt_test_adaptive": {
+        "en": "dt_test measures the error of a fixed time step, but the adaptive method "
+        "'{method}' chooses its own steps: a smaller dt only changes the times it reports, so "
+        "the test would always pass. Test a fixed step with method='rk4' (or 'euler', 'rk2'), "
+        "or compare two adaptive methods, such as m.run(method='rk45') and "
+        "m.run(method='radau')",
+        "ko": "dt_test는 고정 타임스텝의 오차를 재는데, 적응형 적분기({method})는 계산 간격을 "
+        "스스로 정합니다. dt를 줄여도 결과를 기록하는 시점만 바뀌므로 시험은 언제나 통과합니다. "
+        "고정 타임스텝은 method='rk4'(또는 'euler', 'rk2')로 시험하고, 적응형 적분기는 "
+        "m.run(method='rk45')와 m.run(method='radau')처럼 두 적분기의 결과를 비교하세요",
+    },
     # --- model IR ----------------------------------------------------------
     "random_here": {
         "en": "{name}() draws a new number at every time step and cannot be used in '{owner}' here; use it in an auxiliary",

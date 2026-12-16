@@ -18,8 +18,11 @@ import numpy as np
 import pandas as pd
 
 from ..core.frames import output, to_pandas
+from ..core.integrator import ADAPTIVE
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
+from ..errors import SimulationError
+from ..i18n import msg
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -108,7 +111,15 @@ def dt_test(
 
     Returns the largest change relative to each variable's range; ``ok`` is
     True when it stays below ``tolerance``.
+
+    The test is for the fixed-step methods (``euler``, ``rk2``, ``rk4``). An adaptive
+    method (``rk45`` and the others) chooses its own steps, so a smaller ``dt`` only
+    changes the times it reports; the test raises :class:`~moniac.SimulationError` for
+    one. Compare two adaptive methods instead.
     """
+    method = str(run_kwargs.get("method") or model.method or "euler").lower()
+    if method in ADAPTIVE:
+        raise SimulationError(msg("dt_test_adaptive", method=method))
     columns = plain(columns)
     params = plain(params)
     base = cast(pd.DataFrame, model.run(params, **run_kwargs))

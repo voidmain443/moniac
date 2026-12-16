@@ -107,6 +107,10 @@ All notable changes are listed here. The format follows
 - Korean messages, documents and notebooks use the glossary's terms: 모형, 정상 상태,
   타임스텝, 표 함수, 자료 변수, 파이프라인 지연 and 저량-유량도.
 - `seed=None` now means fresh random numbers, as `rng=None` does; before, it meant 0.
+- `mn.dt_test` refuses an adaptive method (`rk45`, `lsoda` and the others) with a
+  `SimulationError` that suggests a fixed-step method or a comparison of two solvers.
+  Halving `dt` only changes the times an adaptive run reports, so the test reported no
+  change whatever the error; `Model.run` takes no solver tolerances to tighten instead.
 
 ### Deprecated
 
