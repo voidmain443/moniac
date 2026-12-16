@@ -22,6 +22,7 @@ from . import functions as F
 from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
 from .elements import Element, normalize_name
+from .explain import Explanation, explain
 from .expr import is_number
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
@@ -29,6 +30,7 @@ from .symbolic import Expr, Lookup, Variable, as_name, functions_used, lookup_po
 from .timeutil import time_function
 
 if TYPE_CHECKING:
+    from .. import ir
     from .units import Issue
 
 Number = int | float
@@ -487,6 +489,31 @@ class Model(ModelFacade):
         comp.factory(frozenset())
         return comp.sources[frozenset()]
 
+    def to_ir(self) -> ir.Model:
+        """The model's IR (:mod:`moniac.ir`): the form the compiler checks and runs.
+
+        Every equation becomes an expression tree; the result is immutable and compares
+        by value, and ``.to_json()`` writes it as stable JSON. :func:`moniac.from_ir`
+        turns it back into a model, and :func:`moniac.diff` compares two models through
+        it. A data variable's series is stored as ``(time, value)`` points.
+        """
+        from .lowering import model_to_ir
+
+        return model_to_ir(self)
+
+    def explain(self, stage: str = "plan") -> Explanation:
+        """What the compiler makes of the model, as text (and a table in notebooks).
+
+        The default ``stage="plan"`` shows the stocks with their rates of change, the
+        hidden stocks and auxiliaries that each stateful function (``SMOOTH``,
+        ``DELAY3`` ...) adds, the order in which initial values and the equations of
+        every time step are computed, the unit of every variable (inferred units in
+        parentheses) and the integration method. ``stage="ir"`` lists the IR as written
+        and ``stage="expanded"`` the IR after the stateful functions were expanded, which
+        the code generator reads. :meth:`source` shows the generated code.
+        """
+        return explain(self, stage)
+
     def variables(self) -> pd.DataFrame:
         """Table of all elements: kind, equation, unit and description."""
         rows = []
@@ -543,14 +570,17 @@ class Model(ModelFacade):
     # text formats (from_text, from_file, to_text and to_markdown are in _facade)
     # ------------------------------------------------------------------
     def save(self, path: str | PathLike[str]) -> None:
-        """Save as a Markdown model file (``.md``).
+        """Save as a Markdown model file (``.md``), or as the model's IR in JSON (``.json``).
 
-        A model whose equations call Python functions (:class:`~moniac.vectorize`)
-        cannot be saved, because a model file holds no Python code.
+        :func:`moniac.load` and :func:`moniac.read_json` read the JSON back. A model
+        whose equations call Python functions (:class:`~moniac.vectorize`) cannot be
+        saved, because a model file holds no Python code.
         """
         if self._functions:
             raise ModelError(msg("function_save", names=", ".join(sorted(self._functions))))
-        Path(path).write_text(self.to_markdown(), encoding="utf-8")
+        p = Path(path)
+        text = self.to_ir().to_json() if p.suffix.lower() == ".json" else self.to_markdown()
+        p.write_text(text, encoding="utf-8")
 
     # ------------------------------------------------------------------
     # running
