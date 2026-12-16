@@ -471,16 +471,11 @@ class Model(ModelFacade):
                 code = comp.code(comp.nodes[name].expr)
                 ns = comp.namespace()
                 ns.update({"v_" + k: v for k, v in env.items()})
-                ns.update(
-                    {
-                        "_DT": self.dt,
-                        "_T0": self.start,
-                        "_T1": self.stop,
-                        "_PI": math.pi,
-                        "_SAVEPER": self.saveper or self.dt,
-                    }
-                )
-                env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST
+                reserved = (self.dt, self.start, self.stop, math.pi, self.saveper or self.dt)
+                for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_SAVEPER"), reserved):
+                    ns[key] = np.float64(value)
+                with np.errstate(all="ignore"):  # IEEE arithmetic (SEM-VAL-1)
+                    env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST
                 out[name] = env[name]
         return out
 

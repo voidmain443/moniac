@@ -118,11 +118,6 @@ the times it did not reach hold NaN.
 dividing by zero gives an infinity or NaN, and so do functions outside their domain,
 without stopping the run.
 
-Not met yet: arithmetic on number literals alone follows Python's integer rules, so
-`1/0` and `0 ** -1` stop the run with an error, `(-8) ** (1/3)` and `10 ** 400` with a
-Python error (`TypeError`, `OverflowError`). The same arithmetic on constants follows the
-rule. The tests of this rule that cover these cases are marked as expected failures.
-
 **SEM-VAL-2**{ #SEM-VAL-2 } When a run's saved values include an infinity or NaN, the run
 warns once, naming the first variable and time where it appears, and returns its results.
 

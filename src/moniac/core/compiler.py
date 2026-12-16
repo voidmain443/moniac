@@ -16,10 +16,13 @@ Steps
 from __future__ import annotations
 
 import ast
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from types import CodeType
+
+import numpy as np
 
 from .. import ir
 from ..errors import EquationError
@@ -213,9 +216,11 @@ class CompiledModel:
                 dyn_computed.append(c)
         data_vars = [n for n, v in self.nodes.items() if v.kind == "data"]
         L = ["def __factory(_p, _lk, _dyn, _ctx):"]
+        # doubles, so arithmetic on them follows IEEE rules (SEM-VAL-1)
         L.append(
-            "    _DT = _ctx.dt; _T0 = _ctx.t0; _T1 = _ctx.t1; _SAVEPER = _ctx.saveper; _PI = 3.141592653589793"
+            "    _DT, _T0, _T1, _SAVEPER = _np.float64((_ctx.dt, _ctx.t0, _ctx.t1, _ctx.saveper))"
         )
+        L.append(f"    _PI = _np.float64({math.pi!r})")
         for c in consts:
             if c not in dyn:
                 L.append(f"    v_{c} = _p[{c!r}]")
@@ -274,7 +279,7 @@ class CompiledModel:
             src = self.source(key)
             namespace = self.namespace()
             exec(compile(src, f"<moniac model {self.model.name!r}>", "exec"), namespace)  # noqa: S102
-            fn = namespace["__factory"]
+            fn = _quiet(namespace["__factory"])
             self._factories[key] = fn
             self.sources[key] = src
         return fn
@@ -287,12 +292,51 @@ class CompiledModel:
         return ns
 
 
+def _quiet(factory: Callable) -> Callable:
+    """``factory`` with NumPy's floating-point warnings off while it computes the
+    constants: a constant of 1 / 0 is an infinity, reported with the run's values
+    (SEM-VAL-1, SEM-VAL-2)."""
+
+    def run(*args):
+        with np.errstate(all="ignore"):
+            return factory(*args)
+
+    return run
+
+
 def _name(identifier: str) -> ast.Name:
     return ast.Name(id=identifier, ctx=ast.Load())
 
 
 def _call(func: str, args: list[ast.expr]) -> ast.Call:
     return ast.Call(func=_name(func), args=args, keywords=[])
+
+
+def _literal(expr: ir.Expr) -> bool:
+    """True for arithmetic on number literals alone (``1 / 0``, ``(-8) ** (1 / 3)``)."""
+    if isinstance(expr, ir.Number):
+        return True
+    if isinstance(expr, ir.Unary):
+        return expr.op != "not" and _literal(expr.operand)
+    if isinstance(expr, ir.Binary):
+        return expr.op not in ("and", "or") and _literal(expr.left) and _literal(expr.right)
+    return False
+
+
+def _double_value(value: int | float) -> int | float:
+    """``value``, or an infinity for a whole number too large for a double (``1`` and
+    400 zeros), as the double nearest to it (SEM-VAL-1)."""
+    try:
+        float(value)
+    except OverflowError:
+        return math.inf
+    return value
+
+
+def _double(code: ast.expr) -> ast.expr:
+    """``_np.float64(code)``: a literal that computes as an IEEE double."""
+    func = ast.Attribute(value=_name("_np"), attr="float64", ctx=ast.Load())
+    return ast.Call(func=func, args=[code], keywords=[])
 
 
 class _CodeGen:
@@ -303,7 +347,7 @@ class _CodeGen:
 
     def visit(self, expr: ir.Expr) -> ast.expr:
         if isinstance(expr, ir.Number):
-            return number_ast(expr.value)
+            return number_ast(_double_value(expr.value))
         if isinstance(expr, ir.Name):
             rk = reserved_kind(expr.id)
             return _name(_RESERVED_CODE[rk] if rk else "v_" + expr.id)
@@ -318,9 +362,12 @@ class _CodeGen:
             if expr.op in ("and", "or"):
                 fn = "_F_AND" if expr.op == "and" else "_F_OR"
                 return _call(fn, [self.visit(v) for v in chain(expr.op, expr)])
-            return ast.BinOp(
-                left=self.visit(expr.left), op=binary_op(expr.op), right=self.visit(expr.right)
-            )
+            left = self.visit(expr.left)
+            if _literal(expr) and ir.literal_number(expr.left) is not None:
+                # Python's int and float rules would raise on 1 / 0 or 10 ** 400; a double
+                # on the left makes the operation follow IEEE rules (SEM-VAL-1)
+                left = _double(left)
+            return ast.BinOp(left=left, op=binary_op(expr.op), right=self.visit(expr.right))
         if isinstance(expr, ir.Compare):
             return self.compare(expr)
         if isinstance(expr, ir.Conditional):

@@ -122,6 +122,13 @@ All notable changes are listed here. The format follows
   standard terms already.
 - The pull-request template points to `src/moniac/glossary.yaml` and the glossary pages for
   the standard Korean terms, instead of a few terms listed by hand.
+- Arithmetic on number literals alone follows IEEE double arithmetic, as the rest of a
+  run does (SEM-VAL-1): `1 / 0` and `0 ** -1` are infinite, `(-8) ** (1 / 3)` is NaN and
+  `10 ** 400` is infinite, in equations, initial values, computed constants and
+  `m.params`. Before, they stopped the run with a Python error (`ZeroDivisionError`,
+  `TypeError`, `OverflowError`). The same holds for `PI`, `dt`, `INITIAL_TIME`,
+  `FINAL_TIME` and `SAVEPER`, so `1 / (dt - dt)` is infinite too, and a whole number too
+  large for a double (a 1 with 400 zeros) in an equation reads as infinity.
 
 ### Changed
 
