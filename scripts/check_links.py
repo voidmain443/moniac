@@ -49,8 +49,9 @@ AUTOLINK = re.compile(r"<(https?://[^<>\s]+)>")
 TAG = re.compile(r"<[a-zA-Z][^<>]*>")
 ATTRIBUTE = re.compile(r"\s(?:href|src)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 HEADING = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$", re.MULTILINE)
-ATTR_LIST_ID = re.compile(r"\{[^{}\n]*?#([\w-]+)[^{}\n]*\}")
-HTML_ID = re.compile(r"<[a-zA-Z][^<>]*?\s(?:id|name)\s*=\s*[\"']([^\"']+)[\"']")
+# { #id } as attr_list reads it: the id runs to a space, "=" or "}" (dots included)
+ATTR_LIST_ID = re.compile(r"\{[^{}\n]*?(?<=[{\s:])#([^\s=}]+)[^{}\n]*\}")
+HTML_ID = re.compile(r"\s(?:id|name)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "example.com", "example.org"}
 
@@ -169,7 +170,9 @@ def anchors(path: Path) -> frozenset[str]:
     """Every anchor a link may name in a Markdown file."""
     text = path.read_text(encoding="utf-8")
     body = prose(text)
-    explicit = set(HTML_ID.findall(body)) | set(ATTR_LIST_ID.findall(body))
+    explicit = set(ATTR_LIST_ID.findall(body))
+    for tag in TAG.finditer(body):
+        explicit.update(a or b for a, b in HTML_ID.findall(tag.group(0)))
     headings = []
     for match in HEADING.finditer(prose(text, code_spans=False)):
         heading = match.group(2)

@@ -55,6 +55,12 @@ OTHER = """# Other
 
 ## Notes
 
+## `mn.time` { #moniac.time }
+
+## Tight {#a.b}
+
+<a name="n.1" id="i.2"></a>
+
 ```markdown
 ## Not a heading
 ```
@@ -120,6 +126,11 @@ def test_a_broken_link_or_image_is_reported_with_its_line(site):
         ("notes-1", True),  # the second "Notes" on GitHub
         ("notes_1", True),  # ... and on the documentation site
         ("_1", True),  # the site's anchor for the Korean heading, which has no ASCII
+        ("moniac.time", True),  # attr_list ids may hold dots, as in the API reference
+        ("a.b", True),  # ... and end at "}" without a space
+        ("moniac", False),  # not only the part before the dot
+        ("n.1", True),  # an HTML name ...
+        ("i.2", True),  # ... and an id in the same tag
         ("not-a-heading", False),  # inside a code block
         ("third-part", False),
     ],
