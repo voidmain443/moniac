@@ -6,6 +6,8 @@ __pycache__/
 venv/
 build/
 dist/
+# uv writes a lock file; moniac is a library, tested against ranges of versions
+uv.lock
 
 # Tools
 .pytest_cache/
