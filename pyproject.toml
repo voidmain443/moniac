@@ -133,3 +133,7 @@ ignore = ["E501", "B905"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]
+
+[tool.coverage.report]
+# Imports for type checkers only never run, so they do not count as untested code.
+exclude_also = ['if (\w+\.)?TYPE_CHECKING:']

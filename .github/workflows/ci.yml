@@ -41,7 +41,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Run the tests
-        run: uv run --python ${{ matrix.python }} --extra dev --extra jupyter pytest --cov=moniac --cov-report=term-missing
+        run: uv run --python ${{ matrix.python }} --extra dev --extra jupyter pytest --cov=moniac --cov-report=term-missing --cov-report=json --cov-fail-under=83
+      # 83% is the total at the start of the road to 1.0 (85.4%) minus two points. A new
+      # module without tests barely moves the total, so every module also needs 50%.
+      - name: Coverage table in the job summary; every module needs tests
+        if: ${{ !cancelled() && hashFiles('coverage.json') != '' }}
+        run: uv run --no-project --python ${{ matrix.python }} scripts/coverage_summary.py coverage.json --module-floor 50 --title "${{ matrix.os }}, ${{ matrix.python }}"
 
   notebooks:
     runs-on: ubuntu-latest

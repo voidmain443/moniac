@@ -120,6 +120,15 @@ def test_command_reports_errors_without_a_traceback(capsys, tmp_path):
     assert info.value.code == 0 and mn.__version__ in capsys.readouterr().out
 
 
+def test_python_m_moniac_runs_the_command(capsys, monkeypatch):
+    import runpy
+
+    monkeypatch.setattr("sys.argv", ["moniac", "list", "--lang", "en"])
+    with pytest.raises(SystemExit) as info:
+        runpy.run_module("moniac", run_name="__main__", alter_sys=True)
+    assert info.value.code == 0 and "solow_growth" in capsys.readouterr().out
+
+
 def test_version_is_the_same_everywhere():
     citation = ROOT / "CITATION.cff"
     if not citation.exists():
