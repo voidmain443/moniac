@@ -21,6 +21,24 @@ All notable changes are listed here. The format follows
 - `scripts/conformance.py` runs the SDXorg test models and writes the conformance report
   (`docs/en/conformance.md`); a weekly workflow fails when a model that passed before no
   longer passes.
+- Results in other table libraries. `mn.options.dataframe = "polars"` (or
+  `with mn.options(dataframe="polars"):`) makes `m.run()`, the tables of an `Ensemble` and
+  the tables that analyses and experiments return polars DataFrames; polars tables get the
+  same `df.sd` helpers and keep their units. pandas stays the default. Every input that
+  takes a table (`m.data`, `m.lookup`, `m.run(data=...)`, `mn.calibrate`, `mn.fit_table`,
+  the charts) also takes polars and pyarrow tables, whose `time` column (or else first
+  column) gives the times. `df.sd.to_xarray()` and `Ensemble.to_xarray()` return an
+  `xarray.Dataset` with the units in `attrs`; the new `xarray` extra installs xarray, and
+  `all` includes it.
+- Grid sweeps: `m.sweep(saving_rate=[...], depreciation=[...])` runs every combination as
+  one ensemble, which keeps the swept constants in `Ensemble.grid`; `Ensemble.sel()` picks
+  runs by their parameter values and `to_xarray()` has one dimension per swept constant.
+  `m.sweep(param, values)` works as before.
+- `rng` in every function that draws random numbers (`Model.run`, `mn.monte_carlo`,
+  `mn.sample`, `mn.calibrate`, `mn.optimize`, `Simulator`, `DecisionGame`), following SPEC 7:
+  an int gives the numbers that the same `seed` gave, a `numpy.random.Generator` gives
+  each run one draw, and None gives fresh numbers. The default stays 0, and
+  `df.attrs["rng"]` holds the int a run used.
 
 ### Fixed
 
@@ -50,6 +68,14 @@ All notable changes are listed here. The format follows
   `importlib.resources`, and `CONTRIBUTING.md` lists the layers and the code rules.
   `Model.invalidate()` is new: it makes the next run compile the model again, after an
   element was changed in place.
+- `seed=None` now means fresh random numbers, as `rng=None` does; before, it meant 0.
+
+### Deprecated
+
+- The `seed` argument of `Model.run`, `mn.monte_carlo`, `mn.sample`, `mn.calibrate`,
+  `mn.optimize`, `Simulator` and `DecisionGame`: use `rng`. `seed=` still works and warns
+  with a `DeprecationWarning` until 1.0. The `seed` argument of random functions inside
+  equations (`RANDOM_NORMAL(..., seed)`) is part of the model and stays.
 
 ## [0.1.0] - 2026-12-15
 
