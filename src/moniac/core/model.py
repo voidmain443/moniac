@@ -305,7 +305,9 @@ class Model(ModelFacade):
         """Change the default value of constants: ``m.set(birth_rate=0.04)``.
 
         A number replaces the value; an expression of other constants makes the
-        constant a computed one. Keys of ``values`` may be variables.
+        constant a computed one. Keys of ``values`` may be variables. ``set`` changes
+        this model and returns it; :meth:`with_params` changes a copy instead and
+        leaves this model as it is.
         """
         for raw, value in {**dict(values or {}), **kwargs}.items():
             name = _name(raw)
@@ -322,6 +324,19 @@ class Model(ModelFacade):
                     self.invalidate()
                 e.value, e.equation = float(text), None
         return self
+
+    def with_params(self, mapping: Mapping | None = None, /, **values) -> Model:
+        """A copy of the model with new values for constants; this model stays as it is.
+
+        Takes what :meth:`set` takes, names or variables as keys and numbers or
+        expressions of other constants as values, and gives a copy with the same name,
+        so it fits in a chain::
+
+            thrifty = m.with_params(saving_rate=0.3)
+            m.with_params({rate: 0.05}).run()
+            fitted = m.with_params(fit.params)
+        """
+        return self.copy().set(mapping, **values)
 
     def invalidate(self) -> Model:
         """Forget the compiled form, so the next run compiles the model again.

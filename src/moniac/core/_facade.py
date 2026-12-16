@@ -11,7 +11,7 @@ only.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
+    from ..analysis.calibration import CalibrationResult
     from ..analysis.equilibrium import EquilibriumResult
+    from ..analysis.optimize import BackcastResult, OptimizeResult
     from ..experiment.scenarios import ExperimentResult
     from ..experiment.simulator import Simulator
     from ..viz.explore import Explorer
@@ -153,6 +155,43 @@ class ModelFacade:
         from ..analysis.sensitivity import monte_carlo
 
         return monte_carlo(cast("Model", self), dists, n=n, **kwargs)
+
+    def calibrate(
+        self, data: pd.DataFrame | pd.Series, params: dict, **kwargs
+    ) -> CalibrationResult:
+        """Estimate constants by fitting the model to data: ``mn.calibrate(m, data, params)``.
+
+        Other keywords go to :func:`moniac.analysis.calibration.calibrate`. This model
+        stays as it is; the result's ``model`` is a copy with the estimates.
+        """
+        from ..analysis.calibration import calibrate
+
+        return calibrate(cast("Model", self), data, params, **kwargs)
+
+    def optimize(
+        self,
+        objective: Callable[[pd.DataFrame], float] | str | Sequence[str],
+        params: dict,
+        **kwargs,
+    ) -> OptimizeResult:
+        """Constants that minimise or maximise an objective: ``mn.optimize(m, objective, params)``.
+
+        Other keywords (``maximize=True`` ...) go to
+        :func:`moniac.analysis.optimize.optimize`. This model stays as it is.
+        """
+        from ..analysis.optimize import optimize
+
+        return optimize(cast("Model", self), objective, params, **kwargs)
+
+    def backcast(self, targets: dict, controls: dict, **kwargs) -> BackcastResult:
+        """The policy that reaches future targets: ``mn.backcast(m, targets, controls)``.
+
+        Other keywords (``knots=`` ...) go to :func:`moniac.analysis.optimize.backcast`.
+        This model stays as it is.
+        """
+        from ..analysis.optimize import backcast
+
+        return backcast(cast("Model", self), targets, controls, **kwargs)
 
     def explore(
         self, params: Iterable[str] | None = None, watch: Iterable[str] | None = None, **kwargs
