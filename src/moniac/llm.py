@@ -70,7 +70,7 @@ A model is a Markdown document: YAML front matter, prose for people, and
 equations in fenced code blocks marked `sd`.
 
 ```sd
-stock NAME = INITIAL [unit]              # a stock (level) and its initial value
+stock NAME = INITIAL [unit]              # a stock and its initial value
 flow NAME: FROM -> TO = RATE [unit]      # a flow; FROM/TO are stocks, leave a side empty for a cloud
 const NAME = 0.03 [unit]                 # a constant (may be an expression of constants)
 aux NAME = EXPR [unit]                   # an auxiliary variable
@@ -121,15 +121,15 @@ Prefer a small model that captures the dynamics over a large one. Use realistic
 parameter values and say where they come from in comments. Do not invent
 citations.""",
     "ko": """\
-아래에 설명한 moniac 모델 언어로 시스템 다이내믹스 모델을 작성한다.
+아래에 설명한 moniac 모형 언어로 시스템 다이내믹스 모형을 작성한다.
 
 답은 Markdown 문서 하나로 낸다.
-1. YAML 머리말: 제목(title), 설명(description), 시간 설정(time), 모델의 핵심
+1. YAML 머리말: 제목(title), 설명(description), 시간 설정(time), 모형의 핵심
    피드백 루프를 시험하는 사고실험(experiments) 한두 개.
 2. 저량과 주요 피드백 루프를 다섯 문장 이내로 설명한다.
-3. 완성된 모델을 담은 ```sd 코드 블록 하나.
+3. 완성된 모형을 담은 ```sd 코드 블록 하나.
 
-큰 모델보다 동태를 잡아내는 작은 모델을 쓴다. 매개변수는 현실적인 값을 쓰고
+큰 모형보다 동태를 잡아내는 작은 모형을 쓴다. 매개변수는 현실적인 값을 쓰고
 근거를 주석에 적는다. 없는 문헌을 지어내지 않는다. 제목, 설명, 주석은 한국어로
 쓰고, 변수 이름은 한글이나 영문 식별자 모두 쓸 수 있다.""",
 }

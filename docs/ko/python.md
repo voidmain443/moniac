@@ -237,7 +237,7 @@ def 운송(m, 이름, 출하량, 운송_시간):
 
 누진 세율표나 분기가 많은 의사결정 규칙, 다른 라이브러리를 부르는 계산처럼 식 하나로 표현하기 어려운
 규칙도 있다. `mn.vectorize`는 `numpy.vectorize`에서 이름을 딴 데코레이터로, 파이썬 함수를 식 안에서 부를 수
-있게 감싼다. 함수는 매 시간 단계에 보통의 숫자를 받으므로 안에서 `if`, `for`, `min`을 그대로 사용할 수 있다.
+있게 감싼다. 함수는 매 타임스텝에 보통의 숫자를 받으므로 안에서 `if`, `for`, `min`을 그대로 사용할 수 있다.
 
 ```python
 @mn.vectorize
@@ -486,7 +486,7 @@ game.log.head()                # 회차마다 한 행
 ```python
 solow.loops()              # R1, B1 ...: 루프별 극성, 길이, 경로
 solow.links()              # 인과 연결과 극성
-solow.diagram()            # 시스템 다이내믹스 표기법의 저량·유량 그림(SVG)
+solow.diagram()            # 시스템 다이내믹스 표기법의 저량-유량도(SVG)
 solow.diagram(run=True)    # 변수마다 실행 결과 그래프를 넣은 그림
 solow.diagram("cld")       # 같은 모형의 인과지도
 ```
@@ -611,7 +611,7 @@ back.achieved
 ## 모형 검증
 
 ```python
-mn.dt_test(solow)              # 시간 간격을 절반으로 줄여도 결과가 같은지
+mn.dt_test(solow)              # 타임스텝을 절반으로 줄여도 결과가 같은지
 mn.extreme_conditions(solow)   # 극단적인 매개변수에서 NaN, 무한대, 음수 저량이 나오는지
 ```
 

@@ -1191,7 +1191,7 @@ One line per run for small sweeps (up to 8 runs), otherwise a fan chart.
 
 ## 구조와 그림 { #structure }
 
-피드백 루프, 인과 연결, 저량·유량 그림, 스튜디오, 인과 지도를 다룬다.
+피드백 루프, 인과 연결, 저량-유량도, 스튜디오, 인과지도를 다룬다.
 
 ### `Model.loops`
 
@@ -1367,7 +1367,7 @@ The diagram: variables on a circle with curved signed links and loop markers
 
 ## 분석 { #analysis }
 
-정상상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 첫 인자로 받는 함수의 줄임이다.
+정상 상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 첫 인자로 받는 함수의 줄임이다.
 
 ### `Model.equilibrium`
 

@@ -256,7 +256,7 @@ SECTIONS = [
         {
             "en": "Feedback loops, causal links, stock-and-flow diagrams, the studio and "
             "causal loop diagrams.",
-            "ko": "피드백 루프, 인과 연결, 저량·유량 그림, 스튜디오, 인과 지도를 다룬다.",
+            "ko": "피드백 루프, 인과 연결, 저량-유량도, 스튜디오, 인과지도를 다룬다.",
         },
         [
             ("Model.loops", "moniac.Model.loops"),
@@ -282,7 +282,7 @@ SECTIONS = [
         {
             "en": "Steady states, sensitivity, calibration, policy search and validation. The "
             "`Model` methods are shortcuts for the functions with the model as first argument.",
-            "ko": "정상상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 "
+            "ko": "정상 상태, 민감도, 보정, 정책 탐색, 검증을 다룬다. `Model`의 메서드는 모형을 "
             "첫 인자로 받는 함수의 줄임이다.",
         },
         [
