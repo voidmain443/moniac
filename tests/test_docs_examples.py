@@ -17,11 +17,21 @@ NEEDS_OUTSIDE = ("mn.data.", "llm.generate", "LLMAgent(", ".widget(")
 READER_FILE = re.compile(r"load\(\"[^\"]+\.(md|mdl)\"\)")
 
 # The API reference shows signatures, not runnable code; it is checked by gen_api_docs.py.
+# Pages in the sections' folders of docs/en and docs/ko (howto/, explanation/ ...) run
+# too, except the generated ones: guides/ (the notebooks, written by build_docs.py) and
+# reference/ (the API entry pages).
+GENERATED = {"guides", "reference"}
 PAGES = [
     "README.md",
     "README.ko.md",
     *sorted(
         str(p.relative_to(ROOT)) for p in (ROOT / "docs").glob("*/*.md") if p.name != "reference.md"
+    ),
+    *sorted(
+        str(p.relative_to(ROOT))
+        for lang in ("en", "ko")
+        for p in (ROOT / "docs" / lang).glob("*/**/*.md")
+        if p.relative_to(ROOT / "docs" / lang).parts[0] not in GENERATED
     ),
 ]
 

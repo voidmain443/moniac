@@ -1,0 +1,19 @@
+# Language and Jupyter
+
+::: moniac.set_lang
+    options:
+      heading: "mn.set_lang"
+      toc_label: "mn.set_lang"
+      heading_level: 2
+
+::: moniac.get_lang
+    options:
+      heading: "mn.get_lang"
+      toc_label: "mn.get_lang"
+      heading_level: 2
+
+::: moniac.jupyter
+    options:
+      heading: "%load_ext moniac"
+      toc_label: "%load_ext moniac"
+      heading_level: 2

@@ -1,0 +1,26 @@
+{#-
+  The theme's language selector with one change: each link leads to the current page in
+  the other language rather than to its home page. docs/en and docs/ko have the same file
+  names (scripts/build_docs.py checks it), and the links in extra.alternate point to the
+  root of each site, so the root plus the page's URL is the same page in the other site.
+-#}
+{% set here = page.url if page and page.url else "" %}
+<div class="md-header__option">
+  <div class="md-select">
+    {% set icon = config.theme.icon.alternate or "material/translate" %}
+    <button class="md-header__button md-icon" aria-label="{{ lang.t('select.language') }}">
+      {% include ".icons/" ~ icon ~ ".svg" %}
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        {% for alt in config.extra.alternate %}
+          <li class="md-select__item">
+            <a href="{{ (alt.link ~ here) | url }}" hreflang="{{ alt.lang }}" class="md-select__link">
+              {{ alt.name }}
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>

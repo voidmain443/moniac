@@ -1,13 +1,22 @@
-"""Write docs/en/reference.md and docs/ko/reference.md from the docstrings.
+"""Write the API reference and the command-line page from the code.
 
-    python scripts/gen_api_docs.py          # rewrite both pages
+    python scripts/gen_api_docs.py          # rewrite the pages
     python scripts/gen_api_docs.py --check  # exit 1 if a page is out of date
 
-The pages list moniac's public API in the order of SECTIONS: the signature of every
-entry and its docstring, converted from reStructuredText to Markdown. The docstrings
-stay in English on both pages; the headings and the introductions are translated.
-A test runs ``--check``, so a changed signature or docstring fails until the pages are
-written again.
+For each language (``docs/en``, ``docs/ko``) it writes:
+
+- ``reference.md``: the public API by task, in the order of SECTIONS, with the first
+  paragraph of every docstring and a link to the full entry;
+- ``reference/<page>.md``: the full entries, one page per part of the API (the ``Model``
+  class, then one page per section of SECTIONS that has other entries, then the errors).
+  These pages hold mkdocstrings directives (``::: moniac.Model.run``), so the build renders
+  the signatures and docstrings of the code it builds; ``scripts/griffe_moniac.py`` turns
+  the reStructuredText roles and literal blocks of the docstrings into Markdown;
+- ``cli.md``: the ``moniac`` command, from its argparse parser.
+
+The docstrings stay in English on both sites; the headings and introductions are
+translated. A test runs ``--check``, so a new entry, a changed first paragraph or a new
+command-line option fails until the pages are written again.
 """
 
 from __future__ import annotations
@@ -15,6 +24,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import inspect
+import json
 import re
 import sys
 from pathlib import Path
@@ -22,16 +32,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-WIDTH = 88
+LANGS = ("en", "ko")
 
 HEADER = {
     "en": """# API reference
 
-Every function, class and method of moniac's public Python API, with its signature and
-the description from its docstring. The page is generated from the code by
-`scripts/gen_api_docs.py`, so it matches the version it was built from. For a
+moniac's public Python API by task: every function, class and method with a short
+description and a link to its full entry. The full entries, with signatures, parameters
+and examples, are on one page per part of the API; the build renders them from the
+docstrings, so they match the code of the version you read. For a
 walk-through, start with the [Python guide](python.md); model files have their own
-[SD-Markdown reference](language.md).
+[SD-Markdown reference](language.md) and the `moniac` command its
+[command-line page](cli.md).
 
 `mn` stands for `import moniac as mn`. Methods are listed by class: `Model.run` is called
 as `m.run(...)` on a model `m`, and `df.sd` is the accessor on the result table that
@@ -39,16 +51,34 @@ as `m.run(...)` on a model `m`, and `df.sd` is the accessor on the result table 
 """,
     "ko": """# API 레퍼런스
 
-moniac의 공개 파이썬 API를 함수·클래스·메서드별로 모두 싣고, 항목마다 시그니처와
-docstring 설명을 붙였다. 이 페이지는 `scripts/gen_api_docs.py`가 코드에서 만들기 때문에
-빌드한 버전과 내용이 같다. 설명은 코드의 docstring을 옮긴 것이라 영어로 두었다.
-처음이라면 [파이썬 가이드](python.md)부터 읽고, 모형 파일 형식은
-[SD-Markdown 레퍼런스](language.md)에서 찾으면 된다.
+moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메서드마다 설명의 첫 문단을 싣고,
+시그니처와 인자, 예제까지 담은 본문 항목으로 연결했다. 본문 항목은 API의 영역마다 한
+페이지씩 있다. 사이트를 빌드할 때 docstring에서 만들기 때문에, 읽고 있는
+버전의 코드와 내용이 같다. 설명은 코드의 docstring을 옮긴 것이라 영어로 두었다. 처음이라면
+[파이썬 가이드](python.md)부터 읽고, 모형 파일 형식은 [SD-Markdown 레퍼런스](language.md)에서,
+`moniac` 명령은 [명령줄](cli.md) 페이지에서 찾으면 된다.
 
 `mn`은 `import moniac as mn`을 뜻한다. 메서드는 클래스별로 적었다. `Model.run`은 모형
 `m`에서 `m.run(...)`으로 부르고, `df.sd`는 `m.run()`이 돌려준 결과 표에 붙는 접근자다.
 """,
 }
+
+# The page for mn.Model and every Model method, whatever their section.
+MODEL_PAGE = (
+    "model",
+    {"en": "Model", "ko": "Model 클래스"},
+    {
+        "en": "`mn.Model` holds a model's variables and equations, and its methods build, run, "
+        "analyse, draw and save it. The [API reference](../reference.md) lists the same "
+        "entries by task.",
+        "ko": "`mn.Model`은 모형의 변수와 식을 담는다. 모형을 만들고 실행하고 분석하고 "
+        "저장하는 일과 그림을 그리는 일은 모두 이 클래스의 메서드로 한다. 같은 항목을 "
+        "작업별로 모은 목록은 [API 레퍼런스](../reference.md)에 있다.",
+    },
+)
+
+# Said once on every Korean entry page, below the introduction.
+KO_NOTE = "항목 설명은 코드의 docstring이라 영어로 두었다."
 
 # (anchor, titles, introductions, entries). An entry is (shown name, import path).
 SECTIONS = [
@@ -480,11 +510,42 @@ VALUES = {
     "moniac.time_step": "The time step of the run (Vensim ``TIME STEP``), for use in equations.",
 }
 
-SECTION_NAMES = ("Parameters", "Returns", "Attributes", "Raises", "Notes", "Examples")
-LISTED = ("Parameters", "Attributes")
 ROLE = re.compile(r":(?:class|func|meth|attr|mod):`(~?)([^`]+)`")
 LITERAL = re.compile(r"``(.+?)``")
-MODULE_PATH = re.compile(r"\bmoniac(?:\.\w+)*\.(\w+)")
+
+# The command-line page: titles, introduction and the Korean help texts. A new option
+# needs its Korean help here; the script stops and names it otherwise.
+CLI = {
+    "title": {"en": "The command line", "ko": "명령줄"},
+    "intro": {
+        "en": "The `moniac` command opens, lists and runs models without writing Python. It "
+        "comes with the package, and `uvx moniac ...` runs it without installing anything. "
+        "Every command also takes `--help`; the [Python guide](python.md#the-command-line) "
+        "has examples.",
+        "ko": "`moniac` 명령으로 파이썬 코드 없이 모형을 열고, 목록을 보고, 실행한다. 패키지와 "
+        "함께 설치되며, 설치하지 않고 `uvx moniac ...`으로 바로 실행할 수도 있다. 모든 명령에 "
+        '`--help`를 붙일 수 있고, 예제는 [파이썬 가이드](python.md)의 "명령줄" 절에 있다.',
+    },
+    "head": {"en": ("Argument", "Description"), "ko": ("인자", "설명")},
+    "ko": {
+        "Open, list and run moniac system dynamics models.": "moniac의 시스템 다이내믹스 "
+        "모형을 열고, 목록을 보고, 실행한다.",
+        "show program's version number and exit": "버전을 보여 주고 끝낸다.",
+        "open a model in the browser, with sliders and a time player": "모형을 브라우저에서 "
+        "연다. 슬라이더와 시간 재생 막대가 함께 나온다.",
+        "model file (.md, .sd, .mdl) or the name of a library model": "모형 파일(.md, .sd, "
+        ".mdl)이나 라이브러리 모형의 이름",
+        "port on 127.0.0.1 (default: 8765 or the next free one)": "127.0.0.1에서 쓸 포트. "
+        "기본값은 8765이고, 이미 쓰고 있으면 다음 빈 포트를 쓴다.",
+        "do not open a browser window": "브라우저 창을 열지 않는다.",
+        "language of the page (default: $MONIAC_LANG or en)": "페이지의 언어. 기본값은 "
+        "`$MONIAC_LANG`이고, 이 값이 없으면 en이다.",
+        "list the models in the built-in library": "내장 라이브러리의 모형 목록을 보여 준다.",
+        "language of the list (default: $MONIAC_LANG or en)": "목록의 언어. 기본값은 "
+        "`$MONIAC_LANG`이고, 이 값이 없으면 en이다.",
+        "run a model and print the result as CSV": "모형을 실행하고 결과를 CSV로 출력한다.",
+    },
+}
 
 
 def resolve(path: str):
@@ -506,130 +567,123 @@ def inline(text: str) -> str:
     return LITERAL.sub(r"`\1`", text)
 
 
-def annotation(value) -> str:
-    text = value if isinstance(value, str) else inspect.formatannotation(value)
-    return MODULE_PATH.sub(r"\1", text)
-
-
-def signature(shown: str, obj) -> str:
-    sig = inspect.signature(obj)
-    params = list(sig.parameters.values())
-    if params and params[0].name in ("self", "cls"):
-        params = params[1:]
-    parts: list[str] = []
-    star = False
-    positional_only = False
-    for p in params:
-        if p.kind is p.POSITIONAL_ONLY:
-            positional_only = True
-        elif positional_only:
-            parts.append("/")
-            positional_only = False
-        if p.kind is p.KEYWORD_ONLY and not star:
-            parts.append("*")
-            star = True
-        if p.kind is p.VAR_POSITIONAL:
-            star = True
-            text = "*" + p.name
-        elif p.kind is p.VAR_KEYWORD:
-            text = "**" + p.name
-        else:
-            text = p.name
-        annotated = p.annotation is not p.empty
-        if annotated:
-            text += ": " + annotation(p.annotation)
-        if p.default is not p.empty:
-            text += (" = " if annotated else "=") + repr(p.default)
-        parts.append(text)
-    if positional_only:
-        parts.append("/")
-    returns = ""
-    if sig.return_annotation is not sig.empty:
-        returns = " -> " + annotation(sig.return_annotation)
-    one_line = f"{shown}({', '.join(parts)}){returns}"
-    if len(one_line) <= WIDTH:
-        return one_line
-    body = "".join(f"    {p},\n" for p in parts)
-    return f"{shown}(\n{body}){returns}"
-
-
-def entries(lines: list[str], i: int) -> tuple[list[str], int]:
-    """The ``name:`` / indented description list of a Parameters or Attributes section."""
-    out: list[str] = []
-    while i < len(lines) and lines[i].strip():
-        names = lines[i].strip().rstrip(":")
-        i += 1
-        description = []
-        while i < len(lines) and lines[i].startswith(" ") and lines[i].strip():
-            description.append(lines[i].strip())
-            i += 1
-        shown = ", ".join(f"`{n.strip()}`" for n in names.split(","))
-        out.append(f"- {shown}: {inline(' '.join(description))}")
-    return out, i
-
-
-def markdown(doc: str) -> list[str]:
-    """A docstring in reStructuredText (numpy style) as Markdown lines."""
-    lines = doc.splitlines()
-    out: list[str] = []
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        underline = lines[i + 1].strip() if i + 1 < len(lines) else ""
-        if line.strip() in SECTION_NAMES and underline and set(underline) == {"-"}:
-            out += [f"**{line.strip()}**", ""]
-            i += 2
-            if line.strip() in LISTED:
-                items, i = entries(lines, i)
-                out += items
-            continue
-        if line.startswith("    ") and (i == 0 or not lines[i - 1].strip()):
-            block = []
-            while i < len(lines) and (lines[i].startswith("    ") or not lines[i].strip()):
-                block.append(lines[i][4:])
-                i += 1
-            while block and not block[-1].strip():
-                block.pop()
-            out += ["```python", *block, "```", ""]
-            continue
-        if line.rstrip().endswith("::"):
-            line = line.rstrip()[:-1]
-            if line.strip() == ":":
-                i += 1
-                continue
-        out.append(inline(line))
-        i += 1
-    return out
-
-
-def entry(shown: str, path: str) -> list[str]:
-    obj = resolve(path)
-    out = [f"### `{shown}`", ""]
+def summary(path: str) -> str:
+    """The first paragraph of an entry's docstring, on one line, for a table cell."""
     if path in VALUES:
-        out += ["```python", f"{shown}  # {type(obj).__name__}", "```", ""]
-        return out + markdown(VALUES[path]) + [""]
-    if inspect.ismodule(obj):
-        doc = inspect.getdoc(obj)
-    elif isinstance(obj, property):
-        returns = inspect.signature(obj.fget).return_annotation
-        kind = (
-            f"property -> {annotation(returns)}"
-            if returns is not inspect.Signature.empty
-            else "property"
-        )
-        out += ["```python", f"{shown}  # {kind}", "```", ""]
-        doc = inspect.getdoc(obj.fget)
-    elif isinstance(obj, (classmethod, staticmethod)):
-        out += ["```python", signature(shown, obj.__func__), "```", ""]
-        doc = inspect.getdoc(obj.__func__)
-    elif inspect.isclass(obj) and shown.rsplit(".", 1)[-1] in RESULT_CLASSES:
-        doc = inspect.getdoc(obj)
+        doc = VALUES[path]
     else:
-        out += ["```python", signature(shown, obj), "```", ""]
+        obj = resolve(path)
+        if isinstance(obj, property):
+            obj = obj.fget
+        elif isinstance(obj, (classmethod, staticmethod)):
+            obj = obj.__func__
         doc = inspect.getdoc(obj)
     if not doc:
         raise SystemExit(f"{path} has no docstring")
-    return out + markdown(doc) + [""]
+    first = " ".join(doc.split("\n\n")[0].split())
+    if first.endswith("::"):  # a reStructuredText literal block follows
+        first = first[:-1]
+    return inline(first).replace("|", "\\|")
+
+
+def page_of(shown: str, section: str) -> str:
+    """The entry page of an item: Model and its methods on one page, the rest by section."""
+    return MODEL_PAGE[0] if shown == "mn.Model" or shown.startswith("Model.") else section
+
+
+def pages() -> list[tuple[str, dict, dict, list]]:
+    """(slug, titles, introductions, groups); a group is (section anchor, titles, entries)."""
+    model_groups = []
+    out = []
+    for anchor, title, intro, items in SECTIONS:
+        on_model = [(s, p) for s, p in items if page_of(s, anchor) == MODEL_PAGE[0]]
+        rest = [(s, p) for s, p in items if page_of(s, anchor) != MODEL_PAGE[0]]
+        if on_model:
+            model_groups.append((anchor, title, on_model))
+        if rest:
+            out.append((anchor, title, intro, [(anchor, title, rest)]))
+    errors = (
+        "errors",
+        ERRORS["title"],
+        ERRORS["intro"],
+        [("errors", ERRORS["title"], ERRORS["classes"])],
+    )
+    return [(*MODEL_PAGE, model_groups), *out, errors]
+
+
+def directive(shown: str, path: str, level: int) -> list[str]:
+    if path in VALUES:  # a value, not something mkdocstrings documents
+        kind = type(resolve(path)).__name__
+        return [
+            f"{'#' * level} `{shown}` {{ #{path} }}",
+            "",
+            "```python",
+            f"{shown}  # {kind}",
+            "```",
+            "",
+            VALUES[path].replace("``", "`"),
+            "",
+        ]
+    options = {"heading": shown, "toc_label": shown, "heading_level": level}
+    if shown.rsplit(".", 1)[-1] in RESULT_CLASSES:
+        options["merge_init_into_class"] = False
+    lines = [f"::: {path}", "    options:"]
+    lines += [
+        f"      {key}: {json.dumps(value, ensure_ascii=False)}" for key, value in options.items()
+    ]
+    return [*lines, ""]
+
+
+LOCAL_LINK = re.compile(r"\]\((?![a-z]+://|#|\.\./)([^)]+\.md(?:#[^)]*)?)\)")
+
+
+def one_level_up(text: str) -> str:
+    """Links between pages of the docs root, as seen from a page in reference/."""
+    return LOCAL_LINK.sub(r"](../\1)", text)
+
+
+def entry_page(lang: str, title: dict, intro: dict, groups: list) -> str:
+    out = [f"# {title[lang]}", ""]
+    if intro[lang]:
+        out += [one_level_up(intro[lang]), ""]
+    if lang == "ko":
+        out += [KO_NOTE, ""]
+    nested = len(groups) > 1
+    for anchor, group_title, items in groups:
+        if nested:
+            out += [f"## {group_title[lang]} {{ #{anchor} }}", ""]
+        for shown, path in items:
+            out += directive(shown, path, 3 if nested else 2)
+    return "\n".join(out).rstrip() + "\n"
+
+
+def link(shown: str, path: str, slug: str) -> str:
+    if path in VALUES:  # a plain heading: a relative link
+        return f"[`{shown}`](reference/{slug}.md#{path})"
+    return f"[`{shown}`][{path}]"
+
+
+def index_page(lang: str) -> str:
+    entry_pages = pages()
+    names = ", ".join(f"[{title[lang]}](reference/{slug}.md)" for slug, title, *_ in entry_pages)
+    more = {
+        "en": f"The entry pages: {names}.",
+        "ko": f"본문 항목 페이지: {names}.",
+    }
+    out = [HEADER[lang], more[lang], ""]
+    head = {"en": ("Name", "Description"), "ko": ("이름", "설명")}[lang]
+    for anchor, title, intro, items in SECTIONS:
+        out += [f"## {title[lang]} {{ #{anchor} }}", ""]
+        if intro[lang]:
+            out += [intro[lang], ""]
+        out += [f"| {head[0]} | {head[1]} |", "|---|---|"]
+        for shown, path in items:
+            out.append(f"| {link(shown, path, page_of(shown, anchor))} | {summary(path)} |")
+        out.append("")
+    out += [f"## {ERRORS['title'][lang]} {{ #errors }}", "", ERRORS["intro"][lang], ""]
+    out += error_table(lang)
+    text = "\n".join(out).rstrip() + "\n"
+    return re.sub(r"\n{3,}", "\n\n", text)
 
 
 def error_table(lang: str) -> list[str]:
@@ -638,41 +692,107 @@ def error_table(lang: str) -> list[str]:
     for shown, path in ERRORS["classes"]:
         cls = resolve(path)
         bases = ", ".join(f"`{b.__name__}`" for b in cls.__bases__)
-        first = inline((inspect.getdoc(cls) or "").split("\n\n")[0].replace("\n", " "))
-        rows.append(f"| `{shown}` | {bases} | {first} |")
+        rows.append(f"| [`{shown}`][{path}] | {bases} | {summary(path)} |")
     return rows
 
 
-def page(lang: str) -> str:
-    out = [HEADER[lang]]
-    for anchor, title, intro, items in SECTIONS:
-        out += [f"## {title[lang]} {{ #{anchor} }}", ""]
-        if intro[lang]:
-            out += [intro[lang], ""]
-        for shown, path in items:
-            out += entry(shown, path)
-    out += [f"## {ERRORS['title'][lang]} {{ #errors }}", "", ERRORS["intro"][lang], ""]
-    out += error_table(lang)
-    text = "\n".join(out).rstrip() + "\n"
-    return re.sub(r"\n{3,}", "\n\n", text)
+def _usage(name: str, parser: argparse.ArgumentParser) -> str:
+    """The usage line as argparse writes it: options first, then positional arguments."""
+    options, positionals = [], []
+    for action in parser._actions:
+        if isinstance(action, argparse._HelpAction):
+            continue
+        if isinstance(action, argparse._SubParsersAction):
+            positionals.append("{" + ",".join(action.choices) + "} ...")
+        elif action.option_strings:
+            options.append(f"[{_option(action)}]")
+        else:
+            positionals.append(action.dest)
+    return " ".join([name, *options, *positionals])
+
+
+def _option(action: argparse.Action) -> str:
+    flag = max(action.option_strings, key=len)
+    if action.nargs == 0:
+        return flag
+    if action.choices:
+        return f"{flag} {{{','.join(action.choices)}}}"
+    return f"{flag} {action.metavar or action.dest.upper()}"
+
+
+def _help(text: str | None, lang: str) -> str:
+    if not text:
+        raise SystemExit("every option of the moniac command needs a help text")
+    if lang == "en":
+        return text[0].upper() + text[1:] + ("" if text.endswith(".") else ".")
+    if text not in CLI["ko"]:
+        raise SystemExit(f"add a Korean help text for {text!r} to CLI in gen_api_docs.py")
+    return CLI["ko"][text].rstrip(".") + "."
+
+
+def cli_page(lang: str) -> str:
+    from moniac.cli import build_parser
+
+    parser = build_parser()
+    head = CLI["head"][lang]
+    out = [f"# {CLI['title'][lang]}", "", CLI["intro"][lang], ""]
+    out += ["```text", _usage("moniac", parser), "```"]
+    out += ["", _help(parser.description, lang), ""]
+    version = next(a for a in parser._actions if isinstance(a, argparse._VersionAction))
+    out += [
+        f"| {head[0]} | {head[1]} |",
+        "|---|---|",
+        f"| `--version` | {_help(version.help, lang)} |",
+    ]
+    sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    helps = {choice.dest: choice.help for choice in sub._choices_actions}
+    for name, command in sub.choices.items():
+        out += ["", f"## `moniac {name}` {{ #{name} }}", "", _help(helps[name], lang), ""]
+        out += ["```text", _usage(f"moniac {name}", command), "```", ""]
+        out += [f"| {head[0]} | {head[1]} |", "|---|---|"]
+        for action in command._actions:
+            if isinstance(action, argparse._HelpAction):
+                continue
+            shown = _option(action) if action.option_strings else action.dest
+            out.append(f"| `{shown}` | {_help(action.help, lang)} |")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def documents() -> dict[Path, str]:
+    """Every generated page, by path."""
+    out = {}
+    for lang in LANGS:
+        base = ROOT / "docs" / lang
+        out[base / "reference.md"] = index_page(lang)
+        for slug, title, intro, groups in pages():
+            out[base / "reference" / f"{slug}.md"] = entry_page(lang, title, intro, groups)
+        out[base / "cli.md"] = cli_page(lang)
+    return out
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if a page is out of date")
     args = parser.parse_args()
+    wanted = documents()
     stale = []
-    for lang in ("en", "ko"):
-        target = ROOT / "docs" / lang / "reference.md"
-        text = page(lang)
+    for lang in LANGS:  # entry pages that no longer belong to a part of the API
+        for path in sorted((ROOT / "docs" / lang / "reference").glob("*.md")):
+            if path not in wanted:
+                stale.append(str(path.relative_to(ROOT)))
+                if not args.check:
+                    path.unlink()
+                    print(f"removed {path.relative_to(ROOT)}")
+    for target, text in wanted.items():
         current = target.read_text(encoding="utf-8") if target.exists() else ""
         if text != current:
             if args.check:
                 stale.append(str(target.relative_to(ROOT)))
             else:
+                target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding="utf-8")
                 print(f"wrote {target.relative_to(ROOT)}")
-    if stale:
+    if stale and args.check:
         print("out of date: " + ", ".join(stale) + " (run python scripts/gen_api_docs.py)")
         return 1
     return 0

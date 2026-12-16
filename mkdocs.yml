@@ -1,6 +1,6 @@
-# English documentation site. Build with `zensical build -f mkdocs.yml`
-# (Material for MkDocs 9.x also reads this file). The Korean site is
-# mkdocs.ko.yml; it builds into site/ko/. Neither config uses plugins.
+# English documentation site. Build both sites with `python scripts/build_docs.py`,
+# which first turns the practice notebooks into pages (Material for MkDocs 9.x also
+# reads this file). The Korean site is mkdocs.ko.yml; it builds into site/ko/.
 site_name: moniac
 site_description: System dynamics for economists, in Python
 docs_dir: docs/en
@@ -13,6 +13,8 @@ use_directory_urls: true
 
 theme:
   name: material
+  # partials/alternate.html: the language selector keeps the current page
+  custom_dir: docs/overrides
   logo: assets/logo.svg
   favicon: assets/logo.svg
   language: en
@@ -35,14 +37,62 @@ theme:
 
 nav:
   - Home: index.md
-  - Getting started: getting-started.md
-  - Python guide: python.md
-  - SD-Markdown: language.md
-  - Model library: library.md
-  - Practice guides: guides.md
-  - Gallery: gallery.md
-  - API reference: reference.md
+  - Learn:
+      - Getting started: getting-started.md
+      - Python guide: python.md
+      - Practice guides:
+          - Overview: guides.md
+          - guides/01_stocks_flows_feedback.md
+          - guides/02_patterns_experiments_games.md
+          - guides/03_data_calibration_policy.md
+  - How-to:
+      - howto/index.md
+  - Reference:
+      - SD-Markdown: language.md
+      - Python API:
+          - Overview: reference.md
+          - reference/model.md
+          - reference/variables.md
+          - reference/functions.md
+          - reference/files.md
+          - reference/results.md
+          - reference/structure.md
+          - reference/analysis.md
+          - reference/experiments.md
+          - reference/charts.md
+          - reference/data.md
+          - reference/library.md
+          - reference/llm.md
+          - reference/settings.md
+          - reference/errors.md
+      - Command line: cli.md
+      - Model library: library.md
+      - Gallery: gallery.md
+  - Explanation:
+      - explanation/index.md
   - Roadmap: roadmap.md
+
+plugins:
+  - search
+  # The API pages under reference/ hold `::: moniac...` directives, written by
+  # scripts/gen_api_docs.py; mkdocstrings renders them from the docstrings in src/.
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            extensions:
+              - scripts/griffe_moniac.py
+            show_root_heading: true
+            members: false
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            show_symbol_type_heading: true
+            show_source: false
+            line_length: 88
 
 markdown_extensions:
   - admonition
