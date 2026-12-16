@@ -39,13 +39,19 @@ def test_unit_text(text, expected):
 
 
 @pytest.mark.spec("UNIT-1")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: the tokenizer reads '-1' after '^' as a word, so year^-1 becomes a "
-    "base unit of its own (core/units.py)",
+@pytest.mark.parametrize(
+    "text,same",
+    [
+        ("year^-1", "1/year"),
+        ("year**-1", "1/year"),
+        ("year ^ -2", "1/year^2"),
+        ("week^+2", "week^2"),
+        ("hour^-0.5", "1/hour^0.5"),
+        ("USD/(person*year^-1)", "USD*year/person"),
+    ],
 )
-def test_a_negative_power():
-    assert parse_unit("year^-1") == parse_unit("1/year")
+def test_a_negative_power(text, same):
+    assert parse_unit(text) == parse_unit(same)
 
 
 @pytest.mark.spec("UNIT-2")

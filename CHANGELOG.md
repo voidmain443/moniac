@@ -140,6 +140,9 @@ All notable changes are listed here. The format follows
   was not read as a lookup.
 - An equation that starts with `:NOT:` (`aux y = :NOT: a`) reads as `not a`, as
   LANG-EXPR-2 says; before, it failed with "unexpected indent".
+- A unit with a negative power written directly after `^` or `**` (`year^-1`) is the
+  inverse of the unit, as UNIT-1 says; before, `year^-1` became a base unit of its own and
+  the unit check reported a mismatch with `1/year`.
 
 ### Changed
 

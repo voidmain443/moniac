@@ -14,10 +14,6 @@ may have a minus sign (`week^2`, `year^-1`, `hour^0.5`). `*`, `·` and `×` mult
 divides, and two factors next to each other multiply (`person year`). A number on its own
 is dimensionless, so `1/year` is the inverse of a year.
 
-Not met yet: moniac reads a power with a minus sign written directly after `^` (`year^-1`)
-as a base unit of its own ([UNIT-3](#UNIT-3)); `1/year` gives the inverse. The test of
-this case is marked as an expected failure.
-
 **UNIT-2**{ #UNIT-2 } These words are dimensionless: `1`, `dmnl`, `dimensionless`,
 `unitless`, `%`, `percent`, `fraction`, `ratio`, `무차원` and `비율`. These words name the
 same base unit:
