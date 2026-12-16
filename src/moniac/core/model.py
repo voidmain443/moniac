@@ -651,8 +651,13 @@ class Model(ModelFacade):
             :class:`pandas.Series` or a function of time makes the constant
             time-varying.
         start, stop, dt, saveper, method:
-            Override the model's time settings. ``method`` is ``"euler"``,
-            ``"rk2"`` or ``"rk4"``.
+            Override the model's time settings. ``method`` is a fixed-step method,
+            ``"euler"`` (the default), ``"rk2"`` or ``"rk4"``, which advances the
+            stocks by ``dt``; or an adaptive SciPy solver, ``"rk45"``, ``"rk23"``,
+            ``"dop853"``, ``"radau"``, ``"bdf"`` or ``"lsoda"``, which chooses its own
+            steps, so that ``dt`` only sets how often the results are saved (when
+            ``saveper`` is not given). An adaptive solver refuses a model with random
+            functions, ``DELAY_FIXED``, ``SAMPLE_IF_TRUE`` or ``TIME_STEP``.
         rng:
             Random numbers for random functions: an int (runs with the same int are
             identical), a :class:`numpy.random.Generator` (the run draws one integer

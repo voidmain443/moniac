@@ -98,6 +98,9 @@ All notable changes are listed here. The format follows
   now raises a `ModelError` where it is defined, because a model file cannot write it.
 - `mn.load("model.mdl")` and `mn.read_vensim` name the model after the file, as `.md`
   files are named; before, every imported model was called `vensim_model`.
+- The help of `Model.run` lists every integration method and says what `dt` means for the
+  adaptive ones, and the help of `moniac run` and `moniac studio` names `.json` model
+  files, which `mn.load` reads.
 
 ### Changed
 
