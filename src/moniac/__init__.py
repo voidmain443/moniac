@@ -262,6 +262,7 @@ _HELPERS = {
     "Simulator": ("experiment.simulator", "Simulator"),
     "DecisionGame": ("experiment.game", "DecisionGame"),
     "read_vensim": ("io.vensim", "read_vensim"),
+    "glossary": ("terms", "glossary"),
 }
 
 
@@ -308,6 +309,7 @@ if _typing.TYPE_CHECKING:  # the lazy names, for editors and type checkers
     from .experiment.scenarios import Experiment as Experiment
     from .experiment.simulator import Simulator as Simulator
     from .io.vensim import read_vensim as read_vensim
+    from .terms import glossary as glossary
     from .viz.plot import plot as plot
     from .viz.plot import plot_compare as plot_compare
     from .viz.plot import plot_ensemble as plot_ensemble

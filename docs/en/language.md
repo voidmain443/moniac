@@ -7,7 +7,8 @@ a model is read without Python: a pull request, a page on GitHub, the appendix o
 or the reply of a language model.
 
 An SD-Markdown model is either plain model code or a Markdown document that contains
-model code in fenced `sd` blocks. `mn.parse(text)` and `mn.load(path)` accept both.
+model code in fenced `sd` blocks. `mn.parse(text)` and `mn.load(path)` accept both. The
+[glossary](glossary.md) defines the system dynamics terms used here in English and Korean.
 
 ## Documents
 

@@ -41,22 +41,28 @@ G1 = [
         "# Guide 1 · Stocks, flows and feedback\n\n"
         "This guide covers stocks and flows, steady states, units, the time step and causal "
         "loop diagrams (chapters 3 to 7 of Kwak and Yoo's *System Dynamics Modeling and "
-        "Simulation*). Run the cells in order. Questions to try on your own close the guide.",
+        "Simulation*). Run the cells in order. Questions to try on your own close the guide. "
+        "The [glossary](https://voidmain443.github.io/moniac/glossary/) defines every term in English "
+        "and Korean.",
         "# 실습 1 · 저량, 유량, 피드백\n\n"
         "저량과 유량, 정상 상태, 단위, 타임스텝, 인과지도를 실습한다. 곽상만·유재국의 "
         "《시스템 다이내믹스 모델링과 시뮬레이션》 3~7장에 해당한다. 셀을 차례로 실행하고, "
-        "마지막의 질문은 직접 풀어 본다.",
+        "마지막의 질문은 직접 풀어 본다. 용어의 정의는 "
+        "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 영어와 한국어로 정리해 두었다.",
     ),
     SETUP,
     md(
         "## 1. The bathtub\n\n"
         "A stock accumulates its inflow minus its outflow. In the `bathtub` model the faucet "
         "adds 5 litres a minute and the drain lets water out in proportion to the level "
-        "(water ÷ drain time, with a drain time of 10 minutes).",
+        "(water ÷ drain time, with a drain time of 10 minutes). `mn.glossary` shows the "
+        "definition of a term in English and Korean.",
         "## 1. 욕조\n\n"
         "저량은 유입량에서 유출량을 뺀 만큼 쌓인다. `bathtub` 모형에서 수도꼭지는 분당 5리터를 "
-        "채우고, 배수구는 물의 양에 비례해 물을 내보낸다(물의 양 ÷ 배수 시간, 배수 시간은 10분).",
+        "채우고, 배수구는 물의 양에 비례해 물을 내보낸다(물의 양 ÷ 배수 시간, 배수 시간은 10분). "
+        "`mn.glossary`는 용어의 정의를 영어와 한국어로 보여 준다.",
     ),
+    code('mn.glossary("stock")', 'mn.glossary("저량")'),
     code('tub = mn.load("bathtub")\ntub'),
     md(
         "The tub starts with 50 litres. At that level the drain lets out 50 ÷ 10 = 5 litres a "
@@ -252,11 +258,13 @@ G2 = [
         "# Guide 2 · Patterns, thought experiments and a decision game\n\n"
         "This guide covers built-in functions, modelling patterns and policy experiments "
         "(chapters 8 to 11 of Kwak and Yoo). It then runs thought experiments on published "
-        "economic models and turns a model into a decision game for experimental economics.",
+        "economic models and turns a model into a decision game for experimental economics. "
+        "The [glossary](https://voidmain443.github.io/moniac/glossary/) defines the terms.",
         "# 실습 2 · 패턴, 사고실험, 의사결정 게임\n\n"
         "내장 함수, 모델링 패턴, 정책실험을 실습한다. 곽상만·유재국 교재의 8~11장에 해당한다. "
         "이어서 논문으로 발표된 경제 모형으로 사고실험을 하고, 모형을 실험경제학용 의사결정 "
-        "게임으로 바꿔 본다.",
+        "게임으로 바꿔 본다. 용어의 정의는 "
+        "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 있다.",
     ),
     SETUP,
     md(
@@ -513,10 +521,11 @@ G3 = [
         "# Guide 3 · Data, calibration and policy\n\n"
         "This guide covers calibration, sensitivity analysis, backcasting and validation "
         "(chapters 11 to 14 of Kwak and Yoo) with Korea's population and a retirement "
-        "savings model.",
+        "savings model. The [glossary](https://voidmain443.github.io/moniac/glossary/) defines the terms.",
         "# 실습 3 · 데이터, 보정, 정책 분석\n\n"
         "한국 인구 자료와 은퇴 자산 모형으로 보정, 민감도 분석, 백캐스팅, 검증을 실습한다. "
-        "곽상만·유재국 교재의 11~14장에 해당한다.",
+        "곽상만·유재국 교재의 11~14장에 해당한다. 용어의 정의는 "
+        "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 있다.",
     ),
     code(
         'import pandas as pd\n\nimport moniac as mn\n\nmn.set_lang("en")',

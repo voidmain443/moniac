@@ -361,6 +361,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{stocks} stocks · {flows} flows · {aux} auxiliaries · {consts} constants",
         "ko": "저량 {stocks}개 · 유량 {flows}개 · 보조변수 {aux}개 · 상수 {consts}개",
     },
+    # --- glossary ----------------------------------------------------------
+    "glossary_unknown": {
+        "en": "no term '{term}' in the glossary.{hint}",
+        "ko": "용어집에 '{term}' 용어가 없습니다.{hint}",
+    },
+    "glossary_related": {"en": "Related", "ko": "관련 용어"},
+    "glossary_avoid": {"en": "Avoid", "ko": "쓰지 않는 말"},
+    "glossary_guide": {"en": "First used in", "ko": "처음 나오는 곳"},
+    "glossary_guide_n": {"en": "practice guide {n}", "ko": "실습 {n}"},
+    "glossary_other": {"en": "Korean", "ko": "영어"},
     "font_missing": {
         "en": "No Korean font found for matplotlib. Install one (e.g. 'fonts-nanum' or 'pip install koreanize-matplotlib') or call moniac.use_korean_font(path).",
         "ko": "matplotlib에서 쓸 한글 글꼴을 찾지 못했습니다. 글꼴을 설치하거나('fonts-nanum', 'pip install koreanize-matplotlib') moniac.use_korean_font(경로)를 호출하세요.",

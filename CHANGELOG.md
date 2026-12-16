@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A glossary of 141 system dynamics terms, each with an English and a Korean term, a
+  definition in both languages and the synonyms to avoid. `mn.glossary("stock")` shows one
+  term, the [glossary pages](docs/en/glossary.md) list them all, the LLM prompts take their
+  terms from it, and a test keeps the Korean messages, documents and notebooks on the
+  standard terms.
+
 ### Changed
 
 - The documentation under `docs/` is now licensed under CC BY 4.0, and the code samples in
@@ -13,6 +21,8 @@ All notable changes are listed here. The format follows
   ([docs/LICENSE.md](docs/LICENSE.md)).
 - The roadmap page lays out the plan to 1.0: a model IR, named dimensions, modules, a
   specification, a glossary, practice in the browser and an open course.
+- Korean messages, documents and notebooks use the glossary's terms: 모형, 정상 상태,
+  타임스텝, 표 함수, 자료 변수, 파이프라인 지연 and 저량-유량도.
 
 ## [0.1.0] - 2026-12-15
 

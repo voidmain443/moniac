@@ -134,6 +134,14 @@ citations.""",
 쓰고, 변수 이름은 한글이나 영문 식별자 모두 쓸 수 있다.""",
 }
 
+# The glossary's standard terms (moniac.terms), so that drafts use the same words
+# as the documentation and the messages.
+_TERMS = {
+    "en": "# Terms\n\nIn prose and comments use these system dynamics terms, not the words "
+    "after the colon:\n\n{terms}",
+    "ko": "# 용어\n\n설명과 주석에는 아래 표준 용어를 쓰고, 콜론 뒤의 말은 쓰지 않는다.\n\n{terms}",
+}
+
 
 def system_prompt(lang: str | None = None, examples: list[str] | None = None) -> str:
     """Instructions that teach an LLM the moniac language, with optional example models.
@@ -143,10 +151,16 @@ def system_prompt(lang: str | None = None, examples: list[str] | None = None) ->
     """
     from .core.functions import PUBLIC_FUNCTIONS
     from .i18n import get_lang
+    from .terms import prompt_terms
 
     lang = lang or get_lang()
+    lang = lang if lang in _INSTRUCTIONS else "en"
     funcs = ", ".join(PUBLIC_FUNCTIONS)
-    parts = [_INSTRUCTIONS.get(lang, _INSTRUCTIONS["en"]), _SPEC.format(functions=funcs)]
+    parts = [
+        _INSTRUCTIONS[lang],
+        _TERMS[lang].format(terms=prompt_terms(lang)),
+        _SPEC.format(functions=funcs),
+    ]
     if examples:
         from . import library
 
