@@ -375,7 +375,8 @@ Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) explains the layou
 repository and the checks to run, and [`docs/blueprint/tasks`](docs/blueprint/tasks/README.md)
 lists specified tasks ready to pick up. If you use moniac in research, please cite it with
 the metadata in [CITATION.cff](CITATION.cff). moniac is released under the
-[MIT licence](LICENSE).
+[MIT licence](LICENSE). The documentation in `docs/` is under [CC BY 4.0](docs/LICENSE.md),
+and the code samples in it are also available under MIT.
 
 The name comes from MONIAC, the hydraulic computer Bill Phillips built at the LSE in 1949
 to simulate a national economy with water flowing between tanks.

@@ -366,7 +366,8 @@ draft            # 파싱, 실행, 단위 검사를 통과할 때까지 고친 �
 기여 방법과 실행할 점검은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있고, 바로 맡을 수 있는 작업
 명세는 [`docs/blueprint/tasks`](docs/blueprint/tasks/README.md)에 모아 두었다. 연구에 썼다면
 [CITATION.cff](CITATION.cff)의 정보로 인용해 주기 바란다. moniac은 [MIT 라이선스](LICENSE)로
-배포한다.
+배포한다. `docs/`의 문서는 [CC BY 4.0](docs/LICENSE.md)을 따르며, 문서에 실린 코드 예시는 MIT로도
+이용할 수 있다.
 
 이름은 1949년 런던정경대의 빌 필립스(Bill Phillips)가 만든 수력 컴퓨터 MONIAC에서
 따왔다. 탱크 사이를 흐르는 물로 국민경제를 시뮬레이션한 기계다.

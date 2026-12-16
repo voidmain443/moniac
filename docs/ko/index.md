@@ -60,5 +60,6 @@ m.run(금리=np.array([0.03, 0.06, 0.09, 0.12])).plot(부채)
   이름표, 그래프가 한국어로 바뀌고, 라이브러리와 이 문서에도 한국어판이 있다.
 - moniac은 PySD, EMA Workbench, SALib 같은 도구를 대체하기보다 이들과 함께 쓰도록 만들었다.
 
-moniac은 MIT 라이선스로 배포한다. 이름은 빌 필립스(Bill Phillips)가 1949년에 만든 수력 컴퓨터
+moniac은 MIT 라이선스로 배포하고, 이 문서는 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ko)을
+따른다. 이름은 빌 필립스(Bill Phillips)가 1949년에 만든 수력 컴퓨터
 MONIAC에서 따왔다. 물로 국민경제를 시뮬레이션한 기계다.

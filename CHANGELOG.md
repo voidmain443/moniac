@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation under `docs/` is now licensed under CC BY 4.0, and the code samples in
+  it are also available under MIT; code, models and notebooks stay MIT
+  ([docs/LICENSE.md](docs/LICENSE.md)).
+
 ## [0.1.0] - 2026-12-15
 
 First public preview.

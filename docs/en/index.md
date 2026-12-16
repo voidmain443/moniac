@@ -63,5 +63,6 @@ than the balancing repayment loop and debt grows without limit.
   switches messages, labels and charts, and the library and these pages have Korean versions.
 - moniac works alongside PySD, the EMA Workbench and SALib rather than replacing them.
 
-moniac is released under the MIT licence. The name comes from MONIAC, the hydraulic
+moniac is released under the MIT licence, and this documentation under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The name comes from MONIAC, the hydraulic
 computer Bill Phillips built in 1949 to simulate a national economy with water.

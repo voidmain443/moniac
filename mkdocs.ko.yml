@@ -6,6 +6,7 @@ site_description: 경제학을 위한 파이썬 시스템 다이내믹스
 docs_dir: docs/ko
 site_dir: site/ko
 site_url: https://voidmain443.github.io/moniac/ko/
+copyright: '코드는 <a href="https://github.com/voidmain443/moniac/blob/main/LICENSE">MIT 라이선스</a>, 문서는 <a href="https://creativecommons.org/licenses/by/4.0/deed.ko">CC BY 4.0</a>'
 # The language links below are relative to the site root, so a local build and a
 # fork's site work too.
 use_directory_urls: true

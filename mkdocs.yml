@@ -6,6 +6,7 @@ site_description: System dynamics for economists, in Python
 docs_dir: docs/en
 site_dir: site
 site_url: https://voidmain443.github.io/moniac/
+copyright: 'Code under the <a href="https://github.com/voidmain443/moniac/blob/main/LICENSE">MIT licence</a> · documentation under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>'
 # The language links below are relative to the site root, so a local build and a
 # fork's site work too.
 use_directory_urls: true
