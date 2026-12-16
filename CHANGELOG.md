@@ -96,6 +96,8 @@ All notable changes are listed here. The format follows
   infinity, and SD-Markdown and JSON keep it (`const cap = 1e309`, the form Python
   writes). Before, the constant became the equation `inf`, an unknown name. A NaN constant
   now raises a `ModelError` where it is defined, because a model file cannot write it.
+- `mn.load("model.mdl")` and `mn.read_vensim` name the model after the file, as `.md`
+  files are named; before, every imported model was called `vensim_model`.
 
 ### Changed
 
