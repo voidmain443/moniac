@@ -1,0 +1,562 @@
+# SD-Markdown
+
+언어 버전 0.1.
+
+이 페이지는 영어 명세 [SD-Markdown](https://voidmain443.github.io/moniac/spec/language/)
+페이지의 번역이다. 영어 원문과 번역이 다르면 영어 원문을 따른다.
+
+이 페이지는 moniac 모형의 텍스트 형식을 정한다. 문서의 어느 부분이 모형 코드인지, 모형 코드를
+어떻게 줄로 나누는지, 줄마다 무엇을 뜻하는지가 대상이다. 같은 언어를 예와 함께 설명한 문서는
+[SD-Markdown 레퍼런스](../language.md)다. 정의가 무엇을 계산하는지는
+[시뮬레이션](semantics.md)과 [내장 함수](functions.md) 페이지에 있다.
+
+## 문서 { #documents }
+
+**LANG-DOC-1**{ #LANG-DOC-1 } 문서는 유니코드 텍스트이고, 파일에서는 UTF-8로 읽는다. 문서는 줄바꿈(LF,
+CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에서 1부터 세며, 줄에 관한 오류는 모두 그
+줄의 번호를 밝힌다.
+
+**LANG-DOC-2**{ #LANG-DOC-2 } 공백이 아닌 첫 줄이 `---`이면, 그다음 줄부터 `---`나 `...`만 있는 줄 바로
+앞까지가 YAML로 쓴 머리말이다. 닫는 줄의 앞뒤 공백은 무시한다. 머리말은 YAML 매핑이어야 하고, 아니면 오류다. 닫는
+줄이 없으면 그 문서에는 머리말이 없다.
+
+**LANG-DOC-3**{ #LANG-DOC-3 } 머리말 뒤에서, 공백이나 탭 세 개 이하 다음에 백틱이나 물결표가 세 개 이상
+이어지는 줄은 코드 블록을 연다. 펜스 뒤 첫 단어를 소문자로 바꾼 것이 블록의 언어다. 블록은 같은
+문자로 된 펜스가 여는 펜스 이상의 길이로 나오고 그 뒤에 공백 말고는 아무것도 없는 줄에서 닫힌다.
+닫히지 않은 블록은 문서 끝까지 이어진다.
+
+**LANG-DOC-4**{ #LANG-DOC-4 } 언어가 `sd`, `moniac`, `stockflow`인 블록에는 모형 코드가, `cld`인 블록에는
+인과지도가 들어 있다. 다른 블록과 블록 밖의 글은 본문이고, 모형을 바꾸지 않는다. 문서의 모형 코드는
+모형 블록의 텍스트를 순서대로 이어 붙인 텍스트다.
+
+**LANG-DOC-5**{ #LANG-DOC-5 } 코드 블록이 하나도 없는 문서는 머리말 다음 줄부터 끝까지가 모형 코드다.
+코드 블록은 있지만 모형 블록이 없는 문서는 모형이 아니며, 모형으로 읽으면 오류다.
+
+**LANG-DOC-6**{ #LANG-DOC-6 } 모형의 이름은 읽을 때 준 이름이다. 주지 않았으면 머리말의 `id`, 그다음
+`name`이다. 둘 다 없으면 파일 이름에서 첫 마침표 앞부분이고, 파일도 없으면 `model`이다.
+
+## 줄 { #lines }
+
+**LANG-LEX-1**{ #LANG-LEX-1 } 모형 코드에서 `#`와 그 뒤 줄 끝까지는 주석이다. 이 언어에는 문자열이
+없으므로 `#`는 언제나 주석을 시작한다.
+
+**LANG-LEX-2**{ #LANG-LEX-2 } 모형 코드는 논리 줄 단위로 읽는다. 논리 줄은 (주석을 뺀 뒤) 비어 있지 않은
+줄에서 시작한다. 주석을 뺀 줄이 다음 가운데 하나이면 논리 줄은 다음 줄로 이어진다.
+
+- 줄이 `\`로 끝난다. 이 `\`는 지운다.
+- 줄이 `,`로 끝난다.
+- 논리 줄이 시작된 뒤 연 `(`와 `[`가 닫은 `)`와 `]`보다 많다.
+
+한 논리 줄을 이루는 줄은 공백 하나를 사이에 두고 잇는다. 논리 줄 사이의 빈 줄은 건너뛴다.
+
+**LANG-LEX-3**{ #LANG-LEX-3 } 논리 줄 안의 첫 주석은 그 줄이 정의하는 요소의 설명(`doc`)이 된다.
+
+**LANG-LEX-4**{ #LANG-LEX-4 } 논리 줄은 모두 지시문, 제어 줄, 정의 가운데 하나이며, [문법](#grammar)의
+시작 기호 `line`으로 읽는다. 문법이 받아들이지 않는 줄은 그 줄 번호를 밝히는 오류다.
+
+**LANG-LEX-5**{ #LANG-LEX-5 } 이름은 NFKC로 정규화한 뒤 파이썬 식별자여야 하고, 파이썬 키워드가 아니어야
+한다. 파이썬 식별자는 유니코드 글자, 숫자, 밑줄로 이루어지고 숫자로 시작하지 않는다. 이름은 대소문자를
+구분해서 `Debt`와 `debt`는 서로 다른 이름이다. 정의가 새로 만드는 이름은 밑줄 두 개로 시작하지
+않아야 하고 예약된 이름도 아니어야 한다. 예약된 이름은 대소문자와 관계없이 `time`, `dt`,
+`time_step`, `initial_time`, `final_time`, `saveper`이고, 그리고 `PI`다.
+
+**LANG-LEX-6**{ #LANG-LEX-6 } 숫자는 십진법으로 쓰며 소수 부분과 지수 부분은 있어도 되고 없어도 된다(`3`,
+`0.25`, `.5`, `2.`, `1e-3`, `6.02E23`). 두 숫자 사이에는 밑줄을 넣을 수 있다(`1_000`). 숫자의 값은
+가장 가까운 IEEE 754 배정밀도 실수다. 숫자 앞의 부호는 연산자다. 다만 표 함수의 점, 설정, 그리고
+부호 붙은 숫자 하나만으로 된 정의의 오른쪽([LANG-DEF-3](#LANG-DEF-3))에서는 숫자의 일부다.
+
+**LANG-LEX-7**{ #LANG-LEX-7 } *잠정.* 배정밀도 실수로 나타내기에 너무 큰 숫자는 무한대다. SD-Markdown은
+무한대를 `1e309`로, 음의 무한대를 `-1e309`로 쓴다. NaN은 쓸 방법이 없으므로, 값이 NaN인 상수는
+그 상수를 정의하는 곳에서 오류다.
+
+## 정의 { #definitions }
+
+**LANG-DEF-1**{ #LANG-DEF-1 } 정의 하나는 모형의 요소 하나를 만든다. 요소마다 이름이 하나씩 있고, 같은
+이름을 두 번 정의하면 두 줄을 모두 밝히는 오류다. 요소는 정의한 순서를 유지한다.
+
+**LANG-DEF-2**{ #LANG-DEF-2 } 정의는 요소의 종류를 밝히는 키워드로 시작할 수 있다. 키워드는 소문자로 쓰고
+뒤에 공백이 온다. 한 모형에 영어 키워드와 한국어 키워드를 섞어 써도 된다.
+
+| 종류 | 키워드 |
+|---|---|
+| 저량 | `stock`, `저량` |
+| 유량 | `flow`, `유량` |
+| 보조변수 | `aux`, `보조`, `보조변수` |
+| 상수 | `const`, `constant`, `상수` |
+| 표 함수 | `lookup`, `table`, `표` |
+| 자료 변수 | `data`, `자료` |
+
+**LANG-DEF-3**{ #LANG-DEF-3 } 키워드가 없으면 종류는 정의의 모양으로 정한다. 유량의 양 끝을 적은 정의는
+유량이다. 오른쪽 전체가 `INTEG(...)`인 정의는 저량이다. 오른쪽이 숫자 하나이고 그 바로 앞에 부호가
+많아야 하나 붙은 정의는 상수다. 오른쪽이 점의 목록인 정의는 표 함수다. 나머지는 모두 보조변수다.
+
+**LANG-DEF-4**{ #LANG-DEF-4 } `stock NAME = initial`은 식으로 된 초기값을 가진 저량을 정의한다. 저량의
+변화율은 그 저량을 채우는 유량의 합에서 비우는 유량의 합을 뺀 값이다.
+`stock NAME = INTEG(rate, initial)`이나 `NAME = INTEG(rate, initial)`은 변화율을 직접 준다. 이때는
+어떤 유량도 이 저량을 가리킬 수 없으며, 가리키면 오류다.
+
+**LANG-DEF-5**{ #LANG-DEF-5 } `flow NAME: SOURCE -> TARGET = rate`는 저량 `SOURCE`를 비우고 저량
+`TARGET`을 채우는 유량을 정의한다. `->` 대신 `→`를 써도 된다. 모형 밖에서 들어오거나 모형 밖으로
+나가는 유량이면 한쪽 끝을 비워 두고, `flow NAME = rate`는 어떤 저량도 가리키지 않는 유량이다. 양
+끝은 모형의 저량이어야 하며, 다른 것이면 오류다.
+
+**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value`는 상수를 정의한다. 숫자를 주면 그 숫자가 값이다. 다른
+식을 주면 계산된 상수가 되며, 이 식에는 숫자, 다른 상수, `dt`, `initial_time`, `final_time`,
+`saveper`, `PI`, 표 함수, 순수 함수만 쓸 수 있다. `time`이나 다른 요소를 쓰면 오류다.
+
+아직 지키지 못함: 표 함수를 호출하는 계산된 상수는 파이썬 오류(`UnboundLocalError`)로 moniac을
+멈춘다. 이 경우의 테스트는 기대된 실패로 표시했다.
+
+**LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression`은 보조변수를 정의한다. 보조변수는 매
+타임스텝에 자기가 쓰는 값으로 계산한다.
+
+**LANG-DEF-8**{ #LANG-DEF-8 } `lookup NAME = (x1, y1), (x2, y2), ...`은 점이 하나 이상인 표 함수를
+정의한다. 점 앞에는 Vensim의 범위 `[(x0, y0)-(x1, y1)]`를 써도 되며, 이 범위는 무시한다. 표 함수는
+인수 하나로 `NAME(x)`처럼 호출한다. 이름을 값으로 쓰면 오류다.
+
+아직 지키지 못함: 범위 뒤에 쉼표와 공백이 이어지면(`[(0,0)-(2,2)], (0, 1), ...`) moniac은 점을 읽지
+못한다. 공백이나 쉼표가 없으면 읽는다. 이 경우의 테스트는 기대된 실패로 표시했다.
+
+**LANG-DEF-9**{ #LANG-DEF-9 } `data NAME`은 자료 변수, 곧 실행할 때 주는 입력 시계열을 정의한다
+([SEM-RUN-4](semantics.md#SEM-RUN-4)). `data NAME = number`는 모든 시점에 같은 값 하나를 준다. 값이
+없는 자료 변수가 있는 모형을 실행하면 오류다.
+
+**LANG-DEF-10**{ #LANG-DEF-10 } 대괄호로 쓴 단위는 `=` 앞(이름이나 유량의 양 끝 뒤)이나, 공백을 둔 줄
+끝에 올 수 있다. 그 텍스트가 요소의 단위다([UNIT-1](units.md#UNIT-1)). 정의 하나에는 단위가
+많아야 하나 있다.
+
+## 식 { #expressions }
+
+**LANG-EXPR-1**{ #LANG-EXPR-1 } 식에는 다음 연산자를 쓴다. 결합이 가장 느슨한 것부터 가장 단단한 것
+순서다.
+
+| 연산자 | 뜻 | 결합 방향 |
+|---|---|---|
+| `a if c else b` | `c`가 참인 곳은 `a`, 나머지는 `b` | 오른쪽 |
+| `or` | 둘 중 하나가 참 | 왼쪽 |
+| `and` | 둘 다 참 | 왼쪽 |
+| `not` | 거짓 | (앞에 붙음) |
+| `== != < <= > >=` | 비교 | 연쇄 |
+| `+ -` | 덧셈, 뺄셈 | 왼쪽 |
+| `* / // %` | 곱셈, 나눗셈, 내림 나눗셈, 나머지 | 왼쪽 |
+| `+ -` | 부호 | (앞에 붙음) |
+| `**` | 거듭제곱 | 오른쪽 |
+
+거듭제곱은 왼쪽 부호보다 단단하게, 오른쪽 부호보다 느슨하게 결합한다. 그래서 `-2**2`는 −4이고
+`2**-1`은 0.5다. 괄호는 보통처럼 묶는다.
+
+**LANG-EXPR-2**{ #LANG-EXPR-2 } 연산자는 다음처럼 달리 써도 된다.
+
+| 표기 | 뜻 |
+|---|---|
+| `^` | `**` |
+| `×`, `·` | `*` |
+| `÷` | `/` |
+| `−`(빼기 기호) | `-` |
+| `=`(식 안의 등호 하나) | `==` |
+| `<>`, `≠` | `!=` |
+| `≤`, `≥` | `<=`, `>=` |
+| `:AND:`, `:OR:`, `:NOT:`(대소문자 무관) | `and`, `or`, `not` |
+
+아직 지키지 못함: moniac은 `:NOT:`으로 시작하는 식(`aux y = :NOT: a`)을 읽지 못한다.
+`aux y = not a`는 읽는다. 이 경우의 테스트는 기대된 실패로 표시했다.
+
+**LANG-EXPR-3**{ #LANG-EXPR-3 } 연쇄 비교 `a < b <= c`는 이웃한 쌍이 모두 성립할 때 참이다. 피연산자는
+각각 한 번만 계산한다.
+
+**LANG-EXPR-4**{ #LANG-EXPR-4 } 호출은 이름 뒤에 괄호를 두고 그 안에 인수를 쉼표로 나누어 쓴다. 인수에는
+이름을 붙이지 않는다. 이름이 무엇을 가리키는지는 [FN-CALL-1](functions.md#FN-CALL-1)이 정한다.
+
+**LANG-EXPR-5**{ #LANG-EXPR-5 } 점의 표는 `WITH_LOOKUP`의 둘째 인수로만 나온다. 표는 숫자 쌍 `(x, y)`를
+괄호나 대괄호로 묶은 목록이며, 맨 앞에 Vensim의 범위를 둘 수 있다. 괄호로 묶은 점 하나짜리 표는
+쉼표로 끝낸다(`((3, 7),)`).
+
+**LANG-EXPR-6**{ #LANG-EXPR-6 } 다음 이름은 예약된 이름이며 실행의 값을 가리킨다
+([SEM-TIME-4](semantics.md#SEM-TIME-4)). `time`, `dt`와 `time_step`과 `TIME STEP`, `initial_time`과
+`INITIAL TIME`, `final_time`과 `FINAL TIME`, `saveper`는 대소문자와 관계없이 예약되어 있고, `PI`는
+원주율 π다.
+
+**LANG-EXPR-7**{ #LANG-EXPR-7 } 함수 이름은 대소문자를 구분하지 않는다. 공백을 넣어 쓴 Vensim 이름은
+밑줄을 넣은 이름과 같다. `IF THEN ELSE`, `DELAY FIXED`, `RANDOM NORMAL`, `RANDOM UNIFORM`,
+`PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE`, `WITH LOOKUP`이 그렇다. 내장 함수의 이름은
+[함수 이름](#function-names)에 있다.
+
+**LANG-EXPR-8**{ #LANG-EXPR-8 } 그 밖의 것은 식이 아니다. 문자열, 속성, 인덱싱, 이름 붙은 인수, 모형
+텍스트 안에서 정의한 함수를 비롯해 프로그래밍 언어의 다른 구문은 모두 오류이며, 모형을 실행하기
+전에 알린다.
+
+## 시뮬레이션 설정 { #simulation-settings }
+
+**LANG-SET-1**{ #LANG-SET-1 } 지시문은 `@`와 이름으로 시작하며 이름의 대소문자는 가리지 않는다.
+`@sim key=value ...`(또는 `@time`, `@settings`)는 나열한 키를 설정한다.
+
+| 키(대소문자 무관) | 값 |
+|---|---|
+| `start`, `stop`, `dt`, `saveper` | 숫자 |
+| `method`, `integration` | 적분 방법([LANG-SET-4](#LANG-SET-4)) |
+| `unit`, `time_unit`, `units` | 시간 단위. 따옴표로 묶으면 공백을 넣을 수 있다 |
+
+`@method NAME`은 적분 방법을, `@title TEXT`는 모형의 제목을 정한다. 다른 지시문이나 다른 키는
+오류다.
+
+**LANG-SET-2**{ #LANG-SET-2 } Vensim의 제어 줄은 값 하나를 정한다. `INITIAL TIME = n`은 시작 시각을,
+`FINAL TIME = n`은 종료 시각을, `TIME STEP = n`은 dt를, `SAVEPER = n`은 저장 간격을 정한다.
+대소문자는 가리지 않고, 낱말 사이에는 공백이나 밑줄을 쓴다. 값은 숫자이거나, 그때까지 정한 타임스텝(없으면 1)을 뜻하는 `TIME STEP`이나
+`DT`다. 시작 시각, 종료 시각, 타임스텝 뒤 대괄호에 쓴 단위는 시간 단위가 아직 정해지지 않았을 때 시간 단위를
+정한다.
+
+**LANG-SET-3**{ #LANG-SET-3 } 설정이 없으면 모형은 0부터 100까지 `dt` 1로 실행하고, 타임스텝마다 저장하며,
+`euler`를 쓴다. 시간 단위는 없다. 머리말의 설정([LANG-FM-1](#LANG-FM-1))이 먼저 적용되고, 그다음
+지시문과 제어 줄이 쓴 순서대로 적용되며 나중 것이 앞의 것을 바꾼다. 실행할 때 준 인수는 그
+실행에서 이 모두를 바꾼다.
+
+**LANG-SET-4**{ #LANG-SET-4 } 적분 방법은 `euler`, `rk2`, `rk4`, `rk45`, `rk23`, `dop853`, `radau`,
+`bdf`, `lsoda`이며 대소문자는 가리지 않는다. 각 방법은 [SEM-INT-1](semantics.md#SEM-INT-1)부터
+[SEM-INT-6](semantics.md#SEM-INT-6)까지가 정한다. 다른 이름으로 실행하면 오류다.
+
+## 머리말 { #front-matter }
+
+**LANG-FM-1**{ #LANG-FM-1 } 다음 머리말 키에는 뜻이 있다. 다른 키는 모형의 메타데이터로 보관할 뿐 아무것도
+바꾸지 않는다.
+
+| 키 | 값 | 뜻 |
+|---|---|---|
+| `id`, `name` | 텍스트 | 모형의 이름([LANG-DOC-6](#LANG-DOC-6)) |
+| `title`, `description` | 텍스트, 또는 언어 코드에서 텍스트로 가는 매핑 | 독자에게 보여 준다 |
+| `time` | `start`, `stop`, `dt`, `saveper`, `unit`(또는 `time_unit`), `method`가 든 매핑 | 시뮬레이션 설정 |
+| `start`, `stop`, `dt`, `saveper`, `time_unit`, `method` | `time`과 같음 | 같은 설정. 둘 다 주면 `time`을 따른다 |
+| `labels` | 언어 코드에서 '이름에서 표시 이름으로 가는 매핑'으로 가는 매핑 | 요소의 표시 이름 |
+| `references` | 텍스트 목록 | 인용 문헌 |
+| `experiments` | 사고실험 목록([LANG-FM-3](#LANG-FM-3)) | |
+| `game` | 매핑([LANG-FM-4](#LANG-FM-4)) | 의사결정 게임 |
+| `domain`, `pattern` | 텍스트나 목록 | 라이브러리의 분류어 |
+
+**LANG-FM-2**{ #LANG-FM-2 } `time`을 주면 매핑이어야 하며, 다른 것이면 오류다.
+
+**LANG-FM-3**{ #LANG-FM-3 } 사고실험은 다음 키가 든 매핑이다. 사고실험을 실행하면 기준 시나리오와
+시나리오를 같은 설정으로 실행한다.
+
+- `id`: 시나리오의 이름
+- `question`: 물음. 텍스트, 또는 언어 코드에서 텍스트로 가는 매핑
+- `params`: 시나리오에서 바꿀 상수와 그 값
+- `baseline`(선택): 기준 시나리오에서 바꿀 값
+- `run`(선택): 두 실행의 설정
+- `watch`(선택): 비교할 변수
+
+**LANG-FM-4**{ #LANG-FM-4 } 의사결정 게임은 다음 키가 든 매핑이다. `decision` 말고는 모두 선택이다.
+
+- `decision`: 사람이 정하는 상수
+- `switch`: 사람이 게임하는 동안 1로 두는 상수
+- `observe`: 사람이 보는 변수
+- `period`: 의사결정 사이의 시간
+- `horizon`: 게임이 끝나는 시각
+- `score`: 마지막 값이 점수인 변수
+- `minimize`: 점수가 낮을수록 좋은지 여부. 기본값은 참
+
+## 인과지도 { #causal-loop-diagrams }
+
+**LANG-CLD-1**{ #LANG-CLD-1 } 인과지도는 한 줄에 인과 연결 하나를 쓴다. 원인, 화살표, 결과, 그리고
+선택 사항인 주석 순서이며, [문법](#grammar)의 `cld_line`으로 읽는다. 화살표는 `->`(`-` 하나 이상
+뒤에 `>`), `→`, `⟶`다. 이름에는 공백과 어떤 글자든 넣을 수 있지만 화살표, 괄호, `#`, `:`, `|`는
+넣을 수 없다. `#`는 주석을 시작하고, 빈 줄은 건너뛴다.
+
+문서의 인과지도는 `cld` 블록의 텍스트다. 코드 블록이 없는 문서는 머리말 다음 줄부터 끝까지가
+인과지도이고, 코드 블록은 있지만 `cld` 블록이 없는 문서에서 인과지도를 읽으면 오류다.
+
+**LANG-CLD-2**{ #LANG-CLD-2 } 주석은 괄호 안의 텍스트, 쌍점 뒤의 텍스트, 또는 공백 뒤의 부호다. 주석이
+`+/-`나 `±`로 시작하면 연결의 극성은 `±`다. 아니면 주석에 처음 나오는 `+`, `-`(또는 `−`), `?`가
+극성이며, 그런 문자가 없으면 `+`다.
+
+**LANG-CLD-3**{ #LANG-CLD-3 } 주석 안이나 그 뒤에 `||`, `delay`(대소문자 무관), `지연`이 있으면 지연이
+있는 연결이다.
+
+## 키워드 { #keywords }
+
+SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음과 같다.
+
+| 쓰는 곳 | 낱말 |
+|---|---|
+| 요소의 종류([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
+| 저량의 형식([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
+| 연산자([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
+| 예약된 이름([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` |
+| 지시문([LANG-SET-1](#LANG-SET-1)) | `@sim` `@time` `@settings` `@method` `@title` |
+| 제어 줄([LANG-SET-2](#LANG-SET-2)) | `INITIAL TIME` `FINAL TIME` `TIME STEP` `SAVEPER` |
+| 코드 블록([LANG-DOC-4](#LANG-DOC-4)) | `sd` `moniac` `stockflow` · `cld` |
+| 인과지도의 지연([LANG-CLD-3](#LANG-CLD-3)) | `delay` `지연` `\|\|` |
+
+## 함수 이름 { #function-names }
+
+버전 0.1의 내장 함수를 moniac이 `mn.functions`에 나열하는 이름으로 정리하고, 같은 함수를 뜻하는 다른
+표기를 함께 적었다([LANG-EXPR-7](#LANG-EXPR-7)). 어떤 이름이든 대소문자를 바꿔 써도 된다. 함수마다의
+정의는 [내장 함수](functions.md)에 있다.
+
+| 이름 | 다른 표기 |
+|---|---|
+| `ABS`, `EXP`, `LN`, `LOG`, `LOG10`, `SQRT`, `SIN`, `COS`, `TAN`, `ARCSIN`, `ARCCOS`, `ARCTAN`, `TANH`, `SIGN` | |
+| `MIN`, `MAX`, `POWER`, `MODULO`, `INTEGER`, `ROUND`, `QUANTUM`, `XIDZ`, `ZIDZ` | |
+| `IF_THEN_ELSE` | `IF THEN ELSE` |
+| `AND`, `OR`, `NOT` | |
+| `STEP`, `PULSE`, `RAMP` | |
+| `PULSE_TRAIN` | `PULSE TRAIN` |
+| `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN` | |
+| `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN` | |
+| `DELAY_FIXED` | `DELAY FIXED` |
+| `TREND`, `FORECAST`, `INITIAL`, `NPV` | |
+| `SAMPLE_IF_TRUE` | `SAMPLE IF TRUE` |
+| `RANDOM_UNIFORM` | `RANDOM UNIFORM` |
+| `RANDOM_NORMAL` | `RANDOM NORMAL` |
+| `PINK_NOISE` | `PINK NOISE` |
+| `WITH_LOOKUP` | `WITH LOOKUP` |
+| `INTEG` | (저량 정의 전체로만, [LANG-DEF-4](#LANG-DEF-4)) |
+
+## 문법 { #grammar }
+
+아래 문법은 [`sd-markdown.lark`](sd-markdown.lark) 파일로도 공개한다. 표기법은
+[Lark](https://github.com/lark-parser/lark) 파서의 것으로, EBNF의 한 형태이며 파일 첫머리에
+설명이 있다. 문법 파일은 영어로 쓴 원문 하나뿐이다. moniac의 테스트는 이 문법으로 모든 예를 읽는다.
+
+**LANG-GRAM-1**{ #LANG-GRAM-1 } 모형 코드가 SD-Markdown 0.1을 따르려면 세 가지를 갖춰야 한다. 논리 줄은
+모두 문법의 `line`이 받아들이고, 인과지도의 줄은 모두 `cld_line`이 받아들이며, 코드는 이 페이지의
+규칙을 지켜야 한다. moniac 문서의 SD-Markdown 예는 모두 이 언어를 따른다. 대상은 다음과 같다.
+
+- `docs/en`과 `docs/ko` 아래 페이지와 README의 `sd`, `cld`, `markdown` 코드 블록
+- 파이썬 예에서 `mn.parse`와 `mn.cld`에 준 텍스트. 오류를 보여 주려고 `try` 블록에 넣은 예는 뺀다
+- 문서에 나오는 `%%sd` 셀
+- 라이브러리와 `examples/`의 모든 모형
+
+**LANG-GRAM-2**{ #LANG-GRAM-2 } moniac은 이 언어를 따르는 문서를 모두 읽는다.
+
+````text
+// SD-Markdown, language version 0.1: the grammar of model code and of causal loop
+// diagram lines.
+//
+// Part of the moniac specification (https://voidmain443.github.io/moniac/spec/), under
+// CC BY 4.0. The rules LANG-DOC-1 to LANG-DOC-6 say which parts of a document are model
+// code, and LANG-LEX-1 to LANG-LEX-4 turn model code into logical lines: comments are
+// removed and continued lines joined before this grammar reads a line. Rules of the
+// specification that depend on meaning (which names exist, how many arguments a
+// function takes) are not part of the grammar.
+//
+// The notation is Lark's (https://github.com/lark-parser/lark), a form of EBNF:
+//
+//   a b       a, then b                 a | b      a or b
+//   a?        a, optional               [a]        a, optional
+//   a*        zero or more a            a+         one or more a
+//   "x"       the text x                /re/       a Python regular expression
+//   ?rule     a rule that stands for its only part (no effect on what is accepted)
+//   _name     a part left out of the parse tree (no effect on what is accepted)
+//   r{x}      the template r with x filled in
+//
+// Rule names are lower case, token names upper case. Blanks (spaces and tabs) may
+// separate any two tokens and are otherwise ignored. A logical line of model code is
+// read from the start symbol `line`, a line of a causal loop diagram from `cld_line`.
+
+line: directive
+    | control_line
+    | definition
+
+// ---------------------------------------------------------------------------------
+// Definitions (LANG-DEF-1 to LANG-DEF-10)
+// ---------------------------------------------------------------------------------
+
+?definition: stock
+           | flow
+           | const
+           | aux
+           | lookup
+           | data
+           | plain
+
+stock: STOCK DEF_NAME _rhs{_stock_body}
+flow: FLOW DEF_NAME ends? _rhs{expr}
+    | DEF_NAME ends _rhs{expr}
+const: CONST DEF_NAME _rhs{expr}
+aux: AUX DEF_NAME _rhs{expr}
+lookup: LOOKUP DEF_NAME _rhs{points}
+data: DATA DEF_NAME UNIT?
+    | DATA DEF_NAME _rhs{signed_number}
+plain: DEF_NAME _rhs{_plain_body}
+
+_stock_body: integ | expr
+_plain_body: integ | expr | points
+
+// The unit goes before the "=" or at the end of the line, not in both places; at the
+// end it follows a blank.
+_rhs{body}: UNIT? "=" body
+          | "=" body UNIT_AFTER
+
+// A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
+ends: ":" NAME? ARROW NAME?
+
+// A stock written in Vensim's style: INTEG(rate, initial value).
+integ: INTEG "(" expr "," expr ")"
+
+// The points of a lookup, after an optional Vensim range [(x0,y0)-(x1,y1)].
+points: (range ","?)? point ("," point)* ","?
+point: "(" signed_number "," signed_number ")"
+range: "[" point "-" point "]"
+
+// ---------------------------------------------------------------------------------
+// Expressions (LANG-EXPR-1 to LANG-EXPR-8), from the loosest binding to the tightest
+// ---------------------------------------------------------------------------------
+
+?expr: conditional
+
+?conditional: or_test
+            | or_test IF or_test ELSE conditional
+
+?or_test: and_test (OR and_test)*
+?and_test: not_test (AND not_test)*
+?not_test: NOT not_test -> negation
+         | comparison
+?comparison: arith (COMPARE arith)*
+?arith: term (ADD term)*
+?term: factor (MUL factor)*
+?factor: SIGN factor -> signed
+       | power
+?power: atom (POW factor)?
+
+?atom: NUMBER
+     | name
+     | call
+     | with_lookup
+     | "(" expr ")"
+
+name: NAME | RESERVED_PHRASE
+call: FUNCTION "(" [expr ("," expr)* ","?] ")"
+
+// WITH_LOOKUP(x, table) is the only place where a table of points may appear.
+with_lookup: WITH_LOOKUP "(" expr "," table ")"
+table: "(" _table_range? point "," ")"
+     | "(" _table_range? point ("," _point_any)+ ","? ")"
+     | "[" _table_range? _point_any ("," _point_any)* ","? "]"
+_table_range: range ","?
+_point_any: point | list_point
+list_point: "[" signed_number "," signed_number "]"
+
+signed_number: SIGN? NUMBER
+
+// ---------------------------------------------------------------------------------
+// Simulation settings (LANG-SET-1 to LANG-SET-4)
+// ---------------------------------------------------------------------------------
+
+directive: SIM_DIRECTIVE setting*
+         | METHOD_DIRECTIVE METHOD
+         | TITLE_DIRECTIVE TITLE_TEXT?
+setting: TIME_KEY "=" signed_number
+       | METHOD_KEY "=" METHOD
+       | UNIT_KEY "=" SETTING_TEXT
+
+control_line: CONTROL_NAME "=" _control_value UNIT?
+_control_value: signed_number | DT_NAME
+
+// ---------------------------------------------------------------------------------
+// Causal loop diagrams (LANG-CLD-1 to LANG-CLD-3)
+// ---------------------------------------------------------------------------------
+
+cld_line: cld_name CLD_ARROW cld_name cld_mark? CLD_DELAY?
+cld_name: CLD_WORD+
+cld_mark: "(" CLD_TEXT? ")"
+        | ":" CLD_TEXT
+        | CLD_SIGN
+
+// ---------------------------------------------------------------------------------
+// Tokens
+// ---------------------------------------------------------------------------------
+
+// Element keywords, English and Korean (LANG-DEF-2). A keyword is followed by a blank.
+STOCK: /(?:stock|저량)(?=[ \t])/
+FLOW: /(?:flow|유량)(?=[ \t])/
+AUX: /(?:aux|보조변수|보조)(?=[ \t])/
+CONST: /(?:constant|const|상수)(?=[ \t])/
+LOOKUP: /(?:lookup|table|표)(?=[ \t])/
+DATA: /(?:data|자료)(?=[ \t])/
+
+// Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
+// A defined name is also not reserved and does not start with two underscores.
+NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
+DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!PI(?!\w))(?!__)[^\W\d]\w*/
+
+// Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
+RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
+
+// A function: a name, or a Vensim function name written with blanks (LANG-EXPR-7).
+FUNCTION: NAME
+        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE)(?!\w)/
+WITH_LOOKUP: /(?i:WITH(?:[ \t]+|_)LOOKUP)(?!\w)/
+INTEG: /(?i:INTEG)(?!\w)/
+
+// Numbers (LANG-LEX-6): decimal, with an optional fraction and exponent; an
+// underscore may separate two digits.
+NUMBER: /(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?(?!\w)/
+
+// Operators (LANG-EXPR-2 to LANG-EXPR-5), with the typographic and Vensim spellings.
+OR: /or(?!\w)/ | /:OR:/i
+AND: /and(?!\w)/ | /:AND:/i
+NOT: /not(?!\w)/ | /:NOT:/i
+IF: /if(?!\w)/
+ELSE: /else(?!\w)/
+COMPARE: "==" | "!=" | "<>" | "<=" | ">=" | "<" | ">" | "=" | "≤" | "≥" | "≠"
+ADD: "+" | "-" | "−"
+SIGN: "+" | "-" | "−"
+MUL: "*" | "/" | "//" | "%" | "×" | "÷" | "·"
+POW: "**" | "^"
+ARROW: "->" | "→"
+
+// A unit in square brackets; its text has its own grammar (UNIT-1).
+UNIT: /\[[^\[\]]*\]/
+UNIT_AFTER: /(?<=[ \t])\[[^\[\]]*\]/
+
+// Settings
+SIM_DIRECTIVE: /@(?i:sim|time|settings)(?!\w)/
+METHOD_DIRECTIVE: /@(?i:method)(?!\w)/
+TITLE_DIRECTIVE: /@(?i:title)(?!\w)/
+TITLE_TEXT: /\S.*/
+TIME_KEY: /(?i:start|stop|dt|saveper)(?!\w)/
+METHOD_KEY: /(?i:method|integration)(?!\w)/
+UNIT_KEY: /(?i:unit|time_unit|units)(?!\w)/
+METHOD: /(?i:euler|rk2|rk4|rk45|rk23|dop853|radau|bdf|lsoda)(?!\w)/
+SETTING_TEXT: /"[^"]*"|'[^']*'|[^\s"']\S*/
+CONTROL_NAME: /(?i:INITIAL[ _]TIME|FINAL[ _]TIME|TIME[ _]STEP|SAVEPER)(?!\w)/
+DT_NAME: /(?i:TIME[ _]STEP|DT)(?!\w)/
+
+// Causal loop diagrams
+CLD_ARROW: /-+>|→|⟶/
+CLD_WORD: /(?:(?!-+>)[^\s()#:→⟶|>+\-−±?])(?:(?!-+>)[^\s()#:→⟶|>])*/
+CLD_TEXT: /[^)]+/
+CLD_SIGN: /[+\-−±?]/
+CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
+
+%ignore /[ \t]+/
+````
+
+### 문법과 moniac 파서가 다른 곳 { #where-the-grammar-and-moniacs-parser-differ }
+
+이 절은 참고용이다. moniac의 파서는 줄을 정규 표현식으로 읽고 식을 파이썬 파서와 허용 구문 목록으로
+읽기 때문에, 문법이 받아들이지 않는 텍스트도 일부 받아들인다. 그런 텍스트는 이 언어를 따르지 않으며,
+moniac의 다음 버전이 거부할 수 있다. `tests/spec/test_spec_grammar.py`의 테스트가 항목마다 확인한다.
+
+| 텍스트 | 문법 | moniac |
+|---|---|---|
+| 식, 상수, 표 함수의 점에 쓴 16진수, 8진수, 2진수(`0x10`) | 거부 | 파이썬처럼 읽음 |
+| 앞에 0을 붙이거나 밑줄을 겹쳐 쓴 상수(`const c = 007`, `1__0`) | `007`은 받아들이고 `1__0`은 거부 | 둘 다 숫자로 읽지만, 더 큰 식 안의 `007`은 거부 |
+| `=` 앞과 줄 끝에 모두 쓴 단위(`aux x [a] = 1 [b]`) | 거부 | 앞의 것을 씀 |
+| `@sim`의 키 뒤에 `key=value`가 아닌 텍스트 | 거부 | 무시 |
+| 없는 적분 방법 이름(`@sim method=fast`) | 거부 | 받아들인 뒤 실행할 때 실패 |
+| `inf`, `nan` 같은 설정값 | 거부 | 읽은 뒤 실행할 때 실패 |
+| 값이 숫자가 아닌 `data NAME = value` | 거부 | 값을 무시 |
+| 숫자가 아닌 것으로 쓴 Vensim 범위(`[(a)-(b)]`) | 거부 | 읽지 않고 지움. 식 안에서도 마찬가지 |
+
+## 버전 0.1의 한계 { #limits-of-version-01 }
+
+**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.1로는 모형의 다음 부분을 쓸 수 없다. 이런 부분을 쓰는
+모형은 IR의 JSON 형식에서는 그대로 남지만, SD-Markdown으로 쓰면 잃는다.
+
+- 저량 쪽에서 붙인 유량(`inflows`, `outflows`)
+- 요소의 표시 이름. 머리말의 `labels`가 대신 언어별 표시 이름을 준다
+- 끝 구간을 연장하는 표 함수(`extrapolate`)
+- 자료 변수의 시간별 값
+- 여러 언어로 쓴 요소 설명
+
+[모형 IR](ir.md)과 파이썬 API는 이 모두를 담을 수 있다.
