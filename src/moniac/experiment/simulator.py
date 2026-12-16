@@ -97,7 +97,8 @@ class Simulator:
     @property
     def done(self) -> bool:
         """True once the run has reached its stop time."""
-        return self.time >= self.ctx.t1 - self.ctx.half_dt
+        # a Python bool: widgets (the game's button) refuse NumPy's
+        return bool(self.time >= self.ctx.t1 - self.ctx.half_dt)
 
     @property
     def state(self) -> dict:
