@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import itertools
 
+from ..core.frames import to_pandas
 from ..i18n import pick
 
 _CLASSES = [
@@ -216,6 +217,7 @@ def draw_model(
         run = model.run()
     if baseline is True:
         baseline = model.run()
+    run, baseline = to_pandas(run), to_pandas(baseline)
     return sketch(model, run=run, baseline=baseline, positions=positions, lang=lang, **kwargs)
 
 

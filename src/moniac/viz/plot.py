@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from ..core.frames import to_pandas
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
 from ..i18n import label, msg, unit_text
@@ -88,8 +89,9 @@ def plot(
 
     Variables with different units are drawn as small multiples instead of
     sharing one axis (no dual axes). ``reference`` adds dashed reference lines,
-    e.g. ``{"equilibrium": 100}``.
+    e.g. ``{"equilibrium": 100}``. ``df`` may be pandas, polars or pyarrow.
     """
+    df = to_pandas(df)
     columns = plain(columns)
     labels = plain(labels)
     plt = pyplot()
@@ -181,6 +183,7 @@ def plot_phase(
     figsize: tuple[float, float] | None = None,
 ) -> Axes:
     """Plot ``y`` against ``x`` (a trajectory in state space)."""
+    df = to_pandas(df)
     x, y, labels = plain(x), plain(y), plain(labels)
     plt = pyplot()
     xl, yl = display_name(df, x, labels), display_name(df, y, labels)
@@ -231,8 +234,12 @@ def plot_compare(
     figsize: tuple[float, float] | None = None,
     legend_title: str | None = None,
 ) -> Axes:
-    """One variable across scenarios: ``{"baseline": df1, "policy": df2}``."""
+    """One variable across scenarios: ``{"baseline": df1, "policy": df2}``.
+
+    The tables may be pandas, polars or pyarrow.
+    """
     column = plain(column)
+    results = {name: to_pandas(df) for name, df in results.items()}
     plt = pyplot()
     names = list(results)
     ensure_font(title, ylabel, column, *names)
@@ -312,6 +319,7 @@ def plot_fit(
     figsize: tuple[float, float] | None = None,
 ) -> np.ndarray:
     """Simulated lines against observed points, one panel per variable."""
+    simulated, observed = to_pandas(simulated), to_pandas(observed)
     columns = plain(columns)
     plt = pyplot()
     cols = (

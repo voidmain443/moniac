@@ -216,6 +216,42 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": 'this needs polars: pip install "moniac[polars]"',
         "ko": 'polars가 필요합니다: pip install "moniac[polars]"',
     },
+    "need_xarray": {
+        "en": 'this needs xarray: pip install "moniac[xarray]"',
+        "ko": 'xarray가 필요합니다: pip install "moniac[xarray]"',
+    },
+    "option_value": {
+        "en": "mn.options.{name} must be one of {options}, not {value}",
+        "ko": "mn.options.{name}에는 {options} 가운데 하나를 넣어야 합니다. 받은 값: {value}",
+    },
+    "option_unknown": {
+        "en": "no option named {names}; options: {options}",
+        "ko": "없는 설정입니다: {names}. 있는 설정: {options}",
+    },
+    "seed_deprecated": {
+        "en": "seed= is deprecated and goes away in moniac 1.0; use rng=, which takes an int, a numpy.random.Generator or None (fresh random numbers)",
+        "ko": "seed=는 더 이상 쓰지 않으며 moniac 1.0에서 없어집니다. rng=를 쓰십시오. rng에는 정수, numpy.random.Generator, None(매번 새 난수)을 넣을 수 있습니다",
+    },
+    "bad_rng": {
+        "en": "rng must be an int, a numpy.random.Generator or None, not {kind}",
+        "ko": "rng에는 정수, numpy.random.Generator, None 가운데 하나를 넣어야 합니다. 받은 형식: {kind}",
+    },
+    "ensemble_no_param": {
+        "en": "'{name}' is not a parameter of this ensemble; parameters: {options}",
+        "ko": "'{name}'는 이 앙상블의 매개변수가 아닙니다. 매개변수: {options}",
+    },
+    "ensemble_no_value": {
+        "en": "no run has {name} = {value}; values: {options}",
+        "ko": "{name} = {value}인 실행이 없습니다. 있는 값: {options}",
+    },
+    "ensemble_no_runs": {
+        "en": "no run matches {selection}",
+        "ko": "{selection}에 맞는 실행이 없습니다",
+    },
+    "sweep_nothing": {
+        "en": "nothing to sweep: give a constant and its values, sweep('saving_rate', [0.1, 0.2]), or constants as keywords, sweep(saving_rate=[0.1, 0.2], depreciation=[0.03, 0.05])",
+        "ko": "바꿔 가며 실행할 상수가 없습니다. 상수와 값을 sweep('saving_rate', [0.1, 0.2])처럼 넘기거나, sweep(saving_rate=[0.1, 0.2], depreciation=[0.03, 0.05])처럼 키워드로 넘기십시오",
+    },
     "function_save": {
         "en": "this model calls the Python function(s) {names}, which a model file cannot hold; keep the model in a .py file or a notebook",
         "ko": "이 모형은 파이썬 함수 {names}를 호출하는데, 모형 파일에는 파이썬 코드를 담을 수 없습니다. 모형을 .py 파일이나 노트북에 두십시오",

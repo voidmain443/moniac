@@ -349,17 +349,20 @@ class TimeSeriesInput:
 
 
 class RunContext:
-    """Clock, random streams and fixed-delay histories for one simulation run."""
+    """Clock, random streams and fixed-delay histories for one simulation run.
 
-    def __init__(
-        self, t0: float, t1: float, dt: float, seed: int | None = 0, size: int | None = None
-    ):
+    ``seed`` is the run's integer seed, which :func:`moniac.core.seeding.resolve_rng`
+    makes from the ``rng`` argument. Every random call site draws from its own stream,
+    ``np.random.default_rng([seed, site, function_seed])``.
+    """
+
+    def __init__(self, t0: float, t1: float, dt: float, seed: int = 0, size: int | None = None):
         self.t0 = float(t0)
         self.t1 = float(t1)
         self.dt = float(dt)
         self.half_dt = self.dt / 2.0
         self.saveper = self.dt
-        self.seed = 0 if seed is None else int(seed)
+        self.seed = int(seed)
         self.size = size
         self.step_index = 0
         self.primary = True

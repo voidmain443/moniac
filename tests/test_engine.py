@@ -101,9 +101,9 @@ def test_random_functions_are_reproducible_and_vary_by_run():
     m = mn.parse(
         "aux n = RANDOM_NORMAL(-10, 10, 0, 1, 7)\nstock s = 0\nflow f: -> s = n\n@sim stop=5 dt=1"
     )
-    a, b = m.run(seed=1), m.run(seed=1)
+    a, b = m.run(rng=1), m.run(rng=1)
     assert a.equals(b)
-    assert not a.equals(m.run(seed=2))
+    assert not a.equals(m.run(rng=2))
     ens = m.run(replicates=20)
     finals = ens.final("s")
     assert finals.nunique() == 20

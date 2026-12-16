@@ -671,7 +671,7 @@ def run_random(folder: Path, base: Path) -> Result:
             skipped.append(call.strip())
             continue
         model = mn.parse(f"aux x = {name}({m.group(2)})\n@sim stop=1 dt=1")
-        x = model.run(replicates=RANDOM_SAMPLES, seed=1)["x"].iloc[0].to_numpy()
+        x = model.run(replicates=RANDOM_SAMPLES, rng=1)["x"].iloc[0].to_numpy()
         lo, hi = float(stats["min"][j]), float(stats["max"][j])
         mean, var = float(stats["mean"][j]), float(stats["variance"][j])
         kurt = float(stats.get("kurtosis", ["0"] * len(header))[j] or 0)

@@ -11,22 +11,31 @@ Runs with many parameter values (sweeps, Monte Carlo, calibration
 populations) return an :class:`Ensemble`, a ``time × variable × run`` array:
 ``np.asarray(ens)`` gives the array, ``for params, df in ens.runs():`` walks
 the runs and ``ens.to_long()`` gives a tidy table for pandas, seaborn or polars.
+``ens.to_xarray()`` keeps the dimensions, and a grid sweep's runs are selected by
+their parameters: ``ens.sel(saving_rate=0.2)``.
+
+With ``mn.options.dataframe = "polars"`` the tables come as polars DataFrames, which
+have the same ``df.sd`` helpers (:class:`SDNamespace`).
 """
 
 from __future__ import annotations
 
 import html
-from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import TYPE_CHECKING, Literal
+import sys
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pandas as pd
 
 from ..i18n import label, msg
+from . import frames
 from ._facade import EnsembleFacade, SDAccessorFacade
+from .frames import output
 
 if TYPE_CHECKING:
     import polars as pl
+    import xarray as xr
     from numpy.typing import ArrayLike
 
 
@@ -37,16 +46,24 @@ def _fmt(v) -> str:
         return str(v)
 
 
-def _polars():
+def _matches(column: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Which entries of ``column`` equal one of ``values`` (numbers within rounding)."""
     try:
-        import polars as pl
-    except ImportError:
-        raise ImportError(msg("need_polars")) from None
-    return pl
+        col = np.asarray(column, dtype=float)
+        vals = np.asarray(values, dtype=float)
+    except (TypeError, ValueError):
+        return np.isin(column, values)
+    return np.isclose(col[:, None], vals[None, :], rtol=1e-9, atol=1e-12).any(axis=1)
 
 
 class Ensemble(EnsembleFacade):
-    """Many runs of one model, stored as a ``time × variable × run`` array."""
+    """Many runs of one model, stored as a ``time × variable × run`` array.
+
+    ``params`` holds the parameter values of every run (one row per run) and ``grid``
+    the swept parameters of a grid sweep (:meth:`moniac.Model.sweep`), each with its
+    values; the runs of a grid are the combinations of those values in order, the last
+    parameter changing fastest.
+    """
 
     def __init__(
         self,
@@ -55,6 +72,7 @@ class Ensemble(EnsembleFacade):
         values: ArrayLike,
         params: pd.DataFrame | None = None,
         meta: dict | None = None,
+        grid: Mapping[str, ArrayLike] | None = None,
     ):
         self.times = np.asarray(times, dtype=float)
         self.names = list(names)
@@ -65,6 +83,7 @@ class Ensemble(EnsembleFacade):
         )
         self.params.index.name = "run"
         self.meta = meta or {}
+        self.grid: dict[str, np.ndarray] = {k: np.asarray(v) for k, v in (grid or {}).items()}
         self._pos = {n: i for i, n in enumerate(self.names)}
 
     # ------------------------------------------------------------------
@@ -105,7 +124,7 @@ class Ensemble(EnsembleFacade):
             else:
                 params = pd.Series(dtype=float)
             params.name = i
-            yield params, self.run(i)
+            yield params, output(self.run(i))
 
     def _index(self, name: str) -> int:
         try:
@@ -118,11 +137,12 @@ class Ensemble(EnsembleFacade):
     def __getitem__(self, name: str) -> pd.DataFrame:
         """``time × run`` table for one variable."""
         data = self.values[:, self._index(name), :]
-        return pd.DataFrame(
+        frame = pd.DataFrame(
             data,
             index=pd.Index(self.times, name="time"),
             columns=pd.RangeIndex(self.n_runs, name="run"),
         )
+        return output(frame)
 
     def run(self, i: int) -> pd.DataFrame:
         """One member as an ordinary result table."""
@@ -131,7 +151,7 @@ class Ensemble(EnsembleFacade):
         )
         df.attrs.update({k: v for k, v in self.meta.items() if k != "params"})
         df.attrs["params"] = self.params.iloc[i].to_dict() if len(self.params.columns) else {}
-        return df
+        return output(df)
 
     def mean(self, name: str) -> pd.Series:
         """Mean of ``name`` across runs at every time."""
@@ -147,7 +167,7 @@ class Ensemble(EnsembleFacade):
         """Quantiles across runs at every time (columns are the quantiles)."""
         data = self.values[:, self._index(name), :]
         qs = np.nanquantile(data, q, axis=1).T
-        return pd.DataFrame(qs, index=pd.Index(self.times, name="time"), columns=list(q))
+        return output(pd.DataFrame(qs, index=pd.Index(self.times, name="time"), columns=list(q)))
 
     def at(self, time: float, name: str | None = None) -> pd.DataFrame | pd.Series:
         """Values at ``time`` (linear interpolation) for every run."""
@@ -157,7 +177,7 @@ class Ensemble(EnsembleFacade):
             data = self.values[:, self._index(n), :]
             out[n] = np.array([np.interp(time, self.times, data[:, j]) for j in range(self.n_runs)])
         frame = pd.DataFrame(out, index=pd.RangeIndex(self.n_runs, name="run"))
-        return frame[name] if name else frame
+        return frame[name] if name else output(frame)
 
     def final(self, name: str | None = None) -> pd.DataFrame | pd.Series:
         """Final values of every run, next to the parameters that produced them."""
@@ -166,7 +186,9 @@ class Ensemble(EnsembleFacade):
         )
         if name:
             return last[name]
-        return pd.concat([self.params.reset_index(drop=True), last], axis=1).rename_axis("run")
+        return output(
+            pd.concat([self.params.reset_index(drop=True), last], axis=1).rename_axis("run")
+        )
 
     def probability(
         self, name: str, predicate: Callable[[float], bool], at: str | float = "final"
@@ -229,11 +251,11 @@ class Ensemble(EnsembleFacade):
         )
         if len(self.params.columns):
             frame = frame.merge(self.params.reset_index(), on="run", how="left")
-        return frame
+        return output(frame)
 
     def to_polars(self) -> pl.DataFrame:
         """The long table of :meth:`to_long` as a polars DataFrame (needs ``polars``)."""
-        pl = _polars()
+        pl = frames.polars()
         n_t, n_v, n_r = self.values.shape
         cols = {
             "run": np.tile(np.arange(n_r), n_t * n_v),
@@ -247,6 +269,68 @@ class Ensemble(EnsembleFacade):
             params.update({str(c): self.params[c].to_numpy() for c in self.params.columns})
             frame = frame.join(pl.DataFrame(params), on="run", how="left")
         return frame
+
+    def to_xarray(self) -> xr.Dataset:
+        """The runs as an ``xarray.Dataset`` (needs ``xarray``), one data variable per
+        model variable, with the units in ``attrs``.
+
+        The dimensions of a grid sweep are ``time`` and the swept parameters, so
+        ``ds["capital"].sel(saving_rate=0.2)`` works; other ensembles have ``time`` and
+        ``run``, with the parameters as coordinates along ``run``.
+        """
+        return frames.ensemble_to_xarray(self)
+
+    def sel(self, indexers: Mapping[str, Any] | None = None, **params: Any) -> Ensemble:
+        """The runs whose parameters have the given values, as a smaller ensemble.
+
+        ``ens.sel(saving_rate=0.2)`` keeps the runs with that value, and a list keeps
+        the runs with any of its values: ``ens.sel(saving_rate=[0.1, 0.3])``. Numbers
+        match within floating-point rounding. A parameter selected with one value
+        stops being a dimension of the grid; ``indexers`` takes names that are not
+        identifiers.
+        """
+        wanted = {**dict(indexers or {}), **params}
+        keep = np.ones(self.n_runs, dtype=bool)
+        grid = dict(self.grid)
+        for name, value in wanted.items():
+            name = str(name)
+            if name not in self.params.columns:
+                raise KeyError(
+                    msg(
+                        "ensemble_no_param",
+                        name=name,
+                        options=", ".join(map(str, self.params.columns)) or "-",
+                    )
+                )
+            column = self.params[name].to_numpy()
+            values = np.atleast_1d(np.asarray(value))
+            hit = _matches(column, values)
+            if not hit.any():
+                raise KeyError(
+                    msg(
+                        "ensemble_no_value",
+                        name=name,
+                        value=value,
+                        options=", ".join(_fmt(v) for v in pd.unique(column)),
+                    )
+                )
+            keep &= hit
+            if name in grid:
+                if np.ndim(value) == 0:
+                    del grid[name]
+                else:
+                    grid[name] = grid[name][_matches(grid[name], values)]
+        idx = np.flatnonzero(keep)
+        if not len(idx):
+            raise KeyError(msg("ensemble_no_runs", selection=wanted))
+        return Ensemble(
+            self.times,
+            self.names,
+            self.values[:, :, idx],
+            self.params.iloc[idx].reset_index(drop=True),
+            dict(self.meta),
+            grid=grid,
+        )
 
     def varying(self) -> list[str]:
         """Parameters that differ between runs."""
@@ -294,11 +378,16 @@ class SDAccessor(SDAccessorFacade):
         )
 
     def to_polars(self) -> pl.DataFrame:
-        """The table as a polars DataFrame, with time as the first column (needs ``polars``)."""
-        pl = _polars()
-        cols = {"time": self._df.index.to_numpy(dtype=float)}
-        cols.update({str(c): self._df[c].to_numpy() for c in self._df.columns})
-        return pl.DataFrame(cols)
+        """The table as a polars DataFrame, with time as the first column (needs ``polars``).
+
+        The polars table has the same ``df.sd`` helpers, and keeps the units.
+        """
+        return frames.to_polars(self._df, index="time")
+
+    def to_xarray(self) -> xr.Dataset:
+        """The table as an ``xarray.Dataset`` with the dimension ``time`` (needs
+        ``xarray``); the units are in the ``attrs`` of every variable."""
+        return frames.frame_to_xarray(self._df)
 
     def at(self, time: float) -> pd.Series:
         """All variables at ``time`` (linear interpolation)."""
@@ -316,3 +405,49 @@ class SDAccessor(SDAccessorFacade):
         unit = self._df.attrs.get("time_unit")
         base = label("time")
         return f"{base} ({unit})" if unit else base
+
+
+class SDNamespace(SDAccessorFacade):
+    """``df.sd`` on a polars result table: the helpers of the pandas accessor.
+
+    polars tables have no ``attrs``, so moniac keeps the units and labels of the
+    tables it returns beside them; a table that polars makes from one (with
+    ``filter`` or ``select``, say) starts without them. The plotting helpers read the
+    table as pandas, with time as the index.
+    """
+
+    def __init__(self, df: pl.DataFrame):
+        self._frame = df
+
+    @property
+    def _df(self) -> pd.DataFrame:
+        """The table as pandas, with its index and ``attrs`` back."""
+        return frames.to_pandas(self._frame)
+
+    def units(self) -> dict:
+        """Unit of every column that has one."""
+        return dict((frames.attrs_of(self._frame) or {}).get("units", {}))
+
+    def to_pandas(self) -> pd.DataFrame:
+        """The table as pandas, indexed by time, with the units in ``df.attrs``."""
+        return self._df
+
+    def to_long(self) -> pl.DataFrame:
+        """Tidy table with columns ``time, variable, value``."""
+        return frames.to_polars(SDAccessor(self._df).to_long())
+
+    def to_xarray(self) -> xr.Dataset:
+        """The table as an ``xarray.Dataset`` with the dimension ``time`` (needs ``xarray``)."""
+        return frames.frame_to_xarray(self._df)
+
+    def at(self, time: float) -> pd.Series:
+        """All variables at ``time`` (linear interpolation), as a pandas Series."""
+        return SDAccessor(self._df).at(time)
+
+    def time_label(self) -> str:
+        """Axis label for time, with the time unit: ``"time (year)"``."""
+        return SDAccessor(self._df).time_label()
+
+
+if sys.modules.get("polars") is not None:  # polars is loaded: give its tables df.sd now
+    frames.polars()

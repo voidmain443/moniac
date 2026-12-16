@@ -13,6 +13,7 @@ import pandas as pd
 
 from ..errors import ModelError
 from . import functions as F
+from .frames import to_pandas
 
 
 def to_decimal_year(index) -> np.ndarray:
@@ -40,9 +41,14 @@ def time_values(index) -> np.ndarray:
 
 
 def time_function(value, name: str) -> Callable:
-    """Turn a Series, DataFrame column, (times, values) pair, number or callable into f(t)."""
+    """Turn a Series, DataFrame column, (times, values) pair, number or callable into f(t).
+
+    Series and tables may be pandas, polars or pyarrow (see
+    :func:`moniac.core.frames.to_pandas`).
+    """
     if isinstance(value, F.TimeSeriesInput):
         return value
+    value = to_pandas(value)
     if isinstance(value, pd.DataFrame):
         if value.shape[1] != 1:
             raise ModelError(f"data for '{name}' must be a single column")

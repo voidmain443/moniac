@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from ..core.results import Ensemble
+from ..core.seeding import UNSET, Unset, resolve_rng, scipy_seed
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ._facade import BackcastResultFacade
@@ -115,17 +116,22 @@ def optimize(
     *,
     maximize: bool = False,
     method: str = "differential_evolution",
-    seed: int | None = 0,
+    rng: int | np.random.Generator | None = 0,
     maxiter: int = 100,
     popsize: int = 15,
     run_kwargs: dict | None = None,
+    seed: int | None | Unset = UNSET,
 ) -> OptimizeResult:
     """Find constants (within bounds) that minimise — or maximise — an objective.
 
-    ``objective`` is a function of the result table, or a string such as
-    ``"final:GDP"``, ``"mean:unemployment"``, ``"max:debt_ratio"``,
-    ``"sum:cost"`` (time integral) or ``"at:2050:CO2"``.
+    ``objective`` is a function of the result table (a pandas DataFrame), or a
+    string such as ``"final:GDP"``, ``"mean:unemployment"``, ``"max:debt_ratio"``,
+    ``"sum:cost"`` (time integral) or ``"at:2050:CO2"``. ``rng`` seeds differential
+    evolution: an int (the same int gives the same result), a
+    :class:`numpy.random.Generator` or None (fresh random numbers); ``seed`` is its
+    deprecated name.
     """
+    de_seed = scipy_seed(resolve_rng(rng, seed))
     params = plain(params)
     from scipy import optimize as so
 
@@ -161,7 +167,7 @@ def optimize(
             sol = so.differential_evolution(
                 vectorized,
                 bounds,
-                seed=seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
+                seed=de_seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
                 maxiter=maxiter,
                 popsize=popsize,
                 vectorized=True,
@@ -172,7 +178,7 @@ def optimize(
             sol = so.differential_evolution(
                 scalar,
                 bounds,
-                seed=seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
+                seed=de_seed,  # pyright: ignore[reportCallIssue] (SciPy >= 1.15 also calls it rng)
                 maxiter=maxiter,
                 popsize=popsize,
                 polish=False,

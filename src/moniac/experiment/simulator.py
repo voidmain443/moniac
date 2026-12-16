@@ -22,8 +22,10 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
+from ..core.frames import output
 from ..core.integrator import FIXED_STEP, Stepper
 from ..core.model import prepare_inputs, resolve_time
+from ..core.seeding import UNSET, Unset, resolve_rng
 from ..core.symbolic import as_name
 from ..core.timeutil import time_function
 from ..errors import SimulationError
@@ -45,8 +47,8 @@ class Simulator:
     Iterating steps through the run: ``for t in sim:`` gives the current time,
     and the next turn of the loop advances one step (:meth:`steps` takes other
     intervals). ``sim["x"]`` reads a variable now and ``sim["rate"] = 0.3``
-    changes a constant from now on. ``params`` and the time settings work as in
-    :meth:`Model.run`.
+    changes a constant from now on. ``params``, the time settings, ``rng`` and
+    ``data`` work as in :meth:`Model.run`; ``seed`` is the deprecated name of ``rng``.
     """
 
     def __init__(
@@ -58,8 +60,9 @@ class Simulator:
         stop: float | None = None,
         dt: float | None = None,
         method: str | None = None,
-        seed: int | None = 0,
+        rng: int | np.random.Generator | None = 0,
         data: pd.DataFrame | Mapping | None = None,
+        seed: int | None | Unset = UNSET,
     ):
         self.model = model
         t0, t1, step, _ = resolve_time(model, start, stop, dt, None)
@@ -67,7 +70,7 @@ class Simulator:
         if size is not None:
             raise SimulationError("Simulator runs one model at a time; pass scalar parameters")
         self.comp = model.compiled
-        self.ctx = F.RunContext(t0, t1, step, seed=seed)
+        self.ctx = F.RunContext(t0, t1, step, seed=resolve_rng(rng, seed))
         self.ctx.saveper = step
         self.method = (method or model.method or "euler").lower()
         if self.method not in FIXED_STEP:
@@ -194,7 +197,7 @@ class Simulator:
         """Advance to the stop time and return :attr:`history`."""
         while not self.done:
             self.step(1000)
-        return self.history
+        return output(self.history)
 
     @property
     def history(self) -> pd.DataFrame:
@@ -212,14 +215,15 @@ class Simulator:
                 "kinds": {n: self.model.elements[n].kind for n in self.comp.record_names},
                 "labels": {n: self.model.label(n) for n in self.comp.record_names},
                 "dt": self.ctx.dt,
+                "rng": self.ctx.seed,
             }
         )
-        return df
+        return output(df)
 
     @property
     def changes(self) -> pd.DataFrame:
         """Log of parameter changes made during the run."""
-        return pd.DataFrame(self._changes, columns=["time", "name", "value"])
+        return output(pd.DataFrame(self._changes, columns=["time", "name", "value"]))
 
     def __repr__(self) -> str:
         return f"<Simulator {self.model.name!r} at t={self.time:g} of {self.ctx.t1:g}>"

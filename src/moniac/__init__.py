@@ -27,6 +27,7 @@ import typing as _typing
 from ._version import __version__
 from .core.functions import PUBLIC_FUNCTIONS as functions
 from .core.model import Model
+from .core.options import options
 from .core.results import Ensemble
 from .core.symbolic import (
     Condition,
@@ -194,6 +195,7 @@ __all__ = [
     "load",
     "set_lang",
     "get_lang",
+    "options",
     "functions",
     "FUNCTION_GROUPS",
     "MoniacError",

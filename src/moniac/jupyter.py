@@ -54,10 +54,11 @@ def load_ipython_extension(ipython) -> None:
             if args.run or args.plot:
                 import matplotlib.pyplot as plt
 
+                from .core.frames import as_output
                 from .viz.plot import plot
 
                 df = model.run()
-                self.shell.user_ns[f"{name}_result"] = df
+                self.shell.user_ns[f"{name}_result"] = as_output(df)
                 cols = [c.strip() for c in args.plot.split(",")] if args.plot else None
                 plot(df, cols, title=model.title)
                 plt.show()

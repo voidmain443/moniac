@@ -17,7 +17,7 @@ N = 20_000  # replicates
 
 def draws(text, column, *, dt=1.0, stop=2, **kwargs):
     """Values of ``column``: one row per saved time, one column per replicate."""
-    ens = model(text, stop=stop, dt=dt).run(replicates=N, seed=11, **kwargs)
+    ens = model(text, stop=stop, dt=dt).run(replicates=N, rng=11, **kwargs)
     return ens[column].to_numpy()
 
 
@@ -65,7 +65,7 @@ def test_same_seed_same_numbers_other_seed_other_numbers():
         "aux p = PINK_NOISE(0, 1, 2)\naux u7 = RANDOM_UNIFORM(0, 1, 7)\naux u8 = RANDOM_UNIFORM(0, 1, 8)"
     )
     m = model(text, stop=20)
-    a, b, c = m.run(seed=1), m.run(seed=1), m.run(seed=2)
+    a, b, c = m.run(rng=1), m.run(rng=1), m.run(rng=2)
     assert a.equals(b)
     for column in ("u", "n", "p"):
         assert not np.allclose(a[column], c[column])
@@ -128,6 +128,6 @@ def test_python_functions_give_the_same_draws():
     m.aux("n", mn.random_normal(0, 1, low=-2, high=2, seed=4))
     m.aux("p", mn.pink_noise(1, 2, 3, seed=5))
     text = "aux u = RANDOM_UNIFORM(2, 5, 3)\naux n = RANDOM_NORMAL(-2, 2, 0, 1, 4)\naux p = PINK_NOISE(1, 2, 3, 5)"
-    ours, theirs = m.run(seed=9), run(text, stop=20, seed=9)
+    ours, theirs = m.run(rng=9), run(text, stop=20, rng=9)
     for name in ("u", "n", "p"):
         close(ours[name], theirs[name].to_numpy())
