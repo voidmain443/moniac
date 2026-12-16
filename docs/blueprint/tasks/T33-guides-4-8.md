@@ -1,6 +1,6 @@
 # T33 · Practice guides 4–8
 
-Phase 3 · depends on: T01, T11, T32 (and T10 through T11) · size: L
+Track G, after phase 2 · depends on: T01, T11, T32 · size: L
 
 ## Goal
 

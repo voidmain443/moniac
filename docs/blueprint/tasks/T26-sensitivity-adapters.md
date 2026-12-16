@@ -1,6 +1,6 @@
 # T26 · SALib and EMA Workbench adapters
 
-Phase 2 · depends on: none · size: S
+Phase 3 · depends on: none · size: S
 
 ## Goal
 

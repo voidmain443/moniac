@@ -1,6 +1,6 @@
 # T32 · LLM features and an evaluation suite
 
-Phase 3 · depends on: T25 · size: M
+Track G, after phase 2 · depends on: T25 · blocks: T33 · size: M
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # T21 · Stock-flow consistent models and a transactions-matrix check
 
-Phase 2 · depends on: none · size: M
+Phase 3 · depends on: none · size: L
 
 ## Goal
 
@@ -31,6 +31,13 @@ consistent (SFC) modelling.
    DataFrames for a chosen time, and a list of violations (rows or columns that do not
    sum to zero within a tolerance) over the whole run.
 4. Docs in both languages: what SFC consistency means and how to read the two matrices.
+5. Simultaneous equations: an opt-in solver for algebraic loops (auxiliaries that depend on
+   each other within one time step), by fixed-point or Newton iteration, switched on per
+   model (`solve_loops: true` in the front matter, `mn.Model(..., solve_loops=True)` in
+   Python). Without it, an algebraic loop stays an error that lists the loop. Economic
+   models need it for income determination: write SIM's income as the book does
+   (`Y = C + G` with consumption depending on disposable income) instead of the
+   hand-solved closed form.
 
 ## Acceptance criteria
 
@@ -39,3 +46,6 @@ consistent (SFC) modelling.
   only where you can read them.
 - `sfc_check()` passes on SIM, PC and BMW, and reports the exact row on a deliberately
   broken copy of SIM in the tests.
+- SIM written with the simultaneous income equation gives the same results as the current
+  closed-form version within 1e-10, and the specification (T51) states when the solver
+  converges and what happens when it does not.

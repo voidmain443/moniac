@@ -1,6 +1,6 @@
 # T03 · Release 0.1.0: addresses, the PyPI page and trusted publishing
 
-Phase 0 · depends on: the maintainer's choice of repository · size: S
+Phase 0, done (0.1.0 released on 2026-12-15) · depends on: the maintainer's choice of repository · size: S
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # T01 · Documentation site: notebooks, API reference, structure
 
-Phase 0 · depends on: none · blocks: T33 · size: M
+Phase 1 · depends on: none · blocks: T06, T33, T50 · size: M
 
 ## Goal
 

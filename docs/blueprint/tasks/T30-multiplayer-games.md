@@ -1,6 +1,6 @@
 # T30 · Multiplayer games and session records
 
-Phase 3 · depends on: none · blocks: T31 · size: M
+Track G, after phase 2 · depends on: none · blocks: T31 · size: M
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # T20 · Business-cycle and growth models
 
-Phase 2 · depends on: none · size: M
+Phase 3 · depends on: none · size: M
 
 ## Goal
 

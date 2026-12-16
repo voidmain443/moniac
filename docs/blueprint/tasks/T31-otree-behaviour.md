@@ -1,6 +1,6 @@
 # T31 · oTree export and decision-rule estimation
 
-Phase 3 · depends on: T30 · size: M
+Track G, after phase 2 · depends on: T30 · size: M
 
 ## Goal
 

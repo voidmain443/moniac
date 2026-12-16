@@ -1,6 +1,6 @@
 # T24 · More data sources and a local cache
 
-Phase 2 · depends on: none · blocks: T23 · size: M
+Phase 3 · depends on: none · blocks: T23 · size: M
 
 ## Goal
 

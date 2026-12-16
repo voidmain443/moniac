@@ -1,6 +1,6 @@
 # T04 · Package boundaries: one facade per package, internal interfaces, types
 
-Phase 0 · depends on: none · size: M
+Phase 1 · depends on: none · blocks: T05, T14, T15, T16 · size: M
 
 ## Goal
 

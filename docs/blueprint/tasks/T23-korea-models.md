@@ -1,6 +1,6 @@
 # T23 · Korean population, pension and household-debt models
 
-Phase 2 · depends on: T24 (data); T10 (subscripts) preferred · size: L
+Phase 3 · depends on: T24 (data), T10 (dimensions) · size: L
 
 ## Goal
 

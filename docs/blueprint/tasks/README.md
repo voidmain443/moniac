@@ -3,73 +3,158 @@
 Each file here is one unit of work for one Orca worker, in its own worktree and branch
 (`task/T10-subscripts`, and so on). A spec is self-contained: it names the goal, what exists
 today, the files to touch, the acceptance criteria and the commands that verify them. The
-plan behind the tasks is `../blueprint.ko.md` (Korean), sections 14 and 15.
+plan behind the tasks is `../blueprint.ko.md` (Korean), sections 14 and 15, and the 1.0
+design with its decisions is `../design-1.0.ko.md` (Korean).
 
-## Before dispatching
+## Direction
 
-The maintainer decides these first, because several tasks write them into files:
+moniac aims to be the standard Python library for people who study system dynamics, with
+economics as its flagship field. Vensim and Stella are treated as the previous generation
+of tools: their models come in through importers, but moniac's own specification (T51),
+not their behaviour, defines what a model means. Decisions 1–7 of the design document
+apply to every task; in short: NumPy stays the reference engine and JAX is optional, xarray
+is optional, results are pandas by default, SD-Markdown stays a first-class language,
+economics plus classic teaching models live in the core while field-specific research
+models live in extension packages, `seed` becomes `rng` before 1.0, and `.mdl` is import
+only while XMILE is the interchange format.
 
-1. Package name (`moniac` is the working name and is free on PyPI as of 2026-12-15).
-2. Licence: MIT for code and models; CC BY 4.0 for `docs/` is proposed.
-3. GitHub organisation and repository name; T03 then writes `[project.urls]` in
-   `pyproject.toml`, `site_url` in `mkdocs.yml` and `mkdocs.ko.yml` and the absolute README
-   links for PyPI, and the maintainer registers the PyPI trusted publisher.
+## Settled
+
+- The name `moniac`, the repository `voidmain443/moniac`, the documentation at
+  `voidmain443.github.io/moniac`, and PyPI releases through trusted publishing (0.1.0 is
+  out).
+- Licences: code, models and the notebooks in `examples/` are MIT. The prose under `docs/`,
+  including the specification (T51) and the course pages (T53), is CC BY 4.0, and code
+  samples in it are also available under MIT ([`docs/LICENSE.md`](../../LICENSE.md)).
+  Decided on 16 December 2026.
+- Narwhals does not become a required dependency. T15 may use it only through an extra
+  and works without it. Decided on 16 December 2026.
 
 ## Dependency graph
 
 ```mermaid
 flowchart LR
-  T03[T03 release 0.1.0]
-  T04[T04 package boundaries] --> T05[T05 split viz]
-  T01[T01 docs site] --> T06[T06 how-to and explanation pages]
+  subgraph P1[Phase 1 · 0.2 foundation]
+    T04[T04 package boundaries]
+    T13[T13 function tests and conformance]
+    T14[T14 model IR and explain]
+    T15[T15 results layer and rng]
+    T16[T16 method forms and with_params]
+    T51[T51 specification]
+    T52[T52 glossary]
+    T01[T01 docs site]
+    T02[T02 CI hardening]
+    T06[T06 how-to and explanation pages]
+  end
+  subgraph P2[Phase 2 · 0.3 dimensions and modules]
+    T05[T05 split viz]
+    T10[T10 named dimensions]
+    T11[T11 modules and macros]
+    T12[T12 XMILE and Vensim import]
+    T17[T17 structure catalog]
+    T18[T18 more built-ins]
+    T50[T50 browser practice]
+  end
+  subgraph P3[Phase 3 · 0.4 analysis and ecosystem]
+    T19[T19 validation, modes, archetypes]
+    T20[T20 cycle and growth models]
+    T21[T21 SFC models and simultaneous equations]
+    T22[T22 finance models]
+    T23[T23 Korean models]
+    T24[T24 data sources and cache]
+    T25[T25 loop dominance]
+    T26[T26 SALib and EMA adapters]
+    T27[T27 interactive charts]
+    T28[T28 extensions and mn.testing]
+    T29[T29 JAX engine]
+    T53[T53 open course]
+    T54[T54 teaching models]
+  end
+  subgraph G[Track G · after phase 2]
+    T30[T30 multiplayer games]
+    T31[T31 oTree and behaviour estimation]
+    T32[T32 LLM features and evals]
+    T33[T33 guides 4-8]
+  end
+  T40[T40 API 1.0]
+  T04 --> T05
+  T04 --> T14
+  T04 --> T15
+  T04 --> T16
+  T01 --> T06
+  T01 --> T50
   T01 --> T33
-  T02[T02 CI hardening]
-  T10[T10 subscripts] --> T11[T11 modules and macros] --> T33[T33 guides 4-8]
+  T14 --> T51
+  T14 --> T10
+  T15 --> T10
+  T14 --> T12
+  T14 --> T28
+  T14 --> T29
+  T10 --> T11
+  T11 --> T17
+  T13 --> T18
+  T10 --> T18
   T10 --> T23
-  T12[T12 XMILE and PySD]
-  T20[T20 cycle and growth models]
-  T21[T21 SFC models]
-  T22[T22 finance models]
-  T24[T24 data sources and cache] --> T23[T23 Korean models]
-  T25[T25 loop dominance] --> T32[T32 LLM features and evals] --> T33
-  T26[T26 SALib and EMA adapters]
-  T27[T27 interactive charts]
-  T30[T30 multiplayer games] --> T31[T31 oTree and behaviour estimation]
-  T33 --> T40[T40 API 1.0]
-  T31 --> T40
+  T24 --> T23
+  T11 --> T28
+  T11 --> T33
+  T17 --> T19
+  T17 --> T53
+  T50 --> T53
+  T52 --> T53
+  T30 --> T31
+  T25 --> T32
+  T32 --> T33
+  P3 --> T40
+  G --> T40
 ```
 
-Release first: T03 needs only the maintainer's decisions and ends with 0.1.0 on PyPI.
-Then the foundation wave, which touches different files: T01, T02 and T04 in parallel, T06
-after T01 and T05 after T04 (T04 moves helpers that T05 splits). The feature wave can run in
-parallel after that: T10, T12, T20, T21, T22, T24, T25, T26, T27, T30. T10 and T11 both
-change the compiler, so T11 waits for T10. T23 waits for T24 (data) and, for age cohorts,
-preferably T10. The analysis behind T03-T06 is `../architecture.ko.md` (Korean).
+Phase 0 is done: T03 released 0.1.0 on 2026-12-15. Phase 1 starts with T04, because T14,
+T15 and T16 change the IR, the result objects and the expression objects inside the
+boundaries T04 draws. T13, T52, T01 and T02 run beside T04; T06 follows T01 and T51
+follows T14. In phase 2, T10 and T11 both change the compiler, so they run one after the
+other, and T17 builds on T11's modules. In phase 3 the model tasks (T20–T23, T54) only add
+model files and tests and run in parallel. Track G (T30–T33) starts after phase 2. The
+analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
 | Task | Title | Phase | Depends on | Size |
 |---|---|---|---|---|
-| [T01](T01-docs-site.md) | Documentation site: notebooks, API reference, structure | 0 | none | M |
-| [T02](T02-ci-hardening.md) | CI hardening: coverage, minimum versions, links, templates | 0 | none | S |
-| [T03](T03-release-0-1.md) | Release 0.1.0: addresses, the PyPI page and trusted publishing | 0 | repository decision | S |
-| [T04](T04-package-boundaries.md) | Package boundaries: one facade per package, internal interfaces, types | 0 | none | M |
-| [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 0 | T04 | M |
-| [T06](T06-howto-explanation.md) | How-to guides and explanation pages | 0 | T01 | M |
-| [T10](T10-subscripts.md) | Subscripts (arrays) | 1 | none | L |
-| [T11](T11-modules-macros.md) | Modules and macros | 1 | T10 | L |
-| [T12](T12-xmile-pysd.md) | XMILE import and export, PySD bridge | 1 | none | M |
-| [T20](T20-cycle-growth-models.md) | Business-cycle and growth models | 2 | none | M |
-| [T21](T21-sfc-models.md) | Stock-flow consistent models and a transactions-matrix check | 2 | none | M |
-| [T22](T22-finance-models.md) | Finance and investment models | 2 | none | M |
-| [T23](T23-korea-models.md) | Korean population, pension and household-debt models | 2 | T24 (T10 preferred) | L |
-| [T24](T24-data-sources.md) | More data sources and a local cache | 2 | none | M |
-| [T25](T25-loop-dominance.md) | Loop dominance analysis (Loops that Matter) | 2 | none | M |
-| [T26](T26-sensitivity-adapters.md) | SALib and EMA Workbench adapters | 2 | none | S |
-| [T27](T27-interactive-charts.md) | Interactive charts, a standalone studio file and animated diagrams | 2 | none | M |
-| [T30](T30-multiplayer-games.md) | Multiplayer games and session records | 3 | none | M |
-| [T31](T31-otree-behaviour.md) | oTree export and decision-rule estimation | 3 | T30 | M |
-| [T32](T32-llm-features.md) | LLM features and an evaluation suite | 3 | T25 | M |
-| [T33](T33-guides-4-8.md) | Practice guides 4–8 | 3 | T01, T11, T32 | L |
-| [T40](T40-api-1-0.md) | API stabilisation and the 1.0 release | 4 | all of phases 1–3 | M |
+| [T03](T03-release-0-1.md) | Release 0.1.0: addresses, the PyPI page and trusted publishing | 0, done | repository decision | S |
+| [T01](T01-docs-site.md) | Documentation site: notebooks, API reference, structure | 1 | none | M |
+| [T02](T02-ci-hardening.md) | CI hardening: coverage, minimum versions, links, templates | 1 | none | S |
+| [T04](T04-package-boundaries.md) | Package boundaries: one facade per package, internal interfaces, types | 1 | none | M |
+| [T06](T06-howto-explanation.md) | How-to guides and explanation pages | 1 | T01 | M |
+| [T13](T13-conformance.md) | Tests for every built-in function and a conformance suite | 1 | none | M |
+| [T14](T14-model-ir.md) | Model IR: a public intermediate representation, JSON and `m.explain()` | 1 | T04 | L |
+| [T15](T15-results-layer.md) | Results layer: any dataframe in, polars and xarray out, `rng` | 1 | T04 | M |
+| [T16](T16-method-forms.md) | Method forms, `m.with_params()` and one protocol for analysis results | 1 | T04 | M |
+| [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1 | T14 | L |
+| [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1 | none | M |
+| [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2 | T04 | M |
+| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2 | T14, T15 | L |
+| [T11](T11-modules-macros.md) | Modules and macros | 2 | T10 | L |
+| [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2 | T14 | M |
+| [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2 | T11 | L |
+| [T18](T18-builtins.md) | More built-in functions | 2 | T13, T10 | L |
+| [T50](T50-browser-practice.md) | Practice in the browser (JupyterLite) and Colab links | 2 | T01 | M |
+| [T19](T19-validation-modes-archetypes.md) | Validation report, behaviour modes and system archetypes | 3 | T17 | L |
+| [T20](T20-cycle-growth-models.md) | Business-cycle and growth models | 3 | none | M |
+| [T21](T21-sfc-models.md) | Stock-flow consistent models, a transactions-matrix check, simultaneous equations | 3 | none | L |
+| [T22](T22-finance-models.md) | Finance and investment models | 3 | none | M |
+| [T23](T23-korea-models.md) | Korean population, pension and household-debt models | 3 | T24, T10 | L |
+| [T24](T24-data-sources.md) | More data sources and a local cache | 3 | none | M |
+| [T25](T25-loop-dominance.md) | Loop dominance analysis (Loops that Matter) | 3 | none | M |
+| [T26](T26-sensitivity-adapters.md) | SALib and EMA Workbench adapters | 3 | none | S |
+| [T27](T27-interactive-charts.md) | Interactive charts, a standalone studio file and animated diagrams | 3 | none | M |
+| [T28](T28-extensions-testing.md) | Extension points and `moniac.testing` | 3 | T14, T11 | M |
+| [T29](T29-jax-engine.md) | JAX engine (experimental) | 3 | T14 | L |
+| [T53](T53-open-course.md) | Open course with self-checking exercises | 3 | T17, T50, T52 | L |
+| [T54](T54-teaching-models.md) | Classic teaching models beyond economics | 3 | none | M |
+| [T30](T30-multiplayer-games.md) | Multiplayer games and session records | G | none | M |
+| [T31](T31-otree-behaviour.md) | oTree export and decision-rule estimation | G | T30 | M |
+| [T32](T32-llm-features.md) | LLM features and an evaluation suite | G | T25 | M |
+| [T33](T33-guides-4-8.md) | Practice guides 4–8 | G | T01, T11, T32 | L |
+| [T40](T40-api-1-0.md) | API stabilisation and the 1.0 release | 4 | all of phases 1–3 | L |
 
 ## Rules for every task
 
@@ -91,7 +176,8 @@ A task is done when:
    `examples/en/` and `examples/ko/` with the same file names.
 3. Korean prose is in the plain written style (한다체) and uses the standard terms:
    저량, 유량, 보조변수, 상수, 강화 루프, 균형 루프, 인과지도, 저량-유량도, 사고실험.
-   `README.ko.md` shows the house style.
+   Once T52 is merged, `src/moniac/glossary.yaml` is the list of standard terms in both
+   languages. `README.ko.md` shows the house style.
 4. A new library model is one Markdown file in `src/moniac/library/models/` with `title`,
    `description`, `labels` and `pattern` in both languages, `references` (a list of full
    citations with DOI where one exists), at least one thought experiment, and a unit on

@@ -1,6 +1,6 @@
 # T25 · Loop dominance analysis (Loops that Matter)
 
-Phase 2 · depends on: none · blocks: T32 · size: M
+Phase 3 · depends on: none · blocks: T32 · size: M
 
 ## Goal
 

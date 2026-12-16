@@ -1,6 +1,6 @@
 # T05 · Split the diagram module and the studio script without changing their output
 
-Phase 0 · depends on: T04 (it moves shared plot helpers; start after it is merged) · size: M
+Phase 2 · depends on: T04 (it moves shared plot helpers; start after it is merged) · size: M
 
 ## Goal
 

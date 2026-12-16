@@ -1,6 +1,6 @@
 # T06 · How-to guides and explanation pages
 
-Phase 0 · depends on: T01 (the site structure) · size: M
+Phase 1 · depends on: T01 (the site structure) · size: M
 
 ## Goal
 

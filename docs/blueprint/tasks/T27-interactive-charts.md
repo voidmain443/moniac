@@ -1,6 +1,6 @@
 # T27 · Interactive charts, a standalone studio file and animated diagrams
 
-Phase 2 · depends on: none · blocks: none · size: M
+Phase 3 · depends on: none · blocks: none · size: M
 
 ## Goal
 

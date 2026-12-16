@@ -1,6 +1,6 @@
 # T02 · CI hardening: coverage, minimum versions, links, templates
 
-Phase 0 · depends on: none · size: S
+Phase 1 · depends on: none · size: S
 
 ## Goal
 
