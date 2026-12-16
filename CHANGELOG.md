@@ -188,6 +188,15 @@ All notable changes are listed here. The format follows
   `mn.load` read every equation of a model file, so an equation with a syntax error raises
   an `EquationError` whose message starts with its line, which `error.line` holds; before,
   the error came at the first run, without the line.
+- Infinity is written `INF` (`-INF` for minus infinity), as in XMILE: equations may use
+  it (`MIN(cap, INF)`), `const cap = INF` gives a constant its value, and `m.to_text()`,
+  `m.to_markdown()`, a Python expression with `math.inf` and the code of `m.source()`
+  write it so; before, they wrote `1e309`. `INF` takes whatever unit its place needs, as
+  a number does. It is now a reserved name, written in capitals as `PI` is: a model that
+  defines a variable `INF` must rename it, while `inf` and `Inf` stay ordinary names. A
+  number too large for a double still reads as infinity (`1e309`), which lookup points and
+  data values keep writing; NaN constants stay refused. Rule LANG-LEX-7 is no longer
+  provisional.
 
 ### Deprecated
 

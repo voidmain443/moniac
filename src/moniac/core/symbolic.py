@@ -45,9 +45,14 @@ _NOFUNCS: dict = {}
 
 
 def _number(value: float | int) -> ast.expr:
-    """A literal node; negative numbers get an explicit minus so ``(-2) ** 2`` prints right."""
+    """A literal node; negative numbers get an explicit minus so ``(-2) ** 2`` prints right.
+
+    Infinity is the name ``INF`` (LANG-LEX-7).
+    """
     if value < 0 or (value == 0 and math.copysign(1.0, value) < 0):
-        return ast.UnaryOp(op=ast.USub(), operand=ast.Constant(-value))
+        return ast.UnaryOp(op=ast.USub(), operand=_number(-value))
+    if isinstance(value, float) and math.isinf(value):
+        return ast.Name(id="INF", ctx=ast.Load())
     return ast.Constant(value)
 
 

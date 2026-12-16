@@ -58,16 +58,17 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 한다. 파이썬 식별자는 유니코드 글자, 숫자, 밑줄로 이루어지고 숫자로 시작하지 않는다. 이름은 대소문자를
 구분해서 `Debt`와 `debt`는 서로 다른 이름이다. 정의가 새로 만드는 이름은 밑줄 두 개로 시작하지
 않아야 하고 예약된 이름도 아니어야 한다. 예약된 이름은 대소문자와 관계없이 `time`, `dt`,
-`time_step`, `initial_time`, `final_time`, `saveper`이고, 그리고 `PI`다.
+`time_step`, `initial_time`, `final_time`, `saveper`이고, 적힌 그대로 `PI`와 `INF`다.
 
 **LANG-LEX-6**{ #LANG-LEX-6 } 숫자는 십진법으로 쓰며 소수 부분과 지수 부분은 있어도 되고 없어도 된다(`3`,
 `0.25`, `.5`, `2.`, `1e-3`, `6.02E23`). 두 숫자 사이에는 밑줄을 넣을 수 있다(`1_000`). 숫자의 값은
 가장 가까운 IEEE 754 배정밀도 실수다. 숫자 앞의 부호는 연산자다. 다만 표 함수의 점, 설정, 그리고
 부호 붙은 숫자 하나만으로 된 정의의 오른쪽([LANG-DEF-3](#LANG-DEF-3))에서는 숫자의 일부다.
 
-**LANG-LEX-7**{ #LANG-LEX-7 } *잠정.* 배정밀도 실수로 나타내기에 너무 큰 숫자는 무한대다. SD-Markdown은
-무한대를 `1e309`로, 음의 무한대를 `-1e309`로 쓴다. NaN은 쓸 방법이 없으므로, 값이 NaN인 상수는
-그 상수를 정의하는 곳에서 오류다.
+**LANG-LEX-7**{ #LANG-LEX-7 } `INF`는 무한대이고 `-INF`는 음의 무한대다. 배정밀도 실수로 나타내기에
+너무 큰 숫자(`1e309`)도 무한대다. 숫자만 올 수 있는 표 함수의 점과 자료의 값에는 무한대를 이렇게
+쓴다. SD-Markdown은 값이 무한대인 상수를 `INF`나 `-INF`로 쓴다. NaN은 쓸 방법이 없으므로, 값이
+NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 
 ## 정의 { #definitions }
 
@@ -87,8 +88,8 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 | 자료 변수 | `data`, `자료` |
 
 **LANG-DEF-3**{ #LANG-DEF-3 } 키워드가 없으면 종류는 정의의 모양으로 정한다. 유량의 양 끝을 적은 정의는
-유량이다. 오른쪽 전체가 `INTEG(...)`인 정의는 저량이다. 오른쪽이 숫자 하나이고 그 바로 앞에 부호가
-많아야 하나 붙은 정의는 상수다. 오른쪽이 점의 목록인 정의는 표 함수다. 나머지는 모두 보조변수다.
+유량이다. 오른쪽 전체가 `INTEG(...)`인 정의는 저량이다. 오른쪽이 숫자나 `INF` 하나이고 그 바로 앞에
+부호가 많아야 하나 붙은 정의는 상수다. 오른쪽이 점의 목록인 정의는 표 함수다. 나머지는 모두 보조변수다.
 
 **LANG-DEF-4**{ #LANG-DEF-4 } `stock NAME = initial`은 식으로 된 초기값을 가진 저량을 정의한다. 저량의
 변화율은 그 저량을 채우는 유량의 합에서 비우는 유량의 합을 뺀 값이다.
@@ -100,9 +101,9 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 나가는 유량이면 한쪽 끝을 비워 두고, `flow NAME = rate`는 어떤 저량도 가리키지 않는 유량이다. 양
 끝은 모형의 저량이어야 하며, 다른 것이면 오류다.
 
-**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value`는 상수를 정의한다. 숫자를 주면 그 숫자가 값이다. 다른
-식을 주면 계산된 상수가 되며, 이 식에는 숫자, 다른 상수, `dt`, `initial_time`, `final_time`,
-`saveper`, `PI`, 표 함수, 순수 함수만 쓸 수 있다. `time`이나 다른 요소를 쓰면 오류다.
+**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value`는 상수를 정의한다. 숫자나 `INF`를 주면 그것이 값이다.
+다른 식을 주면 계산된 상수가 되며, 이 식에는 숫자, 다른 상수, `dt`, `initial_time`, `final_time`,
+`saveper`, `PI`, `INF`, 표 함수, 순수 함수만 쓸 수 있다. `time`이나 다른 요소를 쓰면 오류다.
 
 **LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression`은 보조변수를 정의한다. 보조변수는 매
 타임스텝에 자기가 쓰는 값으로 계산한다.
@@ -164,8 +165,8 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 
 **LANG-EXPR-6**{ #LANG-EXPR-6 } 다음 이름은 예약된 이름이며 실행의 값을 가리킨다
 ([SEM-TIME-4](semantics.md#SEM-TIME-4)). `time`, `dt`와 `time_step`과 `TIME STEP`, `initial_time`과
-`INITIAL TIME`, `final_time`과 `FINAL TIME`, `saveper`는 대소문자와 관계없이 예약되어 있고, `PI`는
-원주율 π다.
+`INITIAL TIME`, `final_time`과 `FINAL TIME`, `saveper`는 대소문자와 관계없이 예약되어 있다. `PI`는
+원주율 π이고, `INF`는 무한대다([LANG-LEX-7](#LANG-LEX-7)).
 
 **LANG-EXPR-7**{ #LANG-EXPR-7 } 함수 이름은 대소문자를 구분하지 않는다. 공백을 넣어 쓴 Vensim 이름은
 밑줄을 넣은 이름과 같다. `IF THEN ELSE`, `DELAY FIXED`, `RANDOM NORMAL`, `RANDOM UNIFORM`,
@@ -270,7 +271,7 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 | 요소의 종류([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
 | 저량의 형식([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
 | 연산자([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
-| 예약된 이름([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` |
+| 예약된 이름([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` `INF` |
 | 지시문([LANG-SET-1](#LANG-SET-1)) | `@sim` `@time` `@settings` `@method` `@title` |
 | 제어 줄([LANG-SET-2](#LANG-SET-2)) | `INITIAL TIME` `FINAL TIME` `TIME STEP` `SAVEPER` |
 | 코드 블록([LANG-DOC-4](#LANG-DOC-4)) | `sd` `moniac` `stockflow` · `cld` |
@@ -467,7 +468,7 @@ DATA: /(?:data|자료)(?=[ \t])/
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
 NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
-DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!PI(?!\w))(?!__)[^\W\d]\w*/
+DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!__)[^\W\d]\w*/
 
 // Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
 RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/

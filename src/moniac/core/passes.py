@@ -40,7 +40,7 @@ EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed", "sample")
 #: Node kinds that hold state.
 STOCK_KINDS = ("stock", "hstock")
 #: Reserved names a computed constant may use.
-CONST_RESERVED = ("t0", "t1", "dt", "pi", "saveper")
+CONST_RESERVED = ("t0", "t1", "dt", "pi", "inf", "saveper")
 
 
 _TIME, _INIT, _ORDER = ("time", "τ"), ("initial", "init"), ("order", "n")

@@ -150,7 +150,7 @@ def test_system_dynamics_functions_match_their_vensim_names():
         mn.ramp(1, 2, 8): "RAMP(1, 2, 8)",
         mn.pulse(3, 1): "PULSE(3, 1)",
         mn.initial(x): "INITIAL(x)",
-        mn.random_normal(0, 1, seed=3): "RANDOM_NORMAL(-1e309, 1e309, 0, 1, 3)",
+        mn.random_normal(0, 1, seed=3): "RANDOM_NORMAL(-INF, INF, 0, 1, 3)",
         mn.xidz(x, 0, 7): "XIDZ(x, 0, 7)",
         mn.time * 2: "time * 2",
         mn.time_step: "TIME_STEP",

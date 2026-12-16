@@ -21,6 +21,7 @@ checked against a whitelist before the compiler turns it into code.
 from __future__ import annotations
 
 import ast
+import math
 import re
 from typing import cast
 
@@ -57,7 +58,8 @@ NUMBER = r"(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:
 SIGNS = "+-−"
 #: A pattern for one of :data:`SIGNS`.
 SIGN = r"[+\-−]"
-_NUMBER_RE = re.compile(rf"{SIGN}?{NUMBER}")
+# A number or INF (infinity), with at most a sign directly in front (LANG-DEF-3, LANG-LEX-7)
+_NUMBER_RE = re.compile(rf"{SIGN}?(?:{NUMBER}|INF(?!\w))")
 _SIGNED_RE = re.compile(rf"{SIGN}?[ \t]*{NUMBER}")
 # Text that Python or the grammar may read as one number: a digit (or a point and a digit)
 # not inside a name, and the letters, digits, underscores and points that follow it, with
@@ -82,7 +84,7 @@ _MULTIWORD_NOT_CALLED_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Reserved names (case-insensitive except PI).
+# Reserved names (case-insensitive except PI and INF).
 _RESERVED = {
     "time": "time",
     "dt": "dt",
@@ -97,6 +99,8 @@ def reserved_kind(name: str) -> str | None:
     """Return the reserved meaning of ``name`` (``"time"``, ``"dt"``, ...) or None."""
     if name == "PI":
         return "pi"
+    if name == "INF":
+        return "inf"
     return _RESERVED.get(name.lower())
 
 
@@ -136,7 +140,8 @@ _ALLOWED_NODES = (
 
 def is_number(text: str) -> bool:
     """True if ``text`` is a number with at most a sign directly in front, such as ``0.03``,
-    ``-1e3`` or ``1_000`` (LANG-LEX-6)."""
+    ``-1e3`` or ``1_000`` (LANG-LEX-6), or ``INF`` (infinity, LANG-LEX-7): the right side
+    of a definition that gives a constant its value (LANG-DEF-3)."""
     return bool(_NUMBER_RE.fullmatch(text.strip()))
 
 
@@ -149,9 +154,12 @@ def is_signed_number(text: str) -> bool:
 def number_value(text: str) -> float:
     """The value of a number that :func:`is_number` or :func:`is_signed_number` accepts.
 
-    Its value is the nearest double; a number too large for one is an infinity.
+    Its value is the nearest double; a number too large for one is an infinity, as is
+    ``INF``.
     """
     s = text.strip().replace("−", "-").replace(" ", "").replace("\t", "")
+    if s.lstrip("+-") == "INF":
+        return -math.inf if s.startswith("-") else math.inf
     return float(s.replace("_", ""))
 
 

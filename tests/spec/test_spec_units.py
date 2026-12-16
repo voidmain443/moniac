@@ -153,6 +153,8 @@ const k = 2
         ("SAMPLE_IF_TRUE(s > 1, s, 0)", "people"),
         ("time * s", "people*year"),
         ("PI * s", "people"),
+        ("MIN(s, INF)", "people"),
+        ("s - INF", "people"),
         ("k * s", None),
         ("s if k else s", "people"),
     ],
@@ -164,6 +166,12 @@ def test_inference(equation, inferred):
     comp = m.compiled
     got = infer_units(comp.ir, comp.inflows, comp.outflows).inferred["y"]
     assert got == (None if inferred is None else parse_unit(inferred))
+
+
+@pytest.mark.spec("UNIT-5", "LANG-LEX-7")
+def test_inf_takes_the_unit_of_its_place():
+    m = mn.parse(UNITS + "aux y = MIN(s, INF) - MAX(-INF, s) [people]")
+    assert [i.code for i in m.check() if i.name == "y"] == []
 
 
 @pytest.mark.spec("UNIT-5")

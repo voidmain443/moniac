@@ -59,6 +59,7 @@ _RESERVED_CODE = {
     "t1": "_T1",
     "saveper": "_SAVEPER",
     "pi": "_PI",
+    "inf": "_INF",
 }
 
 
@@ -221,6 +222,7 @@ class CompiledModel:
             "    _DT, _T0, _T1, _SAVEPER = _np.float64((_ctx.dt, _ctx.t0, _ctx.t1, _ctx.saveper))"
         )
         L.append(f"    _PI = _np.float64({math.pi!r})")
+        L.append("    _INF = _np.float64(_np.inf)")
         # lookups first: a computed constant may call one (LANG-DEF-6)
         for lk in self.lookups:
             L.append(f"    _lk_{lk} = _lk[{lk!r}]")
@@ -348,7 +350,11 @@ class _CodeGen:
 
     def visit(self, expr: ir.Expr) -> ast.expr:
         if isinstance(expr, ir.Number):
-            return number_ast(_double_value(expr.value))
+            value = _double_value(expr.value)
+            if math.isinf(value):  # as INF, the name the model text uses (LANG-LEX-7)
+                inf = _name(_RESERVED_CODE["inf"])
+                return ast.UnaryOp(op=ast.USub(), operand=inf) if value < 0 else inf
+            return number_ast(value)
         if isinstance(expr, ir.Name):
             rk = reserved_kind(expr.id)
             return _name(_RESERVED_CODE[rk] if rk else "v_" + expr.id)

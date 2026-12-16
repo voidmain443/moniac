@@ -68,8 +68,8 @@ def _equation_text(value) -> str:
         return str(int(value))
     if isinstance(value, numbers.Real):
         v = float(value)
-        # infinity as ast.unparse writes it: a number literal that reads back as inf
-        return repr(v) if not math.isinf(v) else ("1e309" if v > 0 else "-1e309")
+        # infinity as the model text writes it (LANG-LEX-7)
+        return repr(v) if not math.isinf(v) else ("INF" if v > 0 else "-INF")
     if isinstance(value, (np.ndarray, list, tuple)):
         raise TypeError(msg("expr_array"))
     return str(value).strip()
@@ -77,7 +77,7 @@ def _equation_text(value) -> str:
 
 def _refuse_nan(name: str, value) -> None:
     """Raise :class:`ModelError` when a constant's value is NaN: a model file cannot
-    write it. Infinity works (``1e309`` in a model file)."""
+    write it. Infinity works (``INF`` in a model file)."""
     if isinstance(value, np.ndarray) and value.ndim == 0:
         value = value.item()
     if isinstance(value, numbers.Real) and math.isnan(value):
@@ -474,8 +474,15 @@ class Model(ModelFacade):
                 ns = comp.namespace()
                 ns.update({"v_" + k: v for k, v in env.items()})
                 ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
-                reserved = (self.dt, self.start, self.stop, math.pi, self.saveper or self.dt)
-                for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_SAVEPER"), reserved):
+                reserved = (
+                    self.dt,
+                    self.start,
+                    self.stop,
+                    math.pi,
+                    math.inf,
+                    self.saveper or self.dt,
+                )
+                for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_INF", "_SAVEPER"), reserved):
                     ns[key] = np.float64(value)
                 with np.errstate(all="ignore"):  # IEEE arithmetic (SEM-VAL-1)
                     env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST

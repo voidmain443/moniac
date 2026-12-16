@@ -47,8 +47,8 @@ powers, however they are written: `people/year`, `person/yr` and `명/년` are o
 
 **UNIT-5**{ #UNIT-5 } moniac infers the unit of every equation from the units of what it
 uses. A number takes whatever unit its place requires. A name has its element's declared
-unit; `time`, `dt` and the other reserved times have the model's time unit, and `PI` is
-dimensionless. Then:
+unit; `time`, `dt` and the other reserved times have the model's time unit, `PI` is
+dimensionless, and `INF`, like a number, takes whatever unit its place requires. Then:
 
 | Expression | Unit |
 |---|---|

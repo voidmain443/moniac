@@ -332,6 +332,8 @@ class _Inferrer:
             rk = reserved_kind(node.id)
             if rk == "pi":
                 return DIMLESS
+            if rk == "inf":  # infinity is a number: it takes the unit its place needs
+                return WILD
             if rk:
                 return self.time
             return self.units.get(node.id)
