@@ -1481,8 +1481,8 @@ Each distribution is `("uniform", lo, hi)`, `("normal", mean, sd)`,
 
 ```python
 mn.calibrate(
-    model,
-    data,
+    model: Model,
+    data: pd.DataFrame | pd.Series,
     params: dict,
     *,
     targets: dict | None = None,

@@ -145,3 +145,11 @@ def test_run_does_not_emit_numpy_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         with pytest.warns(SimulationWarning):
             m.run()
+
+
+def test_every_stateful_builtin_has_an_expander():
+    from moniac.core.compiler import STATEFUL_EXPANDERS
+    from moniac.core.functions import BUILTINS
+
+    stateful = {name for name, b in BUILTINS.items() if b.kind == "stateful"}
+    assert stateful == set(STATEFUL_EXPANDERS)
