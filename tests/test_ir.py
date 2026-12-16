@@ -3,6 +3,7 @@
 
 import json
 import math
+import re
 import warnings
 from pathlib import Path
 
@@ -478,6 +479,36 @@ def test_random_function_in_an_initial_value_is_an_equation_error():
 def test_resolution_errors(text, error, match):
     with pytest.raises(error, match=match):
         _ = mn.parse(text).compiled
+
+
+@pytest.mark.parametrize(
+    "equation, form",
+    [
+        ("SMOOTH(x, time=3)", "write the arguments in order: SMOOTH(x, 3)"),
+        ("SMOOTHI(x, 3, init=0)", "SMOOTHI(x, 3, 0)"),
+        ("SMOOTH3(x, delay = 2) + 1", "SMOOTH3(x, 2)"),
+        ("DELAYN(x, tau=2, 0, n=3)", "DELAYN(x, 2, 0, 3)"),
+        ("DELAY_FIXED(x, 1, x > 0)", "argument 3 (an initial value): x > 0"),
+        ("DELAY_FIXED(x, 1, x > 0)", "DELAY_FIXED(x, 1, init)"),
+        ("TREND(x, avg=4, 0)", "TREND(x, 4, 0)"),
+        ("FORECAST(x, 4, horizon=10)", "FORECAST(x, 4, 10)"),
+        ("NPV(x, rate=0.05, 0, 1)", "NPV(x, 0.05, 0, 1)"),
+    ],
+)
+def test_a_comparison_as_a_time_or_initial_value_is_an_equation_error(equation, form):
+    with pytest.raises(EquationError, match=re.escape(form)):
+        _ = mn.parse(f"const x = 1\naux y = {equation}").compiled
+
+
+def test_comparisons_stay_legal_as_conditions_inputs_and_in_arithmetic():
+    m = mn.parse(
+        "const x = 1\naux a = SAMPLE_IF_TRUE(time = 2, x, 0)\naux b = IF_THEN_ELSE(x = 1, 2, 3)"
+        "\naux c = SMOOTH(time > 1, 2)\naux d = DELAY1(x, (time = 0) + 1)\n@sim stop=3"
+    )
+    assert m.run()["a"].tolist() == [0, 0, 1, 1]
+    mn.set_lang("ko")
+    with pytest.raises(EquationError, match=r"2번째 인수\(시간\).*SMOOTH\(x, 3\)"):
+        _ = mn.parse("const x = 1\naux y = SMOOTH(x, time=3)").compiled
 
 
 def test_wiring_errors():

@@ -107,6 +107,19 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{name}() takes {expected} argument(s) but got {got} (in '{owner}')",
         "ko": "{name}() 함수의 인수는 {expected}개인데 {got}개를 넣었습니다 (사용 위치: '{owner}')",
     },
+    "comparison_argument": {
+        "en": "{name}() in '{owner}' cannot take a comparison as argument {pos} ({role}): "
+        "{arg}. Equations have no keyword arguments, so time=3 reads as the comparison "
+        "time = 3; write the arguments in order: {form}",
+        "ko": "'{owner}'의 {name}() 함수는 {pos}번째 인수({role}) 자리에 비교식을 받을 수 "
+        "없습니다: {arg}. 식에는 키워드 인수가 없어서 time=3은 비교식 time = 3으로 읽힙니다. "
+        "인수를 순서대로 쓰세요: {form}",
+    },
+    "arg_time": {"en": "a time", "ko": "시간"},
+    "arg_initial": {"en": "an initial value", "ko": "초기값"},
+    "arg_order": {"en": "an order", "ko": "차수"},
+    "arg_rate": {"en": "a discount rate", "ko": "할인율"},
+    "arg_factor": {"en": "a factor", "ko": "계수"},
     "stateful_here": {
         "en": "{name}() keeps its own state and cannot be used in '{owner}' here",
         "ko": "{name}() 함수는 내부에 저량을 두므로 '{owner}'의 이 위치에서 쓸 수 없습니다",

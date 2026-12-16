@@ -87,6 +87,11 @@ All notable changes are listed here. The format follows
 - `mn.calibrate` and `m.calibrate` leave out data points before the run's start or after its
   stop, with a warning that gives their number, and raise a `ModelError` when no point is
   left. Before, a point after the stop time was compared with the run's final value.
+- A comparison where a smoothing or delay function, `TREND`, `FORECAST` or `NPV` takes a
+  time, an initial value, an order or a rate raises an `EquationError` that shows the
+  arguments in order. Equations have no keyword arguments, so `SMOOTH(x, time=3)` read as
+  `SMOOTH(x, time = 3)` and ran without an error. Comparisons stay legal as conditions
+  and inputs and in arithmetic.
 
 ### Changed
 
