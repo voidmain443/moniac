@@ -313,6 +313,33 @@ solow.label("k", "ko")  # the Korean label from the model file
 print(solow.source())   # the Python code moniac generated for the model
 ```
 
+## The model IR
+
+However a model was written (in Python, in SD-Markdown or in Vensim), moniac turns it into
+one intermediate representation (IR): immutable elements whose equations are expression
+trees. The compiler checks and runs the IR, and you can read it, save it and compare
+models with it:
+
+```python
+sm = mn.load("stock_management")
+print(sm.explain())          # the plan: stocks, hidden stocks, order of equations, units
+ir = sm.to_ir()              # a moniac.ir.Model: settings and elements
+ir["orders"].equation        # Call(func='IF_THEN_ELSE', args=(Compare(...), ...))
+sm.save("stock_management.json")           # the IR as stable JSON
+again = mn.load("stock_management.json")   # mn.read_json does the same
+faster = sm.copy().set(acquisition_delay=2)
+mn.diff(sm, faster)          # one row per added, removed or changed element
+```
+
+`m.explain()` shows what the compiler makes of the model: the stocks and their rates of
+change, the hidden stocks and auxiliaries that `SMOOTH`, `DELAY3` or `DELAY_FIXED` add, the
+order in which initial values and the equations of each time step are computed, the unit
+of every variable (inferred units in parentheses) and the integration method.
+`m.explain(stage="expanded")` lists the IR after those functions were expanded, and
+`m.source()` the Python code generated from it. The JSON file holds the same model as the
+Markdown file, in a form other programs read easily; `mn.ir.schema()` returns its JSON
+Schema, and `mn.from_ir` builds a model from an IR.
+
 ## Run it
 
 `run()` returns a pandas DataFrame with one row per saved time and one column per

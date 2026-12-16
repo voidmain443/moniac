@@ -21,6 +21,7 @@ MONIAC_NETWORK_TESTS=1 pytest -m network      # optional: live data connectors
 |---|---|
 | `src/moniac/dsl/` | The SD-Markdown parser, writer and causal-loop-diagram reader |
 | `src/moniac/core/` | Elements, compiler, integrators, results, units |
+| `src/moniac/ir/` | The model IR: elements as expression trees, its JSON form and schema |
 | `src/moniac/analysis/` | Loops, equilibrium, sensitivity, calibration, optimisation, validation |
 | `src/moniac/experiment/` | Thought experiments, the step-by-step simulator, decision games |
 | `src/moniac/library/models/` | The model library, one Markdown file per model |
@@ -42,7 +43,7 @@ below it, never from a layer above:
 | 3 | `dsl`, `io`, `data`, `library` | Model files, Vensim import, data connectors, the model library |
 | 4 | `analysis`, `experiment` | Analyses of a model and experiments with it; neither imports the other |
 | 5 | `core` | The engine: elements, compiler, integrators, results |
-| 6 | `terms` | The glossary of SD terms (`mn.glossary`) |
+| 6 | `ir`, `terms` | The model IR, which `core` builds and runs and `dsl` and `io` read and write, and the glossary of SD terms (`mn.glossary`); neither imports the other |
 | 7 (bottom) | `errors`, `i18n`, `_version` | Shared by all; none imports another |
 
 The contract lives in `pyproject.toml` under `[tool.importlinter]`. CI runs
@@ -252,7 +253,7 @@ moniac의 패키지는 일곱 계층으로 나뉜다. 모듈은 같은 계층과
 | 3 | `dsl`, `io`, `data`, `library` | 모형 파일, Vensim 가져오기, 데이터 연결, 모형 라이브러리 |
 | 4 | `analysis`, `experiment` | 모형 분석과 실험. 둘은 서로 import하지 않는다 |
 | 5 | `core` | 모형 계산: 요소, 컴파일러, 적분기, 결과 |
-| 6 | `terms` | SD 용어집(`mn.glossary`) |
+| 6 | `ir`, `terms` | 모형 IR과 SD 용어집(`mn.glossary`). `core`가 IR을 만들어 실행하고 `dsl`과 `io`가 읽고 쓴다. 둘은 서로 import하지 않는다 |
 | 7(맨 아래) | `errors`, `i18n`, `_version` | 모든 패키지가 쓴다. 서로 import하지 않는다 |
 
 계층 규칙은 `pyproject.toml`의 `[tool.importlinter]`에 있다. CI가 `lint-imports`로 검사하고,

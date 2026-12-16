@@ -5,22 +5,23 @@ Units are written as plain text: ``people/year``, ``명/년``, ``USD/(person*yea
 Common English and Korean spellings are merged (``year = years = yr = 년``,
 ``person = people = 명``, ``won = KRW = 원``).
 
-:func:`check_model` infers the unit of every equation and reports where the
-declared and inferred units disagree, and where a flow does not have the
-unit "stock unit per time unit".
+:func:`infer_units`, the unit pass of the compiler, infers the unit of every equation of
+a model's IR and reports where the declared and inferred units disagree, and where a
+flow does not have the unit "stock unit per time unit"; :func:`check_model` runs it for
+``m.check()``.
 """
 
 from __future__ import annotations
 
-import ast
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 
+from .. import ir
 from ..i18n import msg
 from . import functions as F
-from .expr import call_name, literal_number, parse_expr, reserved_kind
+from .expr import reserved_kind
 
 _DIMLESS_WORDS = {
     "1",
@@ -259,10 +260,11 @@ WILD = _Wild()
 
 
 class _Inferrer:
-    def __init__(self, model):
-        self.model = model
-        self.units = {n: parse_unit(e.unit) for n, e in model.elements.items()}
-        self.time = parse_unit(model.time_unit) if model.time_unit else None
+    def __init__(self, model: ir.Model):
+        self.units = {e.name: parse_unit(e.unit) for e in model.elements}
+        self.lookups = {e.name for e in model.elements if e.kind == "lookup"}
+        time_unit = model.settings.time_unit
+        self.time = parse_unit(time_unit) if time_unit else None
         self.issues: list[Issue] = []
         self._seen: set[tuple[str, str]] = set()
 
@@ -320,48 +322,46 @@ class _Inferrer:
         )
 
     # inference -------------------------------------------------------------
-    def infer(self, node, owner):
-        if isinstance(node, ast.Constant):
+    def infer(self, node: ir.Expr, owner: str):
+        if isinstance(node, (ir.Number, ir.Points)):
             return WILD
-        if isinstance(node, ast.Name):
+        if isinstance(node, ir.Name):
             rk = reserved_kind(node.id)
             if rk == "pi":
                 return DIMLESS
             if rk:
                 return self.time
             return self.units.get(node.id)
-        if isinstance(node, ast.UnaryOp):
-            if isinstance(node.op, ast.Not):
+        if isinstance(node, ir.Unary):
+            if node.op == "not":
                 return DIMLESS
             return self.infer(node.operand, owner)
-        if isinstance(node, ast.BinOp):
+        if isinstance(node, ir.Binary):
             a, b = self.infer(node.left, owner), self.infer(node.right, owner)
-            if isinstance(node.op, (ast.Add, ast.Sub, ast.Mod)):
+            if node.op in ("and", "or"):
+                return DIMLESS
+            if node.op in ("+", "-", "%"):
                 return self.same(a, b, owner)
-            if isinstance(node.op, ast.Mult):
+            if node.op == "*":
                 return self.mul(a, b)
-            if isinstance(node.op, (ast.Div, ast.FloorDiv)):
+            if node.op in ("/", "//"):
                 return self.div(a, b)
-            if isinstance(node.op, ast.Pow):
+            if node.op == "**":
                 return self.power(a, node.right)
-        if isinstance(node, ast.BoolOp):
-            for v in node.values:
-                self.infer(v, owner)
-            return DIMLESS
-        if isinstance(node, ast.Compare):
-            left = self.infer(node.left, owner)
-            for c in node.comparators:
+        if isinstance(node, ir.Compare):
+            left = self.infer(node.operands[0], owner)
+            for c in node.operands[1:]:
                 left = self.same(left, self.infer(c, owner), owner)
             return DIMLESS
-        if isinstance(node, ast.IfExp):
+        if isinstance(node, ir.Conditional):
             self.infer(node.test, owner)
-            return self.same(self.infer(node.body, owner), self.infer(node.orelse, owner), owner)
-        if isinstance(node, ast.Call):
+            return self.same(self.infer(node.then, owner), self.infer(node.orelse, owner), owner)
+        if isinstance(node, ir.Call):
             return self.call(node, owner)
         return None
 
-    def power(self, base, exponent_node):
-        e = literal_number(exponent_node)
+    def power(self, base, exponent_node: ir.Expr):
+        e = ir.literal_number(exponent_node)
         if base is WILD:
             return WILD
         if base is None:
@@ -370,17 +370,14 @@ class _Inferrer:
             return DIMLESS if base == DIMLESS else None
         return base**e
 
-    def call(self, node: ast.Call, owner):
-        fname = call_name(node)
-        if fname in self.model.elements and self.model.elements[fname].kind == "lookup":
+    def call(self, node: ir.Call, owner: str):
+        fname = node.func
+        if fname in self.lookups:
             for a in node.args:
                 self.infer(a, owner)
             return self.units.get(fname)
         up = F.canonical(fname)
-        args = [
-            self.infer(a, owner) if not isinstance(a, (ast.Tuple, ast.List)) else WILD
-            for a in node.args
-        ]
+        args = [self.infer(a, owner) for a in node.args]
         if up is None:
             return None
         if up == "IF_THEN_ELSE":
@@ -412,7 +409,7 @@ class _Inferrer:
             self.expect_dimless(args[0], owner, up)
             return DIMLESS
         if up == "SQRT":
-            return self.power(args[0], ast.Constant(0.5))
+            return self.power(args[0], ir.Number(0.5))
         if up == "POWER":
             return self.power(args[0], node.args[1])
         if up == "XIDZ":
@@ -478,34 +475,69 @@ class _Inferrer:
             )
 
 
-def check_model(model) -> list[Issue]:
-    """Infer units for every equation and report inconsistencies."""
-    comp = model.compiled
+@dataclass
+class UnitReport:
+    """What unit inference found.
+
+    Attributes
+    ----------
+    issues:
+        Problems, errors first, then warnings, then notes.
+    inferred:
+        The unit each equation gives, by element name; None when the equation gives no
+        definite unit (a plain number, or an input without a unit).
+    """
+
+    issues: list[Issue] = field(default_factory=list)
+    inferred: dict[str, Unit | None] = field(default_factory=dict)
+
+
+def _definite(u) -> Unit | None:
+    return u if isinstance(u, Unit) else None
+
+
+def infer_units(
+    model: ir.Model,
+    inflows: Mapping[str, list[str]] | None = None,
+    outflows: Mapping[str, list[str]] | None = None,
+) -> UnitReport:
+    """Pass 2 of the compiler: infer the unit of every equation of an IR and check it.
+
+    ``inflows`` and ``outflows`` give the flows of every stock (as
+    :func:`moniac.core.passes.wiring` finds them); flows must have the stock's unit per
+    unit of time.
+    """
+    inflows = inflows or {}
+    outflows = outflows or {}
     inf = _Inferrer(model)
+    report = UnitReport()
     missing = []
-    for name, e in model.elements.items():
+    for e in model.elements:
+        name = e.name
         declared = inf.units.get(name)
         if e.kind in ("stock", "flow", "aux", "const") and declared is None:
             missing.append(name)
-        if e.kind in ("aux", "flow"):
-            inf.compare_declared(name, declared, inf.infer(comp.user_trees[name], name))
-        elif e.kind == "const" and e.value is None:
-            inf.compare_declared(name, declared, inf.infer(parse_expr(e.equation, name), name))
+        if e.kind in ("aux", "flow") and e.equation is not None:
+            got = inf.infer(e.equation, name)
+            report.inferred[name] = _definite(got)
+            inf.compare_declared(name, declared, got)
+        elif e.kind == "const" and e.value is None and e.equation is not None:
+            got = inf.infer(e.equation, name)
+            report.inferred[name] = _definite(got)
+            inf.compare_declared(name, declared, got)
         elif e.kind == "stock":
-            inf.compare_declared(
-                name, declared, inf.infer(parse_expr(e.equation or "0", name), name)
-            )
-            if e.net is not None and inf.time is not None and declared is not None:
-                inf.compare_declared(
-                    name, declared / inf.time, inf.infer(comp.user_trees[name], name)
-                )
+            got = inf.infer(e.equation if e.equation is not None else ir.Number(0), name)
+            report.inferred[name] = _definite(got)
+            inf.compare_declared(name, declared, got)
+            if e.rate is not None and inf.time is not None and declared is not None:
+                inf.compare_declared(name, declared / inf.time, inf.infer(e.rate, name))
     if inf.time is not None:
-        for stock in model.stocks:
+        for stock in model.names("stock"):
             su = inf.units.get(stock)
             if su is None:
                 continue
             expected = su / inf.time
-            for f in comp.inflows.get(stock, []) + comp.outflows.get(stock, []):
+            for f in list(inflows.get(stock, [])) + list(outflows.get(stock, [])):
                 fu = inf.units.get(f)
                 if fu is not None and fu != expected:
                     inf.issue(
@@ -513,13 +545,20 @@ def check_model(model) -> list[Issue]:
                         f,
                         msg("unit_flow", flow=f, flow_unit=fu, stock=stock, expected=expected),
                     )
-    connected = {f for fl in comp.inflows.values() for f in fl} | {
-        f for fl in comp.outflows.values() for f in fl
+    connected = {f for fl in inflows.values() for f in fl} | {
+        f for fl in outflows.values() for f in fl
     }
-    for f in model.flows:
+    for f in model.names("flow"):
         if f not in connected:
             inf.issue("flow_unconnected", f, msg("flow_unconnected", name=f), level="info")
     for name in missing:
         inf.issue("unit_missing", name, msg("unit_missing", name=name), level="info")
     order = {"error": 0, "warning": 1, "info": 2}
-    return sorted(inf.issues, key=lambda i: order[i.level])
+    report.issues = sorted(inf.issues, key=lambda i: order[i.level])
+    return report
+
+
+def check_model(model) -> list[Issue]:
+    """Infer units for every equation of a :class:`~moniac.Model` and report inconsistencies."""
+    comp = model.compiled
+    return infer_units(comp.ir, comp.inflows, comp.outflows).issues

@@ -1,0 +1,428 @@
+"""Expression nodes of the model IR.
+
+An equation is a tree of eight node types and no others: :class:`Number`,
+:class:`Name`, :class:`Call`, :class:`Unary`, :class:`Binary`, :class:`Compare`,
+:class:`Conditional` and :class:`Points`. The set is closed: a program that handles these
+eight handles every equation moniac can read. Nodes are frozen dataclasses, so two trees
+are equal when they have the same structure, and a tree can be shared between elements.
+
+``str(node)`` gives the equation in the moniac language (``population * birth_rate``),
+which reads back to the same tree.
+"""
+
+from __future__ import annotations
+
+import ast
+import math
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import ClassVar
+
+from ..errors import EquationError
+from ..i18n import msg
+
+#: Operators of :class:`Unary`: plus, minus and logical negation.
+UNARY_OPS = ("+", "-", "not")
+#: Operators of :class:`Binary`: arithmetic, then the logical ``and`` and ``or``.
+BINARY_OPS = ("+", "-", "*", "/", "//", "%", "**", "and", "or")
+#: Operators of :class:`Compare`.
+COMPARE_OPS = ("==", "!=", "<", "<=", ">", ">=")
+
+
+class Expr:
+    """Base class of the expression nodes."""
+
+    __slots__ = ()
+    #: The node's name in the JSON form (``"number"``, ``"call"``, ...).
+    type: ClassVar[str] = ""
+
+    def children(self) -> tuple[Expr, ...]:
+        """The node's sub-expressions, in the order they are written."""
+        return ()
+
+    def __str__(self) -> str:
+        return ast.unparse(to_ast(self))
+
+
+@dataclass(frozen=True, slots=True)
+class Number(Expr):
+    """A number literal.
+
+    Attributes
+    ----------
+    value:
+        The number. An integer literal stays an ``int`` (``2``) and a decimal one a
+        ``float`` (``2.0``); both mean the same value, and the difference only keeps the
+        form it was written in. A minus sign in an equation is a :class:`Unary` node.
+    """
+
+    value: int | float
+    type: ClassVar[str] = "number"
+
+
+@dataclass(frozen=True, slots=True)
+class Name(Expr):
+    """A reference to a model element or to a reserved name (``time``, ``dt``, ``PI``).
+
+    Attributes
+    ----------
+    id:
+        The name as written.
+    """
+
+    id: str
+    type: ClassVar[str] = "name"
+
+
+@dataclass(frozen=True, slots=True)
+class Call(Expr):
+    """A call of a built-in function, a lookup or a Python function of the model.
+
+    Attributes
+    ----------
+    func:
+        The function's name as written; built-in names are case-insensitive
+        (``smooth`` and ``SMOOTH`` are the same function).
+    args:
+        The arguments, in order.
+    site:
+        In the expanded IR only: the number of the call's random stream (random
+        functions) or history (``DELAY_FIXED``). None before expansion.
+    """
+
+    func: str
+    args: tuple[Expr, ...] = ()
+    site: int | None = None
+    type: ClassVar[str] = "call"
+
+    def children(self) -> tuple[Expr, ...]:
+        return self.args
+
+
+@dataclass(frozen=True, slots=True)
+class Unary(Expr):
+    """A unary operation: ``-x``, ``+x`` or ``not x``.
+
+    Attributes
+    ----------
+    op:
+        One of :data:`UNARY_OPS`.
+    operand:
+        The operand.
+    """
+
+    op: str
+    operand: Expr
+    type: ClassVar[str] = "unary"
+
+    def children(self) -> tuple[Expr, ...]:
+        return (self.operand,)
+
+
+@dataclass(frozen=True, slots=True)
+class Binary(Expr):
+    """A binary operation: arithmetic, or the logical ``and`` and ``or``.
+
+    ``a and b and c`` is ``(a and b) and c``: chains nest to the left.
+
+    Attributes
+    ----------
+    op:
+        One of :data:`BINARY_OPS`.
+    left:
+        The left operand.
+    right:
+        The right operand.
+    """
+
+    op: str
+    left: Expr
+    right: Expr
+    type: ClassVar[str] = "binary"
+
+    def children(self) -> tuple[Expr, ...]:
+        return (self.left, self.right)
+
+
+@dataclass(frozen=True, slots=True)
+class Compare(Expr):
+    """A comparison, possibly chained: ``a < b`` or ``0 <= x < 1``.
+
+    A chain means every neighbouring pair holds (``0 <= x and x < 1``), with each operand
+    computed once.
+
+    Attributes
+    ----------
+    ops:
+        The operators, each one of :data:`COMPARE_OPS`.
+    operands:
+        The operands, one more than ``ops``.
+    """
+
+    ops: tuple[str, ...]
+    operands: tuple[Expr, ...]
+    type: ClassVar[str] = "compare"
+
+    def children(self) -> tuple[Expr, ...]:
+        return self.operands
+
+
+@dataclass(frozen=True, slots=True)
+class Conditional(Expr):
+    """``then if test else orelse``, the inline form of ``IF_THEN_ELSE(test, then, orelse)``.
+
+    Attributes
+    ----------
+    test:
+        The condition (non-zero is true).
+    then:
+        The value where the condition holds.
+    orelse:
+        The value elsewhere.
+    """
+
+    test: Expr
+    then: Expr
+    orelse: Expr
+    type: ClassVar[str] = "conditional"
+
+    def children(self) -> tuple[Expr, ...]:
+        return (self.test, self.then, self.orelse)
+
+
+@dataclass(frozen=True, slots=True)
+class Points(Expr):
+    """A literal table of ``(x, y)`` points: the second argument of ``WITH_LOOKUP``.
+
+    Attributes
+    ----------
+    points:
+        The points, in the order written.
+    """
+
+    points: tuple[tuple[float, float], ...]
+    type: ClassVar[str] = "points"
+
+
+#: Every node type, by its JSON name.
+NODE_TYPES: dict[str, type[Expr]] = {
+    cls.type: cls for cls in (Number, Name, Call, Unary, Binary, Compare, Conditional, Points)
+}
+
+
+# --------------------------------------------------------------------------
+# walking trees
+# --------------------------------------------------------------------------
+
+
+def walk(expr: Expr) -> Iterator[Expr]:
+    """Every node of ``expr``, parents before children, in written order."""
+    stack = [expr]
+    while stack:
+        node = stack.pop()
+        yield node
+        stack.extend(reversed(node.children()))
+
+
+def names(expr: Expr) -> list[str]:
+    """The names ``expr`` reads, in written order, each once (function names excluded)."""
+    seen: dict[str, None] = {}
+    for node in walk(expr):
+        if isinstance(node, Name):
+            seen.setdefault(node.id)
+    return list(seen)
+
+
+def calls(expr: Expr) -> list[Call]:
+    """The calls in ``expr``, outer calls before the calls in their arguments."""
+    return [node for node in walk(expr) if isinstance(node, Call)]
+
+
+def literal_number(expr: Expr) -> float | None:
+    """The value of a number literal, with any signs in front (``-0.5``), else None."""
+    if isinstance(expr, Number):
+        return float(expr.value)
+    if isinstance(expr, Unary) and expr.op in ("-", "+"):
+        inner = literal_number(expr.operand)
+        if inner is not None:
+            return -inner if expr.op == "-" else inner
+    return None
+
+
+def transform(expr: Expr, fn: Callable[[Expr], Expr]) -> Expr:
+    """Rebuild ``expr`` bottom-up: ``fn`` gets each node after its children were rebuilt.
+
+    Children are visited in written order, so side effects in ``fn`` (numbering, say)
+    happen in the order a reader meets the nodes.
+    """
+    if isinstance(expr, Call):
+        new: Expr = Call(expr.func, tuple(transform(a, fn) for a in expr.args), expr.site)
+    elif isinstance(expr, Unary):
+        new = Unary(expr.op, transform(expr.operand, fn))
+    elif isinstance(expr, Binary):
+        new = Binary(expr.op, transform(expr.left, fn), transform(expr.right, fn))
+    elif isinstance(expr, Compare):
+        new = Compare(expr.ops, tuple(transform(o, fn) for o in expr.operands))
+    elif isinstance(expr, Conditional):
+        new = Conditional(
+            transform(expr.test, fn), transform(expr.then, fn), transform(expr.orelse, fn)
+        )
+    else:
+        new = expr
+    return fn(new)
+
+
+# --------------------------------------------------------------------------
+# Python syntax trees
+# --------------------------------------------------------------------------
+
+_UNARY_AST: dict[str, type[ast.unaryop]] = {"+": ast.UAdd, "-": ast.USub, "not": ast.Not}
+_BINARY_AST: dict[str, type[ast.operator]] = {
+    "+": ast.Add,
+    "-": ast.Sub,
+    "*": ast.Mult,
+    "/": ast.Div,
+    "//": ast.FloorDiv,
+    "%": ast.Mod,
+    "**": ast.Pow,
+}
+_BOOL_AST: dict[str, type[ast.boolop]] = {"and": ast.And, "or": ast.Or}
+_COMPARE_AST: dict[str, type[ast.cmpop]] = {
+    "==": ast.Eq,
+    "!=": ast.NotEq,
+    "<": ast.Lt,
+    "<=": ast.LtE,
+    ">": ast.Gt,
+    ">=": ast.GtE,
+}
+_AST_OP = {
+    cls: op
+    for table in (_UNARY_AST, _BINARY_AST, _BOOL_AST, _COMPARE_AST)
+    for op, cls in table.items()
+}
+
+
+def binary_op(op: str) -> ast.operator:
+    """A new Python operator node for an arithmetic operator of :class:`Binary`."""
+    return _BINARY_AST[op]()
+
+
+def compare_op(op: str) -> ast.cmpop:
+    """A new Python operator node for an operator of :class:`Compare`."""
+    return _COMPARE_AST[op]()
+
+
+def number_ast(value: float) -> ast.expr:
+    """A Python literal for ``value``; a negative number gets an explicit minus sign."""
+    if value < 0 or (value == 0 and math.copysign(1.0, value) < 0):
+        return ast.UnaryOp(op=ast.USub(), operand=ast.Constant(-value))
+    return ast.Constant(value)
+
+
+def chain(op: str, expr: Expr) -> list[Expr]:
+    """The operands of a left-nested chain of ``op`` (``a and b and c`` gives three)."""
+    out: list[Expr] = []
+    while isinstance(expr, Binary) and expr.op == op:
+        out.append(expr.right)
+        expr = expr.left
+    out.append(expr)
+    return out[::-1]
+
+
+def to_ast(expr: Expr) -> ast.expr:
+    """The Python syntax tree of ``expr``, as the moniac language writes it.
+
+    ``ast.unparse`` of the result is the equation text; ``IF_THEN_ELSE`` stays a call and
+    a :class:`Conditional` becomes Python's ``a if c else b``.
+    """
+    if isinstance(expr, Number):
+        return number_ast(expr.value)
+    if isinstance(expr, Name):
+        return ast.Name(id=expr.id, ctx=ast.Load())
+    if isinstance(expr, Call):
+        return ast.Call(
+            func=ast.Name(id=expr.func, ctx=ast.Load()),
+            args=[to_ast(a) for a in expr.args],
+            keywords=[],
+        )
+    if isinstance(expr, Unary):
+        return ast.UnaryOp(op=_UNARY_AST[expr.op](), operand=to_ast(expr.operand))
+    if isinstance(expr, Binary):
+        if expr.op in _BOOL_AST:
+            return ast.BoolOp(
+                op=_BOOL_AST[expr.op](), values=[to_ast(v) for v in chain(expr.op, expr)]
+            )
+        return ast.BinOp(
+            left=to_ast(expr.left), op=_BINARY_AST[expr.op](), right=to_ast(expr.right)
+        )
+    if isinstance(expr, Compare):
+        return ast.Compare(
+            left=to_ast(expr.operands[0]),
+            ops=[_COMPARE_AST[op]() for op in expr.ops],
+            comparators=[to_ast(o) for o in expr.operands[1:]],
+        )
+    if isinstance(expr, Conditional):
+        return ast.IfExp(test=to_ast(expr.test), body=to_ast(expr.then), orelse=to_ast(expr.orelse))
+    if isinstance(expr, Points):
+        return ast.Tuple(
+            elts=[
+                ast.Tuple(elts=[number_ast(x), number_ast(y)], ctx=ast.Load())
+                for x, y in expr.points
+            ],
+            ctx=ast.Load(),
+        )
+    raise TypeError(f"not an IR expression: {expr!r}")
+
+
+def _points(node: ast.Tuple | ast.List, owner: str) -> Points:
+    points = []
+    for item in node.elts:
+        if not isinstance(item, (ast.Tuple, ast.List)) or len(item.elts) != 2:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup point"))
+        x, y = (literal_number(from_ast(e, owner)) for e in item.elts)
+        if x is None or y is None:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup point"))
+        points.append((x, y))
+    return Points(tuple(points))
+
+
+def from_ast(node: ast.AST, owner: str = "?") -> Expr:
+    """The IR of a checked Python syntax tree (see :func:`moniac.core.expr.parse_expr`).
+
+    ``owner`` names the element in error messages. A tuple of ``(x, y)`` pairs becomes
+    :class:`Points`; any other construct outside the eight node types is an error.
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        if isinstance(node.value, bool):
+            raise EquationError(msg("equation_unsupported", owner=owner, what=repr(node.value)))
+        return Number(node.value)
+    if isinstance(node, ast.Name):
+        return Name(node.id)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+        return Call(node.func.id, tuple(from_ast(a, owner) for a in node.args))
+    if isinstance(node, ast.UnaryOp):
+        return Unary(_AST_OP[type(node.op)], from_ast(node.operand, owner))
+    if isinstance(node, ast.BinOp):
+        return Binary(
+            _AST_OP[type(node.op)], from_ast(node.left, owner), from_ast(node.right, owner)
+        )
+    if isinstance(node, ast.BoolOp):
+        op = _AST_OP[type(node.op)]
+        out = from_ast(node.values[0], owner)
+        for value in node.values[1:]:
+            out = Binary(op, out, from_ast(value, owner))
+        return out
+    if isinstance(node, ast.Compare):
+        return Compare(
+            tuple(_AST_OP[type(op)] for op in node.ops),
+            tuple(from_ast(o, owner) for o in (node.left, *node.comparators)),
+        )
+    if isinstance(node, ast.IfExp):
+        return Conditional(
+            from_ast(node.test, owner), from_ast(node.body, owner), from_ast(node.orelse, owner)
+        )
+    if isinstance(node, (ast.Tuple, ast.List)):
+        if not node.elts:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+        return _points(node, owner)
+    raise EquationError(msg("equation_unsupported", owner=owner, what=type(node).__name__))

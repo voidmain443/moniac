@@ -10,18 +10,24 @@ Not supported yet: subscripts (arrays), macros, data equations
 (``:=``, ``GET XLS DATA``), and the sketch (diagram layout). For complete
 Vensim coverage run the model with PySD; this importer is for moving models
 into the moniac text format.
+
+The result is a :class:`Model` like any other, so ``read_vensim(path).to_ir()`` gives
+the model IR (:mod:`moniac.ir`); the flows are recovered from the IR of each
+``INTEG`` rate.
 """
 
 from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
+from .. import ir
 from ..core.elements import Element
-from ..core.expr import is_number, join_multiword
+from ..core.expr import is_number, join_multiword, parse_ir
 from ..core.model import Model
-from ..errors import ParseError
+from ..errors import MoniacError, ParseError
 
 _SKETCH = re.compile(r"\\\\\\---///")
 _LOOKUP_DEF = re.compile(r"^(?P<name>[^=()]+?)\s*\((?P<body>.*)\)\s*$", re.DOTALL)
@@ -187,14 +193,14 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
     return model
 
 
-def _signed_terms(tree: ast.AST, sign: int = 1):
+def _signed_terms(tree: ir.Expr, sign: int = 1) -> Iterator[tuple[str, int]]:
     """Yield (name, sign) if ``tree`` is a sum/difference of plain names, else raise."""
-    if isinstance(tree, ast.Name):
+    if isinstance(tree, ir.Name):
         yield tree.id, sign
-    elif isinstance(tree, ast.BinOp) and isinstance(tree.op, (ast.Add, ast.Sub)):
+    elif isinstance(tree, ir.Binary) and tree.op in ("+", "-"):
         yield from _signed_terms(tree.left, sign)
-        yield from _signed_terms(tree.right, sign if isinstance(tree.op, ast.Add) else -sign)
-    elif isinstance(tree, ast.UnaryOp) and isinstance(tree.op, ast.USub):
+        yield from _signed_terms(tree.right, sign if tree.op == "+" else -sign)
+    elif isinstance(tree, ir.Unary) and tree.op == "-":
         yield from _signed_terms(tree.operand, -sign)
     else:
         raise ValueError
@@ -202,8 +208,6 @@ def _signed_terms(tree: ast.AST, sign: int = 1):
 
 def _recover_flows(model: Model) -> None:
     """Turn INTEG(a + b - c, init) into explicit flows where it is unambiguous."""
-    from ..core.expr import parse_expr
-
     candidates: dict[str, list[tuple[str, int]]] = {}
     convertible: dict[str, list[tuple[str, int]]] = {}
     for s in model.stocks:
@@ -211,8 +215,8 @@ def _recover_flows(model: Model) -> None:
         if e.net is None:
             continue
         try:
-            terms = list(_signed_terms(parse_expr(e.net, s)))
-        except (ValueError, Exception):
+            terms = list(_signed_terms(parse_ir(e.net, s)))
+        except (ValueError, MoniacError):
             continue
         if not all(n in model.elements and model.elements[n].kind == "aux" for n, _ in terms):
             continue

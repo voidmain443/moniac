@@ -24,8 +24,10 @@ to simulate a national economy with water flowing between tanks.
 
 import typing as _typing
 
+from . import ir as ir
 from ._version import __version__
 from .core.functions import PUBLIC_FUNCTIONS as functions
+from .core.lowering import from_ir, read_json
 from .core.model import Model
 from .core.options import options
 from .core.results import Ensemble
@@ -88,6 +90,7 @@ from .errors import (
     UndefinedNameError,
 )
 from .i18n import get_lang, set_lang
+from .ir.diff import diff
 
 #: Functions for equations, by group (the Python guide has the full table).
 FUNCTION_GROUPS = {
@@ -193,6 +196,9 @@ __all__ = [
     "parse",
     "parse_file",
     "load",
+    "read_json",
+    "from_ir",
+    "diff",
     "set_lang",
     "get_lang",
     "options",
@@ -210,7 +216,7 @@ __all__ = [
 
 
 def load(name_or_path: "str | PathLike[str]") -> Model:
-    """Load a model file (``.md``/``.sd``/``.mdl``) or a model from the built-in library."""
+    """Load a model file (``.md``/``.sd``/``.mdl``/``.json``) or a model from the built-in library."""
     from pathlib import Path
 
     p = Path(str(name_or_path))
@@ -219,8 +225,10 @@ def load(name_or_path: "str | PathLike[str]") -> Model:
             from .io.vensim import read_vensim
 
             return read_vensim(p)
+        if p.suffix.lower() == ".json":
+            return read_json(p)
         return parse_file(p)
-    if p.suffix.lower() in (".md", ".sd", ".mdl", ".markdown") or len(p.parts) > 1:
+    if p.suffix.lower() in (".md", ".sd", ".mdl", ".markdown", ".json") or len(p.parts) > 1:
         raise FileNotFoundError(f"no model file {str(p)!r}")
     from . import library
 

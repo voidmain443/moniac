@@ -1,4 +1,10 @@
-"""Write a :class:`~moniac.core.model.Model` back to the moniac language."""
+"""Write a :class:`~moniac.core.model.Model` back to the moniac language.
+
+The text reads back to the same model: definitions keep their order (a blank line
+separates kinds) and numbers keep every digit, so ``mn.parse(m.to_markdown())`` has the
+same IR as ``m``. Python functions, stock-side ``inflows``/``outflows`` lists, lookup
+extrapolation, data series and element labels have no SD-Markdown form yet.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +12,11 @@ import yaml
 
 from ..i18n import pick
 
-_ORDER = ("stock", "flow", "aux", "const", "lookup", "data")
-
 
 def _num(v: float) -> str:
-    return f"{v:.12g}"
+    """``v`` with up to 12 significant digits, or all the digits it needs to read back."""
+    short = f"{v:.12g}"
+    return short if float(short) == v else repr(float(v))
 
 
 def definition_line(e) -> str:
@@ -27,7 +33,8 @@ def definition_line(e) -> str:
         pts = ", ".join(f"({_num(x)}, {_num(y)})" for x, y in e.points or ())
         line = f"lookup {e.name} = {pts}"
     elif e.kind == "data":
-        line = f"data {e.name}"
+        value = e.series if isinstance(e.series, (int, float)) else None
+        line = f"data {e.name}" if value is None else f"data {e.name} = {_num(value)}"
     else:
         line = f"aux {e.name} = {e.equation}"
     if e.unit:
@@ -39,7 +46,11 @@ def definition_line(e) -> str:
 
 
 def to_text(model, settings: bool = True) -> str:
-    """Equations of ``model`` as moniac text, grouped by kind."""
+    """Equations of ``model`` as moniac text, in the order they were defined.
+
+    A blank line separates definitions of different kinds, so a model defined kind by
+    kind (stocks, flows, auxiliaries, constants) reads in groups.
+    """
     out = []
     if settings:
         parts = [f"start={_num(model.start)}", f"stop={_num(model.stop)}", f"dt={_num(model.dt)}"]
@@ -49,13 +60,12 @@ def to_text(model, settings: bool = True) -> str:
         if model.time_unit:
             parts.append(f"time_unit={model.time_unit}")
         out.append("@sim " + " ".join(parts))
-    for kind in _ORDER:
-        group = [e for e in model.elements.values() if e.kind == kind]
-        if not group:
-            continue
-        if out:
+    previous = None
+    for e in model.elements.values():
+        if out and e.kind != previous:
             out.append("")
-        out.extend(definition_line(e) for e in group)
+        out.append(definition_line(e))
+        previous = e.kind
     return "\n".join(out) + "\n"
 
 

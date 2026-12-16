@@ -61,6 +61,7 @@ nav:
           - reference/variables.md
           - reference/functions.md
           - reference/files.md
+          - reference/ir.md
           - reference/results.md
           - reference/structure.md
           - reference/analysis.md

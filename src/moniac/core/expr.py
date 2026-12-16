@@ -24,6 +24,7 @@ import ast
 import re
 from typing import cast
 
+from .. import ir
 from ..errors import EquationError
 from ..i18n import msg
 
@@ -161,6 +162,15 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
             if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
                 raise EquationError(msg("equation_unsupported", owner=owner, what=repr(node.value)))
     return tree.body
+
+
+def parse_ir(text: str, owner: str = "?") -> ir.Expr:
+    """Parse one equation into an expression of the model IR (:mod:`moniac.ir`).
+
+    The text goes through :func:`parse_expr`, so the same spellings are accepted and the
+    same whitelist applies.
+    """
+    return ir.from_ast(parse_expr(text, owner), owner)
 
 
 def call_name(node: ast.Call) -> str:

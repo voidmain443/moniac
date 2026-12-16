@@ -1,6 +1,6 @@
 # Loading and saving
 
-Models come from the library, from files or from text, and are saved as Markdown documents.
+Models come from the library, from files or from text, and are saved as Markdown documents or as JSON.
 
 ::: moniac.load
     options:
