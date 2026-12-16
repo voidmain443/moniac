@@ -324,6 +324,8 @@ def test_sel_picks_runs_by_their_parameters():
         grid.sel(lifetime=1)
     with pytest.raises(KeyError, match="0.25"):
         grid.sel(saving_rate=0.25)
+    with pytest.raises(KeyError, match="0.25"):
+        grid.sel(saving_rate=[0.1, 0.25])
     xr = pytest.importorskip("xarray")
     ds = sub.to_xarray()
     assert ds["capital"].dims == ("time", "depreciation")

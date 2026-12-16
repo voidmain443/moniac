@@ -304,17 +304,17 @@ class Ensemble(EnsembleFacade):
                 )
             column = self.params[name].to_numpy()
             values = np.atleast_1d(np.asarray(value))
-            hit = _matches(column, values)
-            if not hit.any():
+            missing = [v for v in values if not _matches(column, np.array([v])).any()]
+            if missing:
                 raise KeyError(
                     msg(
                         "ensemble_no_value",
                         name=name,
-                        value=value,
+                        value=_fmt(missing[0]),
                         options=", ".join(_fmt(v) for v in pd.unique(column)),
                     )
                 )
-            keep &= hit
+            keep &= _matches(column, values)
             if name in grid:
                 if np.ndim(value) == 0:
                     del grid[name]
