@@ -8,10 +8,9 @@
 
 from __future__ import annotations
 
-import html
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -20,7 +19,9 @@ import pandas as pd
 from ..core.results import Ensemble
 from ..core.symbolic import plain
 from ..errors import ModelError
-from ._facade import BackcastResultFacade
+from ..i18n import msg
+from ._facade import BackcastResultFacade, OptimizeResultFacade
+from .protocol import Summary
 
 if TYPE_CHECKING:
     from ..core.model import Model
@@ -79,9 +80,35 @@ def _parse_objective(
     return f, fv
 
 
+def _objective_text(objective) -> str:
+    """The objective as text: ``"final:GDP"``, or the name of a function."""
+    if callable(objective):
+        return getattr(objective, "__name__", "objective")
+    if isinstance(objective, str):
+        return objective
+    return ":".join(str(part) for part in objective)
+
+
+def _values_frame(values: dict, bounds: dict) -> pd.DataFrame:
+    """One row per constant: its ``value`` and its ``lower`` and ``upper`` bound."""
+    nan = (np.nan, np.nan)
+    return pd.DataFrame(
+        {
+            "value": [float(v) for v in values.values()],
+            "lower": [float(bounds.get(k, nan)[0]) for k in values],
+            "upper": [float(bounds.get(k, nan)[1]) for k in values],
+        },
+        index=pd.Index(list(values), name="name"),
+    )
+
+
 @dataclass
-class OptimizeResult:
+class OptimizeResult(OptimizeResultFacade):
     """What :func:`optimize` found.
+
+    It answers the calls of every analysis result
+    (:class:`~moniac.analysis.protocol.AnalysisResult`): :meth:`summary`,
+    :meth:`to_frame`, :meth:`plot` and ``model``.
 
     Attributes
     ----------
@@ -91,6 +118,11 @@ class OptimizeResult:
         The run with those constants.
     success, message, nfev:
         Whether the optimiser converged, its message and the number of model runs.
+    model:
+        The model the search ran; it is unchanged.
+    bounds, objective:
+        The bounds searched and the objective as text (``"final:GDP"``, or the name
+        of the function).
     """
 
     params: dict
@@ -99,13 +131,31 @@ class OptimizeResult:
     success: bool
     message: str
     nfev: int
+    model: Model | None = None
+    bounds: dict = field(default_factory=dict)
+    objective: str = ""
 
     def __repr__(self) -> str:
         p = ", ".join(f"{k}={v:.6g}" for k, v in self.params.items())
         return f"<Optimum {self.value:.6g} at {p}>"
 
+    def to_frame(self) -> pd.DataFrame:
+        """The best constants, one row each: ``value``, ``lower`` and ``upper`` bound."""
+        return _values_frame(self.params, self.bounds)
+
+    def summary(self) -> Summary:
+        """The objective reached and the constants that reach it."""
+        title = msg(
+            "summary_optimize",
+            nfev=self.nfev,
+            status=msg("converged" if self.success else "not_converged"),
+            objective=self.objective or "objective",
+            value=self.value,
+        )
+        return Summary(title, {"values": self.to_frame()})
+
     def _repr_html_(self) -> str:
-        return f"<div><b>{html.escape(repr(self))}</b>{pd.Series(self.params, name='value').to_frame()._repr_html_()}</div>"
+        return self.summary()._repr_html_()
 
 
 def optimize(
@@ -182,23 +232,42 @@ def optimize(
         sol = so.minimize(scalar, x0, method=method, bounds=bounds)
     best = dict(zip(names, map(float, sol.x)))
     df = cast(pd.DataFrame, model.run(best, **run_kwargs))
-    return OptimizeResult(best, f(df), df, bool(sol.success), str(sol.message), nfev)
+    return OptimizeResult(
+        best,
+        f(df),
+        df,
+        bool(sol.success),
+        str(sol.message),
+        nfev,
+        model=model,
+        bounds=dict(zip(names, bounds)),
+        objective=_objective_text(objective),
+    )
 
 
 @dataclass
 class BackcastResult(BackcastResultFacade):
     """What :func:`backcast` found.
 
+    It answers the calls of every analysis result
+    (:class:`~moniac.analysis.protocol.AnalysisResult`): :meth:`summary`,
+    :meth:`to_frame`, :meth:`plot` and ``model``.
+
     Attributes
     ----------
     controls:
         ``{name: value}`` for a constant policy, or a table of values at the knots.
+        ``params`` is another name for it, as in the other results.
     run:
         The run with that policy.
     achieved:
         One row per target: variable, time, target, value reached and the gap.
     success, message:
         Whether the optimiser converged, and its message.
+    model:
+        The model the search ran; it is unchanged.
+    bounds:
+        The bounds of each control.
     """
 
     controls: dict | pd.DataFrame
@@ -206,17 +275,37 @@ class BackcastResult(BackcastResultFacade):
     achieved: pd.DataFrame
     success: bool
     message: str
+    model: Model | None = None
+    bounds: dict = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"<Backcast {'ok' if self.success else 'not converged'}: max gap {self.achieved['gap'].abs().max():.4g}>"
 
+    @property
+    def params(self) -> dict | pd.DataFrame:
+        """The policy found: another name for ``controls``."""
+        return self.controls
+
+    def to_frame(self) -> pd.DataFrame:
+        """The policy as a table.
+
+        A constant policy gives one row per control (``value``, ``lower`` and ``upper``
+        bound); a policy with knots gives the table of values, one row per knot.
+        """
+        if isinstance(self.controls, pd.DataFrame):
+            return self.controls.copy()
+        return _values_frame(self.controls, self.bounds)
+
+    def summary(self) -> Summary:
+        """The policy found and, per target, the value reached and the gap."""
+        gaps = self.achieved["gap"].to_numpy(dtype=float)
+        gap = float(np.max(np.abs(gaps))) if len(gaps) else 0.0
+        status = msg("converged" if self.success else "not_converged")
+        title = msg("summary_backcast", status=status, gap=gap)
+        return Summary(title, {"values": self.to_frame(), "targets": self.achieved})
+
     def _repr_html_(self) -> str:
-        controls = (
-            self.controls
-            if isinstance(self.controls, pd.DataFrame)
-            else pd.Series(self.controls, name="value").to_frame()
-        )
-        return f"<div><b>{html.escape(repr(self))}</b>{controls._repr_html_()}{self.achieved._repr_html_()}</div>"
+        return self.summary()._repr_html_()
 
 
 def _targets(model, targets: dict) -> list[tuple[str, float, float]]:
@@ -337,5 +426,11 @@ def backcast(
             index=pd.Index(knot_t, name="time"),
         )
     return BackcastResult(
-        result_controls, df, pd.DataFrame(rows), bool(sol.success), str(sol.message)
+        result_controls,
+        df,
+        pd.DataFrame(rows),
+        bool(sol.success),
+        str(sol.message),
+        model=model,
+        bounds={n: (float(controls[n][0]), float(controls[n][1])) for n in names},
     )

@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:
     import pandas as pd
 
-    from .optimize import BackcastResult
+    from .equilibrium import EquilibriumResult
+    from .optimize import BackcastResult, OptimizeResult
 
 
 class CalibrationResultFacade:
@@ -38,3 +39,23 @@ class BackcastResultFacade:
         from ..viz.plot import plot_backcast
 
         return plot_backcast(cast("BackcastResult", self), columns, **kwargs)
+
+
+class OptimizeResultFacade:
+    """Methods of :class:`~moniac.analysis.optimize.OptimizeResult` that call ``viz``."""
+
+    def plot(self, columns=None, **kwargs):
+        """The run with the best constants: the objective's variable, or else the stocks."""
+        from ..viz.plot import plot_optimum
+
+        return plot_optimum(cast("OptimizeResult", self), columns, **kwargs)
+
+
+class EquilibriumResultFacade:
+    """Methods of :class:`~moniac.analysis.equilibrium.EquilibriumResult` that call ``viz``."""
+
+    def plot(self, **kwargs):
+        """The eigenvalues in the complex plane, with the stable half shaded."""
+        from ..viz.plot import plot_eigenvalues
+
+        return plot_eigenvalues(cast("EquilibriumResult", self), **kwargs)
