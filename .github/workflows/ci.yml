@@ -48,6 +48,18 @@ jobs:
         if: ${{ !cancelled() && hashFiles('coverage.json') != '' }}
         run: uv run --no-project --python ${{ matrix.python }} scripts/coverage_summary.py coverage.json --module-floor 50 --title "${{ matrix.os }}, ${{ matrix.python }}"
 
+  lowest:
+    name: test (lowest direct dependencies, 3.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      # The lowest version that pyproject.toml allows of every direct dependency, on the
+      # lowest Python. Only the extras the tests use are resolved, so the docs extra cannot
+      # lift a bound (Zensical needs a newer PyYAML than moniac does).
+      - name: Run the tests with the lowest allowed versions
+        run: uv run --isolated --no-project --python 3.11 --resolution lowest-direct --with-editable ".[dev,jupyter]" pytest
+
   notebooks:
     runs-on: ubuntu-latest
     steps:
