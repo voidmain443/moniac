@@ -41,7 +41,24 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Run the tests
-        run: uv run --python ${{ matrix.python }} --extra dev --extra jupyter pytest --cov=moniac --cov-report=term-missing
+        run: uv run --python ${{ matrix.python }} --extra dev --extra jupyter pytest --cov=moniac --cov-report=term-missing --cov-report=json --cov-fail-under=83
+      # 83% is the total at the start of the road to 1.0 (85.4%) minus two points. A new
+      # module without tests barely moves the total, so every module also needs 50%.
+      - name: Coverage table in the job summary; every module needs tests
+        if: ${{ !cancelled() && hashFiles('coverage.json') != '' }}
+        run: uv run --no-project --python ${{ matrix.python }} scripts/coverage_summary.py coverage.json --module-floor 50 --title "${{ matrix.os }}, ${{ matrix.python }}"
+
+  lowest:
+    name: test (lowest direct dependencies, 3.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      # The lowest version that pyproject.toml allows of every direct dependency, on the
+      # lowest Python. Only the extras the tests use are resolved, so the docs extra cannot
+      # lift a bound (Zensical needs a newer PyYAML than moniac does).
+      - name: Run the tests with the lowest allowed versions
+        run: uv run --isolated --no-project --python 3.11 --resolution lowest-direct --with-editable ".[dev,jupyter]" pytest
 
   notebooks:
     runs-on: ubuntu-latest
@@ -65,6 +82,23 @@ jobs:
         env:
           MONIAC_NETWORK_TESTS: "1"
         run: uv run --python 3.13 --extra dev pytest -m network
+
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the relative links and images in the documentation
+        run: uv run --no-project --python 3.13 scripts/check_links.py
+
+  external-links:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check every web address in the documentation
+        run: uv run --no-project --python 3.13 scripts/check_links.py --external
 
   package:
     runs-on: ubuntu-latest

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation · 문서
+    url: https://voidmain443.github.io/moniac/
+    about: The guides, the model library and the API reference · 안내서, 모형 라이브러리, API 레퍼런스
