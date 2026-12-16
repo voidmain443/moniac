@@ -76,6 +76,10 @@ All notable changes are listed here. The format follows
   before, it gave none.
 - `POWER` of two whole numbers with a negative exponent (`POWER(2, -1)`) no longer stops
   the run with an error.
+- `SAMPLE_IF_TRUE` holds the same sample with `rk2` and `rk4` as with Euler. It keeps its
+  value outside the stocks and updates it once per step, as `DELAY_FIXED` keeps its
+  history; before, a hidden stock with the rate `(x - s) / DT` held a mix of the stage
+  values under `rk2` and `rk4`. Euler runs give the same numbers as before.
 
 ### Changed
 

@@ -35,7 +35,7 @@ from . import functions as F
 from .expr import reserved_kind
 
 #: Node kinds whose value is computed from an expression at every step.
-EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed")
+EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed", "sample")
 #: Node kinds that hold state.
 STOCK_KINDS = ("stock", "hstock")
 #: Reserved names a computed constant may use.
@@ -268,23 +268,32 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
 # --------------------------------------------------------------------------
 
 
-def is_delay_fixed(e: ir.Element) -> bool:
-    """True for the hidden element of a ``DELAY_FIXED`` call in the expanded IR."""
+def _hidden_call(e: ir.Element, function: str) -> bool:
     eq = e.equation
     return (
         e.owner is not None
         and isinstance(eq, ir.Call)
         and eq.site is not None
-        and F.canonical(eq.func) == "DELAY_FIXED"
+        and F.canonical(eq.func) == function
     )
+
+
+def is_delay_fixed(e: ir.Element) -> bool:
+    """True for the hidden element of a ``DELAY_FIXED`` call in the expanded IR."""
+    return _hidden_call(e, "DELAY_FIXED")
+
+
+def is_sample(e: ir.Element) -> bool:
+    """True for the hidden element of a ``SAMPLE_IF_TRUE`` call in the expanded IR."""
+    return _hidden_call(e, "SAMPLE_IF_TRUE")
 
 
 def node_kind(e: ir.Element) -> str | None:
     """The compiler's kind of an expanded element, or None for a lookup.
 
     ``const`` (a number), ``cexpr`` (a computed constant), ``data``, ``aux``, ``flow``,
-    ``stock``, and for hidden elements ``hstock``, ``haux`` and ``dfixed`` (the
-    history of a ``DELAY_FIXED``).
+    ``stock``, and for hidden elements ``hstock``, ``haux``, ``dfixed`` (the
+    history of a ``DELAY_FIXED``) and ``sample`` (the held value of a ``SAMPLE_IF_TRUE``).
     """
     if e.kind == "lookup":
         return None
@@ -293,7 +302,9 @@ def node_kind(e: ir.Element) -> str | None:
     if e.owner is not None:
         if e.kind == "stock":
             return "hstock"
-        return "dfixed" if is_delay_fixed(e) else "haux"
+        if is_delay_fixed(e):
+            return "dfixed"
+        return "sample" if is_sample(e) else "haux"
     return e.kind
 
 

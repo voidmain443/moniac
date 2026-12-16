@@ -63,7 +63,7 @@ _RESERVED_CODE = {
 class Node:
     """A compiled variable (user-defined or hidden), read from the expanded IR.
 
-    ``kind`` is one of ``stock flow aux data const cexpr hstock haux dfixed`` (see
+    ``kind`` is one of ``stock flow aux data const cexpr hstock haux dfixed sample`` (see
     :func:`moniac.core.passes.node_kind`); the trees are IR expressions.
     """
 
@@ -90,6 +90,9 @@ def _node(e: ir.Element, kind: str) -> Node:
         node.df_input, node.df_delay, node.df_init = e.equation.args
     else:
         node.expr = e.equation
+        if kind == "sample":
+            assert isinstance(e.equation, ir.Call)
+            node.site = e.equation.site
     return node
 
 
@@ -142,6 +145,7 @@ class CompiledModel:
         self.init_order = list(self.order.initial)
         self.const_order = list(self.order.constants)
         self.dfixed = [n for n, v in self.nodes.items() if v.kind == "dfixed"]
+        self.samples = [n for n, v in self.nodes.items() if v.kind == "sample"]
 
     @cached_property
     def user_trees(self) -> dict[str, ast.AST]:
@@ -184,6 +188,10 @@ class CompiledModel:
             return f"v_{name} = _dy_{name}(t)"
         if node.kind == "dfixed":
             return f"v_{name} = _ctx.df_get({node.site}, t, {self.code(node.df_delay)}, {self.code(node.df_init)})"
+        if node.kind == "sample":
+            assert isinstance(node.expr, ir.Call)
+            args = ", ".join(self.code(a) for a in node.expr.args)
+            return f"v_{name} = _ctx.sample({node.site}, {args})"
         return f"v_{name} = {self.code(node.expr)}"
 
     def _deps(self, name: str) -> list[str]:
@@ -236,6 +244,8 @@ class CompiledModel:
             L.append(
                 f"        if _ctx.primary: _ctx.df_put({node.site}, {self.code(node.df_input)})"
             )
+        for n in self.samples:
+            L.append(f"        if _ctx.primary: _ctx.hold({self.nodes[n].site}, v_{n})")
         rates = ", ".join(self.code(self.nodes[s].rate) for s in self.stock_names)
         recs = ", ".join("v_" + r for r in self.record_names)
         L.append(f"        return [{rates}], ({recs}{',' if recs else ''})")
@@ -247,7 +257,9 @@ class CompiledModel:
         body = self.source(frozenset(dynamic)).split("\n", 2)[2]
         found = []
         if "_DT" in body:
-            found.append("TIME_STEP (or SAMPLE_IF_TRUE)")
+            found.append("TIME_STEP")
+        if self.samples:
+            found.append("SAMPLE_IF_TRUE")
         if "_F_RANDOM" in body or "_F__PINK_WHITE" in body:
             found.append("random functions")
         if self.dfixed:

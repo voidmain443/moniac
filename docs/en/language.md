@@ -110,9 +110,10 @@ is accepted.
 | `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | An inline table function |
 
 The smoothing functions, the material delays (`DELAY1`, `DELAY3`, `DELAYN` and their `I`
-forms), `TREND`, `FORECAST`, `INITIAL`, `NPV`, `SAMPLE_IF_TRUE` and `PINK_NOISE` add hidden
-stocks to the model, so they integrate with the same method as the visible stocks.
-`DELAY_FIXED` keeps a buffer of past inputs instead.
+forms), `TREND`, `FORECAST`, `INITIAL`, `NPV` and `PINK_NOISE` add hidden stocks to the
+model, so they integrate with the same method as the visible stocks. `DELAY_FIXED` keeps a
+buffer of past inputs instead, and `SAMPLE_IF_TRUE` keeps its last value, updated once per
+step, so it holds the same sample with every fixed-step method.
 `mn.functions` lists every function name.
 
 ## Simulation settings
