@@ -84,6 +84,9 @@ All notable changes are listed here. The format follows
   `lsoda` and the others, which cannot pause between steps) with `rk4` at the model's
   `dt`, and suggest a smaller `dt` or a fixed-step method; before, they switched without a
   word, and the Keen model blew up. An unknown method now raises a `SimulationError`.
+- `mn.calibrate` and `m.calibrate` leave out data points before the run's start or after its
+  stop, with a warning that gives their number, and raise a `ModelError` when no point is
+  left. Before, a point after the stop time was compared with the run's final value.
 
 ### Changed
 

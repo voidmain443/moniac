@@ -284,6 +284,21 @@ MESSAGES: dict[str, dict[str, str]] = {
         "계산합니다. 계산이 불안정해지면 dt를 줄이거나 고정 타임스텝 방법(euler, rk2, rk4)을 "
         "지정하세요",
     },
+    "calibrate_outside": {
+        "en": "{n} data point(s) lie outside the run's time span {start}–{stop} and are left "
+        "out of the fit; to use them, run longer (start= and stop= in run_kwargs, or the "
+        "model's settings)",
+        "ko": "자료 {n}개가 실행 기간({start}–{stop}) 밖에 있어 추정에서 뺐습니다. 이 자료도 "
+        "쓰려면 실행 기간을 늘리세요(run_kwargs의 start=, stop= 또는 모형의 시간 설정)",
+    },
+    "calibrate_no_data": {
+        "en": "no data point lies within the run's time span {start}–{stop}: the data run "
+        "from {first} to {last}. Check the data's times (dates become decimal years) or "
+        "set start= and stop= in run_kwargs",
+        "ko": "실행 기간({start}–{stop}) 안에 있는 자료가 없습니다. 자료의 시간은 {first}부터 "
+        "{last}까지입니다. 자료의 시간(날짜는 소수 연도로 바뀝니다)을 확인하거나 run_kwargs에 "
+        "start=, stop=을 지정하세요",
+    },
     "dt_test_adaptive": {
         "en": "dt_test measures the error of a fixed time step, but the adaptive method "
         "'{method}' chooses its own steps: a smaller dt only changes the times it reports, so "

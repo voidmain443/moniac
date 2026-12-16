@@ -10,11 +10,12 @@ import numpy as np
 import pandas as pd
 
 from ..core.frames import to_pandas
+from ..core.model import resolve_time
 from ..core.results import Ensemble
 from ..core.seeding import UNSET, Unset, resolve_rng, scipy_seed
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
-from ..errors import ModelError
+from ..errors import ModelError, SimulationWarning
 from ..i18n import msg
 from ._facade import CalibrationResultFacade
 from .protocol import Summary
@@ -259,6 +260,38 @@ def solve(
     raise ValueError(f"unknown method {method!r}")
 
 
+def _within_run(
+    model: Model, obs: pd.DataFrame, columns: list[str], run_kwargs: dict
+) -> pd.DataFrame:
+    """The rows of ``obs`` within the run's time span; warns with the number of data
+    points left out, and raises :class:`ModelError` when none is left."""
+    t0, t1, _, _ = resolve_time(
+        model,
+        run_kwargs.get("start"),
+        run_kwargs.get("stop"),
+        run_kwargs.get("dt"),
+        run_kwargs.get("saveper"),
+    )
+    t = obs.index.to_numpy(dtype=float)
+    eps = 1e-9 * max(1.0, t1 - t0)
+    inside = (t >= t0 - eps) & (t <= t1 + eps)
+    present = obs[columns].notna().to_numpy()
+    if not present[inside].any():
+        times = t[present.any(axis=1)]
+        first, last = (f"{times.min():g}", f"{times.max():g}") if len(times) else ("?", "?")
+        raise ModelError(
+            msg("calibrate_no_data", start=f"{t0:g}", stop=f"{t1:g}", first=first, last=last)
+        )
+    left_out = int(present[~inside].sum())
+    if left_out:
+        warnings.warn(
+            msg("calibrate_outside", n=left_out, start=f"{t0:g}", stop=f"{t1:g}"),
+            SimulationWarning,
+            stacklevel=3,
+        )
+    return cast(pd.DataFrame, obs.loc[inside])
+
+
 def _start(model: Model, names: list[str], lo, hi, x0) -> np.ndarray:
     """Starting values: given ones, else the model's, else the middle of the bounds."""
     defaults = model.params
@@ -290,7 +323,8 @@ def calibrate(
     data:
         DataFrame (or Series) indexed by time — numbers in model time or dates
         (converted to decimal years). A polars or pyarrow table works too: its
-        ``time`` column, or else its first column, gives the times.
+        ``time`` column, or else its first column, gives the times. Data points
+        outside the run's time span are left out with a warning.
     params:
         ``{"name": (low, high)}`` or ``(low, high, start)``.
     targets:
@@ -322,6 +356,7 @@ def calibrate(
             "no data column matches a model variable; pass targets={'model_var': 'column'}"
         )
     run_kwargs = dict(run_kwargs or {})
+    obs = _within_run(model, obs, list(dict.fromkeys(targets.values())), run_kwargs)
     names, lo, hi, x0 = _bounds(params)
     start = _start(model, names, lo, hi, x0)
     objective = FitObjective.build(
