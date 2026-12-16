@@ -15,6 +15,7 @@ pandas 표다. 그래서 모형을 만들 때도 결과를 다룰 때도 NumPy, 
 | `a * b`, `np.exp(a)`, `mn.where(a > b, a, b)`, `mn.smooth(a, 4)` | moniac이 저장하는 식인 `Expr` |
 | `m.run()` | 변수마다 열이 하나인 pandas `DataFrame` |
 | `m.run(rate=[0.1, 0.2, 0.3])` | 시간 × 변수 × 실행 배열인 `Ensemble` |
+| `m.sweep(a=[1, 2], b=[3, 4, 5])` | 값의 모든 조합을 실행한 `Ensemble`(`.sel(a=1)`, `.to_xarray()`) |
 | `for t in m.simulator(): ...` | 한 단계씩 진행하며 중간에 바꿀 수 있는 실행 |
 
 ```python
@@ -324,6 +325,21 @@ solow.check()                              # 단위·구조 문제 목록. 문�
 시간 설정은 `mn.Model(...)`의 인자나 모형 파일에서 온다. `method`는 `"euler"`, `"rk2"`, `"rk4"` 가운데
 하나다. 결과 표의 `df.attrs`에는 그 실행의 단위, 이름표, 매개변수가 들어 있다.
 
+`mn.random_normal` 같은 난수 함수는 `rng`에서 난수를 뽑는다. 기본값 `rng=0`이면 실행할 때마다 같은
+난수가 나오고, 다른 정수를 주면 다른 난수가 나온다. `rng=None`이면 실행마다 새 난수가 나온다. NumPy
+`Generator`를 넘기면 실행할 때마다 그 생성기에서 정수 하나를 뽑아 난수 시드로 삼는다. 그 실행의 난수
+시드는 `df.attrs["rng"]`에 남으므로 어떤 실행이든 그대로 재현할 수 있다.
+
+```python
+noisy = mn.parse("stock s = 0\nflow f: -> s = RANDOM_NORMAL(-9, 9, 0, 1)\n@sim stop=20")
+first = noisy.run(rng=None)                       # 새 난수로 실행
+again = noisy.run(rng=first.attrs["rng"])         # 같은 난수로 다시 실행
+noisy.run(rng=np.random.default_rng(42))          # NumPy Generator도 넘길 수 있다
+```
+
+`monte_carlo`, `sample`, `calibrate`, `optimize`, `Simulator`, `DecisionGame`도 같은 방식으로
+`rng`를 받는다. 예전 인자 `seed`는 moniac 1.0 전까지 동작하지만 경고를 낸다.
+
 ## 결과 표 다루기
 
 결과 표에는 `.sd` 접근자가 붙어 있어 시스템 다이내믹스용 도구를 바로 쓸 수 있다.
@@ -350,7 +366,23 @@ df[[k, y]].describe()
 df.to_numpy()                # NumPy 배열
 df.sd.to_long().head()       # time, variable, value 세 열의 긴 표(seaborn, plotnine용)
 df.sd.to_polars()            # 같은 표를 polars로(pip install "moniac[polars]")
+df.sd.to_xarray()            # 단위를 attrs에 담은 xarray Dataset(pip install "moniac[xarray]")
 ```
+
+결과는 기본적으로 pandas 표다. `mn.options.dataframe = "polars"`로 바꾸면 `run()`의 결과, 앙상블의 표,
+분석 함수가 돌려주는 표가 polars DataFrame으로 나온다. polars 표에도 같은 `df.sd` 도구가 붙고 단위도
+그대로 남는다. `with mn.options(dataframe="polars"):` 블록 안에서만 바꿀 수도 있다.
+
+```python
+with mn.options(dataframe="polars"):
+    table = solow.run()          # 첫 열이 time인 polars DataFrame
+    table.sd.plot(["k", "y"])
+    table.sd.units()["k"]
+```
+
+`run(data=...)`나 `mn.calibrate`에 넘기는 자료 표는 pandas, polars, pyarrow 가운데 무엇이든 된다.
+polars와 pyarrow 표에는 인덱스가 없다. 그래서 `time` 열을 시간으로 읽고, 이 열이 없으면 첫 열을
+시간으로 읽는다.
 
 `mn.plot`은 `.sd`의 차트를 기준선 같은 선택지와 함께 그린다. 단위가 다른 변수는 패널을 나눠 그린다.
 
@@ -432,7 +464,19 @@ mc.to_long().head()                            # pandas나 seaborn에 넘기기 
 mc.to_polars().head()                          # 같은 표를 polars로
 ```
 
-`sweep`은 매개변수 하나를 여러 값으로 실행하고, `mn.sample`은 모형을 돌리지 않고 매개변수 조합만 뽑는다.
+`sweep`은 받은 값의 모든 조합을 실행해 하나의 앙상블로 돌려준다. 이 앙상블은 어떤 상수를 어떤 값으로
+바꿨는지 기억한다. `sel`로 매개변수 값에 맞는 실행을 고르고, `to_xarray`로 바꾼 상수마다 차원이 하나씩
+있는 Dataset을 만든다.
+
+```python
+grid = solow.sweep(saving_rate=[0.1, 0.2, 0.3], depreciation=[0.03, 0.05])  # 3 × 2 = 6회 실행
+grid.sel(saving_rate=0.2).plot("consumption")   # 감가상각률마다 선 하나
+ds = grid.to_xarray()                           # 차원: time, saving_rate, depreciation
+ds["consumption"].isel(time=-1).to_pandas()     # 저축률 × 감가상각률별 최종 소비
+```
+
+상수 하나만 바꿀 때는 `solow.sweep("saving_rate", [0.1, 0.2, 0.3])`처럼 쓴다. `mn.sample`은 모형을
+돌리지 않고 몬테카를로 시뮬레이션의 매개변수 조합만 뽑는다.
 
 ## 한 단계씩 실행하기
 

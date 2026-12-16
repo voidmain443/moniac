@@ -78,7 +78,7 @@ The project is in alpha, so the API and the file format can still change before 
 ```bash
 pip install moniac                # or, in a uv project: uv add moniac
 pip install "moniac[jupyter]"     # + ipywidgets for sliders and decision games
-pip install "moniac[all]"         # + polars and the Anthropic SDK (drafting models with Claude)
+pip install "moniac[all]"         # + polars, xarray and the Anthropic SDK (drafting models with Claude)
 uvx moniac studio bathtub         # try the studio without installing anything
 ```
 
