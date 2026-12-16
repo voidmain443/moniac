@@ -15,6 +15,11 @@ All notable changes are listed here. The format follows
   widget and the data connectors have offline tests, the connectors with recorded
   responses. A pre-commit configuration runs ruff, and issue and pull-request templates
   ask for what a review needs.
+- How-to guides and explanation pages in English and Korean. The how-to guides cover
+  calibrating a model to statistics, choosing an integrator and a time step, importing a
+  Vensim model, running a decision game in class, using the studio, and common errors.
+  The explanation pages cover why models are text, numerical integration and stability
+  (the Keen model case), and how moniac finds feedback loops and their polarity.
 
 ### Fixed
 
