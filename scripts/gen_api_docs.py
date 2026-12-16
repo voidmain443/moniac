@@ -237,10 +237,10 @@ SECTIONS = [
         {
             "en": "Every way of writing a model gives the same intermediate representation "
             "(IR): immutable elements whose equations are expression trees. `m.to_ir()` "
-            "returns it, `m.save(\"model.json\")` writes it as stable JSON, `m.explain()` "
+            'returns it, `m.save("model.json")` writes it as stable JSON, `m.explain()` '
             "shows what the compiler makes of it, and `mn.diff` compares two models through it.",
             "ko": "모형을 어떤 방식으로 쓰든 같은 중간 표현(IR)이 나온다. 요소는 바꿀 수 없는 "
-            "값이고 식은 식 트리다. `m.to_ir()`가 IR을 돌려주고, `m.save(\"model.json\")`은 "
+            '값이고 식은 식 트리다. `m.to_ir()`가 IR을 돌려주고, `m.save("model.json")`은 '
             "IR을 늘 같은 모양의 JSON으로 쓴다. `m.explain()`은 컴파일러가 IR을 어떻게 "
             "실행하는지 보여 주고, `mn.diff`는 IR로 두 모형을 비교한다.",
         },
