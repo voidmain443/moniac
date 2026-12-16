@@ -1,0 +1,182 @@
+# Model IR
+
+IR version 0.1. Every way of writing a model, the Python API, SD-Markdown and the Vensim
+reader, gives the same intermediate representation (IR): a model's settings and its
+elements, whose equations are expression trees. moniac checks and runs the IR, writes it
+as JSON (`m.save("model.json")`, `ir.to_json()`) and reads it back (`mn.read_json`,
+`mn.from_ir`). This page defines the JSON form. The Python classes in `moniac.ir` hold the
+same fields under the same names ([API reference](../reference/ir.md)).
+
+The JSON Schema of the form is published as [`ir-schema.json`](ir-schema.json)
+(JSON Schema 2020-12); it is the file `src/moniac/ir/schema.json` of the package, which
+`mn.ir.schema()` returns.
+
+## The document
+
+**IR-DOC-1**{ #IR-DOC-1 } A model in JSON form is one JSON object that validates against
+the schema. Every document moniac writes validates, and so does the IR of every model in
+moniac's library.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `moniac_ir` | yes | The IR version, `MAJOR.MINOR` ([IR-VER-1](#IR-VER-1)) |
+| `name` | yes | The model's name |
+| `settings` | yes | The simulation settings ([Settings](#settings)) |
+| `elements` | yes | The elements, in the order they were defined ([Elements](#elements)) |
+| `meta` | no | Further information as JSON values: the front matter of a model file (title, description, labels, references, thought experiments), without `id`, `time` and the keys of the settings |
+
+**IR-DOC-2**{ #IR-DOC-2 } moniac writes the document in one form, so that the text of a
+model changes only where the model does: keys sorted, two spaces of indentation, each
+equation, list of points and list of names on one line, fields at their default value left
+out, text in UTF-8 without escapes, and a line break at the end. Numbers take Python's
+shortest form that reads back to the same double, which is the same on every platform.
+
+**IR-DOC-3**{ #IR-DOC-3 } Reading a document that moniac wrote gives the same IR, and the
+model built from it runs to the same results as the model that was written. A model read
+from SD-Markdown and written back as SD-Markdown has the same IR, within the limits of
+[LANG-LIMIT-1](language.md#LANG-LIMIT-1).
+
+**IR-DOC-4**{ #IR-DOC-4 } A number is a JSON number. The values JSON cannot hold are the
+strings `"Infinity"`, `"-Infinity"` and `"NaN"`. An integer literal of an equation is
+written as an integer (`2`) and a decimal one with a point (`2.0`); both mean the same
+value.
+
+### Values
+
+| Value | Form |
+|---|---|
+| `number` | A JSON number, or one of the strings `"Infinity"`, `"-Infinity"`, `"NaN"` |
+| `text` | A string, or an object from language code to string, such as `{"en": "Debt", "ko": "부채"}` |
+| `identifier` | The name of an element: a Python identifier, NFKC-normalised ([LANG-LEX-5](language.md#LANG-LEX-5)). Names that start with two underscores belong to hidden elements of the expanded IR |
+| `points` | A list of `[x, y]` pairs of numbers |
+
+## Settings
+
+**IR-SET-1**{ #IR-SET-1 } The settings hold the time grid and the integration method, with
+the meaning that [LANG-SET-3](language.md#LANG-SET-3) and the
+[simulation rules](semantics.md) give them.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `start` | yes | The first time |
+| `stop` | yes | The last time |
+| `dt` | yes | The time step |
+| `saveper` | no | The interval between saved times; left out to save every step |
+| `method` | yes | The integration method: `euler`, `rk2`, `rk4`, or an adaptive method such as `rk45` |
+| `time_unit` | no | The unit of time, such as `year` |
+
+## Elements
+
+**IR-ELEM-1**{ #IR-ELEM-1 } An element (`element` in the schema) is an object with a
+`name` and a `kind`. Which
+other fields apply depends on the kind; a field that does not apply is left out. A flow and
+an auxiliary have an `equation`, a constant a `value` or an `equation`, a lookup its
+`points`.
+
+| Field | Kinds | Meaning |
+|---|---|---|
+| `name` | all | The element's name, unique in the model |
+| `kind` | all | `stock` (a value that integrates its rate), `flow` (a rate that drains one stock and fills another), `aux` (an auxiliary computed at every step), `const` (a constant), `lookup` (a lookup) or `data` (a time series) |
+| `equation` | stock, flow, aux, const | The equation of a flow or auxiliary, the initial value of a stock, or the expression of a computed constant |
+| `rate` | stock | A stock's net rate of change, when given directly (written `INTEG(rate, initial)`); otherwise its flows define it. In the expanded IR every stock has it |
+| `value` | const | A constant's value; runs may override it |
+| `unit` | all | The unit as written, such as `people/year` |
+| `doc` | all | A description (`text`) |
+| `label` | all | A display label (`text`) |
+| `source` | flow | The stock a flow drains; left out for a flow from outside the model |
+| `target` | flow | The stock a flow fills; left out for a flow that leaves the model |
+| `inflows` | stock | Flows that fill this stock, named from the stock's side |
+| `outflows` | stock | Flows that drain this stock, named from the stock's side |
+| `points` | lookup | A lookup's points, interpolated linearly in between |
+| `extrapolate` | lookup | Whether a lookup extends its first and last segments beyond its points; by default it holds the end values |
+| `data` | data | The values of a data element that the model carries with it ([Data](#data)) |
+| `dims` | all | The names of the element's dimensions; left out for a single value. In version 0.1 every element is a single value, and moniac writes no `dims` |
+| `owner` | all | Expanded IR only ([IR-EXP-1](#IR-EXP-1)): for an element that a stateful function added, the element whose equation called the function |
+
+**IR-ELEM-2**{ #IR-ELEM-2 } The names of the elements are unique. The order of the elements
+is the order of their definitions; it sets the order of the columns of a run and does not
+change any result.
+
+**IR-ELEM-3**{ #IR-ELEM-3 } A stock's rate of change is its `rate` when it has one;
+otherwise it is the sum of its inflows minus the sum of its outflows. Its inflows are the
+flows whose `target` is the stock and the flows in its `inflows`; its outflows are the
+flows whose `source` is the stock and those in its `outflows`; a flow counts once for each
+stock. It is an error for a stock to have both a `rate` and flows, for a flow's `source`
+or `target` not to be a stock, and for `inflows` or `outflows` to name anything but a
+flow.
+
+**IR-ELEM-4**{ #IR-ELEM-4 } Reading SD-Markdown gives these fields:
+
+| SD-Markdown | IR |
+|---|---|
+| `stock NAME = initial` | `kind: stock`, `equation`: the initial value |
+| `stock NAME = INTEG(rate, initial)` | `kind: stock`, `rate`, `equation`: the initial value |
+| `flow NAME: SOURCE -> TARGET = rate` | `kind: flow`, `equation`, `source`, `target` |
+| `const NAME = 0.03` | `kind: const`, `value` |
+| `const NAME = a * b` | `kind: const`, `equation` |
+| `aux NAME = expression` | `kind: aux`, `equation` |
+| `lookup NAME = (x, y), ...` | `kind: lookup`, `points` |
+| `data NAME` or `data NAME = value` | `kind: data`, and `data: {value}` when a value is given |
+| `[unit]` | `unit` |
+| `# comment` | `doc` |
+| front matter | `name`, `settings`, `meta` |
+
+### Data
+
+| Key | Meaning |
+|---|---|
+| `value` | One value for every time |
+| `points` | `(time, value)` pairs, sorted by time and interpolated linearly in between |
+
+A data element without `data` gets its values when the model runs.
+
+## Expressions
+
+**IR-EXPR-1**{ #IR-EXPR-1 } An equation (`expression` in the schema) is a tree of eight
+node types and no others. Each
+node is an object whose `type` says which:
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `number` | `value` | A number literal. A minus sign in an equation is a `unary` node |
+| `name` | `id` | A reference to an element, or to a reserved name ([LANG-EXPR-6](language.md#LANG-EXPR-6)), as written |
+| `call` | `func`, `args`, `site` | A call of a built-in function, a lookup or a Python function of the model: `func` is the name as written, `args` the arguments in order. `site` belongs to the expanded IR ([IR-EXP-1](#IR-EXP-1)) |
+| `unary` | `op`, `operand` | `+`, `-` or `not` |
+| `binary` | `op`, `left`, `right` | `+`, `-`, `*`, `/`, `//` (floor division), `%` (remainder), `**` (power), or the logical `and` and `or`. A chain such as `a and b and c` nests to the left |
+| `compare` | `ops`, `operands` | A comparison, possibly chained: `ops` from `==`, `!=`, `<`, `<=`, `>`, `>=`, and one more operand than operators ([LANG-EXPR-3](language.md#LANG-EXPR-3)) |
+| `conditional` | `test`, `then`, `else` | `then` where `test` is true and `else` elsewhere, the inline form of `IF_THEN_ELSE(test, then, else)` |
+| `points` | `points` | A table of points: the second argument of `WITH_LOOKUP`, and nowhere else |
+
+**IR-EXPR-2**{ #IR-EXPR-2 } Every tree has a text in SD-Markdown that reads back to the same
+tree, and every spelling of an operator ([LANG-EXPR-2](language.md#LANG-EXPR-2)) gives the
+same tree. Two trees are equal when they have the same structure.
+
+## The expanded IR
+
+**IR-EXP-1**{ #IR-EXP-1 } Before it runs a model, the compiler expands its IR: every
+stateful function call becomes hidden elements ([FN-STATE-1](functions.md#FN-STATE-1)),
+each with an `owner`, the element whose equation made it; every call of a random function
+and of `DELAY_FIXED` gets a `site`, the number of its random stream or history, counted
+from 1; and every stock gets its `rate`. Hidden names start with two underscores.
+`m.explain(stage="expanded")` shows the result. An expanded IR describes one compiled
+model; it is not a model to read back, and `mn.from_ir` refuses it.
+
+## Versions
+
+**IR-VER-1**{ #IR-VER-1 } A document carries the IR version as `"moniac_ir": "MAJOR.MINOR"`.
+moniac 0.2 writes `"0.1"`.
+
+**IR-VER-2**{ #IR-VER-2 } A reader accepts a document of its own major version with a
+minor version up to its own, and refuses any other version, and a version it cannot read,
+with an error that names it.
+
+A minor version may add optional fields and node types whose absence keeps the meaning of
+version 0.1; a document that uses none of them reads the same in both versions. Any other
+change makes a new major version.
+
+## Limits of version 0.1
+
+A model that calls a Python function (`@mn.vectorize`) has an IR whose `call` node names
+the function, but the function's code is not part of the model: saving such a model to a
+file is an error. The IR holds some parts of a model that SD-Markdown 0.1 cannot write
+([LANG-LIMIT-1](language.md#LANG-LIMIT-1)).

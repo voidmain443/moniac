@@ -1,0 +1,201 @@
+// SD-Markdown, language version 0.1: the grammar of model code and of causal loop
+// diagram lines.
+//
+// Part of the moniac specification (https://voidmain443.github.io/moniac/spec/), under
+// CC BY 4.0. The rules LANG-DOC-1 to LANG-DOC-6 say which parts of a document are model
+// code, and LANG-LEX-1 to LANG-LEX-4 turn model code into logical lines: comments are
+// removed and continued lines joined before this grammar reads a line. Rules of the
+// specification that depend on meaning (which names exist, how many arguments a
+// function takes) are not part of the grammar.
+//
+// The notation is Lark's (https://github.com/lark-parser/lark), a form of EBNF:
+//
+//   a b       a, then b                 a | b      a or b
+//   a?        a, optional               [a]        a, optional
+//   a*        zero or more a            a+         one or more a
+//   "x"       the text x                /re/       a Python regular expression
+//   ?rule     a rule that stands for its only part (no effect on what is accepted)
+//   _name     a part left out of the parse tree (no effect on what is accepted)
+//   r{x}      the template r with x filled in
+//
+// Rule names are lower case, token names upper case. Blanks (spaces and tabs) may
+// separate any two tokens and are otherwise ignored. A logical line of model code is
+// read from the start symbol `line`, a line of a causal loop diagram from `cld_line`.
+
+line: directive
+    | control_line
+    | definition
+
+// ---------------------------------------------------------------------------------
+// Definitions (LANG-DEF-1 to LANG-DEF-10)
+// ---------------------------------------------------------------------------------
+
+?definition: stock
+           | flow
+           | const
+           | aux
+           | lookup
+           | data
+           | plain
+
+stock: STOCK DEF_NAME _rhs{_stock_body}
+flow: FLOW DEF_NAME ends? _rhs{expr}
+    | DEF_NAME ends _rhs{expr}
+const: CONST DEF_NAME _rhs{expr}
+aux: AUX DEF_NAME _rhs{expr}
+lookup: LOOKUP DEF_NAME _rhs{points}
+data: DATA DEF_NAME UNIT?
+    | DATA DEF_NAME _rhs{signed_number}
+plain: DEF_NAME _rhs{_plain_body}
+
+_stock_body: integ | expr
+_plain_body: integ | expr | points
+
+// The unit goes before the "=" or at the end of the line, not in both places; at the
+// end it follows a blank.
+_rhs{body}: UNIT? "=" body
+          | "=" body UNIT_AFTER
+
+// A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
+ends: ":" NAME? ARROW NAME?
+
+// A stock written in Vensim's style: INTEG(rate, initial value).
+integ: INTEG "(" expr "," expr ")"
+
+// The points of a lookup, after an optional Vensim range [(x0,y0)-(x1,y1)].
+points: (range ","?)? point ("," point)* ","?
+point: "(" signed_number "," signed_number ")"
+range: "[" point "-" point "]"
+
+// ---------------------------------------------------------------------------------
+// Expressions (LANG-EXPR-1 to LANG-EXPR-8), from the loosest binding to the tightest
+// ---------------------------------------------------------------------------------
+
+?expr: conditional
+
+?conditional: or_test
+            | or_test IF or_test ELSE conditional
+
+?or_test: and_test (OR and_test)*
+?and_test: not_test (AND not_test)*
+?not_test: NOT not_test -> negation
+         | comparison
+?comparison: arith (COMPARE arith)*
+?arith: term (ADD term)*
+?term: factor (MUL factor)*
+?factor: SIGN factor -> signed
+       | power
+?power: atom (POW factor)?
+
+?atom: NUMBER
+     | name
+     | call
+     | with_lookup
+     | "(" expr ")"
+
+name: NAME | RESERVED_PHRASE
+call: FUNCTION "(" [expr ("," expr)* ","?] ")"
+
+// WITH_LOOKUP(x, table) is the only place where a table of points may appear.
+with_lookup: WITH_LOOKUP "(" expr "," table ")"
+table: "(" _table_range? point "," ")"
+     | "(" _table_range? point ("," _point_any)+ ","? ")"
+     | "[" _table_range? _point_any ("," _point_any)* ","? "]"
+_table_range: range ","?
+_point_any: point | list_point
+list_point: "[" signed_number "," signed_number "]"
+
+signed_number: SIGN? NUMBER
+
+// ---------------------------------------------------------------------------------
+// Simulation settings (LANG-SET-1 to LANG-SET-4)
+// ---------------------------------------------------------------------------------
+
+directive: SIM_DIRECTIVE setting*
+         | METHOD_DIRECTIVE METHOD
+         | TITLE_DIRECTIVE TITLE_TEXT?
+setting: TIME_KEY "=" signed_number
+       | METHOD_KEY "=" METHOD
+       | UNIT_KEY "=" SETTING_TEXT
+
+control_line: CONTROL_NAME "=" _control_value UNIT?
+_control_value: signed_number | DT_NAME
+
+// ---------------------------------------------------------------------------------
+// Causal loop diagrams (LANG-CLD-1 to LANG-CLD-3)
+// ---------------------------------------------------------------------------------
+
+cld_line: cld_name CLD_ARROW cld_name cld_mark? CLD_DELAY?
+cld_name: CLD_WORD+
+cld_mark: "(" CLD_TEXT? ")"
+        | ":" CLD_TEXT
+        | CLD_SIGN
+
+// ---------------------------------------------------------------------------------
+// Tokens
+// ---------------------------------------------------------------------------------
+
+// Element keywords, English and Korean (LANG-DEF-2). A keyword is followed by a blank.
+STOCK: /(?:stock|저량)(?=[ \t])/
+FLOW: /(?:flow|유량)(?=[ \t])/
+AUX: /(?:aux|보조변수|보조)(?=[ \t])/
+CONST: /(?:constant|const|상수)(?=[ \t])/
+LOOKUP: /(?:lookup|table|표)(?=[ \t])/
+DATA: /(?:data|자료)(?=[ \t])/
+
+// Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
+// A defined name is also not reserved and does not start with two underscores.
+NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
+DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!PI(?!\w))(?!__)[^\W\d]\w*/
+
+// Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
+RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
+
+// A function: a name, or a Vensim function name written with blanks (LANG-EXPR-7).
+FUNCTION: NAME
+        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE)(?!\w)/
+WITH_LOOKUP: /(?i:WITH(?:[ \t]+|_)LOOKUP)(?!\w)/
+INTEG: /(?i:INTEG)(?!\w)/
+
+// Numbers (LANG-LEX-6): decimal, with an optional fraction and exponent; an
+// underscore may separate two digits.
+NUMBER: /(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?(?!\w)/
+
+// Operators (LANG-EXPR-2 to LANG-EXPR-5), with the typographic and Vensim spellings.
+OR: /or(?!\w)/ | /:OR:/i
+AND: /and(?!\w)/ | /:AND:/i
+NOT: /not(?!\w)/ | /:NOT:/i
+IF: /if(?!\w)/
+ELSE: /else(?!\w)/
+COMPARE: "==" | "!=" | "<>" | "<=" | ">=" | "<" | ">" | "=" | "≤" | "≥" | "≠"
+ADD: "+" | "-" | "−"
+SIGN: "+" | "-" | "−"
+MUL: "*" | "/" | "//" | "%" | "×" | "÷" | "·"
+POW: "**" | "^"
+ARROW: "->" | "→"
+
+// A unit in square brackets; its text has its own grammar (UNIT-1).
+UNIT: /\[[^\[\]]*\]/
+UNIT_AFTER: /(?<=[ \t])\[[^\[\]]*\]/
+
+// Settings
+SIM_DIRECTIVE: /@(?i:sim|time|settings)(?!\w)/
+METHOD_DIRECTIVE: /@(?i:method)(?!\w)/
+TITLE_DIRECTIVE: /@(?i:title)(?!\w)/
+TITLE_TEXT: /\S.*/
+TIME_KEY: /(?i:start|stop|dt|saveper)(?!\w)/
+METHOD_KEY: /(?i:method|integration)(?!\w)/
+UNIT_KEY: /(?i:unit|time_unit|units)(?!\w)/
+METHOD: /(?i:euler|rk2|rk4|rk45|rk23|dop853|radau|bdf|lsoda)(?!\w)/
+SETTING_TEXT: /"[^"]*"|'[^']*'|[^\s"']\S*/
+CONTROL_NAME: /(?i:INITIAL[ _]TIME|FINAL[ _]TIME|TIME[ _]STEP|SAVEPER)(?!\w)/
+DT_NAME: /(?i:TIME[ _]STEP|DT)(?!\w)/
+
+// Causal loop diagrams
+CLD_ARROW: /-+>|→|⟶/
+CLD_WORD: /(?:(?!-+>)[^\s()#:→⟶|>+\-−±?])(?:(?!-+>)[^\s()#:→⟶|>])*/
+CLD_TEXT: /[^)]+/
+CLD_SIGN: /[+\-−±?]/
+CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
+
+%ignore /[ \t]+/

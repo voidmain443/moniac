@@ -1,0 +1,569 @@
+# SD-Markdown
+
+Language version 0.1. This page defines the text form of a moniac model: which parts of a
+document are model code, how model code splits into lines, and what each line means. The
+[SD-Markdown reference](../language.md) shows the same language with examples. What the
+definitions compute is on the pages [Simulation](semantics.md) and
+[Built-in functions](functions.md).
+
+## Documents
+
+**LANG-DOC-1**{ #LANG-DOC-1 } A document is Unicode text, read from a file as UTF-8. It
+consists of lines separated by line breaks (LF, CR LF or CR). Lines are numbered from 1 at
+the top of the document, and every error about a line names its number.
+
+**LANG-DOC-2**{ #LANG-DOC-2 } If the first line that is not blank is `---`, the lines up to
+the next line that is `---` or `...` (blanks around it ignored) are the front matter, in
+YAML. The front matter must be a YAML mapping; anything else is an error. Without such a
+closing line the document has no front matter.
+
+**LANG-DOC-3**{ #LANG-DOC-3 } After the front matter, a line that starts with at most three
+spaces or tabs followed by at least three backticks or at least three tildes opens a fenced
+block. The first word after the fence, in lower case, is the block's language. The block
+ends at the next line that has a fence of the same character, at least as long as the
+opening one, and nothing after it but blanks. A block that is never closed runs to the end
+of the document.
+
+**LANG-DOC-4**{ #LANG-DOC-4 } A block whose language is `sd`, `moniac` or `stockflow` holds
+model code, and a block whose language is `cld` holds a causal loop diagram. Other blocks
+and the text outside blocks are prose: they do not change the model. The model code of a
+document is the text of its model blocks, in order, read as one.
+
+**LANG-DOC-5**{ #LANG-DOC-5 } A document without any fenced block is model code from the
+line after the front matter to the end. A document that has fenced blocks but no model
+block is not a model: reading it as one is an error.
+
+**LANG-DOC-6**{ #LANG-DOC-6 } The model's name is the name the reader is given; otherwise
+the front matter's `id`, then its `name`; otherwise, for a file, the part of the file name
+before its first dot; otherwise `model`.
+
+## Lines
+
+**LANG-LEX-1**{ #LANG-LEX-1 } In model code, `#` and the rest of its line are a comment.
+The language has no strings, so a `#` always starts a comment.
+
+**LANG-LEX-2**{ #LANG-LEX-2 } Model code is read in logical lines. A logical line starts at
+a line that is not blank (after removing its comment) and continues onto the next line
+while, after removing comments,
+
+- the line ends with `\`, which is removed,
+- the line ends with `,`, or
+- more `(` and `[` than `)` and `]` have been opened since the logical line started.
+
+The lines of a logical line are joined with one space between them. Blank lines between
+logical lines are skipped.
+
+**LANG-LEX-3**{ #LANG-LEX-3 } The first comment within a logical line becomes the
+documentation (`doc`) of the element that the line defines.
+
+**LANG-LEX-4**{ #LANG-LEX-4 } Every logical line is a directive, a control line or a
+definition, as the start symbol `line` of the [grammar](#grammar) reads it. A line that
+the grammar does not accept is an error that names the line's number.
+
+**LANG-LEX-5**{ #LANG-LEX-5 } A name is NFKC-normalised and must then be a Python
+identifier (Unicode letters, digits and underscores, not starting with a digit) that is
+not a Python keyword. Names are case-sensitive: `Debt` and `debt` are two names. A name
+that a definition introduces must also not start with two underscores and must not be
+reserved: `time`, `dt`, `time_step`, `initial_time`, `final_time` and `saveper` in any
+case, and `PI`.
+
+**LANG-LEX-6**{ #LANG-LEX-6 } A number is written in decimal, with an optional fraction and
+an optional exponent (`3`, `0.25`, `.5`, `2.`, `1e-3`, `6.02E23`); an underscore may
+separate two digits (`1_000`). Its value is the nearest IEEE 754 double. A sign in front of
+a number is an operator, except in lookup points, in settings and on the right of a
+definition that consists of the signed number alone ([LANG-DEF-3](#LANG-DEF-3)).
+
+## Definitions
+
+**LANG-DEF-1**{ #LANG-DEF-1 } A definition introduces one element of the model. Every
+element has its own name; a second definition of a name is an error that names both lines.
+The elements keep the order of their definitions.
+
+**LANG-DEF-2**{ #LANG-DEF-2 } A definition may start with a keyword that gives the kind of
+the element. Keywords are written in lower case and followed by a blank; English and
+Korean keywords may be mixed in one model.
+
+| Kind | Keywords |
+|---|---|
+| stock | `stock`, `저량` |
+| flow | `flow`, `유량` |
+| auxiliary | `aux`, `보조`, `보조변수` |
+| constant | `const`, `constant`, `상수` |
+| lookup | `lookup`, `table`, `표` |
+| data | `data`, `자료` |
+
+**LANG-DEF-3**{ #LANG-DEF-3 } Without a keyword, the kind follows from the definition: a
+definition with flow ends defines a flow; one whose right side is `INTEG(...)` as a whole
+defines a stock; one whose right side is a number, with at most a sign directly in front of
+it, defines a constant; one whose right side is a list of points defines a lookup; any
+other defines an auxiliary.
+
+**LANG-DEF-4**{ #LANG-DEF-4 } `stock NAME = initial` defines a stock with an initial value,
+an expression. Its rate of change is the sum of the flows that fill it minus the sum of the
+flows that drain it. `stock NAME = INTEG(rate, initial)`, or `NAME = INTEG(rate, initial)`,
+gives the rate of change directly; no flow may then name the stock, which would be an
+error.
+
+**LANG-DEF-5**{ #LANG-DEF-5 } `flow NAME: SOURCE -> TARGET = rate` defines a flow that
+drains the stock `SOURCE` and fills the stock `TARGET`; `→` may be written for `->`. Either
+end may be left out, for a flow from or to outside the model, and `flow NAME = rate` is a
+flow that names no stock. Both ends must be stocks of the model; anything else is an error.
+
+**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value` defines a constant. A number gives its
+value. Any other expression makes it a computed constant, which may use numbers, other
+constants, `dt`, `initial_time`, `final_time`, `saveper`, `PI`, lookups and pure functions,
+and nothing else; using `time` or any other element is an error.
+
+Not met yet: a computed constant that calls a lookup stops moniac with a Python error
+(`UnboundLocalError`). The test of this case is marked as an expected failure.
+
+**LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression` defines an auxiliary, computed at
+every step from the values it uses.
+
+**LANG-DEF-8**{ #LANG-DEF-8 } `lookup NAME = (x1, y1), (x2, y2), ...` defines a lookup with
+at least one point. A Vensim range `[(x0, y0)-(x1, y1)]` may come before the points and is
+ignored. A lookup is called with one argument, `NAME(x)`; using its name as a value is an
+error.
+
+Not met yet: moniac cannot read the points when the range is followed by a comma and a
+blank (`[(0,0)-(2,2)], (0, 1), ...`); without the blank, or without the comma, it can. The
+test of this case is marked as an expected failure.
+
+**LANG-DEF-9**{ #LANG-DEF-9 } `data NAME` defines a data variable, an input series that the
+run supplies ([SEM-RUN-4](semantics.md#SEM-RUN-4)). `data NAME = number` gives it one value
+for all times. Running a model whose data variable has no values is an error.
+
+**LANG-DEF-10**{ #LANG-DEF-10 } A unit in square brackets may come before the `=` (after the
+name, or after the flow ends) or at the end of the line after a blank. Its text is the
+element's unit ([UNIT-1](units.md#UNIT-1)). A definition has at most one unit.
+
+## Expressions
+
+**LANG-EXPR-1**{ #LANG-EXPR-1 } Expressions use these operators, from the loosest binding to
+the tightest:
+
+| Operators | Meaning | Grouping |
+|---|---|---|
+| `a if c else b` | `a` where `c` is true, `b` elsewhere | right |
+| `or` | either is true | left |
+| `and` | both are true | left |
+| `not` | is false | (prefix) |
+| `== != < <= > >=` | comparison | chained |
+| `+ -` | addition, subtraction | left |
+| `* / // %` | multiplication, division, floor division, remainder | left |
+| `+ -` | sign | (prefix) |
+| `**` | power | right |
+
+The power binds tighter than a sign on its left and looser than one on its right: `-2**2`
+is −4 and `2**-1` is 0.5. Parentheses group as usual.
+
+**LANG-EXPR-2**{ #LANG-EXPR-2 } Other spellings of the operators mean the same:
+
+| Written | Means |
+|---|---|
+| `^` | `**` |
+| `×`, `·` | `*` |
+| `÷` | `/` |
+| `−` (minus sign) | `-` |
+| `=` (a single one, inside an expression) | `==` |
+| `<>`, `≠` | `!=` |
+| `≤`, `≥` | `<=`, `>=` |
+| `:AND:`, `:OR:`, `:NOT:` (any case) | `and`, `or`, `not` |
+
+Not met yet: moniac cannot read an equation that starts with `:NOT:`
+(`aux y = :NOT: a`); `aux y = not a` works. The test of this case is marked as an expected
+failure.
+
+**LANG-EXPR-3**{ #LANG-EXPR-3 } A chained comparison `a < b <= c` holds when every
+neighbouring pair holds; each operand is computed once.
+
+**LANG-EXPR-4**{ #LANG-EXPR-4 } A call is a name followed by arguments in parentheses,
+separated by commas, with no names for the arguments. What the name refers to is given by
+[FN-CALL-1](functions.md#FN-CALL-1).
+
+**LANG-EXPR-5**{ #LANG-EXPR-5 } A table of points appears only as the second argument of
+`WITH_LOOKUP`: a list of `(x, y)` pairs of numbers in parentheses or square brackets, with an
+optional Vensim range first. In parentheses, a table of one point ends with a comma,
+`((3, 7),)`.
+
+**LANG-EXPR-6**{ #LANG-EXPR-6 } These names are reserved and refer to the run
+([SEM-TIME-4](semantics.md#SEM-TIME-4)): `time`; `dt`, `time_step` and `TIME STEP`;
+`initial_time` and `INITIAL TIME`; `final_time` and `FINAL TIME`; `saveper`; all in any
+case; and `PI`, the number π.
+
+**LANG-EXPR-7**{ #LANG-EXPR-7 } Function names are case-insensitive. A Vensim name written
+with blanks is the same as the name with underscores: `IF THEN ELSE`, `DELAY FIXED`,
+`RANDOM NORMAL`, `RANDOM UNIFORM`, `PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE` and
+`WITH LOOKUP`. The names of the built-in functions are listed under
+[Function names](#function-names).
+
+**LANG-EXPR-8**{ #LANG-EXPR-8 } Nothing else is an expression. Strings, attributes, indexing,
+named arguments, functions defined in the model text and every other construct of a
+programming language are errors, reported before the model runs.
+
+## Simulation settings
+
+**LANG-SET-1**{ #LANG-SET-1 } A directive starts with `@` and a name in any case.
+`@sim key=value ...` (or `@time`, `@settings`) sets the keys it lists:
+
+| Key (any case) | Value |
+|---|---|
+| `start`, `stop`, `dt`, `saveper` | a number |
+| `method`, `integration` | an integration method ([LANG-SET-4](#LANG-SET-4)) |
+| `unit`, `time_unit`, `units` | the time unit; quotes allow blanks |
+
+`@method NAME` sets the method and `@title TEXT` the model's title. Another directive or
+another key is an error.
+
+**LANG-SET-2**{ #LANG-SET-2 } A Vensim control line sets one value: `INITIAL TIME = n`
+(start), `FINAL TIME = n` (stop), `TIME STEP = n` (dt) or `SAVEPER = n`, in any case and
+with a blank or an underscore between the words. The value is a number, or `TIME STEP` or
+`DT`, which mean the time step set so far (1 if none). A unit in brackets after the start,
+the stop or the time step sets the time unit, unless one is set already.
+
+**LANG-SET-3**{ #LANG-SET-3 } Without settings a model runs from 0 to 100 with `dt` 1,
+saves every step and uses `euler`; it has no time unit. The front matter's settings
+([LANG-FM-1](#LANG-FM-1)) apply first, then the directives and control lines in the order
+they are written, a later one replacing an earlier one. Arguments of a run replace them
+for that run.
+
+**LANG-SET-4**{ #LANG-SET-4 } The integration methods are `euler`, `rk2`, `rk4`, `rk45`,
+`rk23`, `dop853`, `radau`, `bdf` and `lsoda`, in any case
+([SEM-INT-1](semantics.md#SEM-INT-1) to [SEM-INT-6](semantics.md#SEM-INT-6)). Running with
+another name is an error.
+
+## Front matter
+
+**LANG-FM-1**{ #LANG-FM-1 } These front matter keys have a meaning; every other key is kept
+as metadata of the model and changes nothing.
+
+| Key | Value | Meaning |
+|---|---|---|
+| `id`, `name` | text | The model's name ([LANG-DOC-6](#LANG-DOC-6)) |
+| `title`, `description` | text, or a mapping from language code to text | Shown to readers |
+| `time` | mapping with `start`, `stop`, `dt`, `saveper`, `unit` (or `time_unit`), `method` | Simulation settings |
+| `start`, `stop`, `dt`, `saveper`, `time_unit`, `method` | as in `time` | The same settings; `time` wins when both are given |
+| `labels` | mapping from language code to a mapping from name to label | Display names of elements |
+| `references` | list of text | Citations |
+| `experiments` | list of thought experiments ([LANG-FM-3](#LANG-FM-3)) | |
+| `game` | mapping ([LANG-FM-4](#LANG-FM-4)) | A decision game |
+| `domain`, `pattern` | text or list | Keywords for the library |
+
+**LANG-FM-2**{ #LANG-FM-2 } `time`, when given, must be a mapping; anything else is an
+error.
+
+**LANG-FM-3**{ #LANG-FM-3 } A thought experiment is a mapping with `id`, `question` (text or
+a mapping from language code to text), `params` (constants and their values in the
+scenario), and optionally `baseline` (changes to the baseline run), `run` (settings for
+both runs) and `watch` (the variables to compare). Running it runs the baseline and the
+scenario with the same settings.
+
+**LANG-FM-4**{ #LANG-FM-4 } A decision game is a mapping with `decision` (the constant the
+player sets), and optionally `switch` (a constant set to 1 while a person plays), `observe`
+(the variables the player sees), `period` (the time between decisions), `horizon` (the time
+the game ends), `score` (a variable whose final value is the score) and `minimize`
+(whether a lower score is better, true by default).
+
+## Causal loop diagrams
+
+**LANG-CLD-1**{ #LANG-CLD-1 } A causal loop diagram has one link per line: a source, an
+arrow, a target and an optional annotation, as `cld_line` of the [grammar](#grammar)
+reads it. The arrows are `->` (one or more `-` followed by `>`), `→` and `⟶`. Names may
+contain blanks and any letters but no arrow, bracket, `#`, `:` or `|`. `#` starts a
+comment, and blank lines are skipped.
+
+**LANG-CLD-2**{ #LANG-CLD-2 } The annotation is text in parentheses, text after a colon, or
+a sign after a blank. The link's polarity is `±` when the annotation starts with `+/-` or
+`±`; otherwise it is the first of `+`, `-` (or `−`) and `?` in the annotation; without one
+it is `+`.
+
+**LANG-CLD-3**{ #LANG-CLD-3 } A link is delayed when `||`, `delay` (any case) or `지연`
+appears in its annotation or after it.
+
+## Keywords
+
+The words with a meaning in SD-Markdown 0.1, in both languages:
+
+| Where | Words |
+|---|---|
+| Element kinds ([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
+| Stock form ([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
+| Operators ([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
+| Reserved names ([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` |
+| Directives ([LANG-SET-1](#LANG-SET-1)) | `@sim` `@time` `@settings` `@method` `@title` |
+| Control lines ([LANG-SET-2](#LANG-SET-2)) | `INITIAL TIME` `FINAL TIME` `TIME STEP` `SAVEPER` |
+| Fenced blocks ([LANG-DOC-4](#LANG-DOC-4)) | `sd` `moniac` `stockflow` · `cld` |
+| Diagram delays ([LANG-CLD-3](#LANG-CLD-3)) | `delay` `지연` `\|\|` |
+
+## Function names
+
+The built-in functions of version 0.1, by the name moniac lists in `mn.functions`, with the
+other spellings that mean the same function ([LANG-EXPR-7](#LANG-EXPR-7)). Every name may
+also be written in any case. [Built-in functions](functions.md) defines each one.
+
+| Name | Also written |
+|---|---|
+| `ABS`, `EXP`, `LN`, `LOG`, `LOG10`, `SQRT`, `SIN`, `COS`, `TAN`, `ARCSIN`, `ARCCOS`, `ARCTAN`, `TANH`, `SIGN` | |
+| `MIN`, `MAX`, `POWER`, `MODULO`, `INTEGER`, `ROUND`, `QUANTUM`, `XIDZ`, `ZIDZ` | |
+| `IF_THEN_ELSE` | `IF THEN ELSE` |
+| `AND`, `OR`, `NOT` | |
+| `STEP`, `PULSE`, `RAMP` | |
+| `PULSE_TRAIN` | `PULSE TRAIN` |
+| `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN` | |
+| `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN` | |
+| `DELAY_FIXED` | `DELAY FIXED` |
+| `TREND`, `FORECAST`, `INITIAL`, `NPV` | |
+| `SAMPLE_IF_TRUE` | `SAMPLE IF TRUE` |
+| `RANDOM_UNIFORM` | `RANDOM UNIFORM` |
+| `RANDOM_NORMAL` | `RANDOM NORMAL` |
+| `PINK_NOISE` | `PINK NOISE` |
+| `WITH_LOOKUP` | `WITH LOOKUP` |
+| `INTEG` | (only as a whole stock definition, [LANG-DEF-4](#LANG-DEF-4)) |
+
+## Grammar
+
+The grammar below is also published as the file [`sd-markdown.lark`](sd-markdown.lark),
+in the notation of the [Lark](https://github.com/lark-parser/lark) parser, a form of EBNF
+that the file's first lines explain. moniac's tests read every example with it.
+
+**LANG-GRAM-1**{ #LANG-GRAM-1 } Model code conforms to SD-Markdown 0.1 when the grammar
+accepts each of its logical lines from `line`, each line of its diagrams from `cld_line`,
+and the code meets the rules of this page. Every SD-Markdown example in moniac's
+documentation conforms: the fenced `sd`, `cld` and `markdown` blocks of the pages under
+`docs/en` and `docs/ko` and of the READMEs, the text given to `mn.parse` and `mn.cld` in
+their Python examples (except examples of errors, in `try` blocks), the `%%sd` cells
+shown, and every model of the library and of `examples/`.
+
+**LANG-GRAM-2**{ #LANG-GRAM-2 } moniac reads every conforming document.
+
+````text
+// SD-Markdown, language version 0.1: the grammar of model code and of causal loop
+// diagram lines.
+//
+// Part of the moniac specification (https://voidmain443.github.io/moniac/spec/), under
+// CC BY 4.0. The rules LANG-DOC-1 to LANG-DOC-6 say which parts of a document are model
+// code, and LANG-LEX-1 to LANG-LEX-4 turn model code into logical lines: comments are
+// removed and continued lines joined before this grammar reads a line. Rules of the
+// specification that depend on meaning (which names exist, how many arguments a
+// function takes) are not part of the grammar.
+//
+// The notation is Lark's (https://github.com/lark-parser/lark), a form of EBNF:
+//
+//   a b       a, then b                 a | b      a or b
+//   a?        a, optional               [a]        a, optional
+//   a*        zero or more a            a+         one or more a
+//   "x"       the text x                /re/       a Python regular expression
+//   ?rule     a rule that stands for its only part (no effect on what is accepted)
+//   _name     a part left out of the parse tree (no effect on what is accepted)
+//   r{x}      the template r with x filled in
+//
+// Rule names are lower case, token names upper case. Blanks (spaces and tabs) may
+// separate any two tokens and are otherwise ignored. A logical line of model code is
+// read from the start symbol `line`, a line of a causal loop diagram from `cld_line`.
+
+line: directive
+    | control_line
+    | definition
+
+// ---------------------------------------------------------------------------------
+// Definitions (LANG-DEF-1 to LANG-DEF-10)
+// ---------------------------------------------------------------------------------
+
+?definition: stock
+           | flow
+           | const
+           | aux
+           | lookup
+           | data
+           | plain
+
+stock: STOCK DEF_NAME _rhs{_stock_body}
+flow: FLOW DEF_NAME ends? _rhs{expr}
+    | DEF_NAME ends _rhs{expr}
+const: CONST DEF_NAME _rhs{expr}
+aux: AUX DEF_NAME _rhs{expr}
+lookup: LOOKUP DEF_NAME _rhs{points}
+data: DATA DEF_NAME UNIT?
+    | DATA DEF_NAME _rhs{signed_number}
+plain: DEF_NAME _rhs{_plain_body}
+
+_stock_body: integ | expr
+_plain_body: integ | expr | points
+
+// The unit goes before the "=" or at the end of the line, not in both places; at the
+// end it follows a blank.
+_rhs{body}: UNIT? "=" body
+          | "=" body UNIT_AFTER
+
+// A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
+ends: ":" NAME? ARROW NAME?
+
+// A stock written in Vensim's style: INTEG(rate, initial value).
+integ: INTEG "(" expr "," expr ")"
+
+// The points of a lookup, after an optional Vensim range [(x0,y0)-(x1,y1)].
+points: (range ","?)? point ("," point)* ","?
+point: "(" signed_number "," signed_number ")"
+range: "[" point "-" point "]"
+
+// ---------------------------------------------------------------------------------
+// Expressions (LANG-EXPR-1 to LANG-EXPR-8), from the loosest binding to the tightest
+// ---------------------------------------------------------------------------------
+
+?expr: conditional
+
+?conditional: or_test
+            | or_test IF or_test ELSE conditional
+
+?or_test: and_test (OR and_test)*
+?and_test: not_test (AND not_test)*
+?not_test: NOT not_test -> negation
+         | comparison
+?comparison: arith (COMPARE arith)*
+?arith: term (ADD term)*
+?term: factor (MUL factor)*
+?factor: SIGN factor -> signed
+       | power
+?power: atom (POW factor)?
+
+?atom: NUMBER
+     | name
+     | call
+     | with_lookup
+     | "(" expr ")"
+
+name: NAME | RESERVED_PHRASE
+call: FUNCTION "(" [expr ("," expr)* ","?] ")"
+
+// WITH_LOOKUP(x, table) is the only place where a table of points may appear.
+with_lookup: WITH_LOOKUP "(" expr "," table ")"
+table: "(" _table_range? point "," ")"
+     | "(" _table_range? point ("," _point_any)+ ","? ")"
+     | "[" _table_range? _point_any ("," _point_any)* ","? "]"
+_table_range: range ","?
+_point_any: point | list_point
+list_point: "[" signed_number "," signed_number "]"
+
+signed_number: SIGN? NUMBER
+
+// ---------------------------------------------------------------------------------
+// Simulation settings (LANG-SET-1 to LANG-SET-4)
+// ---------------------------------------------------------------------------------
+
+directive: SIM_DIRECTIVE setting*
+         | METHOD_DIRECTIVE METHOD
+         | TITLE_DIRECTIVE TITLE_TEXT?
+setting: TIME_KEY "=" signed_number
+       | METHOD_KEY "=" METHOD
+       | UNIT_KEY "=" SETTING_TEXT
+
+control_line: CONTROL_NAME "=" _control_value UNIT?
+_control_value: signed_number | DT_NAME
+
+// ---------------------------------------------------------------------------------
+// Causal loop diagrams (LANG-CLD-1 to LANG-CLD-3)
+// ---------------------------------------------------------------------------------
+
+cld_line: cld_name CLD_ARROW cld_name cld_mark? CLD_DELAY?
+cld_name: CLD_WORD+
+cld_mark: "(" CLD_TEXT? ")"
+        | ":" CLD_TEXT
+        | CLD_SIGN
+
+// ---------------------------------------------------------------------------------
+// Tokens
+// ---------------------------------------------------------------------------------
+
+// Element keywords, English and Korean (LANG-DEF-2). A keyword is followed by a blank.
+STOCK: /(?:stock|저량)(?=[ \t])/
+FLOW: /(?:flow|유량)(?=[ \t])/
+AUX: /(?:aux|보조변수|보조)(?=[ \t])/
+CONST: /(?:constant|const|상수)(?=[ \t])/
+LOOKUP: /(?:lookup|table|표)(?=[ \t])/
+DATA: /(?:data|자료)(?=[ \t])/
+
+// Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
+// A defined name is also not reserved and does not start with two underscores.
+NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
+DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!PI(?!\w))(?!__)[^\W\d]\w*/
+
+// Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
+RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
+
+// A function: a name, or a Vensim function name written with blanks (LANG-EXPR-7).
+FUNCTION: NAME
+        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE)(?!\w)/
+WITH_LOOKUP: /(?i:WITH(?:[ \t]+|_)LOOKUP)(?!\w)/
+INTEG: /(?i:INTEG)(?!\w)/
+
+// Numbers (LANG-LEX-6): decimal, with an optional fraction and exponent; an
+// underscore may separate two digits.
+NUMBER: /(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?(?!\w)/
+
+// Operators (LANG-EXPR-2 to LANG-EXPR-5), with the typographic and Vensim spellings.
+OR: /or(?!\w)/ | /:OR:/i
+AND: /and(?!\w)/ | /:AND:/i
+NOT: /not(?!\w)/ | /:NOT:/i
+IF: /if(?!\w)/
+ELSE: /else(?!\w)/
+COMPARE: "==" | "!=" | "<>" | "<=" | ">=" | "<" | ">" | "=" | "≤" | "≥" | "≠"
+ADD: "+" | "-" | "−"
+SIGN: "+" | "-" | "−"
+MUL: "*" | "/" | "//" | "%" | "×" | "÷" | "·"
+POW: "**" | "^"
+ARROW: "->" | "→"
+
+// A unit in square brackets; its text has its own grammar (UNIT-1).
+UNIT: /\[[^\[\]]*\]/
+UNIT_AFTER: /(?<=[ \t])\[[^\[\]]*\]/
+
+// Settings
+SIM_DIRECTIVE: /@(?i:sim|time|settings)(?!\w)/
+METHOD_DIRECTIVE: /@(?i:method)(?!\w)/
+TITLE_DIRECTIVE: /@(?i:title)(?!\w)/
+TITLE_TEXT: /\S.*/
+TIME_KEY: /(?i:start|stop|dt|saveper)(?!\w)/
+METHOD_KEY: /(?i:method|integration)(?!\w)/
+UNIT_KEY: /(?i:unit|time_unit|units)(?!\w)/
+METHOD: /(?i:euler|rk2|rk4|rk45|rk23|dop853|radau|bdf|lsoda)(?!\w)/
+SETTING_TEXT: /"[^"]*"|'[^']*'|[^\s"']\S*/
+CONTROL_NAME: /(?i:INITIAL[ _]TIME|FINAL[ _]TIME|TIME[ _]STEP|SAVEPER)(?!\w)/
+DT_NAME: /(?i:TIME[ _]STEP|DT)(?!\w)/
+
+// Causal loop diagrams
+CLD_ARROW: /-+>|→|⟶/
+CLD_WORD: /(?:(?!-+>)[^\s()#:→⟶|>+\-−±?])(?:(?!-+>)[^\s()#:→⟶|>])*/
+CLD_TEXT: /[^)]+/
+CLD_SIGN: /[+\-−±?]/
+CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
+
+%ignore /[ \t]+/
+````
+
+### Where the grammar and moniac's parser differ
+
+This section is informative. moniac's parser reads lines with regular expressions and
+equations with Python's own parser and a list of allowed constructs, so it accepts some
+text the grammar does not. Such text does not conform, and a later version of moniac may
+refuse it. The tests in `tests/spec/test_spec_grammar.py` check each item.
+
+| Text | Grammar | moniac |
+|---|---|---|
+| Numbers in hexadecimal, octal or binary (`0x10`) in an equation, a constant or a lookup point | refuses | reads them as Python does |
+| A constant written with leading zeros or doubled underscores (`const c = 007`, `1__0`) | accepts `007`, refuses `1__0` | reads both as numbers, but refuses `007` inside a larger expression |
+| A unit both before the `=` and at the end (`aux x [a] = 1 [b]`) | refuses | keeps the first |
+| Text after the keys of `@sim` that is not `key=value` | refuses | ignores it |
+| A method name that does not exist (`@sim method=fast`) | refuses | accepts it and fails when the model runs |
+| A setting value such as `inf` or `nan` | refuses | reads it, and the run then fails |
+| `data NAME = value` where the value is not a number | refuses | ignores the value |
+| A Vensim range written with something other than numbers (`[(a)-(b)]`) | refuses | removes it unread, also inside an equation |
+
+## Limits of version 0.1
+
+**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.1 has no way to write these parts of a
+model, which the [model IR](ir.md) and the Python API can hold: flows attached from the
+stock's side (`inflows`, `outflows`), an element's display label (the front matter's
+`labels` give labels by language instead), a lookup that extends its end segments
+(`extrapolate`), the values of a data variable over time, and an element's documentation
+in more than one language. A model that uses them keeps them in the IR's JSON form;
+written as SD-Markdown, it loses them.

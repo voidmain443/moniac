@@ -201,6 +201,7 @@ def test_sample_if_true_in_an_ensemble(dt, column):
     check_ensemble(SAMPLE, "lo", [3.0, 0.0, 6.0], column, sample_expected()[column], dt=dt)
 
 
+@pytest.mark.spec("FN-SAMPLE-1")
 @covers("SAMPLE_IF_TRUE")
 @pytest.mark.xfail(
     reason="SAMPLE_IF_TRUE keeps its value in a hidden stock with rate (x - s) / DT, which "
