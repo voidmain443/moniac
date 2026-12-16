@@ -134,7 +134,7 @@ def preprocess(text: str) -> str:
     s = s.replace("^", "**")
     # a lone "=" is a comparison (Vensim style)
     s = re.sub(r"(?<![<>=!])=(?!=)", "==", s)
-    return s
+    return s.strip()  # ":NOT: a" became " not a" (LANG-EXPR-2)
 
 
 def parse_expr(text: str, owner: str = "?") -> ast.AST:

@@ -138,6 +138,8 @@ All notable changes are listed here. The format follows
 - A lookup whose Vensim range is followed by a comma and a blank
   (`[(0,0)-(2,2)], (0, 1), ...`) reads its points, as LANG-DEF-8 says; before, the line
   was not read as a lookup.
+- An equation that starts with `:NOT:` (`aux y = :NOT: a`) reads as `not a`, as
+  LANG-EXPR-2 says; before, it failed with "unexpected indent".
 
 ### Changed
 

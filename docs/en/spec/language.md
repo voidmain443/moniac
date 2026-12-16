@@ -167,10 +167,6 @@ is −4 and `2**-1` is 0.5. Parentheses group as usual.
 | `≤`, `≥` | `<=`, `>=` |
 | `:AND:`, `:OR:`, `:NOT:` (any case) | `and`, `or`, `not` |
 
-Not met yet: moniac cannot read an equation that starts with `:NOT:`
-(`aux y = :NOT: a`); `aux y = not a` works. The test of this case is marked as an expected
-failure.
-
 **LANG-EXPR-3**{ #LANG-EXPR-3 } A chained comparison `a < b <= c` holds when every
 neighbouring pair holds; each operand is computed once.
 

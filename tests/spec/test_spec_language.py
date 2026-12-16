@@ -392,13 +392,9 @@ def test_other_spellings(written, plain):
 
 
 @pytest.mark.spec("LANG-EXPR-2")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: an equation that starts with :NOT: gets a leading blank and fails "
-    "to parse (unexpected indent)",
-)
-def test_an_equation_that_starts_with_not():
-    assert values("const a = 0\naux y = :NOT: a")[0] == 1
+@pytest.mark.parametrize("equation,value", [(":NOT: a", 1), (":not: a :OR: a", 1), (":NOT: 1", 0)])
+def test_an_equation_that_starts_with_not(equation, value):
+    assert values(f"const a = 0\naux y = {equation}")[0] == value
 
 
 @pytest.mark.spec("LANG-EXPR-3")
