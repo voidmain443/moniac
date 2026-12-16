@@ -127,8 +127,13 @@ def _definition(e: ir.Element) -> str:
     return text.split(" = ", 1)[1] if " = " in text else ""
 
 
+def _word(e: ir.Element) -> str:
+    """The kind of an element in words; a ``DELAY_FIXED`` history is a pipeline."""
+    return msg("explain_pipeline") if node_kind(e) == "dfixed" else label(e.kind)
+
+
 def _kind(e: ir.Element) -> str:
-    text = label(e.kind)
+    text = _word(e)
     return msg("explain_hidden", kind=text) if e.owner is not None else text
 
 
@@ -163,10 +168,22 @@ def _units(model: Model) -> dict[str, str]:
     return out
 
 
+def _stateful_section(comp, by_name: dict[str, ir.Element]) -> Section:
+    calls = Section(
+        msg("explain_stateful"),
+        [msg("explain_from"), msg("explain_call"), msg("explain_adds"), msg("explain_result")],
+    )
+    for c in comp.expanded.calls:
+        hidden = ", ".join(f"{n} ({_word(by_name[n])})" for n in c.created)
+        calls.rows.append([c.owner, str(c.call), hidden, str(c.result)])
+    if not calls.rows:
+        calls.note = msg("explain_none")
+    return calls
+
+
 def _plan(model: Model) -> list[Section]:
     comp = model.compiled
-    expanded = comp.expanded.model
-    by_name = {e.name: e for e in expanded.elements}
+    by_name = {e.name: e for e in comp.expanded.model.elements}
     units = _units(model)
 
     def show(name: str) -> str:
@@ -176,7 +193,6 @@ def _plan(model: Model) -> list[Section]:
     def unit(name: str) -> str:
         return units.get(name, "")
 
-    sections = []
     stocks = Section(
         msg("explain_stocks"),
         [label("name"), label("unit"), msg("explain_rate")],
@@ -184,45 +200,22 @@ def _plan(model: Model) -> list[Section]:
     )
     if not stocks.rows:
         stocks.note = msg("explain_none")
-    sections.append(stocks)
-    calls = Section(
-        msg("explain_stateful"),
-        [msg("explain_from"), msg("explain_call"), msg("explain_adds"), msg("explain_result")],
-    )
-    for c in comp.expanded.calls:
-        hidden = ", ".join(f"{n} ({label(by_name[n].kind)})" for n in c.created)
-        calls.rows.append([c.owner, str(c.call), hidden, str(c.result)])
-    if not calls.rows:
-        calls.note = msg("explain_none")
-    sections.append(calls)
+    sections = [stocks, _stateful_section(comp, by_name)]
     if comp.const_order:
-        sections.append(
-            Section(
-                msg("explain_constants"),
-                [label("name"), label("unit"), label("equation")],
-                [[n, unit(n), str(by_name[n].equation)] for n in comp.const_order],
-            )
-        )
-    sections.append(
-        Section(
-            msg("explain_initial"),
-            ["#", label("name"), label("unit"), label("equation")],
-            [
-                [str(i), show(n), unit(n), _initial(by_name[n])]
-                for i, n in enumerate(comp.init_order, 1)
-            ],
-        )
-    )
-    sections.append(
-        Section(
-            msg("explain_step"),
-            ["#", label("name"), label("kind"), label("unit"), label("equation")],
-            [
-                [str(i), show(n), _kind(by_name[n]), unit(n), _definition(by_name[n])]
-                for i, n in enumerate(comp.eval_order, 1)
-            ],
-        )
-    )
+        constants = [[n, unit(n), str(by_name[n].equation)] for n in comp.const_order]
+        columns = [label("name"), label("unit"), label("equation")]
+        sections.append(Section(msg("explain_constants"), columns, constants))
+    initial = [
+        [str(i), show(n), unit(n), _initial(by_name[n])] for i, n in enumerate(comp.init_order, 1)
+    ]
+    columns = ["#", label("name"), label("unit"), label("equation")]
+    sections.append(Section(msg("explain_initial"), columns, initial))
+    step = [
+        [str(i), show(n), _kind(by_name[n]), unit(n), _definition(by_name[n])]
+        for i, n in enumerate(comp.eval_order, 1)
+    ]
+    columns = ["#", label("name"), label("kind"), label("unit"), label("equation")]
+    sections.append(Section(msg("explain_step"), columns, step))
     return sections
 
 

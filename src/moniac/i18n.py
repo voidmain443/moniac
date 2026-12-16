@@ -296,6 +296,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "explain_result": {"en": "replaced by", "ko": "바뀐 식"},
     "explain_definition": {"en": "definition", "ko": "정의"},
     "explain_hidden": {"en": "hidden {kind}", "ko": "숨은 {kind}"},
+    "explain_pipeline": {"en": "pipeline", "ko": "파이프라인"},
     # --- unit checks -------------------------------------------------------
     "unit_mismatch": {
         "en": "'{name}': declared unit [{declared}] but the equation gives [{inferred}]",
