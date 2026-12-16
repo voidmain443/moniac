@@ -15,11 +15,21 @@ All notable changes are listed here. The format follows
   widget and the data connectors have offline tests, the connectors with recorded
   responses. A pre-commit configuration runs ruff, and issue and pull-request templates
   ask for what a review needs.
+- Every built-in function has tests against a closed form or a hand calculation, at two
+  time steps and in an ensemble, in `tests/functions/`; a test fails when a public
+  function has none.
+- `scripts/conformance.py` runs the SDXorg test models and writes the conformance report
+  (`docs/en/conformance.md`); a weekly workflow fails when a model that passed before no
+  longer passes.
 
 ### Fixed
 
 - `Simulator.done` and `DecisionGame.done` return a Python `bool`, so the button of
   `DecisionGame.widget()` keeps working after the first decision.
+- `PULSE_TRAIN` with a repeat interval of zero or less gives one pulse, like `PULSE`;
+  before, it gave none.
+- `POWER` of two whole numbers with a negative exponent (`POWER(2, -1)`) no longer stops
+  the run with an error.
 
 ### Changed
 

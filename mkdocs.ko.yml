@@ -68,6 +68,7 @@ nav:
       - 명령줄: cli.md
       - 모형 라이브러리: library.md
       - 시각화 예제: gallery.md
+      - 적합성 점검: conformance.md
   - 이해하기:
       - explanation/index.md
   - 로드맵: roadmap.md

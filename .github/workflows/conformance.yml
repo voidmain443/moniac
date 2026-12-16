@@ -1,0 +1,43 @@
+name: Conformance
+
+# Runs the SDXorg test models with moniac (scripts/conformance.py) every week and by hand,
+# and fails when a model listed in scripts/conformance_baseline.json no longer passes.
+# The unit tests of the built-in functions (tests/functions/) run in ci.yml.
+
+on:
+  schedule:
+    - cron: "41 5 * * 2" # Tuesdays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Run the test models and compare with the baseline
+        env:
+          MONIAC_TEST_MODELS: ${{ runner.temp }}/test-models
+        run: uv run --python 3.13 --extra dev python scripts/conformance.py --verbose --json conformance.json
+      - name: Show the summary
+        if: always() && hashFiles('conformance.json') != ''
+        run: |
+          uv run --python 3.13 python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from collections import Counter
+          results = json.load(open("conformance.json"))
+          print("| Status | Models |\n|---|---:|")
+          for status, n in Counter(r["status"] for r in results).most_common():
+              print(f"| {status} | {n} |")
+          print("\nModels that differ (the report explains each):\n")
+          for r in results:
+              if r["status"] == "differs":
+                  print(f"- `{r['model']}`: {r['variable'] or r['en']}")
+          PY

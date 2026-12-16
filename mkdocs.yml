@@ -68,6 +68,7 @@ nav:
       - Command line: cli.md
       - Model library: library.md
       - Gallery: gallery.md
+      - Conformance: conformance.md
   - Explanation:
       - explanation/index.md
   - Roadmap: roadmap.md
