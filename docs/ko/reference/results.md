@@ -1,8 +1,20 @@
 # 실행 결과
 
-한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 `Ensemble`이다.
+한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 `Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다.
 
 항목 설명은 코드의 docstring이라 영어로 두었다.
+
+::: moniac.core.options.Options
+    options:
+      heading: "mn.options"
+      toc_label: "mn.options"
+      heading_level: 2
+
+::: moniac.core.options.Options.dataframe
+    options:
+      heading: "options.dataframe"
+      toc_label: "options.dataframe"
+      heading_level: 2
 
 ::: moniac.core.results.SDAccessor.plot
     options:
@@ -50,6 +62,18 @@
     options:
       heading: "df.sd.to_polars"
       toc_label: "df.sd.to_polars"
+      heading_level: 2
+
+::: moniac.core.results.SDAccessor.to_xarray
+    options:
+      heading: "df.sd.to_xarray"
+      toc_label: "df.sd.to_xarray"
+      heading_level: 2
+
+::: moniac.core.results.SDNamespace
+    options:
+      heading: "pl.DataFrame.sd"
+      toc_label: "pl.DataFrame.sd"
       heading_level: 2
 
 ::: moniac.Ensemble
@@ -130,6 +154,12 @@
       toc_label: "Ensemble.run_labels"
       heading_level: 2
 
+::: moniac.Ensemble.sel
+    options:
+      heading: "Ensemble.sel"
+      toc_label: "Ensemble.sel"
+      heading_level: 2
+
 ::: moniac.Ensemble.to_long
     options:
       heading: "Ensemble.to_long"
@@ -140,6 +170,12 @@
     options:
       heading: "Ensemble.to_polars"
       toc_label: "Ensemble.to_polars"
+      heading_level: 2
+
+::: moniac.Ensemble.to_xarray
+    options:
+      heading: "Ensemble.to_xarray"
+      toc_label: "Ensemble.to_xarray"
       heading_level: 2
 
 ::: moniac.Ensemble.plot

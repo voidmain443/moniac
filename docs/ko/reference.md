@@ -145,10 +145,12 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 ## 실행 결과 { #results }
 
-한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 `Ensemble`이다.
+한 번의 실행 결과는 `df.sd` 도구가 붙은 DataFrame이고, 여러 번의 실행 결과는 `Ensemble`이다. 표는 pandas가 기본이고, `mn.options.dataframe`을 `"polars"`로 바꾸면 polars로 받는다. polars 표에도 같은 `df.sd` 도구가 붙는다.
 
 | 이름 | 설명 |
 |---|---|
+| [`mn.options`][moniac.core.options.Options] | Settings for the whole session, read and set as attributes. |
+| [`options.dataframe`][moniac.core.options.Options.dataframe] | The library of returned tables: `"pandas"` or `"polars"`. |
 | [`df.sd.plot`][moniac.core.results.SDAccessor.plot] | Line chart of the chosen columns (all stocks by default). |
 | [`df.sd.phase`][moniac.core.results.SDAccessor.phase] | Phase plot: `y` against `x`. |
 | [`df.sd.at`][moniac.core.results.SDAccessor.at] | All variables at `time` (linear interpolation). |
@@ -157,6 +159,8 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`df.sd.time_label`][moniac.core.results.SDAccessor.time_label] | Axis label for time, with the time unit: `"time (year)"`. |
 | [`df.sd.to_long`][moniac.core.results.SDAccessor.to_long] | Tidy table with columns `time, variable, value` (for seaborn, plotnine, polars). |
 | [`df.sd.to_polars`][moniac.core.results.SDAccessor.to_polars] | The table as a polars DataFrame, with time as the first column (needs `polars`). |
+| [`df.sd.to_xarray`][moniac.core.results.SDAccessor.to_xarray] | The table as an `xarray.Dataset` with the dimension `time` (needs `xarray`); the units are in the `attrs` of every variable. |
+| [`pl.DataFrame.sd`][moniac.core.results.SDNamespace] | `df.sd` on a polars result table: the helpers of the pandas accessor. |
 | [`mn.Ensemble`][moniac.Ensemble] | Many runs of one model, stored as a `time × variable × run` array. |
 | [`Ensemble.n_runs`][moniac.Ensemble.n_runs] | Number of runs (also `len(ensemble)`). |
 | [`Ensemble.shape`][moniac.Ensemble.shape] | `(times, variables, runs)`: the shape of `values`. |
@@ -170,8 +174,10 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`Ensemble.sensitivity`][moniac.Ensemble.sensitivity] | Correlation between each varied parameter and the output. |
 | [`Ensemble.varying`][moniac.Ensemble.varying] | Parameters that differ between runs. |
 | [`Ensemble.run_labels`][moniac.Ensemble.run_labels] | A label per run: the value when one parameter varies, else `"a=1, b=2"`. |
+| [`Ensemble.sel`][moniac.Ensemble.sel] | The runs whose parameters have the given values, as a smaller ensemble. |
 | [`Ensemble.to_long`][moniac.Ensemble.to_long] | Long table: `run, time, variable, value` (plus parameter columns). |
 | [`Ensemble.to_polars`][moniac.Ensemble.to_polars] | The long table of `to_long` as a polars DataFrame (needs `polars`). |
+| [`Ensemble.to_xarray`][moniac.Ensemble.to_xarray] | The runs as an `xarray.Dataset` (needs `xarray`), one data variable per model variable, with the units in `attrs`. |
 | [`Ensemble.plot`][moniac.Ensemble.plot] | One line per run for small sweeps (up to 8 runs), otherwise a fan chart. |
 
 ## 구조와 그림 { #structure }
@@ -205,8 +211,8 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`Model.equilibrium`][moniac.Model.equilibrium] | Find a steady state and classify its stability. |
 | [`mn.equilibrium`][moniac.analysis.equilibrium.equilibrium] | Find stock values where every net flow is zero, then classify stability. |
 | [`EquilibriumResult`][moniac.analysis.equilibrium.EquilibriumResult] | What `equilibrium` found. |
-| [`Model.sweep`][moniac.Model.sweep] | Run once per value of `param` (vectorised). |
-| [`mn.sweep`][moniac.analysis.sensitivity.sweep] | Run once for every value of `param`. |
+| [`Model.sweep`][moniac.Model.sweep] | Run once per value of `param`, or once per combination of values (vectorised). |
+| [`mn.sweep`][moniac.analysis.sensitivity.sweep] | Run once for every value of `param`, or for every combination of values. |
 | [`Model.monte_carlo`][moniac.Model.monte_carlo] | Monte Carlo runs with parameters drawn from `dists`. |
 | [`mn.monte_carlo`][moniac.analysis.sensitivity.monte_carlo] | `n` runs with parameters drawn from `dists`. |
 | [`mn.sample`][moniac.analysis.sensitivity.sample] | Draw `n` parameter sets. `method`: `"lhs"` (Latin hypercube) or `"random"`. |
