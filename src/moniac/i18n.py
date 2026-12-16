@@ -176,6 +176,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{expr}' is an expression, not a variable; give the variable itself or its name",
         "ko": "'{expr}'는 식입니다. 변수나 변수 이름을 넘기십시오",
     },
+    "expr_clip": {
+        "en": "clip() needs a lower limit, an upper limit or both",
+        "ko": "clip()에는 하한과 상한 가운데 하나 이상을 주어야 합니다",
+    },
     "no_variable": {
         "en": "this model has no variable '{name}'.{hint}",
         "ko": "이 모형에는 '{name}' 변수가 없습니다.{hint}",

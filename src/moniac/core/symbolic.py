@@ -29,7 +29,7 @@ import keyword
 import math
 import numbers
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, TypeVar, overload
+from typing import Any, TypeVar, cast, overload
 
 import numpy as np
 
@@ -283,6 +283,56 @@ class Expr:
         if impl is None:
             raise TypeError(msg("expr_numpy", name=getattr(func, "__name__", str(func))))
         return impl(*args, **kwargs)
+
+    # functions as methods, so they chain: price.smooth(2).trend(5) ----------
+    # Each builds the same equation as the function of the same name, with this
+    # expression as its first argument and the other arguments under the same names.
+    def smooth(self, time, *, order=1, initial=None) -> Expr:
+        """Exponential smoothing over ``time``: ``x.smooth(4)`` is ``mn.smooth(x, 4)``."""
+        return smooth(self, time, order=order, initial=initial)
+
+    def delay(self, time, *, order=1, initial=None) -> Expr:
+        """Material delay with average delay ``time``: ``x.delay(3)`` is ``mn.delay(x, 3)``."""
+        return delay(self, time, order=order, initial=initial)
+
+    def delay_fixed(self, time, initial) -> Expr:
+        """The value ``time`` time units ago: ``x.delay_fixed(2, 0)`` is ``mn.delay_fixed(x, 2, 0)``.
+
+        ``initial`` is the output before that time, as in :func:`delay_fixed`.
+        """
+        return delay_fixed(self, time, initial)
+
+    def trend(self, time, initial=0) -> Expr:
+        """Fractional growth rate averaged over ``time``: ``x.trend(5)`` is ``mn.trend(x, 5)``."""
+        return trend(self, time, initial)
+
+    def forecast(self, time, horizon) -> Expr:
+        """Extrapolation ``horizon`` ahead: ``x.forecast(5, 10)`` is ``mn.forecast(x, 5, 10)``."""
+        return forecast(self, time, horizon)
+
+    def initial(self) -> Expr:
+        """The value at the start of the run: ``x.initial()`` is ``mn.initial(x)``."""
+        return initial(self)
+
+    def npv(self, rate, initial=0, factor=1) -> Expr:
+        """Net present value discounted at ``rate``: ``x.npv(0.05)`` is ``mn.npv(x, 0.05)``."""
+        return npv(self, rate, initial, factor)
+
+    def sample_if(self, condition, initial) -> Expr:
+        """Sampled while ``condition`` holds and held otherwise: ``mn.sample_if_true``.
+
+        ``x.sample_if(c, 0)`` is ``mn.sample_if_true(c, x, 0)``. The method is called on
+        the value it samples, so the condition becomes its first argument.
+        """
+        return sample_if_true(condition, self, initial)
+
+    def clip(self, lower=None, upper=None) -> Expr:
+        """Limited to ``lower`` and ``upper``, either of which may be left out, as in NumPy.
+
+        ``(desired - inventory).clip(0)`` is ``mn.maximum(desired - inventory, 0)`` and
+        ``x.clip(0, 1)`` is ``mn.clip(x, 0, 1)``.
+        """
+        return cast(Expr, clip(self, lower, upper))
 
 
 class Condition(Expr):
@@ -687,9 +737,19 @@ def maximum(x, y, *more):
     return _pure("MAX", x, y, *more)
 
 
-def clip(x, lower, upper):
-    """``x`` limited to the range from ``lower`` to ``upper``."""
+def clip(x, lower=None, upper=None):
+    """``x`` limited to the range from ``lower`` to ``upper``.
+
+    As in :func:`numpy.clip`, one of the limits may be ``None``: ``clip(x, 0)`` is
+    ``maximum(x, 0)`` and ``clip(x, None, 1)`` is ``minimum(x, 1)``.
+    """
+    if lower is None and upper is None:
+        raise TypeError(msg("expr_clip"))
     if _symbolic(x, lower, upper):
+        if upper is None:
+            return maximum(x, lower)
+        if lower is None:
+            return minimum(x, upper)
         return minimum(maximum(x, lower), upper)
     return np.clip(x, lower, upper)
 
