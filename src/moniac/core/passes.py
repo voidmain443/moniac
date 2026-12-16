@@ -1,0 +1,420 @@
+"""The compiler's passes over the model IR.
+
+:class:`~moniac.core.compiler.CompiledModel` runs them in this order, each a separate
+function of the IR:
+
+1. :func:`resolve_names`: every name refers to an element, every call to a built-in, a
+   lookup or a Python function of the model, with the right number of arguments; flows
+   name stocks. Close matches are suggested for typos.
+2. Unit inference: :func:`moniac.core.units.infer_units` (run by ``m.check()`` and
+   ``m.explain()``, as it reports and never stops a run).
+3. :func:`~moniac.core.stateful.expand_stateful`: stateful functions (``SMOOTH``,
+   ``DELAY3``, ``TREND`` ...) become hidden stocks and auxiliaries, and every stock gets
+   its rate of change.
+4. :func:`sort_equations`: the order of the computed constants, the initial values and
+   the equations of each step.
+5. :func:`find_loop`: when no order exists, the cycle of equations that prevents it (an
+   algebraic loop), for the error message.
+
+The code generator reads the expanded IR and the order.
+"""
+
+from __future__ import annotations
+
+import difflib
+import heapq
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from .. import ir
+from ..errors import AlgebraicLoopError, EquationError, ModelError, UndefinedNameError
+from ..i18n import msg
+from . import functions as F
+from .expr import reserved_kind
+
+#: Node kinds whose value is computed from an expression at every step.
+EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed")
+#: Node kinds that hold state.
+STOCK_KINDS = ("stock", "hstock")
+#: Reserved names a computed constant may use.
+CONST_RESERVED = ("t0", "t1", "dt", "pi", "saveper")
+
+
+def did_you_mean(name: str, pool: Iterable[str]) -> str:
+    """A "did you mean ...?" hint with up to three close matches of ``name`` in ``pool``.
+
+    Empty when nothing is close. Error messages about unknown names end with it.
+    """
+    pool = list(pool)
+    options = difflib.get_close_matches(name, pool, n=3, cutoff=0.6)
+    if not options:
+        options = [p for p in pool if p.lower() == name.lower()][:3]
+    if not options:
+        return ""
+    return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
+
+
+def check_arity(b: F.Builtin, call: ir.Call, owner: str) -> None:
+    """Raise :class:`EquationError` when ``call`` gives the built-in ``b`` too few or too many arguments."""
+    n = len(call.args)
+    hi = b.max_args
+    if n < b.min_args or (hi is not None and n > hi):
+        expected = (
+            str(b.min_args) if hi == b.min_args else f"{b.min_args}–{hi if hi is not None else '…'}"
+        )
+        raise EquationError(msg("arity", name=b.name, expected=expected, got=n, owner=owner))
+
+
+def postorder(expr: ir.Expr) -> list[ir.Expr]:
+    """The nodes of ``expr``, children before their parent, in written order."""
+    out: list[ir.Expr] = []
+
+    def visit(node: ir.Expr) -> None:
+        for child in node.children():
+            visit(child)
+        out.append(node)
+
+    visit(expr)
+    return out
+
+
+# --------------------------------------------------------------------------
+# 1. names
+# --------------------------------------------------------------------------
+
+
+def wiring(model: ir.Model) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """``(inflows, outflows)``: the flows into and out of every stock, by stock name.
+
+    A flow counts once per stock, whether it names the stock (``target=``, ``source=``)
+    or the stock names it (``inflows=``, ``outflows=``); flows that name the stock come
+    first. Raises :class:`ModelError` for a flow end that is not a stock, a listed flow
+    that is not a flow, and a stock with both flows and a rate of its own.
+    """
+    elements = {e.name: e for e in model.elements}
+    stocks = [e for e in model.elements if e.kind == "stock"]
+    inflows: dict[str, list[str]] = {e.name: [] for e in stocks}
+    outflows: dict[str, list[str]] = {e.name: [] for e in stocks}
+    for e in model.elements:
+        if e.kind != "flow":
+            continue
+        for end, bucket in ((e.target, inflows), (e.source, outflows)):
+            if end is None:
+                continue
+            if end not in inflows:
+                raise ModelError(msg("flow_endpoint", flow=e.name, name=end))
+            if e.name not in bucket[end]:
+                bucket[end].append(e.name)
+    for s in stocks:
+        for listed, bucket in ((s.inflows, inflows), (s.outflows, outflows)):
+            for f in listed:
+                if f not in elements or elements[f].kind != "flow":
+                    raise ModelError(msg("flow_endpoint", flow=f, name=s.name))
+                if f not in bucket[s.name]:
+                    bucket[s.name].append(f)
+    for s in stocks:
+        if s.rate is not None and (inflows[s.name] or outflows[s.name]):
+            raise ModelError(msg("stock_both", name=s.name))
+    return inflows, outflows
+
+
+def _no_stateful(tree: ir.Expr, owner: str, lookups: set[str]) -> None:
+    """Computed constants and initial values take no stateful function."""
+    for node in postorder(tree):
+        if isinstance(node, ir.Call) and node.func not in lookups:
+            up = F.canonical(node.func)
+            if up and F.BUILTINS[up].kind in ("stateful", "special"):
+                raise EquationError(msg("stateful_here", name=up, owner=owner))
+
+
+def _shape(tree: ir.Expr, owner: str, lookups: set[str]) -> None:
+    """Built-in calls of an equation have the right number of arguments; no ``INTEG``."""
+    for node in postorder(tree):
+        if not isinstance(node, ir.Call) or node.func in lookups:
+            continue
+        up = F.canonical(node.func)
+        if up is None:
+            continue
+        check_arity(F.BUILTINS[up], node, owner)
+        if up == "INTEG":
+            raise EquationError(msg("stateful_here", name=up, owner=owner))
+        if up == "WITH_LOOKUP" and not isinstance(node.args[1], ir.Points):
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+
+
+@dataclass
+class _Scope:
+    elements: dict[str, ir.Element]
+    lookups: set[str]
+    functions: Mapping[str, Any]
+    visible: list[str]
+
+
+def _check_names(tree: ir.Expr, owner: str, scope: _Scope) -> None:
+    for nm in ir.names(tree):
+        if reserved_kind(nm):
+            continue
+        if nm in scope.lookups:
+            raise ModelError(msg("lookup_as_value", name=nm, owner=owner))
+        if nm not in scope.elements:
+            hint = did_you_mean(nm, scope.visible)
+            raise UndefinedNameError(msg("undefined_name", name=nm, owner=owner, hint=hint))
+
+
+def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) -> None:
+    tables: set[int] = set()
+    for call in ir.calls(tree):
+        fname = call.func
+        if fname in scope.lookups:
+            if len(call.args) != 1:
+                raise EquationError(
+                    msg("arity", name=fname, expected=1, got=len(call.args), owner=owner)
+                )
+            continue
+        up = F.canonical(fname)
+        if up is None and fname in scope.functions:
+            lo, hi = scope.functions[fname].arity
+            n = len(call.args)
+            if n < lo or (hi is not None and n > hi):
+                expected = str(lo) if hi == lo else f"{lo}–{hi if hi is not None else '…'}"
+                raise EquationError(msg("arity", name=fname, expected=expected, got=n, owner=owner))
+            continue
+        if up is None:
+            if fname in scope.elements:
+                raise ModelError(msg("not_a_function", name=fname, owner=owner))
+            hint = did_you_mean(fname.upper(), F.PUBLIC_FUNCTIONS)
+            raise UndefinedNameError(msg("unknown_function", name=fname, owner=owner, hint=hint))
+        b = F.BUILTINS[up]
+        if b.kind in ("stateful", "special") and (not equation or up == "INTEG"):
+            raise EquationError(msg("stateful_here", name=up, owner=owner))
+        if b.kind == "random" and not equation:
+            raise EquationError(msg("random_here", name=up, owner=owner))
+        check_arity(b, call, owner)
+        if up == "WITH_LOOKUP":
+            tables.add(id(call.args[1]))
+    for node in ir.walk(tree):
+        if isinstance(node, ir.Points) and id(node) not in tables:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+
+
+def _check_constant(e: ir.Element, scope: _Scope) -> None:
+    assert e.equation is not None  # a computed constant always has its expression
+    for nm in ir.names(e.equation):
+        rk = reserved_kind(nm)
+        if rk in CONST_RESERVED:
+            continue
+        if rk == "time" or scope.elements[nm].kind != "const":
+            raise ModelError(msg("const_depends", name=e.name, dep=nm))
+
+
+def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -> None:
+    """Pass 1: check that every name and call of ``model`` can be resolved.
+
+    ``functions`` are the Python functions the equations may call, by name (their
+    ``arity`` is checked). Raises :class:`~moniac.UndefinedNameError` for an unknown
+    name or function (with close matches), :class:`~moniac.EquationError` for a wrong
+    number of arguments or a stateful function where none is allowed, and
+    :class:`~moniac.ModelError` for flows that do not connect stocks, lookups used as
+    values and computed constants that depend on variables.
+    """
+    functions = functions or {}
+    elements = {e.name: e for e in model.elements if e.kind != "lookup"}
+    lookups = {e.name for e in model.elements if e.kind == "lookup"}
+    computed = [e for e in model.elements if e.kind == "const" and e.value is None]
+    equations = [e for e in model.elements if e.kind in ("aux", "flow")]
+    stocks = [e for e in model.elements if e.kind == "stock"]
+    for e in computed:
+        if e.equation is None:
+            raise EquationError(msg("equation_syntax", owner=e.name, text="(empty)"))
+        _no_stateful(e.equation, e.name, lookups)
+    for e in equations:
+        if e.equation is None:
+            raise EquationError(msg("equation_syntax", owner=e.name, text="(empty)"))
+        _shape(e.equation, e.name, lookups)
+    for e in stocks:
+        if e.equation is not None:
+            _no_stateful(e.equation, e.name, lookups)
+    wiring(model)
+    for e in stocks:
+        if e.rate is not None:
+            _shape(e.rate, e.name, lookups)
+    for fname in functions:
+        if fname in elements or fname in lookups:
+            raise ModelError(msg("function_clash", name=fname))
+    visible = [e.name for e in model.elements if e.kind in ("const", "data")]
+    visible += [e.name for e in equations] + [e.name for e in stocks]
+    visible += [e.name for e in model.elements if e.kind == "lookup"]
+    scope = _Scope(elements, lookups, functions, visible)
+    for e in computed:
+        assert e.equation is not None
+        _check_names(e.equation, e.name, scope)
+        _check_calls(e.equation, e.name, scope, equation=False)
+        _check_constant(e, scope)
+    for e in equations:
+        assert e.equation is not None
+        _check_names(e.equation, e.name, scope)
+        _check_calls(e.equation, e.name, scope, equation=True)
+    for e in stocks:
+        for tree, equation in ((e.equation, False), (e.rate, True)):
+            if tree is not None:
+                _check_names(tree, e.name, scope)
+                _check_calls(tree, e.name, scope, equation=equation)
+
+
+# --------------------------------------------------------------------------
+# 4. order and 5. algebraic loops
+# --------------------------------------------------------------------------
+
+
+def is_delay_fixed(e: ir.Element) -> bool:
+    """True for the hidden element of a ``DELAY_FIXED`` call in the expanded IR."""
+    eq = e.equation
+    return (
+        e.owner is not None
+        and isinstance(eq, ir.Call)
+        and eq.site is not None
+        and F.canonical(eq.func) == "DELAY_FIXED"
+    )
+
+
+def node_kind(e: ir.Element) -> str | None:
+    """The compiler's kind of an expanded element, or None for a lookup.
+
+    ``const`` (a number), ``cexpr`` (a computed constant), ``data``, ``aux``, ``flow``,
+    ``stock``, and for hidden elements ``hstock``, ``haux`` and ``dfixed`` (the
+    history of a ``DELAY_FIXED``).
+    """
+    if e.kind == "lookup":
+        return None
+    if e.kind == "const":
+        return "const" if e.value is not None else "cexpr"
+    if e.owner is not None:
+        if e.kind == "stock":
+            return "hstock"
+        return "dfixed" if is_delay_fixed(e) else "haux"
+    return e.kind
+
+
+def trees(e: ir.Element, *, init: bool = False, step: bool = False) -> list[ir.Expr]:
+    """The expressions an element's value depends on: at the start (``init``), within a
+    step (``step``) or over the whole run (neither)."""
+    kind = node_kind(e)
+    if kind == "dfixed":
+        assert isinstance(e.equation, ir.Call)
+        return [e.equation.args[1], e.equation.args[2]]
+    if kind in STOCK_KINDS:
+        if init:
+            return [e.equation] if e.equation is not None else []
+        if step:
+            return []
+        return [t for t in (e.equation, e.rate) if t is not None]
+    if kind in ("data", "const"):
+        return []
+    return [e.equation] if e.equation is not None else []
+
+
+@dataclass(frozen=True)
+class Order:
+    """The order in which the generated code computes the values of a model.
+
+    Attributes
+    ----------
+    constants:
+        Computed constants, each after the constants it uses.
+    initial:
+        Stocks and the values computed at every step, in the order the initial values
+        are computed.
+    step:
+        The values computed at every step, each after its inputs; stocks are the state
+        and come before all of them.
+    """
+
+    constants: tuple[str, ...]
+    initial: tuple[str, ...]
+    step: tuple[str, ...]
+
+
+def find_loop(left: Iterable[str], deps: Mapping[str, set[str]]) -> list[str]:
+    """Pass 5: a cycle among the names ``left`` that a sort could not order.
+
+    ``deps`` gives the names each one depends on. The cycle starts and ends at the same
+    name (``a → b → a``); it is the first one found from the alphabetically first name.
+    """
+    left = set(left)
+    start = sorted(left)[0]
+    path, seen = [start], {start: 0}
+    current = start
+    while True:
+        nxt = next((d for d in sorted(deps[current]) if d in left), None)
+        if nxt is None:
+            return path
+        if nxt in seen:
+            return path[seen[nxt] :] + [nxt]
+        seen[nxt] = len(path)
+        path.append(nxt)
+        current = nxt
+
+
+def toposort(
+    names: list[str],
+    deps_fn: Callable[[str], list[str]],
+    err_key: str,
+    display: Callable[[str], str],
+) -> list[str]:
+    """Order ``names`` so each comes after its dependencies, ties in the given order.
+
+    Raises :class:`~moniac.AlgebraicLoopError` with the message ``err_key`` and the
+    cycle (names shown through ``display``) when there is none.
+    """
+    index = {n: i for i, n in enumerate(names)}
+    deps = {n: {d for d in deps_fn(n) if d in index} for n in names}
+    indeg = {n: len(ds) for n, ds in deps.items()}
+    users = defaultdict(list)
+    for n, ds in deps.items():
+        for d in ds:
+            users[d].append(n)
+    heap = [(index[n], n) for n in names if indeg[n] == 0]
+    heapq.heapify(heap)
+    order: list[str] = []
+    while heap:
+        _, n = heapq.heappop(heap)
+        order.append(n)
+        for m in users[n]:
+            indeg[m] -= 1
+            if indeg[m] == 0:
+                heapq.heappush(heap, (index[m], m))
+    if len(order) < len(names):
+        cycle = find_loop({n for n in names if indeg[n] > 0}, deps)
+        raise AlgebraicLoopError(msg(err_key, cycle=" → ".join(display(n) for n in cycle)))
+    return order
+
+
+def sort_equations(expanded: ir.Model) -> Order:
+    """Pass 4: the evaluation order of an expanded IR.
+
+    Raises :class:`~moniac.AlgebraicLoopError` when equations depend on each other in a
+    cycle within a step (or at the start), naming the cycle (:func:`find_loop`). A hidden
+    element shows as its owner, ``expected_demand(…)``.
+    """
+    by_name = {e.name: e for e in expanded.elements}
+    kinds = {e.name: k for e in expanded.elements if (k := node_kind(e)) is not None}
+
+    def deps(name: str, **mode: bool) -> list[str]:
+        out: list[str] = []
+        for tree in trees(by_name[name], **mode):
+            out.extend(n for n in ir.names(tree) if n in kinds)
+        return out
+
+    def display(name: str) -> str:
+        owner = by_name[name].owner
+        return f"{owner}(…)" if owner else name
+
+    evals = [n for n, k in kinds.items() if k in EVAL_KINDS]
+    step = toposort(evals, lambda n: deps(n, step=True), "algebraic_loop", display)
+    inits = [n for n, k in kinds.items() if k in EVAL_KINDS + STOCK_KINDS]
+    initial = toposort(inits, lambda n: deps(n, init=True), "init_loop", display)
+    cexprs = [n for n, k in kinds.items() if k == "cexpr"]
+    constants = toposort(cexprs, deps, "init_loop", display)
+    return Order(tuple(constants), tuple(initial), tuple(step))

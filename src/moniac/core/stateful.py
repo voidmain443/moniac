@@ -1,0 +1,364 @@
+"""Pass 3: stateful functions become hidden stocks and auxiliaries.
+
+``SMOOTH(x, tau)`` in an equation becomes a hidden stock ``__1`` with the initial value
+``x`` and the rate ``(x - __1) / (tau / 1)``, and the equation reads ``__1`` instead of
+the call, exactly as Vensim defines the function. Each function has an expander here.
+Hidden names start with ``__<k>`` (``k`` counts the stateful calls and ``WITH_LOOKUP``
+tables of the model), so they never clash with user names; each hidden element keeps
+its ``owner``, the element whose equation made it. Random functions and ``DELAY_FIXED``
+get a ``site``, the number of their random stream or history.
+
+The expanded IR lists the elements in the order the generated code declares them:
+constants, data and lookups as defined, then every auxiliary and flow preceded by the
+hidden elements its equation made, then the stocks, each with its rate of change, then
+the hidden elements the stock rates made.
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+
+from .. import ir
+from ..errors import EquationError
+from ..i18n import msg
+from . import functions as F
+from .passes import check_arity, wiring
+
+
+@dataclass(frozen=True)
+class StatefulCall:
+    """One stateful call and what the expansion made of it.
+
+    Attributes
+    ----------
+    owner:
+        The element whose equation made the call.
+    function:
+        The function's canonical name (``"SMOOTH3"``).
+    call:
+        The call, with any stateful calls in its arguments already replaced.
+    created:
+        The hidden elements it added, in order.
+    result:
+        The expression that replaces the call in the owner's equation.
+    """
+
+    owner: str
+    function: str
+    call: ir.Call
+    created: tuple[str, ...]
+    result: ir.Expr
+
+
+@dataclass(frozen=True)
+class Expanded:
+    """The result of :func:`expand_stateful`.
+
+    Attributes
+    ----------
+    model:
+        The expanded IR: hidden elements included, every stock with its rate.
+    calls:
+        The stateful calls in the order they were expanded.
+    """
+
+    model: ir.Model
+    calls: tuple[StatefulCall, ...]
+
+
+@dataclass
+class _State:
+    constants: dict[str, float]
+    lookups: set[str]
+    k: itertools.count = field(default_factory=lambda: itertools.count(1))
+    site: itertools.count = field(default_factory=lambda: itertools.count(1))
+    pending: list[ir.Element] = field(default_factory=list)
+    calls: list[StatefulCall] = field(default_factory=list)
+
+    def take(self) -> list[ir.Element]:
+        out, self.pending = self.pending, []
+        return out
+
+    def expand(self, tree: ir.Expr, owner: str) -> ir.Expr:
+        """``tree`` with every stateful call replaced, inner calls first."""
+        return ir.transform(tree, lambda node: self._visit(node, owner))
+
+    def _visit(self, node: ir.Expr, owner: str) -> ir.Expr:
+        if not isinstance(node, ir.Call) or node.func in self.lookups:
+            return node
+        up = F.canonical(node.func)
+        if up is None:
+            return node
+        b = F.BUILTINS[up]
+        check_arity(b, node, owner)
+        if b.kind == "stateful":
+            ex = Expansion(self, owner)
+            result = STATEFUL_EXPANDERS[up](ex, up, list(node.args))
+            self.calls.append(StatefulCall(owner, up, node, tuple(ex.created), result))
+            return result
+        if up == "WITH_LOOKUP":
+            table = node.args[1]
+            if not isinstance(table, ir.Points):
+                raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+            name = f"__wl{next(self.k)}"
+            self.lookups.add(name)
+            self.pending.append(ir.Element(name, "lookup", points=table.points, owner=owner))
+            result = ir.Call(name, (node.args[0],))
+            self.calls.append(StatefulCall(owner, up, node, (name,), result))
+            return result
+        if up == "INTEG":
+            raise EquationError(msg("stateful_here", name=up, owner=owner))
+        if b.kind == "random":
+            return replace(node, site=next(self.site))
+        return node
+
+
+class Expansion:
+    """The hidden stocks and auxiliaries that one stateful call adds.
+
+    Attributes
+    ----------
+    owner:
+        The element whose equation made the call.
+    base:
+        The name of the call's hidden elements, ``__<k>``; others add a suffix.
+    created:
+        The names added so far.
+    """
+
+    def __init__(self, state: _State, owner: str):
+        self.state = state
+        self.owner = owner
+        self.base = f"__{next(state.k)}"
+        self.created: list[str] = []
+
+    def _add(self, element: ir.Element) -> None:
+        self.state.pending.append(element)
+        self.created.append(element.name)
+
+    def ref(self, arg: ir.Expr, suffix: str) -> ir.Expr:
+        """``arg`` itself when it is a name or a number, else a hidden auxiliary for it."""
+        if isinstance(arg, ir.Name) or ir.literal_number(arg) is not None:
+            return arg
+        name = f"{self.base}_{suffix}"
+        self.haux(name, arg)
+        return ir.Name(name)
+
+    def hstock(self, name: str, init: ir.Expr, rate: ir.Expr) -> None:
+        """Add a hidden stock with an initial value and a rate of change."""
+        self._add(ir.Element(name, "stock", equation=init, rate=rate, owner=self.owner))
+
+    def haux(self, name: str, expr: ir.Expr) -> None:
+        """Add a hidden auxiliary."""
+        self._add(ir.Element(name, "aux", equation=expr, owner=self.owner))
+
+    def site(self) -> int:
+        """The next random-stream or history number."""
+        return next(self.state.site)
+
+    def order(self, up: str, args: list[ir.Expr], fixed: dict[str, int]) -> int:
+        """The number of stages: fixed by the function's name, or its fourth argument."""
+        return fixed.get(up) or self._int_arg(args[3], up)
+
+    def _int_arg(self, node: ir.Expr, fname: str) -> int:
+        value = ir.literal_number(node)
+        if value is None and isinstance(node, ir.Name):
+            value = self.state.constants.get(node.id)
+        if value is None or value < 1 or int(value) != value:
+            raise EquationError(
+                msg(
+                    "equation_unsupported",
+                    owner=self.owner,
+                    what=f"{fname}: order must be a positive whole number",
+                )
+            )
+        return int(value)
+
+
+Expander = Callable[[Expansion, str, list[ir.Expr]], ir.Expr]
+
+_N = ir.Name
+
+
+def _op(op: str, left: ir.Expr, right: ir.Expr) -> ir.Binary:
+    return ir.Binary(op, left, right)
+
+
+def _num(value: float) -> ir.Number:
+    return ir.Number(value)
+
+
+def _smooth(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """SMOOTH, SMOOTHI, SMOOTH3, SMOOTH3I, SMOOTHN: a chain of first-order smooths."""
+    x = ex.ref(args[0], "in")
+    tau = ex.ref(args[1], "tau")
+    init = x if up in ("SMOOTH", "SMOOTH3") else ex.ref(args[2], "init")
+    n = ex.order(up, args, {"SMOOTH": 1, "SMOOTHI": 1, "SMOOTH3": 3, "SMOOTH3I": 3})
+    prev = x
+    for i in range(1, n + 1):
+        s = ex.base if n == 1 else f"{ex.base}_s{i}"
+        # (prev - s) / (tau / n)
+        ex.hstock(s, init, _op("/", _op("-", prev, _N(s)), _op("/", tau, _num(n))))
+        prev = _N(s)
+    return prev
+
+
+def _delay(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """DELAY1, DELAY1I, DELAY3, DELAY3I, DELAYN: a chain of first-order material delays."""
+    x = ex.ref(args[0], "in")
+    tau = ex.ref(args[1], "tau")
+    init = x if up in ("DELAY1", "DELAY3") else ex.ref(args[2], "init")
+    n = ex.order(up, args, {"DELAY1": 1, "DELAY1I": 1, "DELAY3": 3, "DELAY3I": 3})
+    stage = _op("/", tau, _num(n))
+    inflow = x
+    for i in range(1, n + 1):
+        s, o = f"{ex.base}_s{i}", f"{ex.base}_o{i}"
+        # init * stage as the content, inflow - o as the rate, s / stage as the outflow
+        ex.hstock(s, _op("*", init, stage), _op("-", inflow, _N(o)))
+        ex.haux(o, _op("/", _N(s), stage))
+        inflow = _N(o)
+    return inflow
+
+
+def _zidz_growth(x: ir.Expr, base: str, avg: ir.Expr) -> ir.Call:
+    """ZIDZ(x - s, s * avg): the fractional growth rate against the smoothed value."""
+    return ir.Call("ZIDZ", (_op("-", x, _N(base)), _op("*", _N(base), avg)))
+
+
+def _trend(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """TREND: fractional growth rate of the input against its smoothed value."""
+    x, avg, g0 = ex.ref(args[0], "in"), ex.ref(args[1], "avg"), ex.ref(args[2], "init")
+    base = ex.base
+    ex.hstock(
+        base,
+        _op("/", x, _op("+", _num(1), _op("*", g0, avg))),
+        _op("/", _op("-", x, _N(base)), avg),
+    )
+    ex.haux(f"{base}_o", _zidz_growth(x, base, avg))
+    return _N(f"{base}_o")
+
+
+def _forecast(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """FORECAST: extrapolate the input's trend over a horizon."""
+    x, avg, h = ex.ref(args[0], "in"), ex.ref(args[1], "avg"), ex.ref(args[2], "horizon")
+    base = ex.base
+    ex.hstock(base, x, _op("/", _op("-", x, _N(base)), avg))
+    # x * (1 + ZIDZ(x - s, s * avg) * h)
+    ex.haux(f"{base}_o", _op("*", x, _op("+", _num(1), _op("*", _zidz_growth(x, base, avg), h))))
+    return _N(f"{base}_o")
+
+
+def _initial(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """INITIAL: the input's value at the start, held."""
+    x = ex.ref(args[0], "in")
+    ex.hstock(ex.base, x, _num(0.0))
+    return _N(ex.base)
+
+
+def _npv(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """NPV: present value of a stream, with a discount-factor stock."""
+    stream, rate, init, factor = (
+        ex.ref(a, s) for a, s in zip(args, ("in", "rate", "init", "factor"))
+    )
+    base = ex.base
+    df = f"{base}_df"
+    ex.hstock(df, _num(1.0), _op("*", ir.Unary("-", rate), _N(df)))
+    ex.hstock(base, init, _op("*", _op("*", stream, _N(df)), factor))
+    return _N(base)
+
+
+def _pink_noise(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """PINK_NOISE: white noise smoothed by a first-order stock."""
+    mean, sd, tau = ex.ref(args[0], "mean"), ex.ref(args[1], "sd"), ex.ref(args[2], "tau")
+    seed = args[3] if len(args) > 3 else _num(0)
+    white = ir.Call("_PINK_WHITE", (mean, sd, tau, seed), site=ex.site())
+    base = ex.base
+    ex.haux(f"{base}_w", white)
+    ex.hstock(base, mean, _op("/", _op("-", _N(f"{base}_w"), _N(base)), tau))
+    return _N(base)
+
+
+def _sample_if_true(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """SAMPLE_IF_TRUE: take the input while the condition holds, keep it otherwise."""
+    cond, x, init = ex.ref(args[0], "cond"), ex.ref(args[1], "in"), ex.ref(args[2], "init")
+    base = ex.base
+    rate = _op("/", _op("-", x, _N(base)), _N("DT"))
+    ex.hstock(base, init, ir.Call("IF_THEN_ELSE", (cond, rate, _num(0.0))))
+    ex.haux(f"{base}_o", ir.Call("IF_THEN_ELSE", (cond, x, _N(base))))
+    return _N(f"{base}_o")
+
+
+def _delay_fixed(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """DELAY_FIXED: a pipeline that returns the input exactly ``delay`` time units later.
+
+    The hidden element keeps the call, with a site: the engine stores the input's
+    history and reads it back ``delay`` later.
+    """
+    x, d, init = ex.ref(args[0], "in"), ex.ref(args[1], "delay"), ex.ref(args[2], "init")
+    ex.haux(ex.base, ir.Call("DELAY_FIXED", (x, d, init), site=ex.site()))
+    return _N(ex.base)
+
+
+#: The expander of every stateful built-in, by canonical name. A new stateful built-in
+#: in :mod:`moniac.core.functions` needs an entry here.
+STATEFUL_EXPANDERS: dict[str, Expander] = {
+    **dict.fromkeys(("SMOOTH", "SMOOTHI", "SMOOTH3", "SMOOTH3I", "SMOOTHN"), _smooth),
+    **dict.fromkeys(("DELAY1", "DELAY1I", "DELAY3", "DELAY3I", "DELAYN"), _delay),
+    "TREND": _trend,
+    "FORECAST": _forecast,
+    "INITIAL": _initial,
+    "NPV": _npv,
+    "PINK_NOISE": _pink_noise,
+    "SAMPLE_IF_TRUE": _sample_if_true,
+    "DELAY_FIXED": _delay_fixed,
+}
+
+
+def net_flow(ins: list[str], outs: list[str]) -> ir.Expr:
+    """``(in1 + in2) - (out1)``, the rate of a stock from its flows (``0`` for none)."""
+
+    def total(names: list[str]) -> ir.Expr:
+        if not names:
+            return _num(0)
+        out: ir.Expr = _N(names[0])
+        for n in names[1:]:
+            out = _op("+", out, _N(n))
+        return out
+
+    return _op("-", total(ins), total(outs))
+
+
+def expand_stateful(model: ir.Model) -> Expanded:
+    """Pass 3: the expanded IR of a model whose names :func:`resolve_names` checked.
+
+    Every stateful call becomes hidden elements (see the module docstring), every random
+    call gets a site, ``WITH_LOOKUP`` tables become hidden lookups, and every stock gets
+    its rate: its own (``INTEG``) or inflows minus outflows.
+    """
+    constants = {
+        e.name: e.value for e in model.elements if e.kind == "const" and e.value is not None
+    }
+    lookups = {e.name for e in model.elements if e.kind == "lookup"}
+    state = _State(constants, lookups)
+    out = [e for e in model.elements if e.kind in ("const", "data", "lookup")]
+    for e in model.elements:
+        if e.kind in ("aux", "flow"):
+            assert e.equation is not None  # resolve_names checked it
+            equation = state.expand(e.equation, e.name)
+            out.extend(state.take())
+            out.append(replace(e, equation=equation))
+    inflows, outflows = wiring(model)
+    stocks = [e for e in model.elements if e.kind == "stock"]
+    rates: dict[str, ir.Expr] = {}
+    for e in stocks:
+        if e.rate is not None:
+            rates[e.name] = state.expand(e.rate, e.name)
+        else:
+            rates[e.name] = net_flow(inflows[e.name], outflows[e.name])
+    for e in stocks:
+        init = e.equation if e.equation is not None else _num(0)
+        out.append(replace(e, equation=init, rate=rates[e.name]))
+    out.extend(state.take())
+    return Expanded(replace(model, elements=tuple(out)), tuple(state.calls))
