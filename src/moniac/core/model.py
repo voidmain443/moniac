@@ -33,6 +33,7 @@ from .timeutil import time_function
 
 if TYPE_CHECKING:
     from .. import ir
+    from .frames import TableLike
     from .units import Issue
 
 Number = int | float
@@ -66,10 +67,21 @@ def _equation_text(value) -> str:
     if isinstance(value, numbers.Integral):
         return str(int(value))
     if isinstance(value, numbers.Real):
-        return repr(float(value))
+        v = float(value)
+        # infinity as ast.unparse writes it: a number literal that reads back as inf
+        return repr(v) if not math.isinf(v) else ("1e309" if v > 0 else "-1e309")
     if isinstance(value, (np.ndarray, list, tuple)):
         raise TypeError(msg("expr_array"))
     return str(value).strip()
+
+
+def _refuse_nan(name: str, value) -> None:
+    """Raise :class:`ModelError` when a constant's value is NaN: a model file cannot
+    write it. Infinity works (``1e309`` in a model file)."""
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
+    if isinstance(value, numbers.Real) and math.isnan(value):
+        raise ModelError(msg("const_nan", name=name))
 
 
 def _name(value) -> str:
@@ -246,8 +258,9 @@ class Model(ModelFacade):
         """Add a constant (parameter) and return it.
 
         ``value`` is a number, or an expression of other constants that is computed
-        again whenever they change.
+        again whenever they change. Infinity (``math.inf``) is a number too; NaN is not.
         """
+        _refuse_nan(normalize_name(name), value)
         text = _equation_text(value)
         if is_number(text):
             element = Element(name, "const", value=float(text), unit=unit, doc=doc, label=label)
@@ -259,7 +272,7 @@ class Model(ModelFacade):
     def lookup(
         self,
         name: str,
-        points: Iterable | None = None,
+        points: Iterable | TableLike | None = None,
         *,
         x: Iterable[float] | None = None,
         y: Iterable[float] | None = None,
@@ -288,7 +301,7 @@ class Model(ModelFacade):
     def data(
         self,
         name: str,
-        series: pd.Series | None = None,
+        series: TableLike | None = None,
         *,
         unit: str | None = None,
         doc: str | None = None,
@@ -323,6 +336,7 @@ class Model(ModelFacade):
             if e is None or e.kind != "const":
                 raise ModelError(msg("unknown_param", name=name, hint=""))
             self._functions.update(functions_used([value]))
+            _refuse_nan(name, value)
             text = _equation_text(value)
             if not is_number(text):
                 e.value, e.equation = None, text
@@ -616,7 +630,7 @@ class Model(ModelFacade):
         saveper: Number | None = None,
         method: str | None = None,
         rng: int | np.random.Generator | None = 0,
-        data: pd.DataFrame | Mapping | None = None,
+        data: TableLike | Mapping | None = None,
         include_constants: bool = False,
         replicates: int | None = None,
         seed: int | None | Unset = UNSET,
@@ -638,8 +652,13 @@ class Model(ModelFacade):
             :class:`pandas.Series` or a function of time makes the constant
             time-varying.
         start, stop, dt, saveper, method:
-            Override the model's time settings. ``method`` is ``"euler"``,
-            ``"rk2"`` or ``"rk4"``.
+            Override the model's time settings. ``method`` is a fixed-step method,
+            ``"euler"`` (the default), ``"rk2"`` or ``"rk4"``, which advances the
+            stocks by ``dt``; or an adaptive SciPy solver, ``"rk45"``, ``"rk23"``,
+            ``"dop853"``, ``"radau"``, ``"bdf"`` or ``"lsoda"``, which chooses its own
+            steps, so that ``dt`` only sets how often the results are saved (when
+            ``saveper`` is not given). An adaptive solver refuses a model with random
+            functions, ``DELAY_FIXED``, ``SAMPLE_IF_TRUE`` or ``TIME_STEP``.
         rng:
             Random numbers for random functions: an int (runs with the same int are
             identical), a :class:`numpy.random.Generator` (the run draws one integer
@@ -776,7 +795,7 @@ def resolve_time(
 
 
 def prepare_inputs(
-    model: Model, params: Mapping | None, data: pd.DataFrame | Mapping | None
+    model: Model, params: Mapping | None, data: TableLike | Mapping | None
 ) -> tuple[dict, dict, dict, int | None, dict]:
     """What the generated code needs for one run.
 

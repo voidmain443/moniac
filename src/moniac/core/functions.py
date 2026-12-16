@@ -349,7 +349,7 @@ class TimeSeriesInput:
 
 
 class RunContext:
-    """Clock, random streams and fixed-delay histories for one simulation run.
+    """Clock, random streams, fixed-delay histories and held samples for one simulation run.
 
     ``seed`` is the run's integer seed, which :func:`moniac.core.seeding.resolve_rng`
     makes from the ``rng`` argument. Every random call site draws from its own stream,
@@ -369,6 +369,7 @@ class RunContext:
         self._rngs: dict[int, np.random.Generator] = {}
         self._draws: dict[int, tuple[int, object]] = {}
         self._hist: dict[int, list] = {}
+        self._held: dict[int, list[tuple[int, object]]] = {}
 
     # random numbers -------------------------------------------------------
     def draw(self, site: int, seed, sampler):
@@ -422,3 +423,28 @@ class RunContext:
             hist.append(value)
         elif len(hist) == self.step_index + 1:
             hist[-1] = value  # re-evaluated at the same step (Simulator.set): keep the latest input
+
+    # SAMPLE IF TRUE -------------------------------------------------------
+    def sample(self, site: int, cond, x, init):
+        """``SAMPLE_IF_TRUE``: ``x`` where ``cond`` holds, else the value held at ``site``.
+
+        The held value is the function's value at the last step before this one, and
+        ``init`` before the first step. The stages of rk2 and rk4 between two steps see
+        the value of the step they start from.
+        """
+        prev = init
+        for step, value in reversed(self._held.get(site, ())):
+            if step < self.step_index or (step == self.step_index and not self.primary):
+                prev = value
+                break
+        return IF_THEN_ELSE(cond, x, prev)
+
+    def hold(self, site: int, value) -> None:
+        """Keep the value of ``SAMPLE_IF_TRUE`` at ``site`` for this step (once per step)."""
+        held = self._held.setdefault(site, [])
+        value = np.copy(value) if isinstance(value, _ARR) else value
+        if held and held[-1][0] == self.step_index:
+            held[-1] = (self.step_index, value)  # re-evaluated at the same step (Simulator.set)
+        else:
+            held.append((self.step_index, value))
+            del held[:-2]

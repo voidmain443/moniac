@@ -97,8 +97,8 @@ opposite conclusion from the published one, so the library model uses `rk45`. Th
 [explanation page](../explanation/integration-stability.md) goes through that case.
 
 `dt_test` cannot check an adaptive solver, because halving `dt` only changes how often the
-results are saved; it reports no change. Compare two solvers instead, for example an
-explicit one and one for stiff models:
+results are saved, so it refuses one with a `SimulationError`. Compare two solvers instead,
+for example an explicit one and one for stiff models:
 
 ```python
 keen = mn.load("keen_minsky")                 # the library model sets method: rk45

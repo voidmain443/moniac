@@ -53,6 +53,11 @@ Korean keywords are equivalent: `저량` (stock), `유량` (flow), `보조`/`보
 Names are Unicode identifiers: letters, digits and underscores, not starting with a digit.
 `time`, `dt`, `TIME_STEP`, `INITIAL_TIME`, `FINAL_TIME`, `SAVEPER` and `PI` are reserved.
 
+Numbers are written as in Python (`0.03`, `2e6`). A number too large for a float, such as
+`1e309`, is infinity, the form Python itself writes: `m.const("cap", math.inf)` is saved
+as `const cap = 1e309`, which turns a limit such as `MIN(cap, demand)` off. NaN has no
+written form, so a constant cannot be NaN.
+
 A `#` starts a comment. A comment on a definition line becomes the variable's
 documentation.
 
@@ -110,9 +115,10 @@ is accepted.
 | `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | An inline table function |
 
 The smoothing functions, the material delays (`DELAY1`, `DELAY3`, `DELAYN` and their `I`
-forms), `TREND`, `FORECAST`, `INITIAL`, `NPV`, `SAMPLE_IF_TRUE` and `PINK_NOISE` add hidden
-stocks to the model, so they integrate with the same method as the visible stocks.
-`DELAY_FIXED` keeps a buffer of past inputs instead.
+forms), `TREND`, `FORECAST`, `INITIAL`, `NPV` and `PINK_NOISE` add hidden stocks to the
+model, so they integrate with the same method as the visible stocks. `DELAY_FIXED` keeps a
+buffer of past inputs instead, and `SAMPLE_IF_TRUE` keeps its last value, updated once per
+step, so it holds the same sample with every fixed-step method.
 `mn.functions` lists every function name.
 
 ## Simulation settings

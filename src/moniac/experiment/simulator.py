@@ -15,6 +15,7 @@ through the run, so a decision rule is ordinary Python::
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING
 
@@ -23,14 +24,16 @@ import pandas as pd
 
 from ..core import functions as F
 from ..core.frames import output
-from ..core.integrator import FIXED_STEP, Stepper
+from ..core.integrator import ADAPTIVE, Stepper
 from ..core.model import prepare_inputs, resolve_time
 from ..core.seeding import UNSET, Unset, resolve_rng
 from ..core.symbolic import as_name
 from ..core.timeutil import time_function
-from ..errors import SimulationError
+from ..errors import SimulationError, SimulationWarning
+from ..i18n import msg
 
 if TYPE_CHECKING:
+    from ..core.frames import TableLike
     from ..core.model import Model
 
 
@@ -49,6 +52,11 @@ class Simulator:
     intervals). ``sim["x"]`` reads a variable now and ``sim["rate"] = 0.3``
     changes a constant from now on. ``params``, the time settings, ``rng`` and
     ``data`` work as in :meth:`Model.run`; ``seed`` is the deprecated name of ``rng``.
+
+    The simulator steps with ``euler``, ``rk2`` or ``rk4``. An adaptive ``method``
+    (``rk45`` and the others) cannot pause between steps: the simulator then runs
+    ``rk4`` at the model's ``dt`` and warns, because that ``dt`` may be too large for
+    a fixed step.
     """
 
     def __init__(
@@ -61,7 +69,7 @@ class Simulator:
         dt: float | None = None,
         method: str | None = None,
         rng: int | np.random.Generator | None = 0,
-        data: pd.DataFrame | Mapping | None = None,
+        data: TableLike | Mapping | None = None,
         seed: int | None | Unset = UNSET,
     ):
         self.model = model
@@ -73,8 +81,13 @@ class Simulator:
         self.ctx = F.RunContext(t0, t1, step, seed=resolve_rng(rng, seed))
         self.ctx.saveper = step
         self.method = (method or model.method or "euler").lower()
-        if self.method not in FIXED_STEP:
-            self.method = "rk4"  # adaptive solvers cannot pause between steps
+        if self.method in ADAPTIVE:  # adaptive solvers cannot pause between steps
+            warnings.warn(
+                msg("simulator_method", method=self.method, dt=f"{step:g}"),
+                SimulationWarning,
+                stacklevel=2,
+            )
+            self.method = "rk4"
         init, ev = self._build()
         with np.errstate(all="ignore"):
             self.stepper = Stepper(init, ev, self.ctx, len(self.comp.stock_names), self.method)

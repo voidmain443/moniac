@@ -190,7 +190,7 @@ Every way of writing a model gives the same intermediate representation (IR): im
 
 ## Results { #results }
 
-A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; polars tables have the same `df.sd` helpers.
+A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble`. Tables are pandas unless `mn.options.dataframe` says `"polars"`; polars tables have the same `df.sd` helpers. An argument of the type `TableLike` (`moniac.core.frames.TableLike`) takes a pandas DataFrame or Series, a polars DataFrame, LazyFrame or Series, a pyarrow Table, or any object with a `to_pandas()` method; a table without an index takes its `time` column, or else its first column, as the times.
 
 | Name | Description |
 |---|---|

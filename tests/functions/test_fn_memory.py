@@ -203,16 +203,39 @@ def test_sample_if_true_in_an_ensemble(dt, column):
 
 @pytest.mark.spec("FN-SAMPLE-1")
 @covers("SAMPLE_IF_TRUE")
-@pytest.mark.xfail(
-    reason="SAMPLE_IF_TRUE keeps its value in a hidden stock with rate (x - s) / DT, which "
-    "only an Euler step turns into s = x; rk2 and rk4 hold a mix of stage values (8 becomes "
-    "6.625 and 7.07). Fixing it needs a held value updated once per step, like DELAY_FIXED.",
-    strict=True,
-)
 @pytest.mark.parametrize("method", ["rk2", "rk4"])
 def test_sample_if_true_with_runge_kutta(method):
     df = run(SAMPLE, dt=1, stop=8, method=method)
     assert df["s"].tolist() == [-1, -1, -1, 6, 8, 8, 8, 8, 8]
+
+
+@covers("SAMPLE_IF_TRUE")
+def test_sample_if_true_is_a_held_value_updated_once_per_step():
+    m = mn.parse(SAMPLE + "@sim stop=8 dt=1")
+    hidden = [e for e in m.explain(stage="expanded").ir.elements if e.owner == "s"]
+    assert [(e.kind, e.equation.func, e.equation.site) for e in hidden] == [
+        ("aux", "SAMPLE_IF_TRUE", 1)
+    ]
+    assert "SAMPLE_IF_TRUE" not in m.compiled.stock_names
+    with pytest.raises(mn.SimulationError, match="SAMPLE_IF_TRUE"):
+        m.run(method="rk45")
+
+
+@covers("SAMPLE_IF_TRUE")
+def test_sample_if_true_in_the_simulator():
+    m = mn.parse("const on = 0\naux s = SAMPLE_IF_TRUE(on > 0, time, -1)\n@sim stop=6 dt=1")
+    sim = m.simulator(method="rk4")
+    sim.advance(3)
+    sim.set(on=1)  # the step is computed again: it samples now
+    assert sim["s"] == 3
+    sim.set(on=0)  # and again: back to the value held before this step
+    assert sim["s"] == -1
+    sim.set(on=1)
+    sim.advance(1)
+    assert sim["s"] == 4
+    sim.set(on=0)  # off at t = 4: the value sampled at t = 3 stays
+    sim.run_to_end()
+    assert sim.history["s"].tolist() == [-1, -1, -1, 3, 3, 3, 3]
 
 
 @covers("TREND", "FORECAST", "INITIAL", "NPV", "SAMPLE_IF_TRUE")

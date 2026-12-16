@@ -64,6 +64,7 @@ except mn.EquationError as error:
 | `has a syntax error` | The text is not a valid expression: a bracket, an operator or a comma is missing. |
 | `uses unsupported syntax (call)`, `(Attribute)` ... | The equation uses Python syntax that model equations do not allow, such as methods (`inventory.max()`), keyword arguments, strings or list comprehensions. Equations allow numbers, names, arithmetic, comparisons and calls to the built-in functions and table functions. [Why models are text](../explanation/models-as-text.md#safe) explains the rule. |
 | `SMOOTH() takes 2 argument(s) but got 1` | The function was called with the wrong number of arguments; the [function list](../language.md#built-in-functions) gives them. |
+| `SMOOTH() in 'y' cannot take a comparison as argument 2 (a time)` | Equations have no keyword arguments: `SMOOTH(x, time=3)` reads as `SMOOTH(x, time = 3)`, a comparison. Write the arguments in order, `SMOOTH(x, 3)`, as the message shows. The smoothing and delay functions, `TREND`, `FORECAST` and `NPV` refuse a comparison as a time, an initial value, an order or a rate. |
 | `unknown function 'SMOTH' in 'r'. Did you mean 'SMOOTH', ...?` | No function has that name; the message suggests the closest ones. |
 | `'coverage_tme' is not defined (used in 'sales'). Did you mean 'coverage_time'?` | A variable name is misspelt or the variable was never defined. |
 

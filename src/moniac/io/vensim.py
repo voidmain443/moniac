@@ -73,7 +73,12 @@ def _strip_comments(text: str) -> str:
 
 
 def read_vensim(path_or_text, name: str | None = None) -> Model:
-    """Convert a Vensim ``.mdl`` file (path or text) into a :class:`Model`."""
+    """Convert a Vensim ``.mdl`` file (path or text) into a :class:`Model`.
+
+    The model is called ``name``, or else after the file (``teacup`` for
+    ``teacup.mdl``), as models read from ``.md`` files are; text gets
+    ``vensim_model``.
+    """
     text = _read(path_or_text)
     text = text.replace("{UTF-8}", "", 1)
     text = _SKETCH.split(text)[0]
@@ -144,7 +149,8 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
         return expr
 
     model = Model(
-        name or "vensim_model",
+        name
+        or (Path(path_or_text).stem.split(".")[0] if _is_path(path_or_text) else "vensim_model"),
         start=settings.get("start", 0.0),
         stop=settings.get("stop", 100.0),
         dt=settings.get("dt", 1.0),

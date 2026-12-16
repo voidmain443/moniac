@@ -107,6 +107,29 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{name}() takes {expected} argument(s) but got {got} (in '{owner}')",
         "ko": "{name}() 함수의 인수는 {expected}개인데 {got}개를 넣었습니다 (사용 위치: '{owner}')",
     },
+    "const_nan": {
+        "en": "constant '{name}' cannot be NaN, which a model file has no way to write; give "
+        "a number (infinity, math.inf, is one)",
+        "ko": "상수 '{name}'의 값은 NaN일 수 없습니다. 모형 파일에 NaN을 적을 방법이 없기 "
+        "때문입니다. 숫자를 쓰세요(무한대 math.inf는 쓸 수 있습니다)",
+    },
+    "magic_args": {
+        "en": "cannot read the arguments of {magic}: {error}. Usage: {usage}",
+        "ko": "{magic}의 인자를 읽을 수 없습니다: {error}. 사용법: {usage}",
+    },
+    "comparison_argument": {
+        "en": "{name}() in '{owner}' cannot take a comparison as argument {pos} ({role}): "
+        "{arg}. Equations have no keyword arguments, so time=3 reads as the comparison "
+        "time = 3; write the arguments in order: {form}",
+        "ko": "'{owner}'의 {name}() 함수는 {pos}번째 인수({role}) 자리에 비교식을 받을 수 "
+        "없습니다: {arg}. 식에는 키워드 인수가 없어서 time=3은 비교식 time = 3으로 읽힙니다. "
+        "인수를 순서대로 쓰세요: {form}",
+    },
+    "arg_time": {"en": "a time", "ko": "시간"},
+    "arg_initial": {"en": "an initial value", "ko": "초기값"},
+    "arg_order": {"en": "an order", "ko": "차수"},
+    "arg_rate": {"en": "a discount rate", "ko": "할인율"},
+    "arg_factor": {"en": "a factor", "ko": "계수"},
     "stateful_here": {
         "en": "{name}() keeps its own state and cannot be used in '{owner}' here",
         "ko": "{name}() 함수는 내부에 저량을 두므로 '{owner}'의 이 위치에서 쓸 수 없습니다",
@@ -275,6 +298,40 @@ MESSAGES: dict[str, dict[str, str]] = {
     "missing_data": {
         "en": "data variable '{name}' has no series; pass it with run(data={{'{name}': series}})",
         "ko": "자료 변수 '{name}'에 값이 없습니다. run(data={{'{name}': series}})로 넘기세요",
+    },
+    "simulator_method": {
+        "en": "the step-by-step simulator cannot use the adaptive method '{method}', so it "
+        "runs rk4 with dt={dt}; if the run grows unstable, choose a smaller dt or a "
+        "fixed-step method (euler, rk2 or rk4)",
+        "ko": "단계별 시뮬레이터는 적응형 적분기({method})를 쓸 수 없어 dt={dt}의 rk4로 "
+        "계산합니다. 계산이 불안정해지면 dt를 줄이거나 고정 타임스텝 방법(euler, rk2, rk4)을 "
+        "지정하세요",
+    },
+    "calibrate_outside": {
+        "en": "{n} data point(s) lie outside the run's time span {start}–{stop} and are left "
+        "out of the fit; to use them, run longer (start= and stop= in run_kwargs, or the "
+        "model's settings)",
+        "ko": "자료 {n}개가 실행 기간({start}–{stop}) 밖에 있어 추정에서 뺐습니다. 이 자료도 "
+        "쓰려면 실행 기간을 늘리세요(run_kwargs의 start=, stop= 또는 모형의 시간 설정)",
+    },
+    "calibrate_no_data": {
+        "en": "no data point lies within the run's time span {start}–{stop}: the data run "
+        "from {first} to {last}. Check the data's times (dates become decimal years) or "
+        "set start= and stop= in run_kwargs",
+        "ko": "실행 기간({start}–{stop}) 안에 있는 자료가 없습니다. 자료의 시간은 {first}부터 "
+        "{last}까지입니다. 자료의 시간(날짜는 소수 연도로 바뀝니다)을 확인하거나 run_kwargs에 "
+        "start=, stop=을 지정하세요",
+    },
+    "dt_test_adaptive": {
+        "en": "dt_test measures the error of a fixed time step, but the adaptive method "
+        "'{method}' chooses its own steps: a smaller dt only changes the times it reports, so "
+        "the test would always pass. Test a fixed step with method='rk4' (or 'euler', 'rk2'), "
+        "or compare two adaptive methods, such as m.run(method='rk45') and "
+        "m.run(method='radau')",
+        "ko": "dt_test는 고정 타임스텝의 오차를 재는데, 적응형 적분기({method})는 계산 간격을 "
+        "스스로 정합니다. dt를 줄여도 결과를 기록하는 시점만 바뀌므로 시험은 언제나 통과합니다. "
+        "고정 타임스텝은 method='rk4'(또는 'euler', 'rk2')로 시험하세요. 적응형 적분기는 "
+        "m.run(method='rk45')와 m.run(method='radau')처럼 두 적분기의 결과를 비교하세요",
     },
     # --- model IR ----------------------------------------------------------
     "random_here": {
