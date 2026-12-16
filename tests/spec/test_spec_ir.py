@@ -223,12 +223,13 @@ def test_the_order_of_the_elements():
 
 
 @pytest.mark.spec("IR-ELEM-2")
-@pytest.mark.xfail(strict=True, reason="moniac bug: mn.from_ir accepts elements that share a name")
 def test_names_are_unique():
     model_ir = mn.parse("aux a = 1\naux b = 2").to_ir()
     twice = dataclasses.replace(model_ir, elements=model_ir.elements * 2)
-    with pytest.raises(mn.ModelError):
+    with pytest.raises(mn.ModelError, match="'a' twice"):
         mn.from_ir(twice)
+    with pytest.raises(mn.ModelError, match="'a' twice"):
+        mn.ir.Model.from_json(twice.to_json())
 
 
 @pytest.mark.spec("IR-ELEM-3")

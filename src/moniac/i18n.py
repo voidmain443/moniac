@@ -342,6 +342,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{name}() draws a new number at every time step and cannot be used in '{owner}' here; use it in an auxiliary",
         "ko": "{name}() 함수는 타임스텝마다 새 값을 뽑으므로 '{owner}'의 이 위치에서 쓸 수 없습니다. 보조변수에서 쓰십시오",
     },
+    "ir_duplicate": {
+        "en": "the model IR defines '{name}' twice; element names must be unique",
+        "ko": "모형 IR에 '{name}' 정의가 두 번 나옵니다. 요소 이름은 서로 달라야 합니다",
+    },
     "ir_bad": {
         "en": "not a moniac model IR: {what}",
         "ko": "moniac 모형 IR이 아닙니다: {what}",

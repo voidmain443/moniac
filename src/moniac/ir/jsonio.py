@@ -332,6 +332,10 @@ def loads(text: str) -> Model:
         elements = tuple(element_from_json(e) for e in raw.get("elements", ()))
     except KeyError as exc:
         raise ModelError(msg("ir_bad", what=f"element without {exc.args[0]!r}")) from None
+    names = [e.name for e in elements]
+    twice = next((n for i, n in enumerate(names) if n in names[:i]), None)
+    if twice is not None:  # IR-ELEM-2
+        raise ModelError(msg("ir_duplicate", name=twice))
     return Model(
         name=str(raw.get("name", "model")),
         settings=settings,

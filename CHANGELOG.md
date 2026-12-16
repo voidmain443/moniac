@@ -143,6 +143,9 @@ All notable changes are listed here. The format follows
 - A unit with a negative power written directly after `^` or `**` (`year^-1`) is the
   inverse of the unit, as UNIT-1 says; before, `year^-1` became a base unit of its own and
   the unit check reported a mismatch with `1/year`.
+- `mn.from_ir`, `mn.ir.Model.from_json`, `mn.read_json` and `mn.load` of a `.json` file
+  raise a `ModelError` when two elements share a name, as IR-ELEM-2 says; before, the
+  last one silently replaced the first.
 
 ### Changed
 

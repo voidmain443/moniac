@@ -186,6 +186,11 @@ def from_ir(model_ir: ir.Model) -> Model:
 
     if not isinstance(model_ir, ir.Model):
         raise TypeError(f"from_ir() takes a moniac.ir.Model, not {type(model_ir).__name__}")
+    seen: set[str] = set()
+    for e in model_ir.elements:
+        if e.name in seen:  # IR-ELEM-2
+            raise ModelError(msg("ir_duplicate", name=e.name))
+        seen.add(e.name)
     s = model_ir.settings
     for value in (s.start, s.stop, s.dt):
         if not math.isfinite(value):

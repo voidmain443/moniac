@@ -98,9 +98,6 @@ which two elements share a name is an error. The order of the elements is the or
 their definitions; it sets the order of the columns of a run and does not change any
 result.
 
-Not met yet: `mn.from_ir` accepts elements that share a name. The test of this case is
-marked as an expected failure.
-
 **IR-ELEM-3**{ #IR-ELEM-3 } A stock's rate of change is its `rate` when it has one;
 otherwise it is the sum of its inflows minus the sum of its outflows. Its inflows are the
 flows whose `target` is the stock and the flows in its `inflows`; its outflows are the
