@@ -81,6 +81,35 @@ def test_vensim_import_recovers_flows_and_lookups():
     assert m.path is None  # read from text
 
 
+def test_vensim_range_with_reference_points():
+    # Vensim's graph editor may keep reference points inside the range's brackets, after
+    # the range itself; they do not change the table
+    m = mn.read_vensim(
+        """
+lookup expr = WITH LOOKUP (
+    Time,
+        ([(0,0)-(2,10),(-1,10),(-0.743119,5.78947)],(0,10),(1,5),(2,0) ))
+    ~	~	|
+table(
+    [(0,0)-(2,10),(1,7)],(0,10),(2,0))
+    ~	~	|
+from table = table(Time)
+    ~	~	|
+INITIAL TIME = 0
+    ~	~	|
+FINAL TIME = 2
+    ~	~	|
+TIME STEP = 1
+    ~	~	|
+"""
+    )
+    assert m["table"].points == ((0, 10), (2, 0))
+    assert "[" not in m["lookup_expr"].equation
+    df = m.run()
+    assert df["lookup_expr"].tolist() == [10, 5, 0]
+    assert df["from_table"].tolist() == [10, 5, 0]
+
+
 def test_vensim_file_keeps_its_path(tmp_path):
     from moniac.viz.sketch import layout_file
 
