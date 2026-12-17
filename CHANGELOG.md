@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+The foundation for 1.0: a public model representation, a first specification of what a
+model means, tests for every built-in function, polars and xarray output, `rng`
+arguments, method forms and a bilingual glossary.
+
 ### Added
 
 - Stricter CI: the tests must cover 83% of the code and 50% of every module, with the

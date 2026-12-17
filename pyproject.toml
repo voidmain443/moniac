@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "moniac"
 dynamic = ["version", "readme"]
-description = "System dynamics for economists in Python: build stock-and-flow models with NumPy-style expressions, get pandas results, run thought experiments in Jupyter and fit models to data."
+description = "System dynamics in Python for learning, teaching and research, with economics as the flagship field: stock-and-flow models from NumPy-style expressions, pandas or polars results, thought experiments in Jupyter and an open specification."
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]

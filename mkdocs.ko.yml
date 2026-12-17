@@ -2,7 +2,7 @@
 # (Material for MkDocs 9.x also reads this file). It builds into site/ko/, inside
 # the English site, so it comes after the English one.
 site_name: moniac
-site_description: 경제학을 위한 파이썬 시스템 다이내믹스
+site_description: 시스템 다이내믹스를 배우고 가르치고 연구하는 사람을 위한 파이썬 패키지
 docs_dir: docs/ko
 site_dir: site/ko
 site_url: https://voidmain443.github.io/moniac/ko/

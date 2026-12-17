@@ -2,7 +2,7 @@
 # which first turns the practice notebooks into pages (Material for MkDocs 9.x also
 # reads this file). The Korean site is mkdocs.ko.yml; it builds into site/ko/.
 site_name: moniac
-site_description: System dynamics for economists, in Python
+site_description: System dynamics in Python, for learning, teaching and research
 docs_dir: docs/en
 site_dir: site
 site_url: https://voidmain443.github.io/moniac/

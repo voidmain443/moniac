@@ -5,9 +5,9 @@
 <h1 align="center">moniac</h1>
 
 <p align="center">
-  <strong>System dynamics for economists, in Python.</strong><br>
+  <strong>System dynamics in Python, for learning, teaching and research.</strong><br>
   Build stock-and-flow models from Python variables and operators, run them as NumPy ensembles,<br>
-  get pandas DataFrames back, and watch them move in a studio that runs on your own computer.
+  get pandas or polars tables back, and watch them move in a studio that runs on your own computer.
 </p>
 
 <p align="center">
@@ -38,8 +38,13 @@ feedback loops that drive them. A model is Python code. Variables are Python obj
 equations are expressions written with them, runs are pandas DataFrames and ensembles are
 NumPy arrays, so `for` loops, NumPy, pandas, polars and matplotlib work on both sides of a
 model. Any model can also be saved as SD-Markdown, a plain-text document that reads like a
-paper and diffs cleanly in git. moniac is made for economics, for thought experiments and
-for teaching. English is the default language, and Korean is supported throughout.
+paper and diffs cleanly in git.
+
+What a model means is defined by an open
+[specification](https://voidmain443.github.io/moniac/spec/), and a test checks each of its
+rules. moniac is made for people who learn, teach and research system dynamics, with
+economics as its flagship field and thought experiments at its centre. English is the
+default language, and Korean is supported throughout.
 
 The project is in alpha, so the API and the file format can still change before 1.0.
 
@@ -49,15 +54,20 @@ The project is in alpha, so the API and the file format can still change before 
   operators, NumPy functions and `mn.smooth`, `mn.delay` or `mn.where` turn them into
   equations. Loops and functions build structure: an aging chain is a list comprehension, a
   supply line a function you call twice.
-- **Results are the PyData stack.** A run is a pandas DataFrame with a `.sd` accessor, an
-  ensemble is a time × variable × run array, and both convert to polars. A variable is also
-  a string equal to its name, so `df[debt]` and `m.run({rate: 0.1})` work as they read.
+- **Results are the PyData stack.** A run is a pandas DataFrame with a `.sd` accessor and an
+  ensemble is a time × variable × run array. `mn.options.dataframe = "polars"` returns polars
+  tables instead, and `to_xarray()` gives an xarray Dataset with the units. A variable is
+  also a string equal to its name, so `df[debt]` and `m.run({rate: 0.1})` work as they read.
 - **Thought experiments in one line.** An array of parameter values runs as one vectorised
   NumPy ensemble. Model files carry their own questions, and eleven published economics
   models come with them.
 - **Models are documents too.** Any model saves as Markdown with YAML front matter and an
   `sd` code block: it reads well on GitHub, diffs cleanly in git and runs as it is. Vensim
   `.mdl` files can be imported.
+- **An open specification.** The SD-Markdown grammar, the model's intermediate
+  representation with its JSON Schema, and the simulation rules are written down in a
+  versioned specification of 134 numbered rules, each checked by a test. `m.explain()` shows
+  how functions such as `SMOOTH` and `DELAY_FIXED` expand into stocks.
 - **See the structure and the dynamics.** Diagrams in the notation of Vensim and Stella,
   with polarities, delays and loop markers; a small graph of the run in every variable; a
   studio with sliders and a time player.
@@ -71,7 +81,8 @@ The project is in alpha, so the API and the file format can still change before 
   plain Python.
 - **Korean as well as English.** English is the default; `mn.set_lang("ko")` switches labels,
   messages and charts to Korean. The documentation and the library come in both languages,
-  and models can use Korean names, in Python and in model files.
+  models can use Korean names, in Python and in model files, and `mn.glossary("stock")`
+  looks up 141 system dynamics terms in both languages.
 
 ## Install
 

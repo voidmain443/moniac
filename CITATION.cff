@@ -1,21 +1,23 @@
 cff-version: 1.2.0
 message: "If you use moniac in your research, please cite it as below."
 type: software
-title: "moniac: system dynamics for economists"
+title: "moniac: system dynamics in Python"
 abstract: >-
-  A Python package for building stock-and-flow models from Python variables
-  and NumPy-style expressions, simulating them in Jupyter with pandas results,
-  testing them against data, and running thought experiments and decision
-  games for experimental economics. Models can also be saved as SD-Markdown
-  documents.
+  A Python package for learning, teaching and research in system dynamics,
+  with economics as its flagship field. Stock-and-flow models are built from
+  Python variables and NumPy-style expressions, simulated in Jupyter with
+  pandas or polars results, tested against data, and used for thought
+  experiments and decision games. Models can also be saved as SD-Markdown
+  documents, and an open specification defines what a model means.
 authors:
   - name: "The moniac contributors"
-version: 0.1.0
-date-released: "2026-12-15"
+version: 0.2.0
+date-released: "2026-12-17"
 license: MIT
 keywords:
   - system dynamics
   - economics
   - simulation
+  - education
   - experimental economics
   - Jupyter

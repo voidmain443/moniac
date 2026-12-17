@@ -1,6 +1,7 @@
 # moniac
 
-System dynamics for economists, in Python.
+System dynamics in Python, for learning, teaching and research, with economics as the
+flagship field.
 
 moniac is a Python package for building stock-and-flow models and running them in
 Jupyter. A model is Python code: variables are objects, equations are expressions written
