@@ -215,6 +215,10 @@ All notable changes are listed here. The format follows
 - The Korean text of the Solow model (`solow_growth`) uses the glossary's term 정상 상태
   (steady state) where it said 균형: `k_star` is labelled 정상 상태 자본, and the model's
   page adds that economics calls this state 균제상태.
+- `scripts/check_links.py` checks an address on the project's own documentation site (under
+  the `site_url` of `mkdocs.yml` or `mkdocs.ko.yml`) against the docs source, as it does a
+  relative link: the page and the heading must exist. It does not fetch such addresses, so
+  a link to a page that is not published yet no longer fails the weekly external check.
 
 ### Deprecated
 
