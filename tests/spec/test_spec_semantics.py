@@ -354,26 +354,50 @@ def test_ieee_arithmetic(equation, value):
     assert got == value or (math.isnan(value) and math.isnan(got))
 
 
+LITERAL_ARITHMETIC = [
+    ("1 / 0", math.inf),
+    ("0 ** -1", math.inf),
+    ("(-8) ** (1 / 3)", math.nan),
+    ("10 ** 400", math.inf),
+    ("1" + "0" * 400, math.inf),
+    ("-1" + "0" * 400 + " * 2", -math.inf),
+    ("-(1 / 0) * 2", -math.inf),
+    ("1 % 0 + 1", math.nan),
+    ("2 ** 0.5 * 2 ** 0.5", 2.0000000000000004),
+    ("1 / (PI - PI)", math.inf),
+    ("1 / (dt - dt)", math.inf),
+    ("1 / (INITIAL_TIME - INITIAL_TIME)", math.inf),
+    ("1 / (FINAL_TIME - FINAL_TIME)", math.inf),
+    ("1 / (SAVEPER - SAVEPER)", math.inf),
+]
+
+
+def _same(got: float, value: float) -> bool:
+    return got == value or (math.isnan(value) and math.isnan(got))
+
+
 @pytest.mark.spec("SEM-VAL-1")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: arithmetic on number literals alone follows Python's rules "
-    "(ZeroDivisionError, TypeError, OverflowError) instead of IEEE",
-)
-@pytest.mark.parametrize(
-    "equation,value",
-    [
-        ("1 / 0", math.inf),
-        ("0 ** -1", math.inf),
-        ("(-8) ** (1 / 3)", math.nan),
-        ("10 ** 400", math.inf),
-    ],
-)
+@pytest.mark.parametrize("equation,value", LITERAL_ARITHMETIC)
 def test_ieee_arithmetic_on_literals(equation, value):
     with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # NumPy's warnings stay off
         warnings.simplefilter("ignore", mn.SimulationWarning)
         got = run(f"aux y = {equation}", stop=1)["y"].iloc[0]
-    assert got == value or (math.isnan(value) and math.isnan(got))
+    assert _same(got, value)
+
+
+@pytest.mark.spec("SEM-VAL-1")
+@pytest.mark.parametrize("equation,value", LITERAL_ARITHMETIC)
+def test_ieee_arithmetic_in_constants_and_initial_values(equation, value):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        m = mn.parse(f"const c = {equation}\nstock s = {equation}\nflow f: -> s = 0\naux y = c")
+        df = m.run(stop=1)
+        params = m.params
+    assert _same(df["y"].iloc[0], value)
+    assert _same(df["s"].iloc[0], value)
+    assert _same(params["c"], value)
 
 
 @pytest.mark.spec("SEM-VAL-2")

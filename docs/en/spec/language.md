@@ -65,7 +65,7 @@ identifier (Unicode letters, digits and underscores, not starting with a digit) 
 not a Python keyword. Names are case-sensitive: `Debt` and `debt` are two names. A name
 that a definition introduces must also not start with two underscores and must not be
 reserved: `time`, `dt`, `time_step`, `initial_time`, `final_time` and `saveper` in any
-case, and `PI`.
+case, and `PI` and `INF` as written.
 
 **LANG-LEX-6**{ #LANG-LEX-6 } A number is written in decimal, with an optional fraction and
 an optional exponent (`3`, `0.25`, `.5`, `2.`, `1e-3`, `6.02E23`); an underscore may
@@ -73,9 +73,11 @@ separate two digits (`1_000`). Its value is the nearest IEEE 754 double. A sign 
 a number is an operator, except in lookup points, in settings and on the right of a
 definition that consists of the signed number alone ([LANG-DEF-3](#LANG-DEF-3)).
 
-**LANG-LEX-7**{ #LANG-LEX-7 } *Provisional.* A number too large for a double is infinity,
-and SD-Markdown writes an infinite value as `1e309` (`-1e309` for minus infinity). NaN has
-no written form, so a constant whose value is NaN is an error where it is defined.
+**LANG-LEX-7**{ #LANG-LEX-7 } `INF` is infinity and `-INF` minus infinity. A number too
+large for a double is infinity too (`1e309`), which is how lookup points and data values,
+where only a number may stand, write it. SD-Markdown writes an infinite constant as `INF`
+or `-INF`. NaN has no written form, so a constant whose value is NaN is an error where it
+is defined.
 
 ## Definitions
 
@@ -98,8 +100,8 @@ Korean keywords may be mixed in one model.
 
 **LANG-DEF-3**{ #LANG-DEF-3 } Without a keyword, the kind follows from the definition: a
 definition with flow ends defines a flow; one whose right side is `INTEG(...)` as a whole
-defines a stock; one whose right side is a number, with at most a sign directly in front of
-it, defines a constant; one whose right side is a list of points defines a lookup; any
+defines a stock; one whose right side is a number or `INF`, with at most a sign directly in
+front of it, defines a constant; one whose right side is a list of points defines a lookup; any
 other defines an auxiliary.
 
 **LANG-DEF-4**{ #LANG-DEF-4 } `stock NAME = initial` defines a stock with an initial value,
@@ -113,13 +115,10 @@ drains the stock `SOURCE` and fills the stock `TARGET`; `→` may be written for
 end may be left out, for a flow from or to outside the model, and `flow NAME = rate` is a
 flow that names no stock. Both ends must be stocks of the model; anything else is an error.
 
-**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value` defines a constant. A number gives its
-value. Any other expression makes it a computed constant, which may use numbers, other
-constants, `dt`, `initial_time`, `final_time`, `saveper`, `PI`, lookups and pure functions,
-and nothing else; using `time` or any other element is an error.
-
-Not met yet: a computed constant that calls a lookup stops moniac with a Python error
-(`UnboundLocalError`). The test of this case is marked as an expected failure.
+**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value` defines a constant. A number or `INF`
+gives its value. Any other expression makes it a computed constant, which may use numbers,
+other constants, `dt`, `initial_time`, `final_time`, `saveper`, `PI`, `INF`, lookups and
+pure functions, and nothing else; using `time` or any other element is an error.
 
 **LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression` defines an auxiliary, computed at
 every step from the values it uses.
@@ -128,10 +127,6 @@ every step from the values it uses.
 at least one point. A Vensim range `[(x0, y0)-(x1, y1)]` may come before the points and is
 ignored. A lookup is called with one argument, `NAME(x)`; using its name as a value is an
 error.
-
-Not met yet: moniac cannot read the points when the range is followed by a comma and a
-blank (`[(0,0)-(2,2)], (0, 1), ...`); without the blank, or without the comma, it can. The
-test of this case is marked as an expected failure.
 
 **LANG-DEF-9**{ #LANG-DEF-9 } `data NAME` defines a data variable, an input series that the
 run supplies ([SEM-RUN-4](semantics.md#SEM-RUN-4)). `data NAME = number` gives it one value
@@ -174,10 +169,6 @@ is −4 and `2**-1` is 0.5. Parentheses group as usual.
 | `≤`, `≥` | `<=`, `>=` |
 | `:AND:`, `:OR:`, `:NOT:` (any case) | `and`, `or`, `not` |
 
-Not met yet: moniac cannot read an equation that starts with `:NOT:`
-(`aux y = :NOT: a`); `aux y = not a` works. The test of this case is marked as an expected
-failure.
-
 **LANG-EXPR-3**{ #LANG-EXPR-3 } A chained comparison `a < b <= c` holds when every
 neighbouring pair holds; each operand is computed once.
 
@@ -193,7 +184,7 @@ optional Vensim range first. In parentheses, a table of one point ends with a co
 **LANG-EXPR-6**{ #LANG-EXPR-6 } These names are reserved and refer to the run
 ([SEM-TIME-4](semantics.md#SEM-TIME-4)): `time`; `dt`, `time_step` and `TIME STEP`;
 `initial_time` and `INITIAL TIME`; `final_time` and `FINAL TIME`; `saveper`; all in any
-case; and `PI`, the number π.
+case; `PI`, the number π; and `INF`, infinity ([LANG-LEX-7](#LANG-LEX-7)).
 
 **LANG-EXPR-7**{ #LANG-EXPR-7 } Function names are case-insensitive. A Vensim name written
 with blanks is the same as the name with underscores: `IF THEN ELSE`, `DELAY FIXED`,
@@ -296,7 +287,7 @@ The words with a meaning in SD-Markdown 0.1, in both languages:
 | Element kinds ([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
 | Stock form ([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
 | Operators ([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
-| Reserved names ([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` |
+| Reserved names ([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` `INF` |
 | Directives ([LANG-SET-1](#LANG-SET-1)) | `@sim` `@time` `@settings` `@method` `@title` |
 | Control lines ([LANG-SET-2](#LANG-SET-2)) | `INITIAL TIME` `FINAL TIME` `TIME STEP` `SAVEPER` |
 | Fenced blocks ([LANG-DOC-4](#LANG-DOC-4)) | `sd` `moniac` `stockflow` · `cld` |
@@ -492,7 +483,7 @@ DATA: /(?:data|자료)(?=[ \t])/
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
 NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
-DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!PI(?!\w))(?!__)[^\W\d]\w*/
+DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!__)[^\W\d]\w*/
 
 // Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
 RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
@@ -547,23 +538,7 @@ CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
 %ignore /[ \t]+/
 ````
 
-### Where the grammar and moniac's parser differ
-
-This section is informative. moniac's parser reads lines with regular expressions and
-equations with Python's own parser and a list of allowed constructs, so it accepts some
-text the grammar does not. Such text does not conform, and a later version of moniac may
-refuse it. The tests in `tests/spec/test_spec_grammar.py` check each item.
-
-| Text | Grammar | moniac |
-|---|---|---|
-| Numbers in hexadecimal, octal or binary (`0x10`) in an equation, a constant or a lookup point | refuses | reads them as Python does |
-| A constant written with leading zeros or doubled underscores (`const c = 007`, `1__0`) | accepts `007`, refuses `1__0` | reads both as numbers, but refuses `007` inside a larger expression |
-| A unit both before the `=` and at the end (`aux x [a] = 1 [b]`) | refuses | keeps the first |
-| Text after the keys of `@sim` that is not `key=value` | refuses | ignores it |
-| A method name that does not exist (`@sim method=fast`) | refuses | accepts it and fails when the model runs |
-| A setting value such as `inf` or `nan` | refuses | reads it, and the run then fails |
-| `data NAME = value` where the value is not a number | refuses | ignores the value |
-| A Vensim range written with something other than numbers (`[(a)-(b)]`) | refuses | removes it unread, also inside an equation |
+moniac's parser accepts exactly the lines that this grammar accepts.
 
 ## Limits of version 0.1
 

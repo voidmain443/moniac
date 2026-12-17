@@ -122,6 +122,44 @@ All notable changes are listed here. The format follows
   standard terms already.
 - The pull-request template points to `src/moniac/glossary.yaml` and the glossary pages for
   the standard Korean terms, instead of a few terms listed by hand.
+- Arithmetic on number literals alone follows IEEE double arithmetic, as the rest of a
+  run does (SEM-VAL-1): `1 / 0` and `0 ** -1` are infinite, `(-8) ** (1 / 3)` is NaN and
+  `10 ** 400` is infinite, in equations, initial values, computed constants and
+  `m.params`. Before, they stopped the run with a Python error (`ZeroDivisionError`,
+  `TypeError`, `OverflowError`). The same holds for `PI`, `dt`, `INITIAL_TIME`,
+  `FINAL_TIME` and `SAVEPER`, so `1 / (dt - dt)` is infinite too, and a whole number too
+  large for a double (a 1 with 400 zeros) in an equation reads as infinity.
+- A computed constant may call a lookup (`const c = g(2)`), as LANG-DEF-6 says, in a run
+  and in `m.params`; before, the run stopped with an `UnboundLocalError` and `m.params`
+  with a `NameError`.
+- A time function in a computed constant (`const c = STEP(1, 2)`) raises an
+  `EquationError` that names the function and the constant, as FN-CALL-3 says; before,
+  the run stopped with a `NameError`. Initial values may still use time functions.
+- A lookup whose Vensim range is followed by a comma and a blank
+  (`[(0,0)-(2,2)], (0, 1), ...`) reads its points, as LANG-DEF-8 says; before, the line
+  was not read as a lookup.
+- An equation that starts with `:NOT:` (`aux y = :NOT: a`) reads as `not a`, as
+  LANG-EXPR-2 says; before, it failed with "unexpected indent".
+- A unit with a negative power written directly after `^` or `**` (`year^-1`) is the
+  inverse of the unit, as UNIT-1 says; before, `year^-1` became a base unit of its own and
+  the unit check reported a mismatch with `1/year`.
+- `mn.from_ir`, `mn.ir.Model.from_json`, `mn.read_json` and `mn.load` of a `.json` file
+  raise a `ModelError` when two elements share a name, as IR-ELEM-2 says; before, the
+  last one silently replaced the first.
+- `m.to_text()` writes a time unit with a blank in quotes (`@sim time_unit="person year"`),
+  so it reads back whole; before, the text read back as the unit `person`.
+- Rule FN-MATH-1 promised the exactly rounded result of every mathematical function,
+  which the platforms' math libraries do not give: on Linux, `ARCCOS(0.5)` comes out one
+  unit in the last place away from Python's `math.acos(0.5)`. The rule now promises the
+  exactly rounded result for `ABS`, `SQRT`, `SIGN`, `INTEGER`, `MIN` and `MAX`, and a
+  result within a few units in the last place for the logarithms, `EXP`, `POWER` and the
+  trigonometric functions; the test compares them so.
+- The tests pass on Windows: paths are compared with `/` on every platform, and every text
+  file is read and written as UTF-8, not in the locale's encoding. Ruff's rule PLW1514 and
+  a test of the source tree check that every call names its encoding.
+- `scripts/check_links.py` reports a link whose file name differs from the file's only in
+  case (`Other.md` for `other.md`) on Windows too, where it read the name as spelled on
+  disk.
 
 ### Changed
 
@@ -149,6 +187,38 @@ All notable changes are listed here. The format follows
   `SimulationError` that suggests a fixed-step method or a comparison of two solvers.
   Halving `dt` only changes the times an adaptive run reports, so the test reported no
   change whatever the error; `Model.run` takes no solver tolerances to tighten instead.
+- The SD-Markdown parser accepts exactly what the grammar of the specification accepts
+  (decision 16 of the 1.0 design). A whole number may have leading zeros in any equation
+  (`aux y = 007 + 1`), and lookup points, settings and data values may use the minus
+  sign `−`. Refused now, with an error that names the line in English and Korean:
+  hexadecimal, octal and binary numbers and doubled underscores (`0x10`, `1__0`); a unit
+  both before the `=` and at the end; text after the settings of `@sim` that is not
+  `key=value`; an unknown method in `@sim` or `@method`; `inf` or `nan` as a setting; a
+  `data` value that is not a number; a Vensim range that is not made of numbers, or one
+  outside a lookup or a `WITH_LOOKUP` table; a list of points outside them; and a Vensim
+  function name with blanks that is not called (`IF THEN ELSE + 1`). `mn.parse` and
+  `mn.load` read every equation of a model file, so an equation with a syntax error raises
+  an `EquationError` whose message starts with its line, which `error.line` holds; before,
+  the error came at the first run, without the line.
+- Infinity is written `INF` (`-INF` for minus infinity), as in XMILE: equations may use
+  it (`MIN(cap, INF)`), `const cap = INF` gives a constant its value, and `m.to_text()`,
+  `m.to_markdown()`, a Python expression with `math.inf` and the code of `m.source()`
+  write it so; before, they wrote `1e309`. `INF` takes whatever unit its place needs, as
+  a number does. It is now a reserved name, written in capitals as `PI` is: a model that
+  defines a variable `INF` must rename it, while `inf` and `Inf` stay ordinary names. A
+  number too large for a double still reads as infinity (`1e309`), which lookup points and
+  data values keep writing; NaN constants stay refused. Rule LANG-LEX-7 is no longer
+  provisional.
+- Korean messages that are sentences end in the formal 합니다체 throughout: instructions say
+  "aux로 선언하십시오" where some said "선언하세요", and the studio's hint no longer ends its
+  sentences in 한다체. Labels and other noun phrases are unchanged.
+- The Korean text of the Solow model (`solow_growth`) uses the glossary's term 정상 상태
+  (steady state) where it said 균형: `k_star` is labelled 정상 상태 자본, and the model's
+  page adds that economics calls this state 균제상태.
+- `scripts/check_links.py` checks an address on the project's own documentation site (under
+  the `site_url` of `mkdocs.yml` or `mkdocs.ko.yml`) against the docs source, as it does a
+  relative link: the page and the heading must exist. It does not fetch such addresses, so
+  a link to a page that is not published yet no longer fails the weekly external check.
 
 ### Deprecated
 

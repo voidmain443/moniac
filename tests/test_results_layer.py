@@ -244,7 +244,8 @@ def test_polars_sd_namespace():
 
 def test_practice_guide_1_runs_with_polars_tables():
     pl = pytest.importorskip("polars")
-    nb = json.loads((ROOT / "examples" / "en" / "01_stocks_flows_feedback.ipynb").read_text())
+    path = ROOT / "examples" / "en" / "01_stocks_flows_feedback.ipynb"
+    nb = json.loads(path.read_text(encoding="utf-8"))
     cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
     namespace: dict = {}
     with mn.options(dataframe="polars"):
@@ -481,7 +482,13 @@ def test_everything_else_works_without_polars_and_xarray():
             print("ok")
         """
     )
-    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "ok"
 
@@ -523,6 +530,8 @@ def test_table_inputs_accept_polars_for_a_type_checker(tmp_path):
         cwd=tmp_path,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0, result.stdout
     for fn, name in [
@@ -541,5 +550,11 @@ def test_the_table_type_imports_neither_polars_nor_pyarrow():
     script = "import sys, moniac.core.frames as f, moniac; print(f.TableLike); " + (
         "print('polars' in sys.modules, 'pyarrow' in sys.modules)"
     )
-    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True).stdout
+    out = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ).stdout
     assert out.splitlines()[-1] == "False False" and "SupportsToPandas" in out

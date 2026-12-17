@@ -58,16 +58,17 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 한다. 파이썬 식별자는 유니코드 글자, 숫자, 밑줄로 이루어지고 숫자로 시작하지 않는다. 이름은 대소문자를
 구분해서 `Debt`와 `debt`는 서로 다른 이름이다. 정의가 새로 만드는 이름은 밑줄 두 개로 시작하지
 않아야 하고 예약된 이름도 아니어야 한다. 예약된 이름은 대소문자와 관계없이 `time`, `dt`,
-`time_step`, `initial_time`, `final_time`, `saveper`이고, 그리고 `PI`다.
+`time_step`, `initial_time`, `final_time`, `saveper`이고, 적힌 그대로 `PI`와 `INF`다.
 
 **LANG-LEX-6**{ #LANG-LEX-6 } 숫자는 십진법으로 쓰며 소수 부분과 지수 부분은 있어도 되고 없어도 된다(`3`,
 `0.25`, `.5`, `2.`, `1e-3`, `6.02E23`). 두 숫자 사이에는 밑줄을 넣을 수 있다(`1_000`). 숫자의 값은
 가장 가까운 IEEE 754 배정밀도 실수다. 숫자 앞의 부호는 연산자다. 다만 표 함수의 점, 설정, 그리고
 부호 붙은 숫자 하나만으로 된 정의의 오른쪽([LANG-DEF-3](#LANG-DEF-3))에서는 숫자의 일부다.
 
-**LANG-LEX-7**{ #LANG-LEX-7 } *잠정.* 배정밀도 실수로 나타내기에 너무 큰 숫자는 무한대다. SD-Markdown은
-무한대를 `1e309`로, 음의 무한대를 `-1e309`로 쓴다. NaN은 쓸 방법이 없으므로, 값이 NaN인 상수는
-그 상수를 정의하는 곳에서 오류다.
+**LANG-LEX-7**{ #LANG-LEX-7 } `INF`는 무한대이고 `-INF`는 음의 무한대다. 배정밀도 실수로 나타내기에
+너무 큰 숫자(`1e309`)도 무한대다. 숫자만 올 수 있는 표 함수의 점과 자료의 값에는 무한대를 이렇게
+쓴다. SD-Markdown은 값이 무한대인 상수를 `INF`나 `-INF`로 쓴다. NaN은 쓸 방법이 없으므로, 값이
+NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 
 ## 정의 { #definitions }
 
@@ -87,8 +88,8 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 | 자료 변수 | `data`, `자료` |
 
 **LANG-DEF-3**{ #LANG-DEF-3 } 키워드가 없으면 종류는 정의의 모양으로 정한다. 유량의 양 끝을 적은 정의는
-유량이다. 오른쪽 전체가 `INTEG(...)`인 정의는 저량이다. 오른쪽이 숫자 하나이고 그 바로 앞에 부호가
-많아야 하나 붙은 정의는 상수다. 오른쪽이 점의 목록인 정의는 표 함수다. 나머지는 모두 보조변수다.
+유량이다. 오른쪽 전체가 `INTEG(...)`인 정의는 저량이다. 오른쪽이 숫자나 `INF` 하나이고 그 바로 앞에
+부호가 많아야 하나 붙은 정의는 상수다. 오른쪽이 점의 목록인 정의는 표 함수다. 나머지는 모두 보조변수다.
 
 **LANG-DEF-4**{ #LANG-DEF-4 } `stock NAME = initial`은 식으로 된 초기값을 가진 저량을 정의한다. 저량의
 변화율은 그 저량을 채우는 유량의 합에서 비우는 유량의 합을 뺀 값이다.
@@ -100,12 +101,9 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 나가는 유량이면 한쪽 끝을 비워 두고, `flow NAME = rate`는 어떤 저량도 가리키지 않는 유량이다. 양
 끝은 모형의 저량이어야 하며, 다른 것이면 오류다.
 
-**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value`는 상수를 정의한다. 숫자를 주면 그 숫자가 값이다. 다른
-식을 주면 계산된 상수가 되며, 이 식에는 숫자, 다른 상수, `dt`, `initial_time`, `final_time`,
-`saveper`, `PI`, 표 함수, 순수 함수만 쓸 수 있다. `time`이나 다른 요소를 쓰면 오류다.
-
-아직 지키지 못함: 표 함수를 호출하는 계산된 상수는 파이썬 오류(`UnboundLocalError`)로 moniac을
-멈춘다. 이 경우의 테스트는 기대된 실패로 표시했다.
+**LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value`는 상수를 정의한다. 숫자나 `INF`를 주면 그것이 값이다.
+다른 식을 주면 계산된 상수가 되며, 이 식에는 숫자, 다른 상수, `dt`, `initial_time`, `final_time`,
+`saveper`, `PI`, `INF`, 표 함수, 순수 함수만 쓸 수 있다. `time`이나 다른 요소를 쓰면 오류다.
 
 **LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression`은 보조변수를 정의한다. 보조변수는 매
 타임스텝에 자기가 쓰는 값으로 계산한다.
@@ -113,9 +111,6 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 **LANG-DEF-8**{ #LANG-DEF-8 } `lookup NAME = (x1, y1), (x2, y2), ...`은 점이 하나 이상인 표 함수를
 정의한다. 점 앞에는 Vensim의 범위 `[(x0, y0)-(x1, y1)]`를 써도 되며, 이 범위는 무시한다. 표 함수는
 인수 하나로 `NAME(x)`처럼 호출한다. 이름을 값으로 쓰면 오류다.
-
-아직 지키지 못함: 범위 뒤에 쉼표와 공백이 이어지면(`[(0,0)-(2,2)], (0, 1), ...`) moniac은 점을 읽지
-못한다. 공백이나 쉼표가 없으면 읽는다. 이 경우의 테스트는 기대된 실패로 표시했다.
 
 **LANG-DEF-9**{ #LANG-DEF-9 } `data NAME`은 자료 변수, 곧 실행할 때 주는 입력 시계열을 정의한다
 ([SEM-RUN-4](semantics.md#SEM-RUN-4)). `data NAME = number`는 모든 시점에 같은 값 하나를 준다. 값이
@@ -158,9 +153,6 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 | `≤`, `≥` | `<=`, `>=` |
 | `:AND:`, `:OR:`, `:NOT:`(대소문자 무관) | `and`, `or`, `not` |
 
-아직 지키지 못함: moniac은 `:NOT:`으로 시작하는 식(`aux y = :NOT: a`)을 읽지 못한다.
-`aux y = not a`는 읽는다. 이 경우의 테스트는 기대된 실패로 표시했다.
-
 **LANG-EXPR-3**{ #LANG-EXPR-3 } 연쇄 비교 `a < b <= c`는 이웃한 쌍이 모두 성립할 때 참이다. 피연산자는
 각각 한 번만 계산한다.
 
@@ -173,8 +165,8 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 
 **LANG-EXPR-6**{ #LANG-EXPR-6 } 다음 이름은 예약된 이름이며 실행의 값을 가리킨다
 ([SEM-TIME-4](semantics.md#SEM-TIME-4)). `time`, `dt`와 `time_step`과 `TIME STEP`, `initial_time`과
-`INITIAL TIME`, `final_time`과 `FINAL TIME`, `saveper`는 대소문자와 관계없이 예약되어 있고, `PI`는
-원주율 π다.
+`INITIAL TIME`, `final_time`과 `FINAL TIME`, `saveper`는 대소문자와 관계없이 예약되어 있다. `PI`는
+원주율 π이고, `INF`는 무한대다([LANG-LEX-7](#LANG-LEX-7)).
 
 **LANG-EXPR-7**{ #LANG-EXPR-7 } 함수 이름은 대소문자를 구분하지 않는다. 공백을 넣어 쓴 Vensim 이름은
 밑줄을 넣은 이름과 같다. `IF THEN ELSE`, `DELAY FIXED`, `RANDOM NORMAL`, `RANDOM UNIFORM`,
@@ -279,7 +271,7 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 | 요소의 종류([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
 | 저량의 형식([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
 | 연산자([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
-| 예약된 이름([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` |
+| 예약된 이름([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` `INF` |
 | 지시문([LANG-SET-1](#LANG-SET-1)) | `@sim` `@time` `@settings` `@method` `@title` |
 | 제어 줄([LANG-SET-2](#LANG-SET-2)) | `INITIAL TIME` `FINAL TIME` `TIME STEP` `SAVEPER` |
 | 코드 블록([LANG-DOC-4](#LANG-DOC-4)) | `sd` `moniac` `stockflow` · `cld` |
@@ -476,7 +468,7 @@ DATA: /(?:data|자료)(?=[ \t])/
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
 NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
-DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!PI(?!\w))(?!__)[^\W\d]\w*/
+DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!__)[^\W\d]\w*/
 
 // Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
 RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
@@ -531,22 +523,7 @@ CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
 %ignore /[ \t]+/
 ````
 
-### 문법과 moniac 파서가 다른 곳 { #where-the-grammar-and-moniacs-parser-differ }
-
-이 절은 참고용이다. moniac의 파서는 줄을 정규 표현식으로 읽고 식을 파이썬 파서와 허용 구문 목록으로
-읽기 때문에, 문법이 받아들이지 않는 텍스트도 일부 받아들인다. 그런 텍스트는 이 언어를 따르지 않으며,
-moniac의 다음 버전이 거부할 수 있다. `tests/spec/test_spec_grammar.py`의 테스트가 항목마다 확인한다.
-
-| 텍스트 | 문법 | moniac |
-|---|---|---|
-| 식, 상수, 표 함수의 점에 쓴 16진수, 8진수, 2진수(`0x10`) | 거부 | 파이썬처럼 읽음 |
-| 앞에 0을 붙이거나 밑줄을 겹쳐 쓴 상수(`const c = 007`, `1__0`) | `007`은 받아들이고 `1__0`은 거부 | 둘 다 숫자로 읽지만, 더 큰 식 안의 `007`은 거부 |
-| `=` 앞과 줄 끝에 모두 쓴 단위(`aux x [a] = 1 [b]`) | 거부 | 앞의 것을 씀 |
-| `@sim`의 키 뒤에 `key=value`가 아닌 텍스트 | 거부 | 무시 |
-| 없는 적분 방법 이름(`@sim method=fast`) | 거부 | 받아들인 뒤 실행할 때 실패 |
-| `inf`, `nan` 같은 설정값 | 거부 | 읽은 뒤 실행할 때 실패 |
-| 값이 숫자가 아닌 `data NAME = value` | 거부 | 값을 무시 |
-| 숫자가 아닌 것으로 쓴 Vensim 범위(`[(a)-(b)]`) | 거부 | 읽지 않고 지움. 식 안에서도 마찬가지 |
+moniac의 파서는 이 문법이 받아들이는 줄을 모두 받아들이고, 그 밖의 줄은 거부한다.
 
 ## 버전 0.1의 한계 { #limits-of-version-01 }
 

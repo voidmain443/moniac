@@ -39,7 +39,6 @@ A ``#`` starts a comment; a comment after a definition becomes its description.
 
 from __future__ import annotations
 
-import ast
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -47,9 +46,11 @@ from pathlib import Path
 import yaml
 
 from ..core.elements import Element, normalize_name
-from ..core.expr import is_number
+from ..core.expr import NUMBER, SIGN, is_number, is_signed_number, number_value, parse_expr
+from ..core.expr import read_points as _read_points
+from ..core.integrator import METHODS
 from ..core.model import Model
-from ..errors import ModelError, ParseError
+from ..errors import EquationError, ModelError, ParseError
 from ..i18n import msg
 
 MODEL_LANGS = {"sd", "moniac", "stockflow"}
@@ -87,9 +88,20 @@ SETTING_RE = re.compile(
     re.IGNORECASE,
 )
 DIRECTIVE_RE = re.compile(r"^@(?P<name>\w+)\s*(?P<rest>.*)$")
-KV_RE = re.compile(r"(\w+)\s*=\s*(\"[^\"]*\"|'[^']*'|\S+)")
+# the settings of @sim (LANG-SET-1): key=value, blanks allowed around "="
+SETTING_KEY_RE = re.compile(r"[ \t]*(\w+)[ \t]*=[ \t]*")
+SETTING_VALUE_RE = {
+    "number": re.compile(rf"{SIGN}?[ \t]*{NUMBER}(?!\S)"),
+    "method": re.compile(r"\S+"),
+    "text": re.compile(r"\"[^\"]*\"|'[^']*'|[^\s\"']\S*"),
+}
+SETTING_KEYS = {
+    **dict.fromkeys(("start", "stop", "dt", "saveper"), "number"),
+    **dict.fromkeys(("method", "integration"), "method"),
+    **dict.fromkeys(("unit", "time_unit", "units"), "text"),
+}
 UNIT_TAIL_RE = re.compile(r"\s\[(?P<unit>[^\[\]]*)\]\s*$")
-INTEG_RE = re.compile(r"^INTEG\s*\((?P<inner>.*)\)\s*$", re.IGNORECASE | re.DOTALL)
+INTEG_RE = re.compile(r"^INTEG\s*\(", re.IGNORECASE)
 FENCE_RE = re.compile(r"^\s{0,3}(?P<fence>`{3,}|~{3,})\s*(?P<info>[^\s`]*)")
 
 
@@ -215,18 +227,21 @@ def split_top_level(text: str) -> list[str]:
 
 
 def _try_points(text: str):
-    s = re.sub(r"^\s*\[\s*\([^\[\]]*?\)\s*-\s*\([^\[\]]*?\)\s*\]\s*,?", "", text.strip())
-    if not s.startswith("("):
+    """The points of a lookup definition (LANG-DEF-8), or None."""
+    return _read_points(text)
+
+
+def _integ(text: str) -> list[str] | None:
+    """The two arguments of ``INTEG(rate, initial)`` when it is the whole text, else None."""
+    if not INTEG_RE.match(text):
         return None
-    try:
-        value = ast.literal_eval("[" + s + "]")
-    except (ValueError, SyntaxError):
-        return None
-    if value and all(isinstance(p, tuple) and len(p) == 2 for p in value):
-        try:
-            return [(float(x), float(y)) for x, y in value]
-        except (TypeError, ValueError):
-            return None
+    depth = 0
+    for i, ch in enumerate(text):
+        depth += (ch in "([") - (ch in ")]")
+        if depth == 0 and ch == ")":
+            if text[i + 1 :].strip():
+                return None  # INTEG(...) is only part of the text
+            return split_top_level(text[text.index("(") + 1 : i])
     return None
 
 
@@ -234,9 +249,18 @@ def _setting_value(value: str, settings: dict) -> float:
     v = value.strip()
     if re.fullmatch(r"(TIME[ _]STEP|DT)", v, re.IGNORECASE):
         return settings.get("dt", 1.0)
-    if is_number(v):
-        return float(v)
+    if is_signed_number(v):
+        return number_value(v)
     raise ValueError(v)
+
+
+def _checked(text: str, owner: str, line: int) -> str:
+    """``text`` after reading it as an expression; an error names the line (LANG-LEX-4)."""
+    try:
+        parse_expr(text, owner)
+    except EquationError as exc:
+        raise EquationError(msg("line_error", line=line, error=exc), line=line) from None
+    return text
 
 
 def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
@@ -252,7 +276,9 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
     if rhs is not None:
         tail = UNIT_TAIL_RE.search(" " + rhs)
         if tail:
-            unit = unit or tail.group("unit").strip()
+            if unit is not None:  # a unit before "=" and another at the end (LANG-DEF-10)
+                raise ParseError(msg("parse_unit_twice", line=line, text=text), line=line)
+            unit = tail.group("unit").strip()
             expr = (" " + rhs)[: tail.start()].strip()
         else:
             expr = rhs.strip()
@@ -269,6 +295,9 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
             raise ParseError(msg("parse_line", line=line, text=text), line=line)
         return expr
 
+    def equation():
+        return _checked(need_expr(), name, line)
+
     if m.group("arrow") is not None:
         if kind not in (None, "flow"):
             raise ParseError(msg("parse_line", line=line, text=text), line=line)
@@ -281,7 +310,7 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
         return Element(
             name,
             "flow",
-            equation=need_expr(),
+            equation=equation(),
             source=src,
             target=dst,
             unit=unit,
@@ -292,7 +321,7 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
     if kind is None:
         if expr is None:
             raise ParseError(msg("parse_line", line=line, text=text), line=line)
-        if INTEG_RE.match(expr):
+        if _integ(expr) is not None:
             kind = "stock"
         elif is_number(expr):
             kind = "const"
@@ -302,53 +331,77 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
             kind = "aux"
 
     if kind == "stock":
-        integ = INTEG_RE.match(expr) if expr else None
-        if integ:
-            parts = split_top_level(integ.group("inner"))
+        parts = _integ(expr) if expr else None
+        if parts is not None:
             if len(parts) != 2:
                 raise ParseError(msg("parse_line", line=line, text=text), line=line)
-            return Element(
-                name, "stock", equation=parts[1], net=parts[0], unit=unit, doc=doc, line=line
-            )
-        return Element(name, "stock", equation=need_expr(), unit=unit, doc=doc, line=line)
+            net, initial = (_checked(part, name, line) for part in parts)
+            return Element(name, "stock", equation=initial, net=net, unit=unit, doc=doc, line=line)
+        return Element(name, "stock", equation=equation(), unit=unit, doc=doc, line=line)
     if kind == "flow":
-        return Element(name, "flow", equation=need_expr(), unit=unit, doc=doc, line=line)
+        return Element(name, "flow", equation=equation(), unit=unit, doc=doc, line=line)
     if kind == "const":
         e = need_expr()
         if is_number(e):
-            return Element(
-                name, "const", value=float(e.replace("_", "")), unit=unit, doc=doc, line=line
-            )
-        return Element(name, "const", equation=e, unit=unit, doc=doc, line=line)
+            return Element(name, "const", value=number_value(e), unit=unit, doc=doc, line=line)
+        return Element(name, "const", equation=equation(), unit=unit, doc=doc, line=line)
     if kind == "lookup":
         points = _try_points(need_expr())
         if points is None:
-            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+            raise ParseError(msg("parse_points", line=line, text=text), line=line)
         return Element(name, "lookup", points=tuple(points), unit=unit, doc=doc, line=line)
     if kind == "data":
-        series = float(expr) if expr is not None and is_number(expr) else None
+        if rhs is not None and (expr is None or not is_signed_number(expr)):
+            raise ParseError(
+                msg("parse_data_value", line=line, name=name, text=expr or ""), line=line
+            )
+        series = number_value(expr) if expr is not None else None
         return Element(name, "data", series=series, unit=unit, doc=doc, line=line)
-    return Element(name, "aux", equation=need_expr(), unit=unit, doc=doc, line=line)
+    return Element(name, "aux", equation=equation(), unit=unit, doc=doc, line=line)
+
+
+def _method(value: str, line: int) -> str:
+    """An integration method by name, in any case (LANG-SET-4)."""
+    if value.lower() not in METHODS:
+        raise ParseError(
+            msg("parse_method", line=line, text=value, methods=", ".join(METHODS)), line=line
+        )
+    return value.lower()
+
+
+def _apply_settings(name: str, rest: str, settings: dict, line: int) -> None:
+    """The ``key=value`` settings of ``@sim`` (LANG-SET-1); any other text is an error."""
+    pos, rest = 0, rest.rstrip()
+    while pos < len(rest):
+        m = SETTING_KEY_RE.match(rest, pos)
+        if not m:
+            raise ParseError(msg("parse_setting", line=line, text=rest[pos:].strip()), line=line)
+        key, pos = m.group(1).lower(), m.end()
+        kind = SETTING_KEYS.get(key)
+        if kind is None:
+            raise ParseError(msg("parse_directive", line=line, text=f"@{name} {key}"), line=line)
+        value = SETTING_VALUE_RE[kind].match(rest, pos)
+        if not value:
+            text = rest[pos:].split(maxsplit=1)[0] if rest[pos:].strip() else ""
+            raise ParseError(
+                msg("parse_setting_value", line=line, setting=m.group(1), text=text), line=line
+            )
+        pos, v = value.end(), value.group()
+        if kind == "number":
+            settings[key] = number_value(v)
+        elif kind == "method":
+            settings["method"] = _method(v, line)
+        else:
+            quoted = len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'"
+            settings["time_unit"] = v[1:-1] if quoted else v
 
 
 def _apply_directive(name: str, rest: str, settings: dict, meta: dict, line: int) -> None:
     name = name.lower()
     if name in ("sim", "time", "settings"):
-        for key, value in KV_RE.findall(rest):
-            key = key.lower()
-            value = value.strip("\"'")
-            if key in ("start", "stop", "dt", "saveper"):
-                settings[key] = float(value)
-            elif key in ("method", "integration"):
-                settings["method"] = value.lower()
-            elif key in ("unit", "time_unit", "units"):
-                settings["time_unit"] = value
-            else:
-                raise ParseError(
-                    msg("parse_directive", line=line, text=f"@{name} {key}"), line=line
-                )
+        _apply_settings(name, rest, settings, line)
     elif name == "method":
-        settings["method"] = rest.strip().lower()
+        settings["method"] = _method(rest.strip(), line)
     elif name == "title":
         meta["title"] = rest.strip()
     else:

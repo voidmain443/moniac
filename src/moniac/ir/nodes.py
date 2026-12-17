@@ -240,9 +240,15 @@ def calls(expr: Expr) -> list[Call]:
 
 
 def literal_number(expr: Expr) -> float | None:
-    """The value of a number literal, with any signs in front (``-0.5``), else None."""
+    """The value of a number literal, with any signs in front (``-0.5``), else None.
+
+    A whole number too large for a double gives an infinity.
+    """
     if isinstance(expr, Number):
-        return float(expr.value)
+        try:
+            return float(expr.value)
+        except OverflowError:
+            return math.inf
     if isinstance(expr, Unary) and expr.op in ("-", "+"):
         inner = literal_number(expr.operand)
         if inner is not None:

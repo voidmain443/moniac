@@ -82,6 +82,8 @@ _ALIASES = {
     "원": "KRW",
 }
 _TOKEN_RE = re.compile(r"\s*(?:(\*\*|\^)|([*/·×()])|(\d+(?:\.\d+)?)|([^\s*/^()·×]+))")
+# the power after ^ or **, which may have a sign: year^-1 (UNIT-1)
+_EXPONENT_RE = re.compile(r"\s*([+-]?)\s*(\d+(?:\.\d+)?)")
 
 
 @dataclass(frozen=True)
@@ -163,6 +165,10 @@ def parse_unit(text: str | None) -> Unit | None:
     tokens = []
     pos = 0
     while pos < len(s):
+        if tokens and tokens[-1][0] == "^" and (e := _EXPONENT_RE.match(s, pos)):
+            tokens.append(("num", float(e.group(1) + e.group(2))))
+            pos = e.end()
+            continue
         m = _TOKEN_RE.match(s, pos)
         if not m or m.end() == pos:
             return Unit.of({s: 1})
@@ -204,13 +210,10 @@ def _parse_product(tokens, i):
 def _parse_power(tokens, i):
     base, i = _parse_atom(tokens, i)
     if i < len(tokens) and tokens[i][0] == "^":
-        sign = 1
-        if tokens[i + 1][0] == "word" and tokens[i + 1][1] == "-":
-            sign, i = -1, i + 1
         kind, value = tokens[i + 1]
         if kind != "num":
             raise ValueError
-        base = base ** (sign * Fraction(value).limit_denominator(1000))
+        base = base ** Fraction(value).limit_denominator(1000)
         i += 2
     return base, i
 
@@ -329,6 +332,8 @@ class _Inferrer:
             rk = reserved_kind(node.id)
             if rk == "pi":
                 return DIMLESS
+            if rk == "inf":  # infinity is a number: it takes the unit its place needs
+                return WILD
             if rk:
                 return self.time
             return self.units.get(node.id)

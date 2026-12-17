@@ -22,11 +22,6 @@ random and stateful functions and `WITH_LOOKUP` only in the equations of auxilia
 flows and in `INTEG` rates; `INTEG` only as a whole stock definition. Any other use is an
 error.
 
-Not met yet: a time function in a computed constant (`const c = STEP(1, 2)`) stops moniac
-with a Python error (`NameError`) instead of an error that names the constant, and a
-lookup in a computed constant fails ([LANG-DEF-6](language.md#LANG-DEF-6)). The tests of
-these cases are marked as expected failures.
-
 **FN-CALL-4**{ #FN-CALL-4 } The smoothing and delay functions, `DELAY_FIXED`, `TREND`,
 `FORECAST` and `NPV` take no comparison where they expect a time, an initial value, an
 order, a rate or a factor; a comparison there is an error that shows the arguments in
@@ -36,9 +31,12 @@ everywhere else: as conditions, as inputs and inside arithmetic.
 
 ## Pure functions
 
-**FN-MATH-1**{ #FN-MATH-1 } These functions compute the IEEE double result of their
-definition; outside its domain the result is NaN or an infinity
-([SEM-VAL-1](semantics.md#SEM-VAL-1)).
+**FN-MATH-1**{ #FN-MATH-1 } These functions compute their definition in IEEE doubles;
+outside its domain the result is NaN or an infinity ([SEM-VAL-1](semantics.md#SEM-VAL-1)).
+`ABS`, `SQRT`, `SIGN`, `INTEGER`, `MIN` and `MAX` give the exact result rounded to the
+nearest double. The logarithms, `EXP`, `POWER` and the trigonometric functions give a
+result within a few units in the last place of that, as the platform's math library
+computes it, so their last digit may differ from one platform to another.
 
 | Function | Result | Python API |
 |---|---|---|

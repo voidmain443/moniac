@@ -96,13 +96,17 @@ def test_where_functions_may_appear():
 
 
 @pytest.mark.spec("FN-CALL-3")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: a time function in a computed constant fails with NameError",
+@pytest.mark.parametrize(
+    "call", ["STEP(1, 2)", "1 + pulse(1, 2)", "RAMP(1, 0, 2)", "PULSE_TRAIN(0, 1, 2, 5)"]
 )
-def test_a_time_function_in_a_constant():
-    with pytest.raises(mn.MoniacError, match="'c'"):
-        run("const c = STEP(1, 2)\naux y = c", stop=1)
+def test_a_time_function_in_a_constant(call):
+    with pytest.raises(mn.EquationError, match=r"\(\) changes with the time .* constant 'c'"):
+        run(f"const c = {call}\naux y = c", stop=1)
+    # a lookup of the same name is a lookup, and initial values may use time functions
+    assert (
+        run("lookup step = (0, 1), (1, 2)\nconst c = step(0.5)\naux y = c", stop=1)["y"][0] == 1.5
+    )
+    assert run("stock s = STEP(1, 0)\nflow f: -> s = 0", stop=1)["s"].tolist() == [1, 1]
 
 
 @pytest.mark.spec("FN-CALL-4")
@@ -149,11 +153,28 @@ def test_comparisons_elsewhere():
     "equation,value",
     [
         ("ABS(-2.5)", 2.5),
+        ("SQRT(2)", math.sqrt(2)),
+        ("SIGN(-3)", -1),
+        ("SIGN(0)", 0),
+        ("SIGN(0.1)", 1),
+        ("INTEGER(-2.7)", -2),
+        ("INTEGER(2.7)", 2),
+        ("MIN(3, 1, 2)", 1),
+        ("MAX(3, 1, 2)", 3),
+    ],
+)
+def test_functions_with_an_exact_result(equation, value):
+    assert first(equation) == value
+
+
+@pytest.mark.spec("FN-MATH-1")
+@pytest.mark.parametrize(
+    "equation,value",
+    [
         ("EXP(1)", math.e),
         ("LN(10)", math.log(10)),
-        ("LOG(8, 2)", math.log(8) / math.log(2)),
+        ("LOG(8, 2)", 3.0),
         ("LOG10(1000)", 3.0),
-        ("SQRT(2)", math.sqrt(2)),
         ("SIN(1)", math.sin(1)),
         ("COS(1)", math.cos(1)),
         ("TAN(1)", math.tan(1)),
@@ -161,19 +182,14 @@ def test_comparisons_elsewhere():
         ("ARCCOS(0.5)", math.acos(0.5)),
         ("ARCTAN(2)", math.atan(2)),
         ("TANH(0.5)", math.tanh(0.5)),
-        ("SIGN(-3)", -1),
-        ("SIGN(0)", 0),
-        ("SIGN(0.1)", 1),
-        ("INTEGER(-2.7)", -2),
-        ("INTEGER(2.7)", 2),
         ("POWER(2, 0.5)", math.sqrt(2)),
         ("POWER(2, -1)", 0.5),
-        ("MIN(3, 1, 2)", 1),
-        ("MAX(3, 1, 2)", 3),
     ],
 )
-def test_mathematical_functions(equation, value):
-    assert first(equation) == value
+def test_functions_of_the_math_library(equation, value):
+    # numpy and Python's math module may take different libraries (numpy's SIMD code on
+    # Linux gives ARCCOS(0.5) one unit in the last place below math.acos(0.5))
+    assert abs(first(equation) - value) <= 4 * math.ulp(value)
 
 
 @pytest.mark.spec("FN-MATH-1")

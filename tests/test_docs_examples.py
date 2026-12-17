@@ -25,10 +25,12 @@ PAGES = [
     "README.md",
     "README.ko.md",
     *sorted(
-        str(p.relative_to(ROOT)) for p in (ROOT / "docs").glob("*/*.md") if p.name != "reference.md"
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "docs").glob("*/*.md")
+        if p.name != "reference.md"
     ),
     *sorted(
-        str(p.relative_to(ROOT))
+        p.relative_to(ROOT).as_posix()
         for lang in ("en", "ko")
         for p in (ROOT / "docs" / lang).glob("*/**/*.md")
         if p.relative_to(ROOT / "docs" / lang).parts[0] not in GENERATED
@@ -60,7 +62,11 @@ def test_library_pages_are_up_to_date():
 
     script = ROOT / "scripts" / "gen_library_docs.py"
     result = subprocess.run(
-        [sys.executable, str(script), "--check"], capture_output=True, text=True
+        [sys.executable, str(script), "--check"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -71,7 +77,11 @@ def test_api_reference_is_up_to_date():
 
     script = ROOT / "scripts" / "gen_api_docs.py"
     result = subprocess.run(
-        [sys.executable, str(script), "--check"], capture_output=True, text=True
+        [sys.executable, str(script), "--check"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -82,7 +92,11 @@ def test_gallery_pages_are_up_to_date():
 
     script = ROOT / "scripts" / "make_gallery.py"
     result = subprocess.run(
-        [sys.executable, str(script), "--check"], capture_output=True, text=True
+        [sys.executable, str(script), "--check"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0, result.stdout + result.stderr
 

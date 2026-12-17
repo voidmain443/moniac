@@ -160,11 +160,60 @@ def test_the_spelling_of_a_file_name_must_match_exactly(site):
     assert len(broken(root, page)) == 2  # also on macOS and Windows, which ignore case
 
 
+def test_the_spelling_is_checked_as_written_not_as_resolved(site, monkeypatch):
+    # On Windows Path.resolve() gives the spelling on disk: Other.md becomes other.md
+    resolve = Path.resolve
+
+    def as_on_disk(self, strict=False):
+        out = Path(resolve(self, strict).anchor)
+        for name in resolve(self, strict).parts[1:]:
+            names = {p.name.lower(): p.name for p in out.iterdir()} if out.is_dir() else {}
+            out = out / names.get(name.lower(), name)
+        return out
+
+    monkeypatch.setattr(Path, "resolve", as_on_disk)
+    root, page = site
+    page.write_text("[x](Other.md) ![y](IMG/chart.png) [z](other.md)\n", encoding="utf-8")
+    assert len(broken(root, page)) == 2
+
+
 def test_targets_with_spaces_parentheses_and_encoding(site):
     root, page = site
     (root / "a file (1).md").write_text("# A\n", encoding="utf-8")
     page.write_text("[x](<a file (1).md>) [y](a%20file%20(1).md#a)\n", encoding="utf-8")
     assert broken(root, page) == []
+
+
+def test_the_projects_own_site_is_checked_against_the_docs_source(tmp_path, monkeypatch):
+    for name, lang, url in [
+        ("mkdocs.yml", "en", "https://example.net/proj/"),
+        ("mkdocs.ko.yml", "ko", "https://example.net/proj/ko/"),
+    ]:
+        (tmp_path / name).write_text(f"docs_dir: docs/{lang}\nsite_url: {url}\n", encoding="utf-8")
+        (tmp_path / "docs" / lang / "spec").mkdir(parents=True)
+        (tmp_path / "docs" / lang / "index.md").write_text("# Home\n", encoding="utf-8")
+    en = tmp_path / "docs" / "en"
+    (en / "spec" / "index.md").write_text("# Spec\n", encoding="utf-8")
+    (en / "spec" / "language.md").write_text(
+        "# Language\n\n## Numbers { #nums }\n", encoding="utf-8"
+    )
+    (en / "chart.png").write_bytes(b"")
+    (tmp_path / "examples" / "en").mkdir(parents=True)
+    (tmp_path / "examples" / "en" / "01_intro.ipynb").write_text("{}", encoding="utf-8")
+    site = "https://example.net/proj/"
+    good = ["", "spec/", "spec/language/#nums", "spec/language", "ko/", "guides/01_intro/"]
+    good += ["chart.png", "ko"]
+    bad = ["spec/missing/", "spec/language/#nowhere", "ko/spec/", "Spec/language/"]
+    bad += ["guides/02_more/", "chart.svg"]
+    page = tmp_path / "README.md"
+    page.write_text("".join(f"[x]({site}{rest})\n" for rest in good + bad), encoding="utf-8")
+    errors = broken(tmp_path, page)
+    assert [e.split(": ", 1)[1].split(" (")[0] for e in errors] == [site + r for r in bad]
+    assert "no such page in the docs source (docs/en/spec/missing.md)" in errors[0]
+    assert "no heading #nowhere in docs/en/spec/language.md" in errors[1]
+    # nothing on the site is fetched
+    monkeypatch.setattr(check_links, "_fetch", lambda url, timeout: pytest.fail(url))
+    assert check_links.check_external([page], tmp_path)[0] == 0
 
 
 def test_external_check_sorts_failures_from_refusals(site, monkeypatch):

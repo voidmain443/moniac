@@ -225,7 +225,9 @@ def examples() -> list[Example]:
     """Every SD-Markdown example of the documentation and every model file (LANG-GRAM-1)."""
     out: list[Example] = []
     for path in pages():
-        out.extend(_page_examples(path.read_text(encoding="utf-8"), str(path.relative_to(ROOT))))
+        where = path.relative_to(ROOT).as_posix()  # with / on every platform
+        out.extend(_page_examples(path.read_text(encoding="utf-8"), where))
     for path in model_files():
-        out.append(Example(str(path.relative_to(ROOT)), "document", path.read_text("utf-8")))
+        where = path.relative_to(ROOT).as_posix()
+        out.append(Example(where, "document", path.read_text(encoding="utf-8")))
     return out

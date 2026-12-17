@@ -73,6 +73,34 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is a reserved name (time settings or built-in values)",
         "ko": "'{name}' 이름은 예약어입니다 (시간 설정이나 내장 값)",
     },
+    "parse_unit_twice": {
+        "en": "line {line}: a definition has one unit, before the '=' or at the end, not both: {text}",
+        "ko": "{line}번째 줄: 단위는 '=' 앞이나 줄 끝 가운데 한 곳에만 씁니다: {text}",
+    },
+    "parse_points": {
+        "en": "line {line}: cannot read the points of this lookup; write them as (x, y) with numbers, like (0, 1), (5, 6): {text}",
+        "ko": "{line}번째 줄: 표 함수의 점을 읽을 수 없습니다. (0, 1), (5, 6)처럼 숫자로 된 (x, y)로 씁니다: {text}",
+    },
+    "parse_data_value": {
+        "en": "line {line}: the value of data '{name}' must be a number, not '{text}'",
+        "ko": "{line}번째 줄: 자료 '{name}'의 값은 숫자여야 하는데 '{text}'입니다",
+    },
+    "parse_setting": {
+        "en": "line {line}: cannot read '{text}'; settings are written key=value, like stop=100",
+        "ko": "{line}번째 줄: '{text}'를 읽을 수 없습니다. 설정은 stop=100처럼 키=값으로 씁니다",
+    },
+    "parse_setting_value": {
+        "en": "line {line}: '{text}' is not a valid value of {setting}",
+        "ko": "{line}번째 줄: '{text}'는 {setting}의 값으로 쓸 수 없습니다",
+    },
+    "parse_method": {
+        "en": "line {line}: '{text}' is not an integration method; use one of {methods}",
+        "ko": "{line}번째 줄: '{text}'라는 적분법은 없습니다. {methods} 가운데 하나를 쓰십시오",
+    },
+    "line_error": {
+        "en": "line {line}: {error}",
+        "ko": "{line}번째 줄: {error}",
+    },
     "parse_directive": {
         "en": "line {line}: unknown directive {text}",
         "ko": "{line}번째 줄: 알 수 없는 지시어입니다: {text}",
@@ -80,6 +108,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "equation_syntax": {
         "en": "equation of '{owner}' has a syntax error: {text}",
         "ko": "'{owner}' 식에 문법 오류가 있습니다: {text}",
+    },
+    "equation_number": {
+        "en": "equation of '{owner}' has a number that is not written in decimal: {text} (write numbers like 16, 0.25, 1_000 or 1e-3)",
+        "ko": "'{owner}' 식에 십진수로 쓰지 않은 수가 있습니다: {text} (16, 0.25, 1_000, 1e-3처럼 씁니다)",
     },
     "equation_unsupported": {
         "en": "equation of '{owner}' uses unsupported syntax ({what})",
@@ -111,7 +143,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "constant '{name}' cannot be NaN, which a model file has no way to write; give "
         "a number (infinity, math.inf, is one)",
         "ko": "상수 '{name}'의 값은 NaN일 수 없습니다. 모형 파일에 NaN을 적을 방법이 없기 "
-        "때문입니다. 숫자를 쓰세요(무한대 math.inf는 쓸 수 있습니다)",
+        "때문입니다. 숫자를 쓰십시오(무한대 math.inf는 쓸 수 있습니다)",
     },
     "magic_args": {
         "en": "cannot read the arguments of {magic}: {error}. Usage: {usage}",
@@ -123,7 +155,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "time = 3; write the arguments in order: {form}",
         "ko": "'{owner}'의 {name}() 함수는 {pos}번째 인수({role}) 자리에 비교식을 받을 수 "
         "없습니다: {arg}. 식에는 키워드 인수가 없어서 time=3은 비교식 time = 3으로 읽힙니다. "
-        "인수를 순서대로 쓰세요: {form}",
+        "인수를 순서대로 쓰십시오: {form}",
     },
     "arg_time": {"en": "a time", "ko": "시간"},
     "arg_initial": {"en": "an initial value", "ko": "초기값"},
@@ -136,7 +168,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "algebraic_loop": {
         "en": "simultaneous equations (algebraic loop) without a stock: {cycle}. Put a stock, SMOOTH or DELAY on the loop, or solve the equations by hand.",
-        "ko": "저량 없이 서로를 참조하는 연립방정식(대수 루프)이 있습니다: {cycle}. 순환 경로에 저량, SMOOTH, DELAY를 넣거나 식을 직접 풀어서 쓰세요.",
+        "ko": "저량 없이 서로를 참조하는 연립방정식(대수 루프)이 있습니다: {cycle}. 순환 경로에 저량, SMOOTH, DELAY를 넣거나 식을 직접 풀어서 쓰십시오.",
     },
     "init_loop": {
         "en": "initial values depend on each other in a circle: {cycle}",
@@ -144,7 +176,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "const_depends": {
         "en": "constant '{name}' may only use numbers and other constants, but uses '{dep}'. Declare it as aux instead.",
-        "ko": "상수 '{name}'에는 숫자와 다른 상수만 쓸 수 있는데 '{dep}'를 썼습니다. aux로 선언하세요.",
+        "ko": "상수 '{name}'에는 숫자와 다른 상수만 쓸 수 있는데 '{dep}'를 썼습니다. aux로 선언하십시오.",
+    },
+    "time_function_const": {
+        "en": "{name}() changes with the time and cannot be used in the constant '{owner}'. Declare it as aux instead.",
+        "ko": "{name}() 함수는 시각에 따라 값이 바뀌므로 상수 '{owner}'에 쓸 수 없습니다. aux로 선언하십시오.",
     },
     "flow_endpoint": {
         "en": "flow '{flow}' connects to '{name}', which is not a stock",
@@ -152,7 +188,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "stock_both": {
         "en": "stock '{name}' has both INTEG(...) and connected flows; use one or the other",
-        "ko": "저량 '{name}'에 INTEG(...)와 연결된 유량이 함께 있습니다. 둘 중 하나만 쓰세요",
+        "ko": "저량 '{name}'에 INTEG(...)와 연결된 유량이 함께 있습니다. 둘 중 하나만 쓰십시오",
     },
     "unknown_param": {
         "en": "'{name}' is not a constant, lookup or data variable of this model.{hint}",
@@ -297,7 +333,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "missing_data": {
         "en": "data variable '{name}' has no series; pass it with run(data={{'{name}': series}})",
-        "ko": "자료 변수 '{name}'에 값이 없습니다. run(data={{'{name}': series}})로 넘기세요",
+        "ko": "자료 변수 '{name}'에 값이 없습니다. run(data={{'{name}': series}})로 넘기십시오",
     },
     "simulator_method": {
         "en": "the step-by-step simulator cannot use the adaptive method '{method}', so it "
@@ -305,14 +341,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "fixed-step method (euler, rk2 or rk4)",
         "ko": "단계별 시뮬레이터는 적응형 적분기({method})를 쓸 수 없어 dt={dt}의 rk4로 "
         "계산합니다. 계산이 불안정해지면 dt를 줄이거나 고정 타임스텝 방법(euler, rk2, rk4)을 "
-        "지정하세요",
+        "지정하십시오",
     },
     "calibrate_outside": {
         "en": "{n} data point(s) lie outside the run's time span {start}–{stop} and are left "
         "out of the fit; to use them, run longer (start= and stop= in run_kwargs, or the "
         "model's settings)",
         "ko": "자료 {n}개가 실행 기간({start}–{stop}) 밖에 있어 추정에서 뺐습니다. 이 자료도 "
-        "쓰려면 실행 기간을 늘리세요(run_kwargs의 start=, stop= 또는 모형의 시간 설정)",
+        "쓰려면 실행 기간을 늘리십시오(run_kwargs의 start=, stop= 또는 모형의 시간 설정)",
     },
     "calibrate_no_data": {
         "en": "no data point lies within the run's time span {start}–{stop}: the data run "
@@ -320,7 +356,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "set start= and stop= in run_kwargs",
         "ko": "실행 기간({start}–{stop}) 안에 있는 자료가 없습니다. 자료의 시간은 {first}부터 "
         "{last}까지입니다. 자료의 시간(날짜는 소수 연도로 바뀝니다)을 확인하거나 run_kwargs에 "
-        "start=, stop=을 지정하세요",
+        "start=, stop=을 지정하십시오",
     },
     "dt_test_adaptive": {
         "en": "dt_test measures the error of a fixed time step, but the adaptive method "
@@ -330,13 +366,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "m.run(method='radau')",
         "ko": "dt_test는 고정 타임스텝의 오차를 재는데, 적응형 적분기({method})는 계산 간격을 "
         "스스로 정합니다. dt를 줄여도 결과를 기록하는 시점만 바뀌므로 시험은 언제나 통과합니다. "
-        "고정 타임스텝은 method='rk4'(또는 'euler', 'rk2')로 시험하세요. 적응형 적분기는 "
-        "m.run(method='rk45')와 m.run(method='radau')처럼 두 적분기의 결과를 비교하세요",
+        "고정 타임스텝은 method='rk4'(또는 'euler', 'rk2')로 시험하십시오. 적응형 적분기는 "
+        "m.run(method='rk45')와 m.run(method='radau')처럼 두 적분기의 결과를 비교하십시오",
     },
     # --- model IR ----------------------------------------------------------
     "random_here": {
         "en": "{name}() draws a new number at every time step and cannot be used in '{owner}' here; use it in an auxiliary",
         "ko": "{name}() 함수는 타임스텝마다 새 값을 뽑으므로 '{owner}'의 이 위치에서 쓸 수 없습니다. 보조변수에서 쓰십시오",
+    },
+    "ir_duplicate": {
+        "en": "the model IR defines '{name}' twice; element names must be unique",
+        "ko": "모형 IR에 '{name}' 정의가 두 번 나옵니다. 요소 이름은 서로 달라야 합니다",
     },
     "ir_bad": {
         "en": "not a moniac model IR: {what}",
@@ -508,7 +548,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "studio_question": {"en": "Question", "ko": "질문"},
     "studio_hint": {
         "en": "Drag a slider to re-run the model; the grey line is the default run. Press play to watch the stocks fill and the flows run. Click a variable for its chart, drag it to move it.",
-        "ko": "슬라이더를 움직이면 모형을 다시 실행하고, 회색 선은 기본값 실행이다. 재생을 누르면 저량이 차오르고 유량이 흐르는 모습을 볼 수 있다. 변수를 누르면 그래프가 나오고, 끌면 자리를 옮긴다.",
+        "ko": "슬라이더를 움직이면 모형을 다시 실행하고, 회색 선은 기본값 실행입니다. 재생을 누르면 저량이 차오르고 유량이 흐르는 모습을 볼 수 있습니다. 변수를 누르면 그래프가 나오고, 끌면 자리를 옮깁니다.",
     },
     "studio_error": {"en": "The run failed: {error}", "ko": "실행하지 못했습니다: {error}"},
     "studio_ms": {"en": "run in {ms} ms", "ko": "{ms}ms에 실행"},
@@ -548,7 +588,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "glossary_other": {"en": "Korean", "ko": "영어"},
     "font_missing": {
         "en": "No Korean font found for matplotlib. Install one (e.g. 'fonts-nanum' or 'pip install koreanize-matplotlib') or call moniac.use_korean_font(path).",
-        "ko": "matplotlib에서 쓸 한글 글꼴을 찾지 못했습니다. 글꼴을 설치하거나('fonts-nanum', 'pip install koreanize-matplotlib') moniac.use_korean_font(경로)를 호출하세요.",
+        "ko": "matplotlib에서 쓸 한글 글꼴을 찾지 못했습니다. 글꼴을 설치하거나('fonts-nanum', 'pip install koreanize-matplotlib') moniac.use_korean_font(경로)를 호출하십시오.",
     },
 }
 

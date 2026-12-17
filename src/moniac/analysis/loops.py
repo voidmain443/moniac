@@ -137,6 +137,7 @@ def links(
                         "_T0": model.start,
                         "_T1": model.stop,
                         "_PI": np.pi,
+                        "_INF": np.inf,
                         "_SAVEPER": dtv,
                     }
                 )

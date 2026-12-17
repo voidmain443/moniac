@@ -13,6 +13,12 @@ Markdown file (``page.md#heading``), the heading must exist too, under GitHub's 
 the documentation site's (an explicit ``{ #id }`` counts). Absolute paths
 (``/docs/x.md``) fail, because GitHub and the site read them differently.
 
+An address on the project's own documentation site (under the ``site_url`` of
+mkdocs.yml or mkdocs.ko.yml) is checked like a relative link, against the page of the
+docs source that the site builds it from: ``spec/language/#LANG-LEX-7`` must name
+``docs/en/spec/language.md`` (or ``spec/language/index.md``) and a heading in it, and a
+practice guide (``guides/<name>/``) the notebook ``examples/<lang>/<name>.ipynb``.
+
 ``--external`` runs weekly in CI: addresses that answer 404 or 410, or whose host cannot
 be reached, fail; 401, 403 and 429 (sites that turn away scripts) only warn.
 Exit status 1 means at least one link is broken.
@@ -21,6 +27,7 @@ Exit status 1 means at least one link is broken.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import unicodedata
@@ -35,6 +42,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GLOBS = ("docs/**/*.md", "README*.md", "CONTRIBUTING.md", "CHANGELOG.md")
+# The documentation sites: each gives its address (site_url) and its source (docs_dir)
+SITE_CONFIGS = ("mkdocs.yml", "mkdocs.ko.yml")
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 # a code span: a run of backticks, its text (no blank line inside) and the same run again
@@ -201,20 +210,77 @@ def is_external(target: str) -> bool:
     return bool(SCHEME.match(target)) or target.startswith("//")
 
 
+@cache
+def sites(root: Path = ROOT) -> tuple[tuple[str, Path], ...]:
+    """The project's documentation sites as (address, source folder), the longest address
+    first, so that a page of .../ko/ is not taken for one of the English site."""
+    found = []
+    for name in SITE_CONFIGS:
+        config = root / name
+        if not config.is_file():
+            continue
+        text = config.read_text(encoding="utf-8")
+        url = re.search(r"^site_url:\s*(\S+)", text, re.MULTILINE)
+        docs = re.search(r"^docs_dir:\s*(\S+)", text, re.MULTILINE)
+        if url and docs:
+            found.append((url.group(1).rstrip("/") + "/", root / docs.group(1)))
+    return tuple(sorted(found, key=lambda site: -len(site[0])))
+
+
+def site_source(url: str, root: Path = ROOT) -> Path | None:
+    """The file of the docs source that the site builds the page at ``url`` from, or None
+    when ``url`` is not on the project's site. A page the source lacks gives a path that
+    does not exist."""
+    address = url.split("#", 1)[0].split("?", 1)[0]
+    for site, docs in sites(root):
+        if not (address + "/").startswith(site):
+            continue
+        rest = urllib.parse.unquote(address[len(site) :]).strip("/")
+        if not rest:
+            return docs / "index.md"
+        if Path(rest).suffix:  # a file served as it is: a picture, the grammar
+            return docs / rest
+        for page in (docs / f"{rest}.md", docs / rest / "index.md"):
+            if page.exists():
+                return page
+        guide = re.fullmatch(r"guides/([^/]+)", rest)
+        if guide:  # written from the notebook by scripts/build_docs.py, not committed
+            notebook = root / "examples" / docs.name / f"{guide.group(1)}.ipynb"
+            if notebook.exists():
+                return notebook
+        return docs / f"{rest}.md"
+    return None
+
+
 def problem(link: Link, root: Path = ROOT) -> str | None:
     """Why a relative link does not resolve, or None when it does (or is not relative)."""
     target = link.target
     if not target:
         return "empty target"
     if is_external(target):
+        page = site_source(target, root)
+        if page is None:
+            return None
+        root, page = (Path(os.path.normpath(p.absolute())) for p in (root, page))
+        if not page.is_relative_to(root):
+            return "points outside the repository"
+        if not _exists(page, root):
+            return f"no such page in the docs source ({_shown(page, root)})"
+        fragment = urllib.parse.unquote(target.partition("#")[2])
+        if fragment and page.suffix == ".md" and fragment not in anchors(page):
+            return f"no heading #{fragment} in {_shown(page, root)}"
         return None
     if target.startswith("/"):
         return "absolute path: GitHub and the documentation site read it differently"
     address, _, fragment = target.partition("#")
     address = urllib.parse.unquote(address.split("?", 1)[0])
     fragment = urllib.parse.unquote(fragment)
-    root = root.resolve()
-    file = (link.path.parent / address).resolve() if address else link.path.resolve()
+    # Normalised as written: on Windows resolve() would give the spelling on disk, and
+    # _exists could not see a name whose case is wrong
+    root = Path(os.path.normpath(root.absolute()))
+    file = Path(
+        os.path.normpath(link.path.absolute().parent / address if address else link.path.absolute())
+    )
     if not file.is_relative_to(root):
         return "points outside the repository"
     if not _exists(file, root):
@@ -266,6 +332,8 @@ def check_external(
         for link in links(path):
             url = link.target.split("#", 1)[0]
             host = urllib.parse.urlsplit(url).hostname or ""
+            if site_source(url, root) is not None:
+                continue  # the project's own site: checked against the docs source
             if url.startswith(("http://", "https://")) and host not in LOCAL_HOSTS:
                 where.setdefault(url, f"{_shown(path, root)}:{link.line}")
     urls = sorted(where)

@@ -18,13 +18,27 @@ from ..i18n import pick
 def _num(v: float) -> str:
     """``v`` with up to 12 significant digits, or all the digits it needs to read back.
 
-    Infinity is ``1e309``, as ``ast.unparse`` writes it: a number literal that reads back
-    as infinity.
+    Infinity is ``1e309``, a number too large for a double, which reads back as infinity
+    where only a number may stand: in lookup points and data values (LANG-LEX-7).
     """
     if math.isinf(v):
         return "1e309" if v > 0 else "-1e309"
     short = f"{v:.12g}"
     return short if float(short) == v else repr(float(v))
+
+
+def _const(v: float) -> str:
+    """A constant's value: a number, or ``INF`` (``-INF``) for infinity (LANG-LEX-7)."""
+    if math.isinf(v):
+        return "INF" if v > 0 else "-INF"
+    return _num(v)
+
+
+def _setting_text(text: str) -> str:
+    """A text value of ``@sim``, in quotes when it has a blank or a quote (LANG-SET-1)."""
+    if text and not any(c.isspace() or c in "\"'" for c in text):
+        return text
+    return f"'{text}'" if '"' in text else f'"{text}"'
 
 
 def definition_line(e) -> str:
@@ -36,7 +50,7 @@ def definition_line(e) -> str:
         ends = f"{e.source or ''} -> {e.target or ''}".strip()
         line = f"flow {e.name}: {ends} = {e.equation}"
     elif e.kind == "const":
-        line = f"const {e.name} = {_num(e.value) if e.value is not None else e.equation}"
+        line = f"const {e.name} = {_const(e.value) if e.value is not None else e.equation}"
     elif e.kind == "lookup":
         pts = ", ".join(f"({_num(x)}, {_num(y)})" for x, y in e.points or ())
         line = f"lookup {e.name} = {pts}"
@@ -66,7 +80,7 @@ def to_text(model, settings: bool = True) -> str:
             parts.append(f"saveper={_num(model.saveper)}")
         parts.append(f"method={model.method}")
         if model.time_unit:
-            parts.append(f"time_unit={model.time_unit}")
+            parts.append(f"time_unit={_setting_text(model.time_unit)}")
         out.append("@sim " + " ".join(parts))
     previous = None
     for e in model.elements.values():

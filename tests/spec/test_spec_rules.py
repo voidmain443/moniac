@@ -31,7 +31,10 @@ def test_the_listing(capsys):
     assert "SEM-INIT-1  [semantics.md]" in out
     assert "FN-MATH-4 (provisional)  [functions.md]" in out
     assert "test_spec_semantics.py::test_initial_values_follow_their_inputs" in out
-    assert "(expected failure)" in out
+    # moniac meets every rule: no test of a rule is an expected failure
+    assert "(expected failure)" not in out
+    assert spec_rules.main([]) == 0
+    assert "not met yet" not in capsys.readouterr().out
 
 
 PAGE = """# Page

@@ -14,10 +14,6 @@ may have a minus sign (`week^2`, `year^-1`, `hour^0.5`). `*`, `·` and `×` mult
 divides, and two factors next to each other multiply (`person year`). A number on its own
 is dimensionless, so `1/year` is the inverse of a year.
 
-Not met yet: moniac reads a power with a minus sign written directly after `^` (`year^-1`)
-as a base unit of its own ([UNIT-3](#UNIT-3)); `1/year` gives the inverse. The test of
-this case is marked as an expected failure.
-
 **UNIT-2**{ #UNIT-2 } These words are dimensionless: `1`, `dmnl`, `dimensionless`,
 `unitless`, `%`, `percent`, `fraction`, `ratio`, `무차원` and `비율`. These words name the
 same base unit:
@@ -51,8 +47,8 @@ powers, however they are written: `people/year`, `person/yr` and `명/년` are o
 
 **UNIT-5**{ #UNIT-5 } moniac infers the unit of every equation from the units of what it
 uses. A number takes whatever unit its place requires. A name has its element's declared
-unit; `time`, `dt` and the other reserved times have the model's time unit, and `PI` is
-dimensionless. Then:
+unit; `time`, `dt` and the other reserved times have the model's time unit, `PI` is
+dimensionless, and `INF`, like a number, takes whatever unit its place requires. Then:
 
 | Expression | Unit |
 |---|---|

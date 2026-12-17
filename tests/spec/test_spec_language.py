@@ -180,18 +180,64 @@ def test_numbers():
     assert elements("a = 0.1")["a"].value == float.fromhex("0x1.999999999999ap-4")
 
 
-@pytest.mark.spec("LANG-LEX-7")
+@pytest.mark.spec("LANG-LEX-7", "LANG-DEF-3")
 def test_infinity_and_nan():
-    e = elements("const big = 1e309\nconst small = -1e309")
-    assert (e["big"].value, e["small"].value) == (math.inf, -math.inf)
+    e = elements("const big = 1e309\nconst small = -1e309\ncap = INF\nfloor = −INF\nc = +INF")
+    assert [x.value for x in e.values()] == [math.inf, -math.inf, math.inf, -math.inf, math.inf]
+    assert all(x.kind == "const" for x in e.values())
     m = mn.Model("inf", stop=1)
     m.const("c", math.inf)
+    m.const("d", -math.inf)
     m.aux("y", "-c")
-    assert "const c = 1e309" in m.to_text()
+    assert "const c = INF\nconst d = -INF\n" in m.to_text()
     with pytest.warns(mn.SimulationWarning, match="infinity"):
         assert mn.parse(m.to_text()).run()["y"].tolist() == [-math.inf, -math.inf]
     with pytest.raises(mn.ModelError, match="NaN"):
         mn.Model("nan").const("c", math.nan)
+
+
+@pytest.mark.spec("LANG-LEX-7", "LANG-EXPR-6", "LANG-DEF-6")
+def test_inf_in_equations():
+    m = mn.parse(
+        "const rate = 2\nconst twice = 2 * INF\naux top = MIN(INF, rate)\n"
+        "aux bottom = MAX(-INF, rate)\naux far = rate - INF"
+    )
+    with pytest.warns(mn.SimulationWarning, match="infinity"):
+        row = m.run(stop=1).iloc[0]
+    assert (row["top"], row["bottom"], row["far"]) == (2, 2, -math.inf)
+    assert m.params["twice"] == math.inf
+    assert "_INF" in m.source() and "1e309" not in m.source()
+    assert m.to_ir().elements[2].equation == ir.Call("MIN", (ir.Name("INF"), ir.Name("rate")))
+
+
+@pytest.mark.spec("LANG-LEX-5", "LANG-LEX-7")
+def test_inf_is_reserved_as_written():
+    with pytest.raises(mn.ParseError, match="reserved"):
+        mn.parse("aux INF = 1")
+    with pytest.raises(mn.ModelError, match="reserved"):
+        mn.Model("m").aux("INF", 1)
+    # only INF: inf and Inf are names like any other
+    assert mn.parse("aux inf = 3\naux Inf = inf").run(stop=1)["Inf"].tolist() == [3, 3]
+
+
+@pytest.mark.spec("LANG-LEX-7")
+def test_python_infinity_is_written_inf():
+    m = mn.Model("m", stop=1)
+    cap = m.const("cap", math.inf)
+    assert str(mn.random_normal(0, 1, seed=3)) == "RANDOM_NORMAL(-INF, INF, 0, 1, 3)"
+    assert str(cap * -math.inf) == "cap * -INF"
+    m.set(cap="−INF")
+    assert m.params == {"cap": -math.inf}
+
+
+@pytest.mark.spec("LANG-LEX-7")
+def test_infinity_where_only_a_number_may_stand():
+    m = mn.parse("lookup g = (0, 1e309), (1, -1e309)\ndata d = 1e309")
+    assert m.to_ir().elements[0].points == ((0, math.inf), (1, -math.inf))
+    assert "(0, 1e309), (1, -1e309)" in m.to_text() and "data d = 1e309" in m.to_text()
+    for line in ("lookup g = (0, INF), (1, 2)", "data d = INF", "@sim stop=INF"):
+        with pytest.raises(mn.ParseError):
+            mn.parse(line)
 
 
 # --------------------------------------------------------------------------
@@ -290,12 +336,12 @@ def test_constants():
 
 
 @pytest.mark.spec("LANG-DEF-6", "FN-CALL-3")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: a computed constant that calls a lookup fails with UnboundLocalError",
-)
 def test_a_constant_computed_with_a_lookup():
-    assert values("lookup g = (0, 1), (5, 6)\nconst c = g(2)\naux y = c") == [3, 3, 3]
+    text = "lookup g = (0, 1), (5, 6)\nconst c = g(2)\nconst d = c * g(10)\naux y = c + d"
+    assert values(text) == [21, 21, 21]
+    assert mn.parse(text).params == {"c": 3, "d": 18}
+    changed = mn.parse(text).run(stop=1, params={"g": [(0, 10), (5, 60)]})
+    assert changed["y"].tolist() == [1830, 1830]
 
 
 @pytest.mark.spec("LANG-DEF-7")
@@ -392,13 +438,9 @@ def test_other_spellings(written, plain):
 
 
 @pytest.mark.spec("LANG-EXPR-2")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: an equation that starts with :NOT: gets a leading blank and fails "
-    "to parse (unexpected indent)",
-)
-def test_an_equation_that_starts_with_not():
-    assert values("const a = 0\naux y = :NOT: a")[0] == 1
+@pytest.mark.parametrize("equation,value", [(":NOT: a", 1), (":not: a :OR: a", 1), (":NOT: 1", 0)])
+def test_an_equation_that_starts_with_not(equation, value):
+    assert values(f"const a = 0\naux y = {equation}")[0] == value
 
 
 @pytest.mark.spec("LANG-EXPR-3")

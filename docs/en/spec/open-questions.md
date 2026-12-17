@@ -7,7 +7,6 @@ changes of that version.
 
 | Rule | Now | Alternatives |
 |---|---|---|
-| [LANG-LEX-7](language.md#LANG-LEX-7): writing infinity | `1e309` and `-1e309`, numbers too large for a double; NaN has no written form | A name such as `INF`, as XMILE has, and perhaps `NAN` |
 | [SEM-TIME-3](semantics.md#SEM-TIME-3): a run whose length is not a whole number of steps | The last time is the nearest whole number of steps, up to half a step past the stop | End at the last step before the stop; add a shorter last step that ends at the stop; refuse such settings |
 | [FN-MATH-4](functions.md#FN-MATH-4): `MODULO` of a negative number | The sign of the divisor (floored remainder, as Python's `%`) | The sign of the dividend (as C's `fmod` and Vensim), so that `a = b·INTEGER(a/b) + MODULO(a, b)` holds for every `a` |
 | [FN-MATH-5](functions.md#FN-MATH-5): `ROUND` halfway between two whole numbers | To the even one (`ROUND(2.5)` is 2) | Away from zero (`ROUND(2.5)` is 3, `ROUND(-2.5)` is −3), as most spreadsheets do |

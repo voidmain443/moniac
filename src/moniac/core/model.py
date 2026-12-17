@@ -23,7 +23,7 @@ from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
 from .elements import Element, normalize_name
 from .explain import Explanation, explain
-from .expr import is_number
+from .expr import is_number, number_value
 from .frames import output, to_pandas
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
 from .results import Ensemble
@@ -68,8 +68,8 @@ def _equation_text(value) -> str:
         return str(int(value))
     if isinstance(value, numbers.Real):
         v = float(value)
-        # infinity as ast.unparse writes it: a number literal that reads back as inf
-        return repr(v) if not math.isinf(v) else ("1e309" if v > 0 else "-1e309")
+        # infinity as the model text writes it (LANG-LEX-7)
+        return repr(v) if not math.isinf(v) else ("INF" if v > 0 else "-INF")
     if isinstance(value, (np.ndarray, list, tuple)):
         raise TypeError(msg("expr_array"))
     return str(value).strip()
@@ -77,7 +77,7 @@ def _equation_text(value) -> str:
 
 def _refuse_nan(name: str, value) -> None:
     """Raise :class:`ModelError` when a constant's value is NaN: a model file cannot
-    write it. Infinity works (``1e309`` in a model file)."""
+    write it. Infinity works (``INF`` in a model file)."""
     if isinstance(value, np.ndarray) and value.ndim == 0:
         value = value.item()
     if isinstance(value, numbers.Real) and math.isnan(value):
@@ -263,7 +263,9 @@ class Model(ModelFacade):
         _refuse_nan(normalize_name(name), value)
         text = _equation_text(value)
         if is_number(text):
-            element = Element(name, "const", value=float(text), unit=unit, doc=doc, label=label)
+            element = Element(
+                name, "const", value=number_value(text), unit=unit, doc=doc, label=label
+            )
         else:
             element = Element(name, "const", equation=text, unit=unit, doc=doc, label=label)
         self._put(element, value)
@@ -344,7 +346,7 @@ class Model(ModelFacade):
             else:
                 if e.value is None:
                     self.invalidate()
-                e.value, e.equation = float(text), None
+                e.value, e.equation = number_value(text), None
         return self
 
     def with_params(self, mapping: Mapping | None = None, /, **values) -> Model:
@@ -471,16 +473,19 @@ class Model(ModelFacade):
                 code = comp.code(comp.nodes[name].expr)
                 ns = comp.namespace()
                 ns.update({"v_" + k: v for k, v in env.items()})
-                ns.update(
-                    {
-                        "_DT": self.dt,
-                        "_T0": self.start,
-                        "_T1": self.stop,
-                        "_PI": math.pi,
-                        "_SAVEPER": self.saveper or self.dt,
-                    }
+                ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
+                reserved = (
+                    self.dt,
+                    self.start,
+                    self.stop,
+                    math.pi,
+                    math.inf,
+                    self.saveper or self.dt,
                 )
-                env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST
+                for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_INF", "_SAVEPER"), reserved):
+                    ns[key] = np.float64(value)
+                with np.errstate(all="ignore"):  # IEEE arithmetic (SEM-VAL-1)
+                    env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST
                 out[name] = env[name]
         return out
 

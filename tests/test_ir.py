@@ -286,7 +286,7 @@ def test_infinite_constants_work_end_to_end(tmp_path):
     assert m.run()["x"].tolist() == [4, 4, 4]
     assert "v_cap = _p['cap']" in m.source()
     text = m.to_markdown()
-    assert "const cap = 1e309" in text and "const floor = -1e309" in text
+    assert "const cap = INF" in text and "const floor = -INF" in text
     assert mn.parse(text).to_ir().elements == m.to_ir().elements
     assert ir.Model.from_json(m.to_ir().to_json()) == m.to_ir()
     m.save(tmp_path / "limits.json")

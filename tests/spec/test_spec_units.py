@@ -39,13 +39,19 @@ def test_unit_text(text, expected):
 
 
 @pytest.mark.spec("UNIT-1")
-@pytest.mark.xfail(
-    strict=True,
-    reason="moniac bug: the tokenizer reads '-1' after '^' as a word, so year^-1 becomes a "
-    "base unit of its own (core/units.py)",
+@pytest.mark.parametrize(
+    "text,same",
+    [
+        ("year^-1", "1/year"),
+        ("year**-1", "1/year"),
+        ("year ^ -2", "1/year^2"),
+        ("week^+2", "week^2"),
+        ("hour^-0.5", "1/hour^0.5"),
+        ("USD/(person*year^-1)", "USD*year/person"),
+    ],
 )
-def test_a_negative_power():
-    assert parse_unit("year^-1") == parse_unit("1/year")
+def test_a_negative_power(text, same):
+    assert parse_unit(text) == parse_unit(same)
 
 
 @pytest.mark.spec("UNIT-2")
@@ -147,6 +153,8 @@ const k = 2
         ("SAMPLE_IF_TRUE(s > 1, s, 0)", "people"),
         ("time * s", "people*year"),
         ("PI * s", "people"),
+        ("MIN(s, INF)", "people"),
+        ("s - INF", "people"),
         ("k * s", None),
         ("s if k else s", "people"),
     ],
@@ -158,6 +166,12 @@ def test_inference(equation, inferred):
     comp = m.compiled
     got = infer_units(comp.ir, comp.inflows, comp.outflows).inferred["y"]
     assert got == (None if inferred is None else parse_unit(inferred))
+
+
+@pytest.mark.spec("UNIT-5", "LANG-LEX-7")
+def test_inf_takes_the_unit_of_its_place():
+    m = mn.parse(UNITS + "aux y = MIN(s, INF) - MAX(-INF, s) [people]")
+    assert [i.code for i in m.check() if i.name == "y"] == []
 
 
 @pytest.mark.spec("UNIT-5")

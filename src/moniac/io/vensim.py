@@ -25,7 +25,7 @@ from pathlib import Path
 
 from .. import ir
 from ..core.elements import Element
-from ..core.expr import is_number, join_multiword, parse_ir
+from ..core.expr import is_number, join_multiword, number_value, parse_ir
 from ..core.model import Model
 from ..errors import MoniacError, ParseError
 
@@ -124,7 +124,7 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
             if _canon(value) in ("time step", "dt"):
                 settings[_CONTROL[key]] = settings.get("dt", 1.0)
             elif is_number(value):
-                settings[_CONTROL[key]] = float(value)
+                settings[_CONTROL[key]] = number_value(value)
             if units and key in ("final time", "initial time", "time step"):
                 settings.setdefault("time_unit", units)
             continue
@@ -190,7 +190,7 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
                 raise ParseError(f"cannot read INTEG of '{lhs}'")
             model.add(Element(ident, "stock", equation=parts[1], net=parts[0], unit=unit, doc=doc))
         elif is_number(expr):
-            model.add(Element(ident, "const", value=float(expr), unit=unit, doc=doc))
+            model.add(Element(ident, "const", value=number_value(expr), unit=unit, doc=doc))
         else:
             model.add(Element(ident, "aux", equation=expr, unit=unit, doc=doc))
     _recover_flows(model)

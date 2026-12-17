@@ -40,7 +40,7 @@ EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed", "sample")
 #: Node kinds that hold state.
 STOCK_KINDS = ("stock", "hstock")
 #: Reserved names a computed constant may use.
-CONST_RESERVED = ("t0", "t1", "dt", "pi", "saveper")
+CONST_RESERVED = ("t0", "t1", "dt", "pi", "inf", "saveper")
 
 
 _TIME, _INIT, _ORDER = ("time", "τ"), ("initial", "init"), ("order", "n")
@@ -253,6 +253,11 @@ def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) ->
 
 def _check_constant(e: ir.Element, scope: _Scope) -> None:
     assert e.equation is not None  # a computed constant always has its expression
+    for call in ir.calls(e.equation):
+        up = None if call.func in scope.lookups else F.canonical(call.func)
+        if up is not None and F.BUILTINS[up].kind == "time":
+            # a time function changes with the time, which a constant does not see (FN-CALL-3)
+            raise EquationError(msg("time_function_const", name=up, owner=e.name))
     for nm in ir.names(e.equation):
         rk = reserved_kind(nm)
         if rk in CONST_RESERVED:
