@@ -199,7 +199,9 @@ All notable changes are listed here. The format follows
   function name with blanks that is not called (`IF THEN ELSE + 1`). `mn.parse` and
   `mn.load` read every equation of a model file, so an equation with a syntax error raises
   an `EquationError` whose message starts with its line, which `error.line` holds; before,
-  the error came at the first run, without the line.
+  the error came at the first run, without the line. Vensim `.mdl` files are read as
+  before: `mn.read_vensim` drops a lookup's range together with the reference points that
+  Vensim's graph editor may keep inside its brackets (`[(0,0)-(2,10),(-1,10)]`).
 - Infinity is written `INF` (`-INF` for minus infinity), as in XMILE: equations may use
   it (`MIN(cap, INF)`), `const cap = INF` gives a constant its value, and `m.to_text()`,
   `m.to_markdown()`, a Python expression with `math.inf` and the code of `m.source()`

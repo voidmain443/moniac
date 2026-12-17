@@ -32,6 +32,11 @@ from ..errors import MoniacError, ParseError
 _SKETCH = re.compile(r"\\\\\\---///")
 _LOOKUP_DEF = re.compile(r"^(?P<name>[^=()]+?)\s*\((?P<body>.*)\)\s*$", re.DOTALL)
 _CONTROL = {"initial time": "start", "final time": "stop", "time step": "dt", "saveper": "saveper"}
+# The range [(x0,y0)-(x1,y1)] in front of a lookup's points, with the reference points that
+# Vensim's graph editor may keep inside its brackets after it, [(0,0)-(2,10),(-1,10),...];
+# neither changes the table, so both go, with the comma after the brackets
+_POINT = r"\(\s*[^()\[\]]*?\s*\)"
+_RANGE = re.compile(rf"\[\s*{_POINT}\s*-\s*{_POINT}(?:\s*,\s*{_POINT})*\s*\]\s*,?")
 
 
 def _is_path(path_or_text) -> bool:
@@ -163,9 +168,7 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
         unit = units or None
         doc = comment or None
         if kind == "lookup":
-            points = re.sub(
-                r"^\s*\[\s*\([^\[\]]*?\)\s*-\s*\([^\[\]]*?\)\s*\]\s*,?", "", rhs.strip()
-            )
+            points = _RANGE.sub("", rhs.strip(), count=1)
             try:
                 pts = ast.literal_eval("[" + points + "]")
             except (ValueError, SyntaxError) as exc:
@@ -180,7 +183,7 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
                 )
             )
             continue
-        expr = rename(rhs)
+        expr = rename(_RANGE.sub("", rhs))  # WITH LOOKUP(x, ([range], points))
         integ = re.match(r"^INTEG\s*\((.*)\)\s*$", expr, re.IGNORECASE)
         if integ:
             from ..dsl.parser import split_top_level
