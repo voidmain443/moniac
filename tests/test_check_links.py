@@ -160,6 +160,23 @@ def test_the_spelling_of_a_file_name_must_match_exactly(site):
     assert len(broken(root, page)) == 2  # also on macOS and Windows, which ignore case
 
 
+def test_the_spelling_is_checked_as_written_not_as_resolved(site, monkeypatch):
+    # On Windows Path.resolve() gives the spelling on disk: Other.md becomes other.md
+    resolve = Path.resolve
+
+    def as_on_disk(self, strict=False):
+        out = Path(resolve(self, strict).anchor)
+        for name in resolve(self, strict).parts[1:]:
+            names = {p.name.lower(): p.name for p in out.iterdir()} if out.is_dir() else {}
+            out = out / names.get(name.lower(), name)
+        return out
+
+    monkeypatch.setattr(Path, "resolve", as_on_disk)
+    root, page = site
+    page.write_text("[x](Other.md) ![y](IMG/chart.png) [z](other.md)\n", encoding="utf-8")
+    assert len(broken(root, page)) == 2
+
+
 def test_targets_with_spaces_parentheses_and_encoding(site):
     root, page = site
     (root / "a file (1).md").write_text("# A\n", encoding="utf-8")

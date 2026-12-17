@@ -157,6 +157,9 @@ All notable changes are listed here. The format follows
 - The tests pass on Windows: paths are compared with `/` on every platform, and every text
   file is read and written as UTF-8, not in the locale's encoding. Ruff's rule PLW1514 and
   a test of the source tree check that every call names its encoding.
+- `scripts/check_links.py` reports a link whose file name differs from the file's only in
+  case (`Other.md` for `other.md`) on Windows too, where it read the name as spelled on
+  disk.
 
 ### Changed
 

@@ -21,6 +21,7 @@ Exit status 1 means at least one link is broken.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import unicodedata
@@ -213,8 +214,12 @@ def problem(link: Link, root: Path = ROOT) -> str | None:
     address, _, fragment = target.partition("#")
     address = urllib.parse.unquote(address.split("?", 1)[0])
     fragment = urllib.parse.unquote(fragment)
-    root = root.resolve()
-    file = (link.path.parent / address).resolve() if address else link.path.resolve()
+    # Normalised as written: on Windows resolve() would give the spelling on disk, and
+    # _exists could not see a name whose case is wrong
+    root = Path(os.path.normpath(root.absolute()))
+    file = Path(
+        os.path.normpath(link.path.absolute().parent / address if address else link.path.absolute())
+    )
     if not file.is_relative_to(root):
         return "points outside the repository"
     if not _exists(file, root):
