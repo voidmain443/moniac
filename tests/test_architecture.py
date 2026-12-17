@@ -3,7 +3,8 @@
 * the import-linter layers contract in ``pyproject.toml`` holds, and breaks when
   ``core`` imports an outer package;
 * no module imports a ``_``-prefixed name from another module;
-* the methods in the ``_facade`` modules do one lazy import and one call.
+* the methods in the ``_facade`` modules do one lazy import and one call;
+* text files are read and written with a named encoding.
 """
 
 from __future__ import annotations
@@ -80,11 +81,13 @@ def test_private_name_check_finds_violations(tmp_path):
     package = tmp_path / "moniac"
     probe = package / "viz" / "explore.py"
     probe.parent.mkdir(parents=True)
-    probe.write_text("from .plot import _display\nfrom ..core._facade import ModelFacade\n")
+    probe.write_text(
+        "from .plot import _display\nfrom ..core._facade import ModelFacade\n", encoding="utf-8"
+    )
     assert _private_imports(probe, package) == [
         "moniac.viz.explore:1 imports _display from moniac.viz.plot"
     ]
-    probe.write_text("from ..analysis._internal import thing\n")
+    probe.write_text("from ..analysis._internal import thing\n", encoding="utf-8")
     assert _private_imports(probe, package) == [
         "moniac.viz.explore:1 imports private module moniac.analysis._internal"
     ]
@@ -119,7 +122,14 @@ def _lint_imports():
 
 
 def _run(exe: str, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run([exe, "--no-cache"], cwd=cwd, capture_output=True, text=True)
+    return subprocess.run(
+        [exe, "--no-cache"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
 
 
 def test_layers_contract_holds_and_catches_an_outward_import(tmp_path):
@@ -140,3 +150,52 @@ def test_layers_contract_holds_and_catches_an_outward_import(tmp_path):
     broken = _run(exe, tmp_path)
     assert broken.returncode != 0
     assert "moniac.core.model -> moniac.viz" in broken.stdout
+
+
+# --------------------------------------------------------------------------
+# encodings
+# --------------------------------------------------------------------------
+def _unnamed_encodings(source: str) -> list[str]:
+    """Calls in ``source`` that read or write text without naming an encoding, as
+    ``line: name``.
+
+    Windows takes the locale's encoding then, not UTF-8. Ruff's PLW1514 finds ``open()``
+    but not ``read_text()`` on a path it cannot infer, such as ``ROOT / "x"``.
+    """
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        named = any(kw.arg in ("encoding", None) for kw in node.keywords)
+        attr, args = node.func.attr, len(node.args)
+        text = any(
+            kw.arg in ("text", "universal_newlines")
+            and not (isinstance(kw.value, ast.Constant) and not kw.value.value)
+            for kw in node.keywords
+        )
+        if (
+            (attr == "read_text" and args == 0)
+            or (attr == "write_text" and args < 2)
+            or (attr in ("run", "check_output", "Popen") and text)
+        ) and not named:
+            found.append(f"{node.lineno}: {attr}")
+    return found
+
+
+def test_text_files_name_their_encoding():
+    files = [p for folder in ("src", "scripts", "tests") for p in (ROOT / folder).rglob("*.py")]
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{hit}"
+        for path in sorted(files)
+        for hit in _unnamed_encodings(path.read_text(encoding="utf-8"))
+    ]
+    assert found == []
+
+
+def test_the_encoding_check_finds_calls():
+    source = (
+        "p.read_text()\np.write_text(s)\nsubprocess.run(a, text=True)\n"
+        "p.read_text('utf-8')\np.write_text(s, encoding='utf-8')\nsubprocess.run(a)\n"
+        "subprocess.run(a, text=True, encoding='utf-8')\n"
+    )
+    assert _unnamed_encodings(source) == ["1: read_text", "2: write_text", "3: run"]

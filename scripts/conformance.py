@@ -434,7 +434,7 @@ def fetch(root: Path | None = None) -> Path:
         tops = [p for p in unpacked.iterdir() if p.is_dir()]
         if len(tops) != 1 or not tops[0].name.endswith(PIN):
             raise RuntimeError(f"unexpected archive layout: {[p.name for p in tops]}")
-        (tops[0] / ".complete").write_text(PIN + "\n")
+        (tops[0] / ".complete").write_text(PIN + "\n", encoding="utf-8")
         if target.exists():
             shutil.rmtree(target)
         tops[0].rename(target)

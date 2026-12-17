@@ -80,7 +80,7 @@ def teacup_rows(n=5):
 
 def write_case(folder: Path, rows, *, sep="\t", newline="\n", encoding="utf-8"):
     folder.mkdir(parents=True)
-    (folder / "teacup.mdl").write_text(TEACUP)
+    (folder / "teacup.mdl").write_text(TEACUP, encoding="utf-8")
     header = sep.join(["Time", "Heat Loss to Room", "Teacup Temperature", "FINAL TIME"])
     lines = [header] + [sep.join([f"{t:g}", f"{h:.6g}", f"{v:.6g}", "4"]) for t, h, v in rows]
     (folder / ("output.tab" if sep == "\t" else "output.csv")).write_bytes(
@@ -180,7 +180,9 @@ def test_regressions_and_exit_status(conf, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(conf, "fetch", lambda: tmp_path)
     monkeypatch.setattr(conf, "run_all", lambda base, only=None, verbose=False: [passed, lost])
     conf.write_baseline([passed, conf.Result("tests/b/b.mdl", conf.PASSED)], path)
-    monkeypatch.setattr(conf, "load_baseline", lambda: conf.json.loads(path.read_text()))
+    monkeypatch.setattr(
+        conf, "load_baseline", lambda: conf.json.loads(path.read_text(encoding="utf-8"))
+    )
     assert conf.main([]) == 1
     assert "tests/b/b.mdl" in capsys.readouterr().err
     conf.write_baseline([passed], path)

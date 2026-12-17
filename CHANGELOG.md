@@ -154,6 +154,9 @@ All notable changes are listed here. The format follows
   exactly rounded result for `ABS`, `SQRT`, `SIGN`, `INTEGER`, `MIN` and `MAX`, and a
   result within a few units in the last place for the logarithms, `EXP`, `POWER` and the
   trigonometric functions; the test compares them so.
+- The tests pass on Windows: paths are compared with `/` on every platform, and every text
+  file is read and written as UTF-8, not in the locale's encoding. Ruff's rule PLW1514 and
+  a test of the source tree check that every call names its encoding.
 
 ### Changed
 

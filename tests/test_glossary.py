@@ -180,7 +180,11 @@ def _mentions_en(term: str, text: str) -> bool:
 def test_pages_are_up_to_date():
     script = ROOT / "scripts" / "gen_glossary_docs.py"
     result = subprocess.run(
-        [sys.executable, str(script), "--check"], capture_output=True, text=True
+        [sys.executable, str(script), "--check"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -224,7 +228,7 @@ def find_synonyms(path: Path) -> list[str]:
     """
     standard = sorted({t.ko for t in T.terms()}, key=len, reverse=True)
     avoid = sorted(((w, t) for t in T.terms() for w in t.avoid["ko"]), key=lambda wt: -len(wt[0]))
-    rel = str(path.relative_to(ROOT))
+    rel = path.relative_to(ROOT).as_posix()  # ALLOWED writes / on every platform
     allowed = [(word, text) for file, word, text, _ in ALLOWED if file == rel]
     found = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
