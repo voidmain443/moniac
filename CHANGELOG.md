@@ -148,6 +148,12 @@ All notable changes are listed here. The format follows
   last one silently replaced the first.
 - `m.to_text()` writes a time unit with a blank in quotes (`@sim time_unit="person year"`),
   so it reads back whole; before, the text read back as the unit `person`.
+- Rule FN-MATH-1 promised the exactly rounded result of every mathematical function,
+  which the platforms' math libraries do not give: on Linux, `ARCCOS(0.5)` comes out one
+  unit in the last place away from Python's `math.acos(0.5)`. The rule now promises the
+  exactly rounded result for `ABS`, `SQRT`, `SIGN`, `INTEGER`, `MIN` and `MAX`, and a
+  result within a few units in the last place for the logarithms, `EXP`, `POWER` and the
+  trigonometric functions; the test compares them so.
 
 ### Changed
 

@@ -31,9 +31,12 @@ everywhere else: as conditions, as inputs and inside arithmetic.
 
 ## Pure functions
 
-**FN-MATH-1**{ #FN-MATH-1 } These functions compute the IEEE double result of their
-definition; outside its domain the result is NaN or an infinity
-([SEM-VAL-1](semantics.md#SEM-VAL-1)).
+**FN-MATH-1**{ #FN-MATH-1 } These functions compute their definition in IEEE doubles;
+outside its domain the result is NaN or an infinity ([SEM-VAL-1](semantics.md#SEM-VAL-1)).
+`ABS`, `SQRT`, `SIGN`, `INTEGER`, `MIN` and `MAX` give the exact result rounded to the
+nearest double. The logarithms, `EXP`, `POWER` and the trigonometric functions give a
+result within a few units in the last place of that, as the platform's math library
+computes it, so their last digit may differ from one platform to another.
 
 | Function | Result | Python API |
 |---|---|---|

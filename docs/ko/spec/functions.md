@@ -30,8 +30,11 @@
 
 ## 순수 함수 { #pure-functions }
 
-**FN-MATH-1**{ #FN-MATH-1 } 다음 함수는 정의대로 계산한 IEEE 배정밀도 결과를 낸다. 정의역 밖에서는
-결과가 NaN이나 무한대다([SEM-VAL-1](semantics.md#SEM-VAL-1)).
+**FN-MATH-1**{ #FN-MATH-1 } 다음 함수는 정의대로 IEEE 배정밀도 실수로 계산한다. 정의역 밖에서는
+결과가 NaN이나 무한대다([SEM-VAL-1](semantics.md#SEM-VAL-1)). `ABS`, `SQRT`, `SIGN`, `INTEGER`,
+`MIN`, `MAX`는 정확한 결과를 가장 가까운 배정밀도 실수로 반올림한 값을 낸다. 로그 함수, `EXP`,
+`POWER`, 삼각함수는 그 값과 마지막 자리 단위(ulp) 몇 개 안쪽으로 차이 나는 값을 낸다. 이 값은 플랫폼의
+수학 라이브러리가 계산하므로 마지막 자릿수가 플랫폼마다 다를 수 있다.
 
 | 함수 | 결과 | 파이썬 API |
 |---|---|---|
