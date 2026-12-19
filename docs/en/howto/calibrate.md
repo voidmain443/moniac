@@ -47,9 +47,10 @@ KOSIS tables differ a lot from one another, so `kosis` returns the rows as they 
 categories. Pick the rows you need and index them by period, as above. A service that does
 not answer raises `mn.data.DataSourceError` after three attempts.
 
-`DataSourceError: 403 Forbidden` from `mn.data.fred` means that the FRED site refuses
-downloads by programs, as it did on 19 December 2026. Download the series as a CSV file
-from its page on the FRED site with a browser instead, and read the file with pandas:
+The FRED site sometimes refuses downloads by programs, as it did with some requests on
+19 December 2026, and `mn.data.fred` then raises `DataSourceError: 403 Forbidden`. Try
+again later, or download the series as a CSV file from its page on the FRED site with a
+browser and read the file with pandas:
 `pd.read_csv("GDPC1.csv", index_col=0, parse_dates=True)["GDPC1"]` is also a Series indexed
 by date.
 

@@ -46,10 +46,11 @@ KOSIS 통계표는 표마다 구성이 많이 달라서 `kosis`는 받은 행을
 `DT`는 값이고, `C1_NM`, `C2_NM` 같은 열에 분류 이름이 들어 있다. 위 예처럼 필요한 행을 골라 기간을
 인덱스로 삼으면 된다. 서비스가 응답하지 않으면 세 번 시도한 뒤 `mn.data.DataSourceError`를 낸다.
 
-`mn.data.fred`가 `DataSourceError: 403 Forbidden`을 내면 FRED 사이트가 프로그램의 내려받기를 막고
-있는 상태다. 2026년 12월 19일에도 그랬다. 이때는 브라우저로 FRED의 해당 자료 페이지에서 CSV 파일을
-내려받아 pandas로 읽는다. `pd.read_csv("GDPC1.csv", index_col=0, parse_dates=True)["GDPC1"]`로 읽으면
-`mn.data.fred`의 결과처럼 날짜를 인덱스로 하는 Series가 나온다.
+FRED 사이트는 프로그램의 내려받기를 거절할 때가 있다. 2026년 12월 19일에도 일부 요청이 거절됐다.
+이때 `mn.data.fred`는 `DataSourceError: 403 Forbidden`을 낸다. 나중에 다시 시도하거나, 브라우저로
+FRED의 해당 자료 페이지에서 CSV 파일을 내려받아 pandas로 읽는다.
+`pd.read_csv("GDPC1.csv", index_col=0, parse_dates=True)["GDPC1"]`로 읽으면 `mn.data.fred`의 결과처럼
+날짜를 인덱스로 하는 Series가 나온다.
 
 받은 자료는 파일로 저장해 둔다. 그러면 인터넷 없이도 분석을 다시 실행할 수 있고, 다음에 실행해도
 같은 숫자가 나온다. `population.rename("population").to_csv("korea_population.csv")`처럼 저장하면
