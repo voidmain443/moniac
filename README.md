@@ -370,6 +370,7 @@ magics, and `mn.set_lang("ko")` switches labels, messages and charts to Korean.
 | [Gallery](docs/en/gallery.md) | Every kind of chart and diagram, with the code that draws it |
 | [Model library](docs/en/library.md) | The eleven models and their thought experiments |
 | [Roadmap](docs/en/roadmap.md) and [blueprint](docs/blueprint/blueprint.ko.md) | Where the project is going (the blueprint is in Korean) |
+| [Wiki](https://github.com/voidmain443/moniac/wiki) | The project's direction, architecture, decisions, and how to develop and release it |
 
 ## Related tools
 

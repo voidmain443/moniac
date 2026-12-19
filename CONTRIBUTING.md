@@ -6,7 +6,7 @@ translation, a replicated paper, a new data connector. [한국어 안내는 아�
 ## Set up
 
 ```bash
-git clone <repository-url> && cd moniac
+git clone https://github.com/voidmain443/moniac.git && cd moniac
 uv venv && uv pip install -e ".[dev,all]"     # or: python -m venv .venv && pip install -e ".[dev,all]"
 pytest                                        # unit tests, library replications, README examples
 ruff check src tests && ruff format src tests
@@ -14,6 +14,23 @@ lint-imports                                  # package layers (see "Package lay
 pyright src/moniac/core src/moniac/dsl src/moniac/analysis   # types: no errors allowed here
 MONIAC_NETWORK_TESTS=1 pytest -m network      # optional: live data connectors
 ```
+
+On Windows, install Git and uv with winget and run the commands in PowerShell, one per
+line. `uv run` creates the environment on its first call:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id astral-sh.uv -e
+git clone https://github.com/voidmain443/moniac.git
+cd moniac
+uv run --extra dev --extra jupyter pytest
+uv run moniac studio bathtub                  # the studio, in the browser
+$env:MONIAC_NETWORK_TESTS = "1"               # an environment variable, for this session
+uv run --extra dev pytest -m network
+```
+
+Charts with Korean text use Malgun Gothic, which comes with Windows. CI runs the tests on
+Windows as well as Linux and macOS.
 
 ## Where things live
 
@@ -181,13 +198,33 @@ into both folders under the same file name and into both navs.
 
 ## Releasing
 
+Pushing `main` deploys the documentation site, and pushing a version tag publishes to
+PyPI. A version that is on PyPI can be withdrawn but never uploaded again, so check
+everything before the tag.
+
 1. Set the version in `src/moniac/_version.py` and `CITATION.cff` (a test checks that they
-   match) and move the "Unreleased" entries of `CHANGELOG.md` under the new version.
-2. Run the Release workflow by hand to publish to TestPyPI, then try
-   `uv pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ moniac`.
-3. Push the tag, for example `git tag v0.1.0 && git push origin v0.1.0`. The workflow checks
-   the tag against the version, runs the tests, installs the wheel outside the source tree,
-   publishes to PyPI through trusted publishing and creates the GitHub release.
+   match) and move the "Unreleased" entries of `CHANGELOG.md` under the new version. Both
+   files carry the day of the release; the phase table in `docs/{en,ko}/roadmap.md` carries
+   its month.
+2. Push the commit to a branch and run CI on it by hand, because some failures appear only
+   on Windows or Linux: `gh workflow run ci.yml --ref <branch>`.
+3. Push the commit to `main`. The site is deployed, and CI runs again.
+4. When both have passed, push the tag:
+
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+   The Release workflow checks the tag against the version, runs the tests, installs the
+   wheel outside the source tree, publishes to PyPI through trusted publishing and creates
+   the GitHub release.
+5. Install the published version in a fresh environment:
+   `uv run --isolated --no-project --with moniac==0.2.0 moniac --version`.
+
+Run by hand, the Release workflow publishes to TestPyPI instead. TestPyPI needs its own
+trusted publisher (environment `testpypi`), which is not registered yet. Do not run
+`docs.yml` by hand on a branch: it would deploy that branch's site.
 
 ## Translations and writing
 
@@ -214,7 +251,8 @@ runs ruff and the link check before every commit.
 
 기여는 크기와 상관없이 환영한다. 오탈자 수정, 번역, 논문 재현, 새 데이터 연결 모두 좋다.
 
-- 개발 환경은 위의 "Set up" 명령으로 만든다. `pytest`와 `ruff`가 통과해야 한다.
+- 개발 환경은 위의 "Set up" 명령으로 만든다. Windows에서는 PowerShell 명령을 따른다. `pytest`와
+  `ruff`가 통과해야 한다.
 - 라이브러리 모형에는 영어와 한국어로 쓴 제목, 설명, 변수 이름표, 사고실험 질문이 있어야 한다.
   출처에는 가능하면 DOI를 붙인다.
 - 모형마다 논문이나 해석해의 결과를 확인하는 테스트를 `tests/test_library.py`에 더한다.
@@ -226,8 +264,10 @@ runs ruff and the link check before every commit.
   (`viz/studio_static/`)을 바꾸면 `python scripts/make_studio_screenshot.py`로 문서의 화면 그림을
   새로 찍는다. 정지 화면(`studio.png`)과 README의 움직이는 그림(`studio.gif`)을 함께 만들며,
   Chrome이 필요하다.
-- 배포할 때는 `_version.py`와 `CITATION.cff`의 버전을 함께 올리고(테스트가 두 값을 비교한다),
-  Release 워크플로를 손으로 실행해 TestPyPI에서 먼저 설치해 본 뒤 `v0.1.0` 같은 태그를 올린다.
+- 배포할 때는 `_version.py`와 `CITATION.cff`의 버전을 함께 올리고(테스트가 두 값을 비교한다)
+  `CHANGELOG.md`에 새 버전 절을 만든다. 그 커밋을 브랜치에 올려 CI를 손으로 한 번 돌린 뒤 `main`에
+  올리고, 문서 배포와 CI가 통과하면 `v0.2.0` 같은 태그를 올린다. `main`에 올리면 문서 사이트가, 태그를
+  올리면 PyPI에 새 버전이 나간다. PyPI에 올린 버전은 같은 번호로 다시 올릴 수 없다.
 - 공개 함수를 더하거나 docstring의 첫 문단을 바꾸면 `python scripts/gen_api_docs.py`로 API
   레퍼런스를 다시 만든다. 새 공개 함수는 docstring이 있어야 하고 스크립트의 `SECTIONS`에도
   넣어야 한다. `moniac` 명령에 옵션을 더하면 같은 스크립트의 `CLI`에 한국어 도움말도 적는다.

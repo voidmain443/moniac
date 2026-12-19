@@ -29,6 +29,10 @@ only while XMILE is the interchange format.
   Decided on 16 December 2026.
 - Narwhals does not become a required dependency. T15 may use it only through an extra
   and works without it. Decided on 16 December 2026.
+- Items 10–22 of section 10 of the design document, decided on 17 December 2026: among
+  them the standard Korean terms, `INF` for infinity, the specification's grammar as the
+  reference for the parser, and the provisional rules that are settled against XMILE
+  before 1.0.
 
 ## Dependency graph
 
@@ -109,27 +113,29 @@ flowchart LR
   G --> T40
 ```
 
-Phase 0 is done: T03 released 0.1.0 on 2026-12-15. Phase 1 starts with T04, because T14,
-T15 and T16 change the IR, the result objects and the expression objects inside the
-boundaries T04 draws. T13, T52, T01 and T02 run beside T04; T06 follows T01 and T51
-follows T14. In phase 2, T10 and T11 both change the compiler, so they run one after the
-other, and T17 builds on T11's modules. In phase 3 the model tasks (T20–T23, T54) only add
+Phase 0 is done: T03 released 0.1.0 on 2026-12-15. Phase 1 is done: its ten tasks were
+merged on 16 and 17 December 2026, followed by two rounds of fixes, and make up version
+0.2.0. `CHANGELOG.md` lists what they added.
+
+Phase 2 is next. T10 and T11 both change the compiler, so they run one after the other;
+T17 builds on T11's modules, and T18 on T10's dimensions. T12, T05 and T50 depend only on
+finished tasks and can run beside T10. In phase 3 the model tasks (T20–T23, T54) only add
 model files and tests and run in parallel. Track G (T30–T33) starts after phase 2. The
 analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
 | Task | Title | Phase | Depends on | Size |
 |---|---|---|---|---|
 | [T03](T03-release-0-1.md) | Release 0.1.0: addresses, the PyPI page and trusted publishing | 0, done | repository decision | S |
-| [T01](T01-docs-site.md) | Documentation site: notebooks, API reference, structure | 1 | none | M |
-| [T02](T02-ci-hardening.md) | CI hardening: coverage, minimum versions, links, templates | 1 | none | S |
-| [T04](T04-package-boundaries.md) | Package boundaries: one facade per package, internal interfaces, types | 1 | none | M |
-| [T06](T06-howto-explanation.md) | How-to guides and explanation pages | 1 | T01 | M |
-| [T13](T13-conformance.md) | Tests for every built-in function and a conformance suite | 1 | none | M |
-| [T14](T14-model-ir.md) | Model IR: a public intermediate representation, JSON and `m.explain()` | 1 | T04 | L |
-| [T15](T15-results-layer.md) | Results layer: any dataframe in, polars and xarray out, `rng` | 1 | T04 | M |
-| [T16](T16-method-forms.md) | Method forms, `m.with_params()` and one protocol for analysis results | 1 | T04 | M |
-| [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1 | T14 | L |
-| [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1 | none | M |
+| [T01](T01-docs-site.md) | Documentation site: notebooks, API reference, structure | 1, done | none | M |
+| [T02](T02-ci-hardening.md) | CI hardening: coverage, minimum versions, links, templates | 1, done | none | S |
+| [T04](T04-package-boundaries.md) | Package boundaries: one facade per package, internal interfaces, types | 1, done | none | M |
+| [T06](T06-howto-explanation.md) | How-to guides and explanation pages | 1, done | T01 | M |
+| [T13](T13-conformance.md) | Tests for every built-in function and a conformance suite | 1, done | none | M |
+| [T14](T14-model-ir.md) | Model IR: a public intermediate representation, JSON and `m.explain()` | 1, done | T04 | L |
+| [T15](T15-results-layer.md) | Results layer: any dataframe in, polars and xarray out, `rng` | 1, done | T04 | M |
+| [T16](T16-method-forms.md) | Method forms, `m.with_params()` and one protocol for analysis results | 1, done | T04 | M |
+| [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1, done | T14 | L |
+| [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2 | T04 | M |
 | [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2 | T14, T15 | L |
 | [T11](T11-modules-macros.md) | Modules and macros | 2 | T10 | L |
@@ -156,6 +162,23 @@ analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 | [T33](T33-guides-4-8.md) | Practice guides 4–8 | G | T01, T11, T32 | L |
 | [T40](T40-api-1-0.md) | API stabilisation and the 1.0 release | 4 | all of phases 1–3 | L |
 
+## Small follow-ups
+
+Too small for a specification of their own; take one beside a related task.
+
+- `scripts/check_links.py --external` runs in CI every Monday. `kosis.kr` sometimes does
+  not answer GitHub's servers within 20 seconds, and the run then fails although the link
+  works. Try such an address once more, and report a second timeout as a warning.
+- Add `src/moniac/ir` to the packages whose type errors fail CI; it has none today.
+- import-linter 2.18 warns that `ignore_imports` in `pyproject.toml` is now called
+  `ignored_imports`. Rename it and raise the lowest version in the `dev` extra to the
+  first one that knows the new name.
+- The GitHub release notes are generated from pull requests, and the first releases had
+  none, so they show only a link to the comparison. Use the version's section of
+  `CHANGELOG.md` instead.
+- The weekly conformance workflow (`conformance.yml`) runs once it is on `main`; check its
+  first run.
+
 ## Rules for every task
 
 Setup and checks (Python 3.11 or newer, [uv](https://docs.astral.sh/uv/)):
@@ -167,7 +190,14 @@ python scripts/check_links.py                       # links in the documentation
 MONIAC_NOTEBOOK_TESTS=1 uv run --extra dev --extra jupyter pytest tests/test_notebooks.py
 MONIAC_NETWORK_TESTS=1 uv run --extra dev pytest -m network   # only if you touch data sources
 uv run --extra docs python scripts/build_docs.py    # both sites, strict, with notebook pages
+uv run --extra dev lint-imports                     # package layers
+uv run --extra dev pyright src/moniac/core src/moniac/dsl src/moniac/analysis src/moniac/ir
+uv run --extra dev python scripts/spec_rules.py     # every specification rule has a test
+uv run --extra dev python scripts/conformance.py    # if you touch the engine or the Vensim reader
 ```
+
+In PowerShell, set an environment variable on its own line before the command:
+`$env:MONIAC_NOTEBOOK_TESTS = "1"`.
 
 A new documentation page goes into `nav` of both `mkdocs.yml` and `mkdocs.ko.yml`, under
 Learn, How-to, Reference or Explanation; `scripts/build_docs.py` fails when a page is
@@ -181,8 +211,9 @@ A task is done when:
    `examples/en/` and `examples/ko/` with the same file names.
 3. Korean prose is in the plain written style (한다체) and uses the standard terms:
    저량, 유량, 보조변수, 상수, 강화 루프, 균형 루프, 인과지도, 저량-유량도, 사고실험.
-   Once T52 is merged, `src/moniac/glossary.yaml` is the list of standard terms in both
-   languages. `README.ko.md` shows the house style.
+   `src/moniac/glossary.yaml` is the list of standard terms in both languages, and
+   `tests/test_glossary.py` fails on a word it marks as one to avoid. `README.ko.md` shows
+   the house style.
 4. A new library model is one Markdown file in `src/moniac/library/models/` with `title`,
    `description`, `labels` and `pattern` in both languages, `references` (a list of full
    citations with DOI where one exists), at least one thought experiment, and a unit on

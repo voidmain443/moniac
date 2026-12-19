@@ -79,6 +79,10 @@ arguments, method forms and a bilingual glossary.
   every built-in function) and units, as numbered rules. Tests name the rules they check
   (`@pytest.mark.spec("SEM-INIT-1")`), and `scripts/spec_rules.py` lists any rule without
   a test. Every SD-Markdown example in the documentation parses with the grammar.
+- A [wiki](https://github.com/voidmain443/moniac/wiki) in English and Korean with the
+  project's direction, architecture, decisions and next steps; Windows instructions and the
+  full release procedure in `CONTRIBUTING.md`; and `CLAUDE.md`, the project's rules for
+  Claude Code.
 
 ### Fixed
 

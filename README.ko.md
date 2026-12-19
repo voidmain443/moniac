@@ -358,6 +358,7 @@ draft            # 파싱, 실행, 단위 검사를 통과할 때까지 고친 �
 | [시각화 예제](docs/ko/gallery.md) | 그래프와 구조도의 종류별 예제와 코드 |
 | [모형 라이브러리](docs/ko/library.md) | 내장 모형 11개와 사고실험 |
 | [로드맵](docs/ko/roadmap.md), [개발 청사진](docs/blueprint/blueprint.ko.md) | 앞으로의 개발 계획 |
+| [위키](https://github.com/voidmain443/moniac/wiki/%ED%99%88) | 프로젝트의 방향, 구조, 결정 기록, 개발과 배포 방법 |
 
 ## 관련 도구
 

@@ -165,8 +165,12 @@ One thing does not cross over. A function decorated with `@mn.vectorize` is Pyth
 and a model file holds no Python code, so a model that calls one stays in a `.py` file or a
 notebook; `m.save` says so instead of writing a file that cannot be read back.
 
+The shared path is a public data structure, the [model IR](../spec/ir.md): every route
+produces the same one. `m.save("model.json")` writes it as JSON and `mn.load` reads it
+back, `mn.diff(a, b)` lists the elements that differ between two models, and
+`m.explain()` shows the order of the equations, the hidden stocks behind functions such as
+`SMOOTH`, and the units.
+
 The 1.0 design keeps SD-Markdown as a modelling language equal to the Python API, not only
-an export format, and named dimensions will be written with brackets in both. A public
-intermediate representation is planned to make the shared path explicit: every route will
-produce the same structure, which can be saved as JSON, compared, and explained with
-`m.explain()` (see the [roadmap](../roadmap.md)).
+an export format. Named dimensions, the next large addition, will be written with brackets
+in both (see the [roadmap](../roadmap.md)).
