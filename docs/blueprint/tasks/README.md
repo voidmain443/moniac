@@ -164,8 +164,14 @@ analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
 ## Small follow-ups
 
-Too small for a specification of their own; take one beside a related task.
+Too small for a specification of their own; take one beside a related task. The first one
+comes before the release of 0.2.0.
 
+- On 19 December 2026 FRED answered every program that asked for `fredgraph.csv` with 403
+  (Access Denied), `curl` included, so `mn.data.fred` and the `network` job of CI fail. Two
+  days earlier both worked. If it lasts, read FRED through its API (`api.stlouisfed.org`,
+  with a free key in `FRED_API_KEY`) and correct the pages that say FRED needs no key: the
+  READMEs and `howto/calibrate.md`. Do not imitate a browser to get past the block.
 - `scripts/check_links.py --external` runs in CI every Monday. `kosis.kr` sometimes does
   not answer GitHub's servers within 20 seconds, and the run then fails although the link
   works. Try such an address once more, and report a second timeout as a warning.

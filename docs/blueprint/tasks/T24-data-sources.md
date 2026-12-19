@@ -11,7 +11,9 @@ a cache, and snapshots that keep notebooks reproducible offline.
 
 `src/moniac/data/sources.py`: `fred`, `worldbank`, `ecos` (key in `ECOS_API_KEY`; the
 public `sample` key returns at most 10 rows), `kosis` (key in `KOSIS_API_KEY`), with retries
-and `DataSourceError`. Standard library only (urllib, json).
+and `DataSourceError`. Standard library only (urllib, json). `fred` reads the download
+address `fredgraph.csv`, which refused programs on 19 December 2026; "Small follow-ups" in
+[README.md](README.md) says what to do about it.
 
 ## Scope
 
