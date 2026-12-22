@@ -114,6 +114,17 @@ and add its variables in `build`, as the [Python guide](../python.md#modules-and
 shows. `pt.Pattern` is the base class of this catalog; it adds `param`, which makes a
 constant of a number and an auxiliary of an expression, and the labels.
 
+## Stocks or a dimension
+
+The material delay of order n and the aging chain are rows of stocks. Each is built as
+that many stocks with names of their own (`stage_1`, `stage_2`; `young`, `adult`, `old`),
+not as one stock over a dimension. The stages of a delay are few and take part in no
+equation outside the module. The cohorts of an aging chain differ in residence time and
+loss rate, and a model usually names one of them (`people.adult`). A dimension is
+declared for the whole model, so a structure that added one could collide with the
+model's own dimensions, and it would hide the chain in the stock-and-flow diagram. Use a
+dimension of your own beside the structure when a model has dozens of cohorts.
+
 ## Sources
 
 The catalog was written for moniac: its text, equations and figures are its own. The

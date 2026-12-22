@@ -233,6 +233,17 @@ and add its variables in `build`, as the [Python guide](../python.md#modules-and
 shows. `pt.Pattern` is the base class of this catalog; it adds `param`, which makes a
 constant of a number and an auxiliary of an expression, and the labels.
 
+## Stocks or a dimension
+
+The material delay of order n and the aging chain are rows of stocks. Each is built as
+that many stocks with names of their own (`stage_1`, `stage_2`; `young`, `adult`, `old`),
+not as one stock over a dimension. The stages of a delay are few and take part in no
+equation outside the module. The cohorts of an aging chain differ in residence time and
+loss rate, and a model usually names one of them (`people.adult`). A dimension is
+declared for the whole model, so a structure that added one could collide with the
+model's own dimensions, and it would hide the chain in the stock-and-flow diagram. Use a
+dimension of your own beside the structure when a model has dozens of cohorts.
+
 ## Sources
 
 The catalog was written for moniac: its text, equations and figures are its own. The
@@ -258,6 +269,15 @@ the sources of its structure.
 된다. 방법은 [파이썬 가이드](../python.md#modules-and-macros)에 있다. 이 카탈로그의 구조는
 `pt.Pattern`을 상속한다. `pt.Pattern`은 수를 상수로, 식을 보조변수로 만드는 `param`과
 이름표를 더한 클래스다.
+
+## 저량 여러 개와 차원
+
+n차 물질 지연과 노화 사슬은 저량이 줄지어 이어진 구조다. 두 구조 모두 차원이 있는 저량 하나로
+만들지 않고, 이름이 따로 있는 저량 여러 개(`stage_1`, `stage_2`, `young`, `adult`, `old`)로
+만들었다. 지연의 단계는 수가 적고 모듈 밖의 식에 쓰이지 않는다. 노화 사슬의 코호트는 체류 시간과
+유출 비율이 서로 다르고, 모형은 보통 그 가운데 하나(`people.adult`)를 이름으로 가리킨다. 차원은
+모형 전체에 선언되므로 구조가 차원을 더하면 모형의 차원과 이름이 겹칠 수 있고, 저량-유량도에서
+사슬이 보이지 않게 된다. 코호트가 수십 개인 모형이라면 이 구조 옆에 차원을 직접 선언해 쓰면 된다.
 
 ## 출처
 
