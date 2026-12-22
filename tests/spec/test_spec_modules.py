@@ -573,10 +573,16 @@ def test_every_line_of_a_block_stays_on_its_line():
             doc="about\nend\naux injected3 = 3",
         )
     )
-    try:
-        written = m.to_text()
-    except mn.MoniacError:
-        return  # refusing to write is as good as writing on one line
+    for name in ("F\nend", "F(x):\nend\naux q = 1\nmacro G", "a b", "a.b", "a__b", "ａ"):
+        with pytest.raises(mn.ModelError):  # a name that could leave its line is no name
+            m.add_macro(ir.Macro(name, ("p",), (), ir.Name("p")))
+        with pytest.raises(mn.ModelError):
+            m.add_macro(ir.Macro("G", (name,), (), ir.Name("p")))
+        if name != "a.b":  # the path of a module inside the module a
+            with pytest.raises(mn.ModelError):
+                m.add_module(name)
+    written = m.to_text()
+    assert len(written.splitlines()) == 10  # settings, the macro's block, the module's block
     again = mn.parse(written)
     assert set(again.elements) == {"a.x"}
     assert list(again.modules) == ["a"]

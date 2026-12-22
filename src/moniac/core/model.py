@@ -539,6 +539,22 @@ class Model(ModelFacade):
 
     def add_macro(self, macro: ir.Macro) -> MacroFunction:
         """Add a macro given as the IR holds it (replaces one with the same name)."""
+
+        def plain(text: object) -> bool:
+            try:  # a name as the model holds names, in one part and without "__"
+                return (
+                    isinstance(text, str)
+                    and normalize_name(text) == text
+                    and ("." not in text and "__" not in text)
+                )
+            except ModelError:
+                return False
+
+        if not plain(macro.name):
+            raise ModelError(msg("macro_bad_name", name=str(macro.name)[:60]))
+        for name in (*macro.params, *(e.name for e in macro.elements)):
+            if not plain(name):
+                raise ModelError(msg("macro_bad_local", macro=macro.name, name=str(name)[:60]))
         self._macros[macro.name] = macro
         self.invalidate()
         return MacroFunction(macro.name, macro.params)
