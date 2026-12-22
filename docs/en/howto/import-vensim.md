@@ -178,7 +178,7 @@ is named after the file; the name in the header becomes its title. A string with
 | Units, documentation, the simulation settings and the method | Modules, other models in the file and macros |
 | XMILE's equation syntax: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, quoted names, comments in braces | Conveyors, queues and variables without an equation |
 
-A function that moniac does not have (`POISSON`, `LOGNORMAL`, `EXPRND`, `PREVIOUS`, or a
+A function that moniac does not have (`LOGNORMAL`, `PREVIOUS`, `SELF`, or a
 vendor's own) is an error that names the function and the variable, as is a call to a
 macro. The diagram (`<views>`) is ignored.
 
@@ -200,6 +200,7 @@ XMILE's functions map to moniac's:
 | `FORCST(x, t, horizon)`, `TREND(x, t)`, `INIT(x)` | `FORECAST(x, t, horizon)`, `TREND(x, t, 0)`, `INITIAL(x)` |
 | `PULSE(volume, time)`, `PULSE(volume, time, interval)` | `volume / dt * PULSE(time, dt)`, `volume / dt * PULSE_TRAIN(time, dt, interval, INF)`: XMILE's pulse delivers a volume within one step |
 | `RANDOM(low, high)`, `NORMAL(mean, sd)` | `RANDOM_UNIFORM(low, high)`, `RANDOM_NORMAL(-INF, INF, mean, sd)` |
+| `EXPRND(mean)`, `POISSON(mean)` | `RANDOM_EXPONENTIAL(-INF, INF, 0, mean)`, `RANDOM_POISSON(-INF, INF, mean, 0, 1)` |
 | `INT(x)`, `a MOD b`, `SAFEDIV(a, b)` | `x // 1` (the next integer below), `MODULO(a, b)`, `ZIDZ(a, b)` |
 | `TIME`, `DT`, `STARTTIME`, `STOPTIME`, `PI` | `time`, `dt`, `initial_time`, `final_time`, `PI` |
 

@@ -164,6 +164,18 @@ MESSAGES: dict[str, dict[str, str]] = {
     "arg_factor": {"en": "a factor", "ko": "계수"},
     "arg_capacity": {"en": "a capacity", "ko": "용량"},
     "arg_flow": {"en": "a rate of flow", "ko": "유량"},
+    "expr_table": {
+        "en": "{name}() takes a lookup (what m.lookup() returns) as its first argument, not {what}",
+        "ko": "{name}()의 첫 인수는 표 함수(m.lookup()이 돌려준 것)여야 하는데 {what}을(를) 넣었습니다",
+    },
+    "expr_data": {
+        "en": "get_data_at_time() takes a data variable (what m.data() returns) as its first argument, not {what}",
+        "ko": "get_data_at_time()의 첫 인수는 자료 변수(m.data()가 돌려준 것)여야 하는데 {what}을(를) 넣었습니다",
+    },
+    "expr_action": {
+        "en": "vector_select() has no action '{action}'; use one of {actions}",
+        "ko": "vector_select()에 '{action}'이라는 동작은 없습니다. {actions} 가운데 하나를 쓰십시오",
+    },
     "table_argument": {
         "en": "the first argument of {name}() in '{owner}' is the name of a lookup, not '{arg}'",
         "ko": "'{owner}'에서 {name}()의 첫 인수는 표 함수의 이름이어야 하는데 '{arg}'를 넣었습니다",
@@ -1029,6 +1041,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_data": {
         "en": "data variable '{name}' gets its values at run time, which XMILE cannot hold; give it values in the model first",
         "ko": "자료 변수 '{name}'은(는) 실행할 때 값을 받는데, XMILE에는 이를 담을 수 없습니다. 먼저 모형 안에서 값을 주십시오",
+    },
+    "xmile_get_data": {
+        "en": "GET_DATA_AT_TIME reads a data variable, which XMILE does not have; write the series as a lookup and call it with the time",
+        "ko": "GET_DATA_AT_TIME은 자료 변수를 읽는데, XMILE에는 자료 변수가 없습니다. 시계열을 표 함수로 적고 시간으로 호출하십시오",
     },
     "pysd_missing": {
         "en": 'to_pysd() needs PySD: pip install "moniac[interop]"',

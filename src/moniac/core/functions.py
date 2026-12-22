@@ -458,8 +458,7 @@ def _draw(ctx, site, seed, bounds, shift, stretch, params, valid, sample):
 
     ``X`` is ``sample(rng, size, *params)`` where ``valid(*params)`` holds and NaN
     elsewhere (FN-RAND-7). The stream is asked with parameters inside the range for
-    every run and element, so a run with a parameter outside its range changes neither
-    the numbers of the other runs nor NumPy's mind about the call.
+    every run and element, so NumPy raises nothing for the ones outside.
     """
     lo, hi = bounds
 
@@ -855,13 +854,17 @@ class _Conveyor:
         if self.uniform is not None:
             k = step - self.uniform
             return self.init if k < 0 else self.taken[k - self.first]
-        k = step - self.steps
-        hist = np.asarray(self.taken, dtype=float)
-        shape = np.broadcast_shapes(hist.shape[1:], k.shape)
-        hist = np.broadcast_to(hist, (len(hist), *shape))
-        i = np.clip(np.broadcast_to(k, shape) - self.first, 0, max(len(hist) - 1, 0))
-        old = np.take_along_axis(hist, i[None], axis=0)[0] if len(hist) else self.init
-        return np.where(k < 0, self.init, old)
+        # belts of several lengths, by run or by element: one read for each length
+        out = None
+        for steps in np.unique(self.steps):
+            k = step - int(steps)
+            old = self.init if k < 0 else self.taken[k - self.first]
+            if out is None:
+                shape = np.broadcast_shapes(self.steps.shape, np.shape(old), np.shape(self.init))
+                out = np.empty(shape)
+            here = np.broadcast_to(self.steps == steps, shape)
+            out[here] = np.broadcast_to(old, shape)[here]
+        return out
 
     def take(self, step: int, amount) -> None:
         index = step - self.first

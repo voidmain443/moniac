@@ -386,9 +386,32 @@ class _Inferrer:
         up = F.canonical(fname)
         if up == "ELMCOUNT":  # its argument is a dimension, and the count is a number
             return DIMLESS
+        if up is not None and F.BUILTINS[up].kind == "table":
+            # the first argument names the lookup: FORWARD and BACKWARD give its values
+            for a in node.args[1:]:
+                self.infer(a, owner)
+            first = node.args[0]
+            steps = up in ("LOOKUP_FORWARD", "LOOKUP_BACKWARD") and isinstance(first, ir.Name)
+            return self.units.get(first.id) if steps else None
         args = [self.infer(a, owner) for a in node.args]
         if up is None:
             return None
+        if up == "GET_DATA_AT_TIME":
+            self.expect_time(args[1], owner, up)
+            return args[0]
+        if up in ("VECTOR_SORT_ORDER", "VECTOR_RANK"):
+            return DIMLESS
+        if up == "VECTOR_SELECT":
+            return self.same(args[1], args[2], owner)
+        if up == "ALLOCATE_BY_PRIORITY":
+            return self.same(args[0], args[-1], owner)
+        if up in ("ACTIVE_INITIAL", "QUEUE_FIFO"):
+            return self.same(args[0], args[1], owner)
+        if up == "DELAY_CONVEYOR":
+            self.expect_time(args[1], owner, up)
+            return self.same(args[0], args[2], owner)
+        if up.startswith("RANDOM_") and up not in ("RANDOM_UNIFORM", "RANDOM_NORMAL"):
+            return self.same(args[0], args[1], owner)  # the unit of the bounds
         if up in ("SUM", "VMIN", "VMAX"):
             return args[0]
         if up == "PROD":  # a unit to the power of the number of elements: only 1 is known
