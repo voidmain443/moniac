@@ -876,6 +876,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' picks the element '{text}', which two dimensions of one variable share; moniac picks an element by its name alone, so the variable was left out",
         "ko": "'{name}'이(가) 고르는 원소 '{text}'은(는) 한 변수의 두 차원에 모두 있습니다. moniac은 원소를 이름만으로 고르므로 이 변수를 뺐습니다",
     },
+    "import_subscript_twice": {
+        "en": "'{name}' has the subscript range '{text}' twice; a variable of moniac has each dimension once, so the variable was left out",
+        "ko": "'{name}'에 첨자 범위 '{text}'이(가) 두 번 있습니다. moniac의 변수는 차원마다 한 번만 가질 수 있으므로 이 변수를 뺐습니다",
+    },
     "import_subscript_lookup": {
         "en": "the lookup '{name}' has subscripts; a table function of moniac has no dimensions, so it was left out",
         "ko": "표 함수 '{name}'에 첨자가 있습니다. moniac의 표 함수에는 차원이 없으므로 뺐습니다",

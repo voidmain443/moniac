@@ -403,7 +403,11 @@ class _Reader:
         ]
 
     def expression(self, text: str, ident: str, d: _Definition) -> ir.Expr:
-        tree = parse_ir(text, ident)
+        try:
+            tree = parse_ir(text, ident)
+        except MoniacError as exc:  # show the subscripts as the file has them
+            exc.args = (self.arrays.shown(str(exc)), *exc.args[1:])
+            raise
 
         def game(node: ir.Expr) -> ir.Expr:
             if isinstance(node, ir.Call) and node.func.upper() == "GAME" and len(node.args) == 1:

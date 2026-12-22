@@ -563,7 +563,7 @@ def read_reference(path: Path) -> Reference:
     columns = {}
     for j, name in enumerate(header[1:], start=1):
         key = column_key(name)
-        if not key or key in CONTROL_COLUMNS or "[" in name:
+        if not key or key in CONTROL_COLUMNS:
             continue
         cells = [r[j] if j < len(r) else "" for r in body]
         values = np.array([_number(c) for c in cells])[keep]
@@ -675,11 +675,11 @@ def _run(model):
 
 
 def read_model(path: Path):
-    """The model of a ``.mdl`` or an XMILE file; an XMILE file with a part moniac cannot
-    read is an error (``strict=True``), so it is counted as not supported."""
+    """The model of a ``.mdl`` or an XMILE file; a file with a part moniac cannot read is
+    an error (``strict=True``), so it is counted as not supported."""
     if path.suffix.lower() in XMILE_SUFFIXES:
         return mn.read_xmile(path, strict=True)
-    return mn.read_vensim(path)
+    return mn.read_vensim(path, strict=True)
 
 
 def run_model(path: Path, base: Path) -> Result:

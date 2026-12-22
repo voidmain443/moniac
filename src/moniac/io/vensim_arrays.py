@@ -299,11 +299,26 @@ class Arrays:
                 self.report.skipped("subscript_cover", f"line {line}", name)
                 return
             family.append((named or same)[0])
-        if len(set(family)) != len(family):
-            raise ParseError(msg("vensim_subscript_count", line=line, name=name), line)
+        if len(set(family)) != len(family):  # a variable has each dimension once
+            self.family[ident] = None
+            twice = next(k for i, k in enumerate(family) if k in family[:i])
+            self.report.skipped(
+                "subscript_twice", f"line {line}", name, text=self.ranges[twice].name
+            )
+            return
         for key in family:
             self.ranges[key].used = True
         self.family[ident] = tuple(family)
+
+    def shown(self, text: str) -> str:
+        """``text`` of an error with the subscripts as the file writes them."""
+        return re.sub(
+            rf"\b{_CODE}(\d+)\b",
+            lambda m: (
+                self.table[int(m.group(1))][1] if int(m.group(1)) < len(self.table) else m.group()
+            ),
+            text,
+        )
 
     def dims(self, ident: str) -> tuple[str, ...]:
         return tuple(self.ranges[k].ident for k in self.family[ident] or ())
