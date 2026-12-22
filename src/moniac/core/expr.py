@@ -74,7 +74,7 @@ _MULTIWORD_RE = [
 ]
 #: A number as SD-Markdown writes it (LANG-LEX-6, the token ``NUMBER`` of the grammar):
 #: decimal, with an optional fraction and exponent; an underscore may separate two digits.
-NUMBER = r"(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?"
+NUMBER = r"(?:[0-9](?:_?[0-9])*(?:\.(?:[0-9](?:_?[0-9])*)?)?|\.[0-9](?:_?[0-9])*)(?:[eE][+-]?[0-9](?:_?[0-9])*)?"
 #: The signs the grammar allows in front of a number: plus, minus and the minus sign.
 SIGNS = "+-−"
 #: A pattern for one of :data:`SIGNS`.

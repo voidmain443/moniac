@@ -57,6 +57,22 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "line {line}: cannot read this definition: {text}",
         "ko": "{line}번째 줄: 정의를 읽을 수 없습니다: {text}",
     },
+    "front_matter_yaml": {
+        "en": "line {line}: the front matter is not YAML that moniac can read ({error})",
+        "ko": "{line}번째 줄: 머리말이 moniac이 읽을 수 있는 YAML이 아닙니다({error})",
+    },
+    "front_matter_alias": {
+        "en": "line {line}: the front matter uses an anchor or an alias of YAML (&name, *name); write each value where it stands",
+        "ko": "{line}번째 줄: 머리말에 YAML의 앵커나 별칭(&name, *name)이 있습니다. 값은 쓰이는 자리마다 직접 적어 주십시오",
+    },
+    "front_matter_setting": {
+        "en": "the time setting {setting} in the front matter is '{text}', which is not a number",
+        "ko": "머리말의 시간 설정 {setting}에 적힌 '{text}'은(는) 숫자가 아닙니다",
+    },
+    "vensim_range_number": {
+        "en": "line {line}: the numbered range {text} writes a number with digits other than 0 to 9",
+        "ko": "{line}번째 줄: 번호 범위 {text}의 숫자에 0부터 9까지가 아닌 글자가 있습니다",
+    },
     "parse_no_blocks": {
         "en": "no ```sd code block found in the document",
         "ko": "문서에서 ```sd 코드 블록을 찾지 못했습니다",

@@ -324,7 +324,11 @@ def to_text(model, settings: bool = True) -> str:
 
 
 class _FrontMatter(yaml.SafeDumper):
-    """YAML in which every value stays on the line of its key."""
+    """YAML in which every value stays on the line of its key, and is written where it
+    stands: no anchor and no alias, which the reader refuses (LANG-DOC-2)."""
+
+    def ignore_aliases(self, data):
+        return True
 
 
 # The characters at which a reader of YAML or of the document starts a new line

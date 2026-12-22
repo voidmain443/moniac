@@ -100,8 +100,8 @@ ENCODINGS = {
     "utf-16": ("utf-16", "utf16", "utf-16le", "utf-16be", "utf-16-le", "utf-16-be"),
     "utf-32": ("utf-32", "utf32", "utf-32le", "utf-32be", "utf-32-le", "utf-32-be", "ucs-4"),
 }
-_DECLARATION = re.compile(r"<\?xml\b([^?>]{0,400})")
-_DECLARED = re.compile(r"""\bencoding\s{0,50}=\s{0,50}["']([^"']{0,100})["']""")
+# the name of the encoding in the declaration; each part is read once, whatever its length
+_DECLARED = re.compile(r"""(?<![\w.-])encoding\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _BOMS = (
     (b"\xef\xbb\xbf", "utf-8", "utf-8"),
     (b"\xff\xfe\x00\x00", "utf-32", "utf-32-le"),
@@ -143,12 +143,21 @@ def decode_xml(data: bytes) -> str:
         text = data[mark:].decode(codec)
     except UnicodeDecodeError:
         raise ParseError(msg("xmile_not_text", encoding=family.upper())) from None
-    declaration = _DECLARATION.match(text)
-    declared = _DECLARED.search(declaration.group(1)) if declaration else None
-    if declared and declared.group(1).strip().lower() not in ENCODINGS[family]:
-        raise ParseError(
-            msg("xmile_encoding", declared=shown_text(declared.group(1)), encoding=family.upper())
-        )
+    if text.startswith("<?xml") and not text[5:6].isalnum():
+        end = text.find("?>")
+        declaration = text[5 : end if end >= 0 else len(text)]
+        if "encoding" in declaration:
+            # a declaration that names an encoding names the one of the bytes, byte
+            # order included; a name that cannot be read is not passed over
+            found = _DECLARED.search(declaration)
+            name = (found.group(1) or found.group(2) or "") if found else declaration.strip()
+            key = name.strip().lower()
+            order = codec.rsplit("-", 1)[-1]  # le or be, or 8 for UTF-8
+            other = {"le": "be", "be": "le"}.get(order, "")
+            if found is None or key not in ENCODINGS[family] or (other and key.endswith(other)):
+                raise ParseError(
+                    msg("xmile_encoding", declared=shown_text(name), encoding=family.upper())
+                )
     return text
 
 
@@ -323,7 +332,10 @@ class _Reader:
             self.report.changed("method", where, None, method=specs.get("method", ""))
         saveper = None
         for key, value in specs.attrib.items():
-            if _local(key) in ("saveper", "save_interval") and _NUMBER.fullmatch(value.strip()):
+            if _local(key) in ("saveper", "save_interval"):
+                if not _NUMBER.fullmatch(value.strip()):
+                    place = f"{where}/@{_local(key)}"
+                    raise ParseError(msg("xmile_number", where=place, text=shown_text(value)))
                 saveper = float(value)
         return ir.Settings(
             start=0.0 if start is None else start,

@@ -225,6 +225,10 @@ def _combine(func: str, terms: list[ir.Expr]) -> ir.Expr:
     return terms[0]
 
 
+# a decimal digit of a script other than the digits 0 to 9
+_OTHER_DIGIT = re.compile(r"(?![0-9])\d")
+
+
 def numbered_range(item: str) -> tuple[str, str, str, str] | None:
     """The parts of a numbered range ``(a1-a5)``: the name and the digits of its first
     and of its last element; None when ``item`` is no such range.
@@ -348,6 +352,12 @@ class Arrays:
                 if r.depth > MAX_RANGE_DEPTH:
                     raise too_deep
             else:
+                text = item.strip()
+                if text[:1] == "(" and text[-1:] == ")" and _OTHER_DIGIT.search(text):
+                    # (a١-a٣) is no range of numbers and no name of an element
+                    raise ParseError(
+                        msg("vensim_range_number", line=r.line, text=shown_text(text)), r.line
+                    )
                 new = [self.label(item, where)]
             self.budget.dimension(len(out) + len(new), where)
             out += new
@@ -443,7 +453,7 @@ class Arrays:
     def shown(self, text: str) -> str:
         """``text`` of an error with the subscripts as the file writes them."""
         return re.sub(
-            rf"\b{_CODE}(\d+)\b",
+            rf"\b{_CODE}([0-9]+)\b",
             lambda m: (
                 self.table[int(m.group(1))][1] if int(m.group(1)) < len(self.table) else m.group()
             ),
@@ -489,7 +499,7 @@ class Arrays:
         if family is None:
             raise Skip("subscript_use", text=var)  # the variable itself was left out
         # a subscript is the code that encode() gave it, never text of the file
-        codes = [re.fullmatch(rf"{_CODE}(\d{{1,9}})", s) for s in node.subs]
+        codes = [re.fullmatch(rf"{_CODE}([0-9]{{1,9}})", s) for s in node.subs]
         strange = next((s for s, c in zip(node.subs, codes) if c is None), None)
         if strange is None:
             strange = next(

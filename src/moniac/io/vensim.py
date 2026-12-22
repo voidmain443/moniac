@@ -64,11 +64,17 @@ _WORDS = re.compile(r"[\w$']+(?:[ \t]+[\w$']+)*")
 _MARK = re.compile(r'["{}~|]')
 
 
+# a decimal digit of a script other than the digits 0 to 9
+_OTHER_DIGIT = re.compile(r"(?![0-9])\d")
+
+
 def _without_range(unit: str) -> str | None:
     """``unit`` without the range ``[0, 10]`` at its end, or None when it has none."""
     text = unit.rstrip()
     start = text.rfind("[")
     if not text.endswith("]") or start < 0 or "]" in text[start:-1]:
+        return None
+    if _OTHER_DIGIT.search(text, start):  # the numbers of a range have the digits 0 to 9
         return None
     return text[:start].strip()
 

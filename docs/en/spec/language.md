@@ -73,9 +73,10 @@ that a definition introduces must also not start with two underscores and must n
 reserved: `time`, `dt`, `time_step`, `initial_time`, `final_time` and `saveper` in any
 case, and `PI` and `INF` as written.
 
-**LANG-LEX-6**{ #LANG-LEX-6 } A number is written in decimal, with an optional fraction and
-an optional exponent (`3`, `0.25`, `.5`, `2.`, `1e-3`, `6.02E23`); an underscore may
-separate two digits (`1_000`). Its value is the nearest IEEE 754 double. A sign in front of
+**LANG-LEX-6**{ #LANG-LEX-6 } A number is written in decimal with the digits 0 to 9, with
+an optional fraction and an optional exponent (`3`, `0.25`, `.5`, `2.`, `1e-3`,
+`6.02E23`); an underscore may separate two digits (`1_000`). A digit of another script,
+such as `٣` or `３`, is no digit of a number, and a number written with one is an error. Its value is the nearest IEEE 754 double. A sign in front of
 a number is an operator, except in lookup points, in settings and on the right of a
 definition that consists of the signed number alone ([LANG-DEF-3](#LANG-DEF-3)).
 
@@ -843,7 +844,7 @@ INTEG: /(?i:INTEG)(?!\w)/
 
 // Numbers (LANG-LEX-6): decimal, with an optional fraction and exponent; an
 // underscore may separate two digits.
-NUMBER: /(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?(?!\w)/
+NUMBER: /(?:[0-9](?:_?[0-9])*(?:\.(?:[0-9](?:_?[0-9])*)?)?|\.[0-9](?:_?[0-9])*)(?:[eE][+-]?[0-9](?:_?[0-9])*)?(?!\w)/
 
 // Operators (LANG-EXPR-2 to LANG-EXPR-5), with the typographic and Vensim spellings.
 OR: /or(?!\w)/ | /:OR:/i
