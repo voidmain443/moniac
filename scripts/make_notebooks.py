@@ -12,6 +12,7 @@ widgets only work in a live kernel. The code cells are formatted with ruff when 
 is installed.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +30,58 @@ def md(en, ko):
 
 def code(src, ko=None, tags=()):
     return ("code", {"en": src, "ko": ko if ko is not None else src}, list(tags))
+
+
+def minimum_version() -> str:
+    """The first release the guides are written for: this version without its patch number."""
+    text = (REPO / "src" / "moniac" / "_version.py").read_text(encoding="utf-8")
+    major, minor = re.search(r'__version__ = "(\d+)\.(\d+)', text).groups()
+    return f"{major}.{minor}"
+
+
+RAW = "https://raw.githubusercontent.com/voidmain443/moniac/main/examples"
+NANUM = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+
+
+def install(files=()):
+    """The first code cell: install moniac where nothing is installed yet.
+
+    Google Colab and JupyterLite start without moniac, so the cell installs it there and
+    does nothing anywhere else. JupyterLite takes the wheel that its site carries, with a
+    Korean font inside. On Colab the cell also downloads the ``files`` the guide reads
+    from ``examples/`` (Colab opens the notebook alone), and the Korean notebook installs
+    a Korean font for the figures.
+    """
+    need = f'    %pip install -q "moniac[jupyter]>={minimum_version()}"\n'
+    fetch = ""
+    if files:
+        fetch = "    import os\n    import urllib.request\n\n"
+        for name in files:
+            folder = name.rsplit("/", 1)[0]
+            fetch += (
+                f'    os.makedirs("../{folder}", exist_ok=True)\n'
+                f'    urllib.request.urlretrieve(\n        "{RAW}/{name}", "../{name}"\n    )\n'
+            )
+    font = (
+        "    from matplotlib import font_manager\n\n"
+        "    !apt-get -qq install -y fonts-nanum > /dev/null\n"
+        f'    font_manager.fontManager.addfont("{NANUM}")\n'
+    )
+    en = (
+        "import sys\n\n"
+        "# Google Colab and JupyterLite start without moniac. On your own computer this cell does nothing.\n"
+        'if "google.colab" in sys.modules or sys.platform == "emscripten":\n' + need
+    )
+    ko = (
+        "import sys\n\n"
+        "# 구글 코랩과 JupyterLite에는 moniac이 없어서 여기서 설치한다. 내 컴퓨터에서는 아무 일도 하지 않는다.\n"
+        'if "google.colab" in sys.modules or sys.platform == "emscripten":\n' + need
+    )
+    if files:
+        en += 'if "google.colab" in sys.modules:  # the data the guide reads\n' + fetch
+        ko += 'if "google.colab" in sys.modules:  # 실습에서 읽는 자료\n' + fetch
+    ko += 'if "google.colab" in sys.modules:  # 그래프에 쓸 한글 글꼴\n' + font
+    return code(en, ko, tags=["install"])
 
 
 SETUP = code('import moniac as mn\n\nmn.set_lang("en")', 'import moniac as mn\n\nmn.set_lang("ko")')
@@ -50,6 +103,7 @@ G1 = [
         "마지막의 질문은 직접 풀어 본다. 용어의 정의는 "
         "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 영어와 한국어로 정리해 두었다.",
     ),
+    install(),
     SETUP,
     md(
         "## 1. The bathtub\n\n"
@@ -266,6 +320,7 @@ G2 = [
         "게임으로 바꿔 본다. 용어의 정의는 "
         "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 있다.",
     ),
+    install(),
     SETUP,
     md(
         "## 1. Four basic patterns\n\n"
@@ -527,6 +582,7 @@ G3 = [
         "곽상만·유재국 교재의 11~14장에 해당한다. 용어의 정의는 "
         "[용어집](https://voidmain443.github.io/moniac/ko/glossary/)에 있다.",
     ),
+    install(["data/korea_population.csv"]),
     code(
         'import pandas as pd\n\nimport moniac as mn\n\nmn.set_lang("en")',
         'import pandas as pd\n\nimport moniac as mn\n\nmn.set_lang("ko")',
