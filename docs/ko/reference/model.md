@@ -48,6 +48,42 @@
       toc_label: "Model.data"
       heading_level: 3
 
+::: moniac.Model.dim
+    options:
+      heading: "Model.dim"
+      toc_label: "Model.dim"
+      heading_level: 3
+
+::: moniac.Model.dims
+    options:
+      heading: "Model.dims"
+      toc_label: "Model.dims"
+      heading_level: 3
+
+::: moniac.Model.dims_of
+    options:
+      heading: "Model.dims_of"
+      toc_label: "Model.dims_of"
+      heading_level: 3
+
+::: moniac.Model.element_values
+    options:
+      heading: "Model.element_values"
+      toc_label: "Model.element_values"
+      heading_level: 3
+
+::: moniac.Model.constant_values
+    options:
+      heading: "Model.constant_values"
+      toc_label: "Model.constant_values"
+      heading_level: 3
+
+::: moniac.Dim
+    options:
+      heading: "mn.Dim"
+      toc_label: "mn.Dim"
+      heading_level: 3
+
 ::: moniac.Model.add
     options:
       heading: "Model.add"

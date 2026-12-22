@@ -90,6 +90,48 @@ time: {start: 0, stop: 100, dt: 0.25, unit: 년}
 Vensim 모형에서 공백이 든 이름은 밑줄로 잇는다. 예를 들어 `평균 수명`은 `평균_수명`으로 쓴다.
 함수 이름은 대소문자를 가리지 않으며, 공백을 넣은 `IF THEN ELSE`도 받아들인다.
 
+## 차원
+
+`dim` 줄은 차원과 그 원소에 이름을 붙인다. 이름 뒤 대괄호에 차원을 적은 변수는 원소마다 값을 하나씩
+가지며, 식은 한 번만 쓴다.
+
+```sd
+dim region: seoul, busan
+dim age: "0-14", "15-64", "65+"
+
+stock population[region, age] = 1.0, 6.5, 1.8; 0.3, 2.2, 0.8   [million people]
+flow deaths[region, age]: population -> = population * mortality   [million people/year]
+const mortality[age] = 0.0003, 0.002, 0.04   [1/year]
+aux by_region[region] = SUM(population[age!])   [million people]
+aux total = SUM(population[region!, age!])   [million people]
+aux old_share[region] = population["65+"] / by_region
+```
+
+- 원소는 이름이다. 이름으로 쓸 수 없는 글자가 있으면 따옴표로 묶는다(`"0-14"`). `dim` 대신 `차원`이라고
+  써도 된다.
+- 첨자의 대괄호는 이름에 붙여 쓴다. 차원이 있는 모형에서 이름 뒤에 단위를 쓰려면 앞에 공백을 둔다:
+  `stock x[region] [people] = 1`.
+- 숫자를 나열하면 상수의 값이나 저량의 초기값을 원소마다 하나씩 준다. 순서는 차원의 순서를 따르고,
+  행의 끝에 `;`를 쓸 수 있다.
+- 값은 차원의 이름으로 맞춘다. `population * mortality`는 모든 지역에 연령대별 사망률을 곱한다.
+- `population[seoul]`은 원소 하나를 고르며, 첨자의 순서는 상관없다. `SUM`, `PROD`, `VMIN`, `VMAX`는
+  `!`를 붙인 차원에 걸쳐 계산하고, `ELMCOUNT(region)`은 원소 수다.
+- 변수에는 식에 있는 차원이 모두 있어야 한다. 그래서 `aux total = population`은 오류이고, 메시지에
+  `total`과 줄 번호가 나온다.
+
+차원 자리에 원소를 적으면 변수를 원소별로 따로 정의한다.
+
+```sd
+dim region: seoul, busan
+stock population[region] = 9, 3
+aux weight[seoul] = 1
+aux weight[busan] = population[busan] / 10
+```
+
+결과에는 `population[seoul,65+]`처럼 원소마다 열이 하나씩 있다. 결과를 읽는 방법은
+[파이썬 안내서](python.md#차원)에, 규칙은 [명세](spec/language.md#dimensions)에 있다. 표 함수와
+자료 변수에는 차원이 없고, 차원의 부분 범위나 차원 사이의 대응도 없다.
+
 ## 내장 함수
 
 | 함수 | 결과 |
@@ -116,6 +158,7 @@ Vensim 모형에서 공백이 든 이름은 밑줄로 잇는다. 예를 들어 `
 | `RANDOM_NORMAL(lo, hi, mean, sd[, seed])` | 타임스텝마다 한 번 추출하는 정규분포 난수(`[lo, hi]` 범위로 제한) |
 | `PINK_NOISE(mean, sd, τ[, seed])` | 표준편차가 `sd`인 1차 자기상관 잡음 |
 | `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | 식 안에 바로 쓰는 표 함수 |
+| `SUM(x[d!])`, `PROD(x[d!])`, `VMIN(x[d!])`, `VMAX(x[d!])`, `ELMCOUNT(d)` | `!`를 붙인 [차원](#차원)에 걸친 합, 곱, 최솟값, 최댓값과 차원의 원소 수 |
 
 평활 함수, 지연 함수(`DELAY1`, `DELAY3`, `DELAYN`과 끝에 `I`가 붙은 형태), `TREND`, `FORECAST`, `INITIAL`, `NPV`,
 `PINK_NOISE`는 모형에 내부 저량을 더한다. 따라서 이 저량도 모형에 정의한 저량과 같은 적분 방법으로 계산한다.

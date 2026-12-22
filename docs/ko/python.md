@@ -502,6 +502,71 @@ ds["consumption"].isel(time=-1).to_pandas()     # 저축률 × 감가상각률�
 상수 하나만 바꿀 때는 `solow.sweep("saving_rate", [0.1, 0.2, 0.3])`처럼 쓴다. `mn.sample`은 모형을
 돌리지 않고 몬테카를로 시뮬레이션의 매개변수 조합만 뽑는다.
 
+## 차원
+
+여러 지역이나 연령대를 다루는 모형은 같은 식을 지역마다, 연령대마다 되풀이한다. 차원은 이런 묶음에
+이름을 한 번 붙여 두는 것이고, `dims=`를 준 변수는 원소마다 값을 하나씩 가진다.
+
+```python
+cities = mn.Model("cities", stop=50, time_unit="year")
+region = cities.dim("region", ["seoul", "busan"])
+age = cities.dim("age", ["0-14", "15-64", "65+"])
+
+people = cities.stock(
+    "population",
+    pd.DataFrame([[1.0, 6.5, 1.8], [0.3, 2.2, 0.8]], index=region.elements, columns=age.elements),
+    dims=[region, age],
+    unit="million people",
+)
+mortality = cities.const("mortality", {"0-14": 0.0003, "15-64": 0.002, "65+": 0.04}, dims=age, unit="1/year")
+deaths = cities.flow("deaths", people * mortality, source=people, unit="million people/year")
+deaths.dims                                  # ('region', 'age'), 식의 차원을 그대로 받는다
+```
+
+값은 모든 원소에 쓰는 숫자 하나이거나 원소별 값이다. 원소별 값은 딕셔너리, pandas Series나
+DataFrame, 또는 차원 순서를 따르는 배열로 준다. 연산은 값을 차원의 순서가 아니라 이름으로 맞춘다.
+그래서 `people * mortality`는 모든 지역에 연령대별 사망률을 곱한다. `sum`, `mean`, `min`, `max`,
+`prod`는 차원을 없애고, `sel`과 `isel`은 원소 하나를 고른다.
+
+```python
+cities.aux("by_region", people.sum("age"), unit="million people")    # 차원: region
+cities.aux("total", people.sum(), unit="million people")             # 숫자 하나
+cities.aux("old_share", people.sel(age="65+") / people.sum("age"))   # 차원: region
+```
+
+식의 딕셔너리를 주면 변수를 원소별로 따로 정의한다.
+
+```python
+cities.aux("weight", {"seoul": 1.0, "busan": people.sel(region="busan").sum() / 10}, dims=region)
+```
+
+결과에는 원소마다 열이 하나씩 있다. `sd.get`은 한 변수의 열을 모으고, `sd.plot`은 그 열을 그리며,
+`to_xarray`는 차원을 그대로 둔다.
+
+```python
+result = cities.run()
+result["population[seoul,65+]"].iloc[-1]     # 원소마다 열 하나
+result.sd.get("population").head()           # 표 하나. 열은 지역과 연령대로 나뉜다
+result.sd.plot("by_region")                  # 지역마다 선 하나
+result.sd.to_xarray()["population"].dims     # ('time', 'region', 'age')
+```
+
+실행할 때 상수를 모든 원소에서, 일부 원소에서, 또는 원소 하나에서 바꿀 수 있다. 원소 하나에 배열을
+주면 앙상블을 실행한다.
+
+```python
+cities.run(mortality=0.01)                              # 모든 연령대
+cities.run({mortality: {"65+": 0.05}})                  # 한 연령대만. 나머지는 그대로다
+runs = cities.run({"mortality[65+]": [0.03, 0.04, 0.05]})
+runs.to_xarray()["population"].dims          # ('time', 'run', 'region', 'age')
+```
+
+단위, 루프, `equilibrium()`, `explain()`, 시뮬레이터는 차원이 없을 때와 같이 쓴다. 변수 하나의 단위는
+하나이고, 루프는 원소마다가 아니라 변수마다 한 번씩 나온다. 차원이나 원소, 값의 모양이 맞지 않으면
+변수 이름을 밝힌 `mn.DimensionError`가 난다. SD-Markdown에서는 같은 모형을
+[`dim` 줄과 첨자](language.md#차원)로 쓴다. 라이브러리의 [`regional_migration`](library.md)이
+완성된 예다.
+
 ## 한 단계씩 실행하기
 
 `Simulator`는 직접 진행하는 실행이다. `for` 문으로 순회하면 한 단계씩 나아간다. 반복문 안에서는 모든

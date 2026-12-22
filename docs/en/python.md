@@ -516,6 +516,74 @@ ds["consumption"].isel(time=-1).to_pandas()     # final consumption, saving_rate
 `solow.sweep("saving_rate", [0.1, 0.2, 0.3])` varies one constant. `mn.sample` returns
 the parameter sets of a Monte Carlo study without running the model.
 
+## Dimensions
+
+A model of several regions or age groups has the same equations for each of them. A
+dimension names the groups once, and a variable with `dims=` holds one value for each
+element:
+
+```python
+cities = mn.Model("cities", stop=50, time_unit="year")
+region = cities.dim("region", ["seoul", "busan"])
+age = cities.dim("age", ["0-14", "15-64", "65+"])
+
+people = cities.stock(
+    "population",
+    pd.DataFrame([[1.0, 6.5, 1.8], [0.3, 2.2, 0.8]], index=region.elements, columns=age.elements),
+    dims=[region, age],
+    unit="million people",
+)
+mortality = cities.const("mortality", {"0-14": 0.0003, "15-64": 0.002, "65+": 0.04}, dims=age, unit="1/year")
+deaths = cities.flow("deaths", people * mortality, source=people, unit="million people/year")
+deaths.dims                                  # ('region', 'age'), the dimensions of its equation
+```
+
+A value is a number for every element, or values by element: a dictionary, a pandas Series
+or DataFrame, or an array in the order of the dimensions. Operations match values by the
+name of their dimensions, not by their position, so `people * mortality` multiplies every
+region by the mortality of each age group. `sum`, `mean`, `min`, `max` and `prod` take
+dimensions away, and `sel` and `isel` pick an element:
+
+```python
+cities.aux("by_region", people.sum("age"), unit="million people")    # dimension: region
+cities.aux("total", people.sum(), unit="million people")             # one number
+cities.aux("old_share", people.sel(age="65+") / people.sum("age"))   # dimension: region
+```
+
+A dictionary of expressions defines a variable part by part, an element at a time:
+
+```python
+cities.aux("weight", {"seoul": 1.0, "busan": people.sel(region="busan").sum() / 10}, dims=region)
+```
+
+The result has one column for each element. `sd.get` collects the columns of a variable,
+`sd.plot` draws them and `to_xarray` keeps the dimensions:
+
+```python
+result = cities.run()
+result["population[seoul,65+]"].iloc[-1]     # a column for each element
+result.sd.get("population").head()           # one table, the columns indexed by region and age
+result.sd.plot("by_region")                  # one line for each region
+result.sd.to_xarray()["population"].dims     # ('time', 'region', 'age')
+```
+
+A run changes a constant for every element, for some of them or for one, and an array for
+one element runs an ensemble:
+
+```python
+cities.run(mortality=0.01)                              # every age group
+cities.run({mortality: {"65+": 0.05}})                  # one age group, the others stay
+runs = cities.run({"mortality[65+]": [0.03, 0.04, 0.05]})
+runs.to_xarray()["population"].dims          # ('time', 'run', 'region', 'age')
+```
+
+Units, loops, `equilibrium()`, `explain()` and the simulator work as they do without
+dimensions: a variable has one unit, and the loops are listed once for each variable, not
+for each element. A dimension, an element or a shape that does not fit raises
+`mn.DimensionError` with the name of the variable. In SD-Markdown the same model is written
+with [`dim` lines and subscripts](language.md#dimensions), and
+[`regional_migration`](library.md) in the library is a complete example.
+
 ## Step through a run
 
 A `Simulator` is a run you advance yourself. A `for` loop over it steps through the run,

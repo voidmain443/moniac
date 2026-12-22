@@ -22,6 +22,12 @@
       toc_label: "df.sd.plot"
       heading_level: 2
 
+::: moniac.core.results.SDAccessor.get
+    options:
+      heading: "df.sd.get"
+      toc_label: "df.sd.get"
+      heading_level: 2
+
 ::: moniac.core.results.SDAccessor.phase
     options:
       heading: "df.sd.phase"

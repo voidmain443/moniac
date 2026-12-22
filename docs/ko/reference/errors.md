@@ -34,6 +34,12 @@ moniac이 정의한 오류는 모두 `MoniacError`를 상속하므로 `except mn
       toc_label: "mn.UndefinedNameError"
       heading_level: 2
 
+::: moniac.errors.DimensionError
+    options:
+      heading: "mn.DimensionError"
+      toc_label: "mn.DimensionError"
+      heading_level: 2
+
 ::: moniac.errors.AlgebraicLoopError
     options:
       heading: "mn.AlgebraicLoopError"

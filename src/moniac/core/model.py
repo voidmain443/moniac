@@ -12,7 +12,7 @@ import warnings
 from collections.abc import Callable, Iterable, Mapping
 from os import PathLike
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
@@ -482,8 +482,8 @@ class Model(ModelFacade):
         for raw, value in {**dict(values or {}), **kwargs}.items():
             part = _ELEMENT_KEY.fullmatch(as_name(raw)) if self._dims else None
             if part is not None:  # one element of a constant with dimensions
-                labels = tuple(x.strip().strip("\"'") for x in part.group(2).split(","))
-                value = {labels if len(labels) > 1 else labels[0]: value}
+                labels = [x.strip().strip("\"'") for x in part.group(2).split(",")]
+                value = {tuple(labels) if len(labels) > 1 else labels[0]: value}
                 raw = part.group(1)
             name = _name(raw)
             e = self._elements.get(name)
@@ -1118,7 +1118,7 @@ class _Inputs:
             part = base[(slice(None), *index)]
             part[...] = arr.reshape(-1, *([1] * (part.ndim - 1)))
         elif np.ndim(val) == 0 and not callable(val):
-            base[(Ellipsis, *index)] = float(val)
+            base[(Ellipsis, *index)] = float(cast(Any, val))
         else:
             raise ModelError(msg("dim_override", name=key))
         self.values[name] = base
@@ -1166,7 +1166,7 @@ def prepare_inputs(
     if inputs is not None:
         values, sizes, varied = inputs.values, inputs.sizes, inputs.varied
     else:  # no dimensions: every constant is a number
-        values = {
+        values: dict[str, Any] = {
             n: np.float64(e.value)
             for n, e in model.elements.items()
             if e.kind == "const" and e.value is not None
@@ -1231,6 +1231,6 @@ def prepare_inputs(
     if size is not None and inputs is not None:
         for n, v in values.items():  # every run gets the values that were not varied
             rank = len(inputs.dims(n))
-            if rank and np.ndim(v) == rank + 1 and len(v) != size:
+            if rank and np.ndim(v) == rank + 1 and len(cast(Any, v)) != size:
                 raise ModelError(msg("ensemble_size", sizes=sizes))
     return values, dynamic, lookups, size, varied

@@ -349,7 +349,7 @@ class Expr:
                 picks[name] = str(position)  # sel() reports the unknown dimension
                 continue
             labels = registry[name].elements
-            if not -len(labels) <= position < len(labels):
+            if not -len(labels) <= int(position) < len(labels):
                 raise IndexError(
                     msg("dim_no_label", label=position, dim=name, elements=", ".join(labels))
                 )

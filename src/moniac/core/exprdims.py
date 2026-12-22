@@ -72,7 +72,7 @@ class _Rewrite:
         self.change = change
         self.nested = False
 
-    def visit(self, node: ast.AST, blocked: frozenset[str] = frozenset(), depth: int = 0):
+    def visit(self, node: Any, blocked: frozenset[str] = frozenset(), depth: int = 0) -> Any:
         if isinstance(node, ast.Call):
             func = node.func
             if _reducer(node, self.space):

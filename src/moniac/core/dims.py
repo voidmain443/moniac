@@ -24,7 +24,7 @@ import difflib
 import itertools
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -257,8 +257,8 @@ def _table_series(table: pd.DataFrame, dims: Sequence[Dim]) -> pd.Series:
         if rows <= set(dims[1].elements) and not rows <= set(dims[0].elements):
             table = table.T
         table = table.rename_axis(index=names[0], columns=names[1])
-    series = table.T.unstack()  # index levels first, then the column levels
-    return series
+    # index levels first, then the column levels
+    return cast(pd.Series, table.T.unstack())
 
 
 def as_values(value: Any, dims: Sequence[Dim], owner: str, base: np.ndarray | None = None) -> Any:

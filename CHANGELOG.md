@@ -6,6 +6,35 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Named dimensions (subscripts). `mn.Dim` and `Model.dim()` name a dimension and its
+  elements, and `dims=` gives a stock, flow, auxiliary or constant one value for each
+  element; values come as a number, a dictionary, a pandas Series or DataFrame, or an
+  array, and a dictionary of expressions defines a variable part by part. Operations match
+  values by the name of their dimensions, and expressions have `.sel()`, `.isel()`,
+  `.sum()`, `.mean()`, `.min()`, `.max()` and `.prod()`. In SD-Markdown: `dim region:
+  seoul, busan` (`차원`), subscripts such as `population[region, age]`, lists of values
+  and `SUM(population[region!])`, with the new functions `SUM`, `PROD`, `VMIN`, `VMAX` and
+  `ELMCOUNT`. The NumPy engine runs every element as one array, also in ensembles.
+- Results keep the dimensions: columns such as `population[seoul,0-14]`,
+  `df.sd.get("population")`, `to_xarray()` with the dimensions of the model, one line for
+  each element in `df.sd.plot`, and run overrides for all elements, some or one
+  (`m.run({"mortality[65+]": 0.05})`). Units, loops, `equilibrium()`, `explain()`, the
+  simulator, calibration and Monte Carlo work with them. `mn.DimensionError` names the
+  variable, and the line in SD-Markdown, where a dimension or an element does not fit.
+- The library model `regional_migration`: migration between two regions, written once
+  for both with a dimension.
+
+### Changed
+
+- The specification, the SD-Markdown language and the IR are version 0.2: rules
+  `LANG-DIM`, `IR-DIM`, `SEM-DIM`, `FN-DIM` and `UNIT-8`, the `dims`, `values` and `cases`
+  fields and the `subscript` node. A reader of IR 0.2 reads 0.1 documents unchanged.
+- In an SD-Markdown model that has a `dim` line, a bracket that touches the defined name
+  is its subscripts, so a unit after the name needs a blank in front of it. Models without
+  dimensions read as before.
+
 ## [0.2.0] - 2026-12-22
 
 The foundation for 1.0: a public model representation, a first specification of what a
