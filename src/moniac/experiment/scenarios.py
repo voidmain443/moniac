@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pandas as pd
 
-from ..core.frames import output
+from ..core.frames import expand_families, output
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import pick
@@ -57,13 +57,14 @@ class ExperimentResult(ExperimentResultFacade):
         """Scenario × variable table of final values (or values at a time)."""
         columns = plain(columns)
         first = next(iter(self.results.values()))
-        cols = (
+        cols = expand_families(
+            first,
             list(columns)
             if columns is not None
             else (
                 self.watch
                 or [c for c in first.columns if (first.attrs.get("kinds") or {}).get(c) == "stock"]
-            )
+            ),
         )
         rows = {}
         for name, df in self.results.items():

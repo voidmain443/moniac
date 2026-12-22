@@ -398,6 +398,9 @@ def plot_scenarios(result: ExperimentResult, column: str | None = None, **kwargs
     column = column or (
         result.watch[0] if result.watch else next(iter(result.results.values())).columns[0]
     )
+    first = next(iter(result.results.values()))
+    if column not in first.columns:  # a variable with dimensions: its first element
+        column = (family_columns(first.attrs, first.columns, column) or [column])[0]
     if "title" not in kwargs and result.question:
         kwargs["title"] = result.question
     return plot_compare(result.results, column, **kwargs)

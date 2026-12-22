@@ -280,6 +280,14 @@ def family_columns(attrs: dict | None, columns: Any, name: str) -> list[str] | N
     return None if found is None else column_names(name, found[1])
 
 
+def expand_families(df: pd.DataFrame, names: Any) -> list[str]:
+    """``names`` with every variable that has dimensions replaced by its columns."""
+    out: list[str] = []
+    for name in names:
+        out.extend(family_columns(df.attrs, df.columns, str(name)) or [str(name)])
+    return out
+
+
 def family_frame(df: pd.DataFrame, name: str) -> pd.DataFrame | pd.Series:
     """The values of one variable of a result table (``df.sd.get``).
 

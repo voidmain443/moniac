@@ -17,6 +17,7 @@ from __future__ import annotations
 import html
 import math
 
+from ..core.frames import expand_families
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import label, msg, pick
@@ -163,7 +164,8 @@ class Explorer:
         for k, v in (spec.get("params") or {}).items():
             if isinstance(v, (int, float)):
                 self.values[k] = float(v)
-        watch = [w for w in (spec.get("watch") or []) if w in self.baseline.columns]
+        watch = expand_families(self.baseline, spec.get("watch") or [])
+        watch = [w for w in watch if w in self.baseline.columns]
         self.watch = watch or list(self._default_watch)
         self.experiment_id = id
         self.question = pick(spec.get("question"))
@@ -181,6 +183,7 @@ class Explorer:
             names = self.model.stocks[:MAX_PANELS] or list(self.baseline.columns[:1])
         else:
             names = [watch] if isinstance(watch, str) else list(watch)
+        names = expand_families(self.baseline, names)
         bad = [n for n in names if n not in self.baseline.columns]
         if bad:
             raise ModelError(msg("explore_unknown_variable", names=", ".join(bad)))
