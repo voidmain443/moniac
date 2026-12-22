@@ -203,6 +203,12 @@ All notable changes are listed here. The format follows
   floats in another way; the layout now sums with `math.fsum`.
 - An equation that holds half of a surrogate pair raises `EquationError`, as any other
   text that is no equation does. It raised Python's `UnicodeEncodeError` before.
+- A model saved as Markdown reads back as the model that was saved. A title or a name of
+  72 letters or more that ends in ` ---` was folded onto a line of its own, which ended
+  the front matter: the settings fell back to their defaults, and text of the title could
+  add definitions. The writer keeps every value of the front matter on the line of its
+  key, and the reader ends the front matter only at a line that starts with `---` or
+  `...` (LANG-DOC-2). Version 0.2.0 has this fault.
 - The readers of Vensim and XMILE files, after a security review. Whatever a file holds,
   reading it ends in a `ParseError` that names what is wrong or in a model that computes
   what the file says, in a time that grows with the file. The limits stand in one place of
