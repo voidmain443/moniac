@@ -47,9 +47,9 @@ Wider tolerances, each explained under Differences:
 
 | Status | Models |
 |---|---:|
-| passed | 123 |
-| differs | 12 |
-| not supported | 143 |
+| passed | 125 |
+| differs | 13 |
+| not supported | 140 |
 | no reference output | 3 |
 | no model file | 2 |
 | total | 283 |
@@ -64,10 +64,8 @@ Not supported, by construct:
 | data equations and `GET` functions | 4 |
 | modules (T11) | 3 |
 | a file that is not well-formed XML | 2 |
-| the function `ACTIVE INITIAL` (T18) | 2 |
 | time settings that change during the run | 2 |
 | variables without an equation | 2 |
-| `RANDOM EXPONENTIAL` (T18) | 1 |
 | an equation that is not XMILE syntax | 1 |
 | an order of `DELAYN` that is not a constant | 1 |
 | an order of `SMOOTHN` that is not a constant | 1 |
@@ -157,6 +155,10 @@ Every model that differs or needs a wider tolerance, with what was checked.
 
 **difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, as in `tests/exp`. The largest difference, 5.8e-6, is the size of single-precision rounding.
 
+### random/random_exponential
+
+**semantic choice** (differs). Vensim truncates the exponential distribution at the bounds; moniac clips ([FN-RAND-5](spec/functions.md#FN-RAND-5)). The draws agree where the bounds are far from the distribution: `RANDOM EXPONENTIAL(0, 10000, 0, 1)` and `RANDOM EXPONENTIAL(0, 100, 2, 0.5)` have the mean and the variance of the reference. For `RANDOM EXPONENTIAL(2, 100, 0, 1)` the mean is 3 in Vensim and 2.14 in moniac, where 86% of the draws lie on the lower bound.
+
 ### random/random_normal
 
 **semantic choice** (differs). Vensim truncates the normal distribution at the bounds; moniac clips. The draws agree where the bounds are far from the mean. Checked against the 500,000 Vensim PLE 10.1.4 draws in `normal_vensim.tab`: 3 of them lie on a bound, against 15.8% of moniac's for `RANDOM NORMAL(-100, 10, 5, 5)`.
@@ -168,7 +170,7 @@ above, the others from writing the unit tests in `tests/functions/`.
 
 1. `MODULO(a, b)` with a negative `a`. moniac returns the floored remainder, which has the sign of `b` (`MODULO(-9.1, 3)` is 2.9), as Python's `%` does. Vensim keeps the sign of `a` (−0.1), as C's `fmod` does. Both truncate `INTEGER` toward zero, so in moniac `a = b·INTEGER(a/b) + MODULO(a, b)` fails for negative `a`.
 2. `DELAY_FIXED` with a delay that is not a whole number of time steps, or that changes during the run. Vensim reads the delay time once, at the start, and rounds it to whole time steps (0.5, 1.2, 1.5 and 3.7 become 1, 1, 2 and 4 steps at dt 1). moniac reads it again at every step and interpolates linearly between the stored inputs. With a delay of zero both return the input of the previous step.
-3. `RANDOM_NORMAL(lo, hi, mean, sd)`. Vensim draws from the normal distribution truncated to `[lo, hi]`. moniac clips draws outside the range to `lo` or `hi`, which puts probability on the bounds and moves the mean: for `RANDOM NORMAL(-100, 10, 5, 5)` the mean is 3.56 in Vensim and 4.58 in moniac.
+3. `RANDOM_NORMAL(lo, hi, mean, sd)`. Vensim draws from the normal distribution truncated to `[lo, hi]`. moniac clips draws outside the range to `lo` or `hi`, which puts probability on the bounds and moves the mean: for `RANDOM NORMAL(-100, 10, 5, 5)` the mean is 3.56 in Vensim and 4.58 in moniac. The other distributions with bounds, such as `RANDOM_EXPONENTIAL`, clip in the same way.
 4. `PULSE_TRAIN` with an interval of zero or less. moniac now gives one pulse, the same as `PULSE(start, width)`, as the `Query_file` reference does; before this check it gave no pulse at all. For a positive interval moniac cuts the last pulse at `end`. Whether `end` should only stop new pulses from starting was not checked here.
 5. Smoothing and material delays (`SMOOTH`, `DELAY1`, `DELAY3`, `DELAYN` and their forms) with a delay time of zero or less. moniac divides by the delay time, so zero gives non-finite values with a `SimulationWarning` and a negative time makes the output run away. A rule could reject these values or define them as no delay.
 6. `STEP`, `PULSE` and `PULSE_TRAIN` switch at the first step whose time is past the start minus half a step (`time + dt/2 > start`), so a start between two steps goes to the nearer step and a pulse lasts at least one step. `RAMP` starts strictly after `start`.
@@ -184,10 +186,10 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/abs/test_abs.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.mdl) | passed |  |
 | [tests/abs/test_abs.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.stmx) | passed |  |
 | [tests/abs/test_abs.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.xmile) | passed |  |
-| [tests/active_initial/test_active_initial.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.mdl) | not supported | the function `ACTIVE INITIAL` (T18) |
+| [tests/active_initial/test_active_initial.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.mdl) | passed |  |
 | [tests/active_initial/test_active_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.stmx) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
 | [tests/active_initial/test_active_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.xmile) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
-| [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | not supported | the function `ACTIVE INITIAL` (T18) |
+| [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | passed |  |
 | [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | not supported | subscripts (T10) |
 | [tests/allocate_by_priority/test_allocate_by_priority.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_by_priority/test_allocate_by_priority.mdl) | not supported | subscripts (T10) |
 | [tests/arguments/test_arguments.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl) | passed |  |
@@ -461,6 +463,6 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [samples/teacup/teacup_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_legacy.stmx) | not supported | non-negative stocks |
 | [samples/teacup/teacup_mdl.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_mdl.mdl) | passed |  |
 | [samples/teacup/teacup_w_diagram.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_w_diagram.xmile) | not supported | non-negative stocks |
-| [random/random_exponential/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_exponential) | not supported | `RANDOM EXPONENTIAL` (T18) |
-| [random/random_normal/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_normal) | differs | `variance of RANDOM NORMAL(3, 6.9, 5, 5, 0)`: 3.02413 against 1.24198 (relative error 1.4e+00); 6 calls compared; not supported: `RANDOM EXPONENTIAL(0, 10000, 0, 1, 0)`, `RANDOM EXPONENTIAL(2, 100, 0, 1, 0)`, `RANDOM EXPONENTIAL(0, 100, 2, 0.5, 0)`, `RANDOM EXPONENTIAL(0, 7.2, 5, 5, 0)`; semantic choice |
+| [random/random_exponential/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_exponential) | differs | `mean of RANDOM EXPONENTIAL(3, 6.9, 5, 5, 0)`: 6.58036 against 5.88998 (relative error 1.2e-01); semantic choice |
+| [random/random_normal/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_normal) | differs | `variance of RANDOM NORMAL(3, 6.9, 5, 5, 0)`: 3.02413 against 1.24198 (relative error 1.4e+00); semantic choice |
 | [random/random_uniform/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_uniform) | passed | 3 calls compared; not supported: `RANDOM 0 1()` |

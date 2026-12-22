@@ -712,3 +712,34 @@ def test_version_is_the_same_everywhere():
         pytest.skip("CITATION.cff is not in this copy")
     found = re.search(r'^version:\s*"?([^"\n]+)"?\s*$', citation.read_text(encoding="utf-8"), re.M)
     assert found and found.group(1) == mn.__version__
+
+
+def test_the_site_of_a_call_in_an_ir_document_is_a_whole_number():
+    """The compiler writes the site of a call into the code it generates, so a document
+    gives a whole number from 1 there or is refused, text most of all."""
+    m = mn.parse(
+        "stock s = 1\nflow f: -> s = DELAY_FIXED(s, 2, 0) + RANDOM_UNIFORM(0, 1)\n"
+        "flow g: s -> = QUEUE_FIFO(DELAY_CONVEYOR(f, 2, 0), 3)\n@sim stop=4 dt=1"
+    )
+    expanded = m.explain(stage="expanded").ir
+    doc = json.loads(expanded.to_json())
+    assert mn.ir.Model.from_json(json.dumps(doc)) == expanded
+
+    def numbered(node):
+        if isinstance(node, dict):
+            if node.get("type") == "call" and "site" in node:
+                yield node
+            for value in node.values():
+                yield from numbered(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from numbered(value)
+
+    assert len(list(numbered(doc))) == 4
+    code = "0); __import__('os').system('true'); (0"
+    for bad in ("1", code, 1.5, True, 0, -1, [1], {"a": 1}):
+        for i in range(4):
+            hostile = json.loads(json.dumps(doc))
+            list(numbered(hostile))[i]["site"] = bad
+            with pytest.raises(mn.ModelError, match="site"):
+                mn.ir.Model.from_json(json.dumps(hostile))

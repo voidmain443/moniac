@@ -204,7 +204,8 @@ same tree. Two trees are equal when they have the same structure.
 stateful function call becomes hidden elements ([FN-STATE-1](functions.md#FN-STATE-1)),
 each with an `owner`, the element whose equation made it; every call of a random function
 and of `DELAY_FIXED` gets a `site`, the number of its random stream or history, counted
-from 1; so does every call of `SAMPLE_IF_TRUE`, for its held value; and every stock gets
+from 1; so does every call of `SAMPLE_IF_TRUE`, for its held value, of `DELAY_CONVEYOR`
+and `QUEUE_FIFO`, for what they hold, and of `ACTIVE_INITIAL`; and every stock gets
 its `rate`. Hidden names start with two underscores. `m.explain(stage="expanded")` shows
 the result. An expanded IR describes one compiled
 model; it is not a model to read back, and `mn.from_ir` refuses it.

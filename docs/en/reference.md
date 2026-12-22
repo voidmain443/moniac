@@ -135,15 +135,34 @@ Called with variables, these functions build an equation; the math functions cal
 | [`mn.pulse_train`][moniac.pulse_train] | Pulses of `width` every `interval` from `start` until `end` (Vensim `PULSE TRAIN`). |
 | [`mn.random_uniform`][moniac.random_uniform] | A new uniform random number every step (Vensim `RANDOM UNIFORM`). |
 | [`mn.random_normal`][moniac.random_normal] | A new normal random number every step, cut to `[low, high]` (Vensim `RANDOM NORMAL`). |
+| [`mn.random_exponential`][moniac.random_exponential] | A new number from the exponential distribution every step, held inside `[low, high]` (Vensim `RANDOM EXPONENTIAL`). |
+| [`mn.random_poisson`][moniac.random_poisson] | A new whole number from the Poisson distribution every step, held inside `[low, high]` (Vensim `RANDOM POISSON`). A `mean` below 0 gives NaN. |
+| [`mn.random_gamma`][moniac.random_gamma] | A new number from the gamma distribution every step, held inside `[low, high]` (Vensim `RANDOM GAMMA`). A `shape` that is not above 0 gives NaN. |
+| [`mn.random_beta`][moniac.random_beta] | A new number from the beta distribution every step, held inside `[low, high]` (Vensim `RANDOM BETA`). An `a` or `b` that is not above 0 gives NaN. |
+| [`mn.random_binomial`][moniac.random_binomial] | The number of successes among `n` trials of probability `p`, drawn anew every step (Vensim `RANDOM BINOMIAL`). NaN for a `p` outside `[0, 1]` or an `n` below 0. |
+| [`mn.random_weibull`][moniac.random_weibull] | A new number from the Weibull distribution every step, held inside `[low, high]` (Vensim `RANDOM WEIBULL`). A `shape` that is not above 0 gives NaN. |
+| [`mn.random_triangular`][moniac.random_triangular] | A new number from the triangular distribution over `[left, right]` with its peak at `mode` every step (Vensim `RANDOM TRIANGULAR`). NaN unless `left <= mode <= right`. |
 | [`mn.pink_noise`][moniac.pink_noise] | Autocorrelated (first-order smoothed) noise (Vensim `PINK NOISE`). |
 | [`mn.smooth`][moniac.smooth] | Exponential smoothing of `x` over `time` (Vensim `SMOOTH`, `SMOOTH3`, `SMOOTHN`). |
 | [`mn.delay`][moniac.delay] | Material delay of `x` with average delay `time` (Vensim `DELAY1`, `DELAY3`, `DELAYN`). |
 | [`mn.delay_fixed`][moniac.delay_fixed] | `x` exactly `time` time units ago; `initial` before that (Vensim `DELAY FIXED`). |
+| [`mn.delay_conveyor`][moniac.delay_conveyor] | The outflow of a conveyor: what it takes in comes out exactly `time` later. |
+| [`mn.queue_fifo`][moniac.queue_fifo] | The outflow of a first-in-first-out queue that lets at most `rate` pass. |
 | [`mn.trend`][moniac.trend] | Fractional growth rate of `x`, averaged over `time` (Vensim `TREND`). |
 | [`mn.forecast`][moniac.forecast] | `x` extrapolated `horizon` time units ahead from its trend (Vensim `FORECAST`). |
 | [`mn.initial`][moniac.initial] | The value `x` had at the start of the run (Vensim `INITIAL`). |
 | [`mn.npv`][moniac.npv] | Net present value of `stream` discounted at `rate` (Vensim `NPV`). |
 | [`mn.sample_if_true`][moniac.sample_if_true] | `x` sampled whenever `condition` holds, held otherwise (Vensim `SAMPLE IF TRUE`). |
+| [`mn.active_initial`][moniac.active_initial] | `active` at every step, and `initial` while the initial values are computed. |
+| [`mn.lookup_forward`][moniac.lookup_forward] | The `y` of the first point of the lookup `table` at or after `x`, without interpolation (Vensim `LOOKUP FORWARD`). |
+| [`mn.lookup_backward`][moniac.lookup_backward] | The `y` of the last point of the lookup `table` at or before `x`, without interpolation (Vensim `LOOKUP BACKWARD`). |
+| [`mn.lookup_invert`][moniac.lookup_invert] | The smallest `x` at which the lookup `table` gives `y` (Vensim `LOOKUP INVERT`). |
+| [`mn.lookup_area`][moniac.lookup_area] | The area under the lookup `table` from `start` to `end` (Vensim `LOOKUP AREA`). |
+| [`mn.get_data_at_time`][moniac.get_data_at_time] | The value of the data variable `data` at `time`, which may be another time than the one being computed (Vensim `GET DATA AT TIME`). |
+| [`mn.vector_select`][moniac.vector_select] | The values of `x` at which `selection` is not 0, combined over `dim`. |
+| [`mn.vector_sort_order`][moniac.vector_sort_order] | The positions of the elements of `x` along `dim` in sorted order, counted from 0: the first value is the position of the smallest element. |
+| [`mn.vector_rank`][moniac.vector_rank] | The rank of every element of `x` along `dim`, counted from 1: the smallest element has rank 1, or the largest with `ascending=False`. |
+| [`mn.allocate_by_priority`][moniac.allocate_by_priority] | `supply` split over the requesters along `dim`, the higher priorities first. |
 
 ## Loading and saving { #files }
 

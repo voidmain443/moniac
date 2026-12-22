@@ -67,12 +67,21 @@ dimensionless, and `INF`, like a number, takes whatever unit its place requires.
 | `RAMP(slope, ...)` | the unit of `slope` times the time unit |
 | `SMOOTH...`, `DELAY...` | the unit of the input, which must agree with the initial value; the delay time is a time |
 | `DELAY_FIXED(x, τ, init)` | the unit of `x`, which must agree with `init`; `τ` is a time |
+| `DELAY_CONVEYOR(x, τ, init[, capacity])` | the unit of `x`, which must agree with `init`; `τ` is a time; the capacity is not checked |
+| `QUEUE_FIFO(x, rate[, init])` | the unit of `x`, which must agree with `rate`; `init` is not checked |
+| `ACTIVE_INITIAL(active, initial)` | the unit of the arguments, which must agree |
 | `TREND(x, τ, g0)` | 1 per time unit; `τ` is a time |
 | `FORECAST(x, τ, h)` | the unit of `x`; `τ` is a time |
 | `NPV(stream, r, init, factor)` | the unit of `stream` times the time unit, which must agree with `init` |
 | `RANDOM_UNIFORM`, `RANDOM_NORMAL`, `PINK_NOISE` | the unit of the bounds or the mean, which must agree |
+| the other `RANDOM_` functions | the unit of the bounds `lo` and `hi`, which must agree; the other arguments are not checked |
 | `SAMPLE_IF_TRUE(c, x, init)` | the unit of `x`, which must agree with `init` |
-| a lookup call | the lookup's declared unit |
+| a lookup call, `LOOKUP_FORWARD`, `LOOKUP_BACKWARD` | the lookup's declared unit |
+| `LOOKUP_INVERT`, `LOOKUP_AREA` | unknown |
+| `GET_DATA_AT_TIME(data, t)` | the unit of the data variable; `t` is a time |
+| `VECTOR_SELECT(selection, x, missing, action)` | the unit of `x`, which must agree with `missing` |
+| `VECTOR_SORT_ORDER`, `VECTOR_RANK` | dimensionless |
+| `ALLOCATE_BY_PRIORITY(request, priority, width, supply)` | the unit of `request`, which must agree with `supply` |
 | a call of a Python function | unknown |
 
 An operand without a unit (an element whose unit is not declared) makes the result

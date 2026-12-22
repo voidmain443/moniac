@@ -12,6 +12,8 @@ XMILE                          moniac
 ``a MOD b``                    ``MODULO(a, b)``
 ``RANDOM(lo, hi, seed)``       ``RANDOM_UNIFORM(lo, hi, seed)``
 ``NORMAL(mean, sd, seed)``     ``RANDOM_NORMAL(-INF, INF, mean, sd, seed)``
+``EXPRND(mean, seed)``         ``RANDOM_EXPONENTIAL(-INF, INF, 0, mean, seed)``
+``POISSON(mean, seed)``        ``RANDOM_POISSON(-INF, INF, mean, 0, 1, seed)``
 ``DELAY(x, t, init)``          ``DELAY_FIXED(x, t, init)``; ``init`` is ``INITIAL(x)`` if left out
 ``DELAY1``, ``DELAY3``         ``DELAY1``/``DELAY1I``, ``DELAY3``/``DELAY3I``
 ``DELAYN(x, t, n, init)``      ``DELAYN(x, t, init, n)``
@@ -35,6 +37,8 @@ from collections.abc import Callable
 
 from .. import ir
 from ..core import functions as F
+from ..errors import ModelError
+from ..i18n import msg
 from .xmile_expr import XmileSyntaxError
 
 #: The namespace of XMILE 1.0.
@@ -109,6 +113,15 @@ def _normal(a: Args) -> ir.Expr:
     return ir.Call("RANDOM_NORMAL", (ir.Unary("-", _INF), _INF, *a))
 
 
+def _exprnd(a: Args) -> ir.Expr:
+    return ir.Call("RANDOM_EXPONENTIAL", (ir.Unary("-", _INF), _INF, ir.Number(0), *a))
+
+
+def _poisson(a: Args) -> ir.Expr:
+    unbounded = (ir.Unary("-", _INF), _INF, a[0], ir.Number(0), ir.Number(1))
+    return ir.Call("RANDOM_POISSON", (*unbounded, *a[1:]))
+
+
 def _trend(a: Args) -> ir.Expr:
     return _call("TREND", a[0], a[1], a[2] if len(a) == 3 else ir.Number(0))
 
@@ -133,6 +146,8 @@ _READ: dict[str, tuple[int, int | None, Callable[[Args], ir.Expr]]] = {
     "IF_THEN_ELSE": (3, 3, _same("IF_THEN_ELSE")),
     "RANDOM": (2, 3, _same("RANDOM_UNIFORM")),
     "NORMAL": (2, 3, _normal),
+    "EXPRND": (1, 2, _exprnd),
+    "POISSON": (1, 2, _poisson),
     "DELAY": (2, 3, _delay),
     "DELAY1": (2, 3, _initial("DELAY1", "DELAY1I")),
     "DELAY3": (2, 3, _initial("DELAY3", "DELAY3I")),
@@ -149,7 +164,7 @@ _READ: dict[str, tuple[int, int | None, Callable[[Args], ir.Expr]]] = {
 }
 
 #: Functions of XMILE 1.0 that moniac has no function for.
-MISSING = ("EXPRND", "LOGNORMAL", "POISSON", "PREVIOUS", "SELF")
+MISSING = ("LOGNORMAL", "PREVIOUS", "SELF")
 #: The names of the functions of XMILE 1.0, in lower case. XMILE reserves them, so a
 #: variable with such a name is written in double quotes.
 STANDARD_NAMES = frozenset(
@@ -236,6 +251,8 @@ def write_call(call: ir.Call, args: list[str], *, fixed_step: bool) -> str:
     comparison of times that defines it.
     """
     name = call.func.upper()
+    if name == "GET_DATA_AT_TIME":  # a data variable becomes an auxiliary in XMILE
+        raise ModelError(msg("xmile_get_data"))
     joined = ", ".join(args)
     g = [_group(a) for a in args]
     if name in _WRITE_NAMES:
@@ -267,4 +284,12 @@ def write_call(call: ir.Call, args: list[str], *, fixed_step: bool) -> str:
     if name == "RANDOM_NORMAL" and len(args) in (4, 5):
         if _is_infinity(call.args[0], -1.0) and _is_infinity(call.args[1], 1.0):
             return f"NORMAL({', '.join(args[2:])})"
+    unbounded = (
+        len(args) > 2 and _is_infinity(call.args[0], -1.0) and _is_infinity(call.args[1], 1.0)
+    )
+    if name == "RANDOM_EXPONENTIAL" and unbounded and ir.literal_number(call.args[2]) == 0:
+        return f"EXPRND({', '.join(args[3:])})"
+    if name == "RANDOM_POISSON" and unbounded and len(args) > 4:
+        if ir.literal_number(call.args[3]) == 0 and ir.literal_number(call.args[4]) == 1:
+            return f"POISSON({', '.join([args[2], *args[5:]])})"
     return f"moniac.{name}({joined})"

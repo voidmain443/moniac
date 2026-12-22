@@ -101,7 +101,10 @@ Stateful functions (keep their own hidden stocks): SMOOTH(x, delay), SMOOTHI(x, 
 SMOOTH3, SMOOTHN(x, delay, init, n), DELAY1(x, delay), DELAY3, DELAYN(x, delay, init, n),
 DELAY_FIXED(x, delay, init), TREND(x, avg_time, init_trend), FORECAST(x, avg_time, horizon),
 NPV(stream, rate, init, factor), INITIAL(x), SAMPLE_IF_TRUE(cond, x, init),
-PINK_NOISE(mean, sd, corr_time, seed). Use them directly in an equation; do not nest them.
+PINK_NOISE(mean, sd, corr_time, seed), DELAY_CONVEYOR(x, transit_time, init_outflow, capacity),
+QUEUE_FIFO(x, max_rate, init_waiting), ACTIVE_INITIAL(active, initial). Use them directly in
+an equation; do not nest them. DELAY_CONVEYOR and QUEUE_FIFO return the outflow: the amount
+inside is a stock you write, with the input as inflow and the function as outflow.
 
 Front matter keys: `title`, `description` (both may be `{{en: ..., ko: ...}}`), `time`
 (`{{start, stop, dt, unit}}`), `method`, `references` (list of citations), and

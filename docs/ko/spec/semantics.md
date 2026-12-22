@@ -68,9 +68,9 @@
 않고 이루는 순환이다. 대수 루프가 있는 모형을 실행하면 오류이며, 오류는 그 순환을 밝힌다. 숨은
 요소는 순환 안에서 주인의 이름으로 `name(…)`처럼 나온다. 저량을 거치는 순환은 대수 루프가 아니다.
 결과가 숨은 저량인 상태 함수(`SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN`, `DELAY1`,
-`DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN`, `INITIAL`, `NPV`, `PINK_NOISE`)나 `DELAY_FIXED`를 거치는
-순환도 마찬가지다. `TREND`, `FORECAST`, `SAMPLE_IF_TRUE`는 같은 타임스텝 안에서 입력을 쓰므로,
-이들을 거치는 순환은 대수 루프다.
+`DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN`, `INITIAL`, `NPV`, `PINK_NOISE`)나 `DELAY_FIXED`,
+`DELAY_CONVEYOR`를 거치는 순환도 마찬가지다. `TREND`, `FORECAST`, `SAMPLE_IF_TRUE`, `QUEUE_FIFO`,
+`ACTIVE_INITIAL`은 같은 타임스텝 안에서 입력을 쓰므로, 이들을 거치는 순환은 대수 루프다.
 
 ## 적분 방법 { #integration-methods }
 
@@ -91,14 +91,17 @@
 - 난수 함수는 타임스텝마다 한 번 뽑는다([FN-RAND-2](functions.md#FN-RAND-2)).
 - `DELAY_FIXED`는 타임스텝마다 입력을 하나 저장한다([FN-FIXED-1](functions.md#FN-FIXED-1)).
 - `SAMPLE_IF_TRUE`는 타임스텝마다 한 번 값을 갱신한다([FN-SAMPLE-1](functions.md#FN-SAMPLE-1)).
+- `DELAY_CONVEYOR`와 `QUEUE_FIFO`는 타임스텝마다 한 번 물질을 옮긴다
+  ([FN-CONVEYOR-1](functions.md#FN-CONVEYOR-1), [FN-QUEUE-1](functions.md#FN-QUEUE-1)).
 
 
 시간 함수는 그 단계의 시각을 본다([FN-TIME-6](functions.md#FN-TIME-6)).
 
 **SEM-INT-5**{ #SEM-INT-5 } 적응형 적분기 `rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda`는 SciPy
 `solve_ivp`의 방법이다. 상대 허용 오차는 1e-6, 절대 허용 오차는 1e-9다. 실행이 기록하는 값은
-저장하는 시각에서 풀이 결과로 계산한다. 식에 난수 함수, `DELAY_FIXED`, `SAMPLE_IF_TRUE`, `dt`나
-`time_step`을 쓰는 모형은 이 방법으로 실행할 수 없으며, 실행하려 하면 오류다.
+저장하는 시각에서 풀이 결과로 계산한다. 식에 난수 함수, `DELAY_FIXED`, `DELAY_CONVEYOR`, `QUEUE_FIFO`,
+`SAMPLE_IF_TRUE`, `dt`나 `time_step`을 쓰는 모형은 이 방법으로 실행할 수 없으며, 실행하려 하면 모형이
+쓰는 것을 밝히는 오류다.
 
 **SEM-INT-6**{ #SEM-INT-6 } 적응형 적분기가 끝에 이르기 전에 멈추면 실행이 경고하고, 이르지 못한 시각의
 값은 NaN이 된다.

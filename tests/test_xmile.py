@@ -169,6 +169,14 @@ def test_equation_syntax(text, expected):
         ("SAFEDIV(x, 0) + SAFEDIV(x, 0, 5)", "ZIDZ(x, 0) + XIDZ(x, 0, 5)"),
         ("RANDOM(0, 1) + RANDOM(0, 1, 7)", "RANDOM_UNIFORM(0, 1) + RANDOM_UNIFORM(0, 1, 7)"),
         ("NORMAL(5, 2, 3)", "RANDOM_NORMAL(-INF, INF, 5, 2, 3)"),
+        (
+            "EXPRND(4) + EXPRND(4, 7)",
+            "RANDOM_EXPONENTIAL(-INF, INF, 0, 4) + RANDOM_EXPONENTIAL(-INF, INF, 0, 4, 7)",
+        ),
+        (
+            "POISSON(4) + POISSON(x, 7)",
+            "RANDOM_POISSON(-INF, INF, 4, 0, 1) + RANDOM_POISSON(-INF, INF, x, 0, 1, 7)",
+        ),
         ("DELAY(x, 2)", "DELAY_FIXED(x, 2, INITIAL(x))"),
         ("DELAY(x, 2, 0)", "DELAY_FIXED(x, 2, 0)"),
         ("DELAY1(x, 2) + DELAY1(x, 2, 0)", "DELAY1(x, 2) + DELAY1I(x, 2, 0)"),
@@ -227,8 +235,8 @@ def test_pulse_delivers_its_volume_once_or_every_interval():
 
 
 def test_an_unknown_function_is_an_error_that_names_it():
-    with pytest.raises(mn.ParseError, match="no function 'POISSON'") as info:
-        read('<aux name="y"><eqn>1 + POISSON(3)</eqn></aux>')
+    with pytest.raises(mn.ParseError, match="no function 'LOGNORMAL'") as info:
+        read('<aux name="y"><eqn>1 + LOGNORMAL(3, 1)</eqn></aux>')
     assert "aux[@name='y']" in str(info.value)
     for name in ("SINH", "PREVIOUS", "moniac.NOPE", "moniac.WITH_LOOKUP"):
         with pytest.raises(UnknownFunction):
@@ -523,6 +531,11 @@ aux k = step + MIN(x, 1, 2) + MAX(-x, 0) + DELAY_FIXED(x, 1, 0) + SMOOTH(x, 2) +
 aux noise = RANDOM_UNIFORM(0, 1, 3) + RANDOM_NORMAL(-INF, INF, 0, 1) + RANDOM_NORMAL(-1, 1, 0, 1)
 aux whole = WITH_LOOKUP(x * 2, ((-5, 0), (5, 10)))
 aux pink = PINK_NOISE(0, 1, 2) + XIDZ(1, RANDOM_UNIFORM(0, 1), 0) + INTEGER(RANDOM_UNIFORM(0, 9))
+aux draws = RANDOM_EXPONENTIAL(-INF, INF, 0, 4, 2) + RANDOM_EXPONENTIAL(0, 3, 0, 4) + RANDOM_GAMMA(0, 9, 2, 0, 1)
+aux counts = RANDOM_POISSON(-INF, INF, time, 0, 1) + RANDOM_POISSON(-INF, INF, 3, 1, 1) + RANDOM_BINOMIAL(0, 9, 0.5, 4, 0, 1)
+aux shapes = RANDOM_BETA(0, 1, 2, 2, 0, 1) + RANDOM_WEIBULL(0, 9, 2, 0, 1) + RANDOM_TRIANGULAR(0, 9, 1, 2, 3)
+aux areas = LOOKUP_AREA(tab, 0, x) + LOOKUP_INVERT(tab, 5.5) + LOOKUP_FORWARD(tab, x) + LOOKUP_BACKWARD(tab, x)
+aux lines = DELAY_CONVEYOR(time, 2, 0, 5) + QUEUE_FIFO(time, 2) + ACTIVE_INITIAL(x, 3)
 lookup tab = (0, 0), (1, 5), (4, 6)
 stock s = 1 [widgets]  # A stock & its <doc>
 stock r = INTEG(x - s, 2)
@@ -574,6 +587,12 @@ def test_functions_xmile_lacks_go_into_the_moniac_namespace():
         "moniac.RAMP(2, 1, 3)",
         "moniac.NPV(1, 0.1, 0, 1)",
         "moniac.RANDOM_NORMAL(-1, 1, 0, 1)",
+        "moniac.RANDOM_EXPONENTIAL(0, 3, 0, 4)",
+        "moniac.RANDOM_POISSON(-INF, INF, 3, 1, 1)",
+        "moniac.LOOKUP_AREA(tab, 0, x)",
+        "moniac.DELAY_CONVEYOR(TIME, 2, 0, 5)",
+        "moniac.QUEUE_FIFO(TIME, 2)",
+        "moniac.ACTIVE_INITIAL(x, 3)",
         "moniac.FLOORDIV(x, 0.3)",
         "moniac.XIDZ(1, RANDOM(0, 1), 0)",  # a draw must not be written twice
         "moniac.INTEGER(RANDOM(0, 9))",
@@ -583,6 +602,8 @@ def test_functions_xmile_lacks_go_into_the_moniac_namespace():
     # and what XMILE can say is said in XMILE
     for standard in (
         "NORMAL(0, 1)",
+        "EXPRND(4, 2)",
+        "POISSON(TIME)",
         "RANDOM(0, 1, 3)",
         "SMTHN(x, 2, 3, 1)",
         "DELAYN(x, 2, 2, 1)",
@@ -652,6 +673,10 @@ def test_what_xmile_cannot_hold_is_an_error():
     m = mn.Model("m")
     m.aux("y", mn.vectorize(lambda t: t, name="python_function")(mn.time))
     with pytest.raises(mn.ModelError, match="Python function"):
+        m.to_xmile()
+    m = mn.Model("m")
+    m.aux("y", mn.get_data_at_time(m.data("d", ([0, 2], [1.0, 3.0])), mn.time - 1))
+    with pytest.raises(mn.ModelError, match="GET_DATA_AT_TIME reads a data variable"):
         m.to_xmile()
 
 

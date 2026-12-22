@@ -155,22 +155,55 @@ no dimensions, and there are no subranges or mappings between dimensions.
 | `DELAY1(x, τ)`, `DELAY1I(x, τ, init)` | First-order material delay |
 | `DELAY3(x, τ)`, `DELAY3I(x, τ, init)`, `DELAYN(x, τ, init, n)` | Third- and n-th order material delay |
 | `DELAY_FIXED(x, τ, init)` | Pipeline delay: the input exactly `τ` time units ago |
+| `DELAY_CONVEYOR(x, τ, init[, capacity])` | The outflow of a conveyor: what entered `τ` time units ago, `init` before that. With a capacity, what does not fit on the belt waits in front of it |
+| `QUEUE_FIFO(x, rate[, init])` | The outflow of a queue that lets at most `rate` pass; the rest waits, `init` at the start |
 | `TREND(x, τ, init_trend)` | Fractional growth rate of `x` per time unit |
 | `FORECAST(x, τ, horizon)` | Trend extrapolation `horizon` time units ahead |
 | `INITIAL(x)` | The value of `x` at the start of the run |
+| `ACTIVE_INITIAL(active, initial)` | `active` during the run; `initial` while the initial values are computed, which breaks a circle of initial values |
 | `SAMPLE_IF_TRUE(cond, x, init)` | Holds `x` whenever `cond` is true, keeps the last held value otherwise |
 | `NPV(stream, rate, init, factor)` | Net present value of a stream, discounted continuously |
 | `RANDOM_UNIFORM(lo, hi[, seed])` | One uniform draw per time step |
 | `RANDOM_NORMAL(lo, hi, mean, sd[, seed])` | One normal draw per time step, clipped to `[lo, hi]` |
+| `RANDOM_EXPONENTIAL(lo, hi, shift, stretch[, seed])` | `shift + stretch * X` with `X` exponential with mean 1, clipped to `[lo, hi]` like the next ones |
+| `RANDOM_POISSON(lo, hi, mean, shift, stretch[, seed])` | `X` is a Poisson count with the mean `mean` |
+| `RANDOM_GAMMA(lo, hi, order, shift, stretch[, seed])`, `RANDOM_WEIBULL(lo, hi, shape, shift, stretch[, seed])` | `X` has the gamma or the Weibull distribution with that shape and the scale 1 |
+| `RANDOM_BETA(lo, hi, alpha, beta, shift, stretch[, seed])` | `X` has the beta distribution |
+| `RANDOM_BINOMIAL(lo, hi, p, n, shift, stretch[, seed])` | `X` is the number of successes in `n` trials with the probability `p` |
+| `RANDOM_TRIANGULAR(lo, hi, start, peak, end[, seed])` | A draw from the triangle over `[start, end]` with its top at `peak` |
 | `PINK_NOISE(mean, sd, τ[, seed])` | First-order autocorrelated noise with standard deviation `sd` |
 | `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | An inline table function |
+| `LOOKUP_FORWARD(table, x)`, `LOOKUP_BACKWARD(table, x)` | The `y` of the next or of the previous point of the lookup `table`, without interpolation |
+| `LOOKUP_INVERT(table, y)` | The smallest `x` at which the lookup gives `y` |
+| `LOOKUP_AREA(table, a, b)` | The area under the lookup from `a` to `b` |
+| `GET_DATA_AT_TIME(data, t)` | The data variable `data` at the time `t` instead of now |
 | `SUM(x[d!])`, `PROD(x[d!])`, `VMIN(x[d!])`, `VMAX(x[d!])`, `ELMCOUNT(d)` | Sum, product, smallest and largest value over the [dimensions](#dimensions) marked with `!`; the number of elements of a dimension |
+| `VECTOR_SELECT(selection, x[d!], missing, action)` | The sum (action 0), product (1), smallest (2), largest (3) or mean (4) of the values of `x` where `selection` is not 0; `missing` where nothing is selected |
+| `VECTOR_SORT_ORDER(x, direction)`, `VECTOR_RANK(x, direction)` | Along one dimension: the positions of the elements in sorted order, counted from 0, and the rank of each element, counted from 1; ascending when `direction` is above 0 |
+| `ALLOCATE_BY_PRIORITY(request, priority, width, supply)` | Divides `supply` among the elements of a dimension, the highest priority first; requesters whose priorities are closer than `width` share |
 
 The smoothing functions, the material delays (`DELAY1`, `DELAY3`, `DELAYN` and their `I`
 forms), `TREND`, `FORECAST`, `INITIAL`, `NPV` and `PINK_NOISE` add hidden stocks to the
 model, so they integrate with the same method as the visible stocks. `DELAY_FIXED` keeps a
 buffer of past inputs instead, and `SAMPLE_IF_TRUE` keeps its last value, updated once per
-step, so it holds the same sample with every fixed-step method.
+step, so it holds the same sample with every fixed-step method. `DELAY_CONVEYOR` and
+`QUEUE_FIFO` keep what is on the belt and what waits, and move it once per step.
+
+A conveyor and a queue give their outflow. What is inside them is a stock that you write,
+filled by the input and drained by the function; the waiting time follows from it:
+
+```sd
+aux calls = 12 + STEP(6, 5)
+const capacity = 15
+stock waiting = 20
+flow arriving: -> waiting = calls
+flow served: waiting -> = QUEUE_FIFO(calls, capacity, 20)
+aux waiting_time = ZIDZ(waiting, served)
+```
+
+A random function with a parameter outside its range, such as a negative Poisson mean,
+gives NaN for that step. The [specification](spec/functions.md) defines every function
+with its edge cases.
 `mn.functions` lists every function name.
 
 ## Simulation settings
@@ -186,7 +219,7 @@ Arguments to `m.run(...)` override all of them.
 | Method | Kind |
 |---|---|
 | `euler` (default), `rk2`, `rk4` | Fixed time step. Works with every function. |
-| `rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda` | Adaptive SciPy solvers, sampled every `saveper`. Not for models with random functions, `DELAY_FIXED`, `SAMPLE_IF_TRUE` or `TIME_STEP` in equations. |
+| `rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda` | Adaptive SciPy solvers, sampled every `saveper`. Not for models with random functions, `DELAY_FIXED`, `DELAY_CONVEYOR`, `QUEUE_FIFO`, `SAMPLE_IF_TRUE` or `TIME_STEP` in equations. |
 
 ## Front matter
 

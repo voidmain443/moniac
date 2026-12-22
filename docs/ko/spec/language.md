@@ -104,7 +104,8 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 
 **LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value`는 상수를 정의한다. 숫자나 `INF`를 주면 그것이 값이다.
 다른 식을 주면 계산된 상수가 되며, 이 식에는 숫자, 다른 상수, `dt`, `initial_time`, `final_time`,
-`saveper`, `PI`, `INF`, 표 함수, 순수 함수만 쓸 수 있다. `time`이나 다른 요소를 쓰면 오류다.
+`saveper`, `PI`, `INF`, 표 함수, 순수 함수, 표 함수를 읽는 함수, 차원에 대한 함수
+([FN-CALL-3](functions.md#FN-CALL-3))만 쓸 수 있다. `time`이나 다른 요소를 쓰면 오류다.
 
 **LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression`은 보조변수를 정의한다. 보조변수는 매
 타임스텝에 자기가 쓰는 값으로 계산한다.
@@ -235,8 +236,8 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 
 **LANG-EXPR-7**{ #LANG-EXPR-7 } 함수 이름은 대소문자를 구분하지 않는다. 공백을 넣어 쓴 Vensim 이름은
 밑줄을 넣은 이름과 같다. `IF THEN ELSE`, `DELAY FIXED`, `RANDOM NORMAL`, `RANDOM UNIFORM`,
-`PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE`, `WITH LOOKUP`이 그렇다. 내장 함수의 이름은
-[함수 이름](#function-names)에 있다.
+`PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE`, `WITH LOOKUP`, 그리고 [함수 이름](#function-names)의
+표에 공백을 넣어 적은 나머지 이름이 그렇다. 내장 함수의 이름은 [함수 이름](#function-names)에 있다.
 
 **LANG-EXPR-8**{ #LANG-EXPR-8 } 그 밖의 것은 식이 아니다. 문자열, 속성, [LANG-DIM-6](#LANG-DIM-6)의 첨자가 아닌 인덱싱, 이름 붙은 인수, 모형
 텍스트 안에서 정의한 함수를 비롯해 프로그래밍 언어의 다른 구문은 모두 오류이며, 모형을 실행하기
@@ -360,13 +361,32 @@ SD-Markdown 0.2에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 | `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN` | |
 | `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN` | |
 | `DELAY_FIXED` | `DELAY FIXED` |
+| `DELAY_CONVEYOR` | `DELAY CONVEYOR` |
+| `QUEUE_FIFO` | `QUEUE FIFO` |
+| `ACTIVE_INITIAL` | `ACTIVE INITIAL` |
 | `TREND`, `FORECAST`, `INITIAL`, `NPV` | |
 | `SAMPLE_IF_TRUE` | `SAMPLE IF TRUE` |
 | `RANDOM_UNIFORM` | `RANDOM UNIFORM` |
 | `RANDOM_NORMAL` | `RANDOM NORMAL` |
+| `RANDOM_POISSON` | `RANDOM POISSON` |
+| `RANDOM_EXPONENTIAL` | `RANDOM EXPONENTIAL` |
+| `RANDOM_GAMMA` | `RANDOM GAMMA` |
+| `RANDOM_BETA` | `RANDOM BETA` |
+| `RANDOM_TRIANGULAR` | `RANDOM TRIANGULAR` |
+| `RANDOM_BINOMIAL` | `RANDOM BINOMIAL` |
+| `RANDOM_WEIBULL` | `RANDOM WEIBULL` |
 | `PINK_NOISE` | `PINK NOISE` |
 | `WITH_LOOKUP` | `WITH LOOKUP` |
+| `LOOKUP_FORWARD` | `LOOKUP FORWARD` |
+| `LOOKUP_BACKWARD` | `LOOKUP BACKWARD` |
+| `LOOKUP_INVERT` | `LOOKUP INVERT` |
+| `LOOKUP_AREA` | `LOOKUP AREA` |
+| `GET_DATA_AT_TIME` | `GET DATA AT TIME` |
 | `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | |
+| `ALLOCATE_BY_PRIORITY` | `ALLOCATE BY PRIORITY` |
+| `VECTOR_SELECT` | `VECTOR SELECT` |
+| `VECTOR_SORT_ORDER` | `VECTOR SORT ORDER` |
+| `VECTOR_RANK` | `VECTOR RANK` |
 | `INTEG` | (저량 정의 전체로만, [LANG-DEF-4](#LANG-DEF-4)) |
 
 ## 문법 { #grammar }
@@ -572,7 +592,7 @@ RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
 
 // A function: a name, or a Vensim function name written with blanks (LANG-EXPR-7).
 FUNCTION: NAME
-        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE)(?!\w)/
+        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE|DELAY[ \t]+CONVEYOR|QUEUE[ \t]+FIFO|ACTIVE[ \t]+INITIAL|LOOKUP[ \t]+FORWARD|LOOKUP[ \t]+BACKWARD|LOOKUP[ \t]+INVERT|LOOKUP[ \t]+AREA|ALLOCATE[ \t]+BY[ \t]+PRIORITY|RANDOM[ \t]+POISSON|RANDOM[ \t]+EXPONENTIAL|RANDOM[ \t]+GAMMA|RANDOM[ \t]+BETA|RANDOM[ \t]+TRIANGULAR|RANDOM[ \t]+BINOMIAL|RANDOM[ \t]+WEIBULL|VECTOR[ \t]+SELECT|VECTOR[ \t]+SORT[ \t]+ORDER|VECTOR[ \t]+RANK|GET[ \t]+DATA[ \t]+AT[ \t]+TIME)(?!\w)/
 WITH_LOOKUP: /(?i:WITH(?:[ \t]+|_)LOOKUP)(?!\w)/
 INTEG: /(?i:INTEG)(?!\w)/
 

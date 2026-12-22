@@ -21,6 +21,9 @@ XMILE과 Vensim 사이의 차이 하나를 확인해 아래에 적었다. Stella
 | 음수의 `MODULO` | 나누는 수의 부호를 따른다. `MODULO(-9.1, 3)`은 2.9다([FN-MATH-4](functions.md#FN-MATH-4)) | 나뉘는 수의 부호를 따른다. 결과는 −0.1 | [`tests/rounding/test_rounding.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.mdl), `tests/subscripted_round`(Vensim 7.3.4) |
 | 지연 시간이 타임스텝의 정수배가 아니거나 바뀌는 `DELAY FIXED` | 저장한 입력 사이를 보간하고, 지연 시간을 매 타임스텝 읽는다([FN-FIXED-2](functions.md#FN-FIXED-2)) | 지연 시간을 시작할 때 한 번 읽고 타임스텝의 정수배로 반올림한다 | [`tests/delay_fixed/test_delay_fixed.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_fixed/test_delay_fixed.mdl) |
 | 경계 밖의 `RANDOM NORMAL` | 뽑은 값을 가까운 경계로 자른다([FN-RAND-5](functions.md#FN-RAND-5)) | 경계에서 잘린 정규분포에서 뽑는다. `RANDOM NORMAL(-100, 10, 5, 5)`의 평균은 3.56이고, 이 명세로는 4.58이다 | `random/random_normal`. Vensim PLE 10.1.4로 50만 번 뽑은 `normal_vensim.tab` |
+| 경계 밖의 `RANDOM EXPONENTIAL`과 다른 분포 | 뽑은 값을 가까운 경계로 자른다([FN-RAND-5](functions.md#FN-RAND-5)) | 경계에서 잘린 분포에서 뽑는다. `RANDOM EXPONENTIAL(2, 100, 0, 1)`의 평균은 3이고, 이 명세로는 2.14다 | `random/random_exponential`. `exponential_expected.tab`의 통계 |
+| `DELAY CONVEYOR`와 `QUEUE FIFO` | 컨베이어와 대기열의 유출을 내는 함수다([FN-CONVEYOR-1](functions.md#FN-CONVEYOR-1), [FN-QUEUE-1](functions.md#FN-QUEUE-1)). 안에 있는 양은 모형을 만드는 사람이 쓰는 저량이다 | Vensim의 `DELAY CONVEYOR`와 `QUEUE FIFO`는 컨베이어 변수와 대기열 변수에 딸린 함수이고 인수가 다르다 | 기준 출력 없음 |
+| `VECTOR SELECT`의 동작과 다섯째 인수 | 동작은 호출에 숫자로 쓴 0부터 4까지의 값이고, 다섯째 인수는 받지만 쓰지 않는다([FN-DIM-5](functions.md#FN-DIM-5)) | 동작은 실행 중에 바뀌는 식일 수 있고 4보다 큰 값도 있다. 다섯째 인수는 고른 값이 여럿이거나 없을 때 어떻게 할지 정한다 | [`tests/vector_select/test_vector_select.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/vector_select/test_vector_select.mdl) |
 
 ## 도구 사이의 차이 { #differences-between-tools }
 
