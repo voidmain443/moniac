@@ -294,12 +294,18 @@ def test_a_written_model_reads_back_without_new_definitions(tmp_path):
         "Prose.\n\n```sd\nstock evil5 = 9\n```\n ~~~sd\nstock evil6 = 1\n~~~\u2028```sd\u2028stock evil7 = 2"
     )
     names = ["s", "x", "y", "f"]
+    # a unit that leaves its brackets has no form: the whole model is not written
+    for write in (m.to_markdown, m.to_text, lambda: m.save(tmp_path / "refused.md")):
+        with pytest.raises(mn.ModelError, match="the unit of 'y', 'won].*same unit"):
+            write()
+    assert not (tmp_path / "refused.md").exists()
+    m["y"].element.unit = "won\nper\u2028year"  # line breaks only: the same unit (UNIT-4)
     for text in (m.to_markdown(), m.to_text()):
         back = mn.parse(text)
         assert list(back.elements) == names, text
         assert back["x"].unit == "won" and back["x"].doc == "kept"
         assert "evil" in back["y"].doc and back["f"].source == "s"
-        assert back["y"].unit == "won flow steal: s -> = 99 won/year"
+        assert back["y"].unit == "won per year"
     m.save(tmp_path / "out.md")
     assert list(mn.load(tmp_path / "out.md").elements) == names
     # an ordinary model is written as before
@@ -331,6 +337,10 @@ def test_a_written_model_with_dimensions_reads_back_without_new_definitions(tmp_
     m.flow("f", "pop * rate", target="pop", doc="d\x1cstock evil6 = 1")
     m.meta["title"] = "A title\n\n```sd\nstock evil7 = 8\n```"
     names, want = list(m.elements), m.run()
+    for write in (m.to_markdown, m.to_text, lambda: m.save(tmp_path / "refused.md")):
+        with pytest.raises(mn.ModelError, match="the unit of 'pop', 'won].*same unit"):
+            write()
+    m["pop"].element.unit = "won\nflow steal: pop -> = 99\rwon/year"
     for text in (m.to_markdown(), m.to_text()):
         back = mn.parse(text)
         assert list(back.elements) == names and back.dims == m.dims, text
@@ -2169,20 +2179,35 @@ _VENSIM_7 = (
 
 
 def _as_markdown_holds(e):
-    """An element as SD-Markdown holds it: a unit and a description are one line each, a
-    unit has no bracket and no ``#``, and the display label is not saved."""
+    """An element as SD-Markdown holds it: a unit and a description are one line each,
+    and the display label is not saved. A unit with a bracket or a ``#`` is not saved
+    at all (:func:`test_a_unit_that_does_not_read_back_is_refused`)."""
 
-    def one(text, drop=""):
+    def one(text):
         if not isinstance(text, str):
             return text
-        return " ".join(re.sub(drop, " ", text).split() if drop else text.split()) or None
+        return " ".join(text.split()) or None
 
-    return replace(e, label=None, unit=one(e.unit, r"[\[\]#]"), doc=one(e.doc))
+    return replace(e, label=None, unit=one(e.unit), doc=one(e.doc))
 
 
 def assert_saved_model_is_the_model(m: mn.Model, tmp_path: Path) -> mn.Model:
     path = tmp_path / "saved.md"
-    m.save(path)
+    try:
+        m.save(path)
+    except mn.ModelError as exc:
+        # a unit with a bracket, a # or a parenthesis that does not close has no form
+        # (LANG-LIMIT-1): nothing is written, and the model is saved once it has a form
+        assert "the unit of" in str(exc) and not path.exists()
+        hostile = [
+            e
+            for e in m.elements.values()
+            if e.unit and (set(e.unit) & set("[]#") or e.unit.count("(") > e.unit.count(")"))
+        ]
+        assert hostile
+        for e in hostile:
+            e.unit = " ".join(re.sub(r"[\[\]#()]", " ", e.unit).split()) or None
+        m.save(path)
     back = mn.load(path)
     ours, theirs = m.to_ir(), back.to_ir()
     assert [e.name for e in theirs.elements] == [e.name for e in ours.elements]
@@ -4592,3 +4617,123 @@ def test_a_name_with_a_character_that_is_no_letter_gets_an_identifier(ch):
     assert _last(m)["y"] == 4 and all(n.isidentifier() for n in m.elements)
     used: set[str] = set()
     assert identifier(ch, used).isidentifier() and identifier(f"a{ch}b", used).isidentifier()
+
+
+HOSTILE_UNITS = [
+    "won]\nflow steal: s -> = 99 [won/year",
+    "u]\nend\naux injected = 1 [v",
+    "x] # c",
+    "a # b",
+    "[",
+    "]",
+    "#",
+    "(",
+    "1/(year",
+    "$/[person",
+    "a\u2028b]\x0caux extra = 1 [c",
+]
+
+
+@pytest.mark.parametrize("unit", HOSTILE_UNITS, ids=[ascii(u)[:24] for u in HOSTILE_UNITS])
+def test_one_written_line_never_holds_a_second_definition(unit):
+    """The layer under the refusal, and what a ``repr`` shows: ``definition_line`` writes
+    a unit on one line, without the brackets and the ``#`` that would end it early, and
+    never raises. This is the fix of 0.2.0 against new definitions, where it lives now."""
+    from moniac.dsl.writer import definition_line
+
+    m = mn.Model("t")
+    m.stock("s", 1)
+    m.aux("y", "s * 2", unit=unit, doc="a note\nstock evil = 5")
+    line = definition_line(m["y"].element)
+    assert "\n" not in line and line.splitlines() == [line]
+    inside = line.split(" [", 1)[1].split("]", 1)[0] if " [" in line else ""
+    assert not set(inside) & set("[]#")
+    assert inside == " ".join(re.sub(r"[\[\]#]", " ", unit).split())
+    assert "y" in repr(m["y"])  # the repr of a variable calls it
+    if unit.count("(") <= unit.count(")"):  # an open parenthesis takes the next line in
+        back = mn.parse("stock s = 1\n" + line + "\n")
+        assert list(back.elements) == ["s", "y"]
+        assert (back["y"].unit or "") == inside
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+@pytest.mark.parametrize("unit", HOSTILE_UNITS, ids=[ascii(u)[:24] for u in HOSTILE_UNITS])
+def test_a_unit_that_does_not_read_back_is_refused(unit, tmp_path):
+    """G5: ``#/year`` was saved as ``/year``, ``[`` as no unit, and ``(`` as text that
+    ``mn.parse`` refused. The whole model is not written; JSON and XMILE keep the unit."""
+    from moniac import ir
+
+    m = mn.Model("u", stop=2)
+    m.const("rate", 5, unit=unit)
+    m.aux("y", "rate + time")
+    for write in (m.to_markdown, m.to_text, lambda: m.save(tmp_path / "m.md")):
+        with pytest.raises(mn.ModelError, match="the unit of 'rate'.*save the model as") as caught:
+            write()
+        assert len(str(caught.value)) < 600 and "\n" not in str(caught.value)
+    assert not (tmp_path / "m.md").exists()
+    mn.set_lang("ko")
+    try:
+        with pytest.raises(mn.ModelError, match="'rate'의 단위.*JSON으로 저장하십시오"):
+            m.to_markdown()
+    finally:
+        mn.set_lang("en")
+    assert mn.from_ir(ir.Model.from_json(m.to_ir().to_json())).units == m.units
+    m.save(tmp_path / "m.json")
+    assert mn.load(tmp_path / "m.json").units == m.units
+    if "\x0c" not in unit:  # a form feed is no character of XML: to_xmile() refuses it
+        assert mn.read_xmile(m.to_xmile()).units == m.units
+    else:
+        with pytest.raises(mn.ModelError, match="U\\+000C"):
+            m.to_xmile()
+
+
+@pytest.mark.spec("LANG-LIMIT-1", "UNIT-4")
+def test_a_unit_is_written_where_it_reads_back_as_the_same_unit(tmp_path):
+    from moniac.core.units import same_unit
+    from moniac.dsl import writer
+
+    units = [
+        "people/year", "USD/(person*year)", "%", "$", ")", 'a "b"', "a,", "a\\", "a = 1",
+        "x ~ y", "명/년", "1", "a<b&c>", "{a}", "units/week^2",
+        "a\nb", "a\rb", "a\x0cb", "a\x85b", "a\u2028b", " a ", "a  b", "person\tyear",
+    ]  # fmt: skip
+    m = mn.Model("u", stop=2)
+    for i, unit in enumerate(units):
+        m.const(f"c{i}", 1, unit=unit)
+    m.aux("y", "c0 + time", unit="   ")  # blanks alone are no unit
+    m.save(tmp_path / "m.md")
+    for back in (mn.parse(m.to_markdown()), mn.parse(m.to_text()), mn.load(tmp_path / "m.md")):
+        assert list(back.elements) == list(m.elements)
+        for i, unit in enumerate(units):
+            assert same_unit(back[f"c{i}"].unit, unit), unit
+            assert back[f"c{i}"].unit == " ".join(unit.split())
+        assert back["y"].unit is None
+    # a unit of a Vensim file: a range after it is taken off by the reader, and reported
+    v = mn.read_vensim("rate = 5 ~ Month [0,48,1] ~|\ny = rate + Time ~ 1/(year ~|\n" + VENSIM_END)
+    assert v["rate"].unit == "Month"
+    with pytest.raises(mn.ModelError, match=r"the unit of 'y', '1/\(year'"):
+        v.to_markdown()
+    assert mn.read_xmile(v.to_xmile()).units == v.units
+    # the answer is remembered by the text of the unit: 20,000 elements ask once
+    big = mn.Model("big", stop=1)
+    for i in range(20_000):
+        big.const(f"c{i}", 1, unit="won/person/year")
+    before = writer._unit_reads_back.cache_info().misses
+    text = _in_time(3, big.to_markdown)
+    assert writer._unit_reads_back.cache_info().misses - before <= 1
+    assert text.count("[won/person/year]") == 20_000
+    # the unit of an element of a macro is asked as well
+    from moniac import ir
+
+    m = mn.Model("macro", stop=1)
+    m.add_macro(
+        ir.Macro(
+            "F",
+            ("p",),
+            (ir.Element(name="q", kind="aux", equation=ir.Name("p"), unit="#"),),
+            ir.Name("q"),
+        )
+    )
+    m.aux("y", "F(1)")
+    with pytest.raises(mn.ModelError, match="the unit of 'F.q', '#'"):
+        m.to_text()

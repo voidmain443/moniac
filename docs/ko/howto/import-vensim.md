@@ -519,6 +519,12 @@ def compare_with_vensim(model, path):
 m.save("population.md")
 ```
 
+SD-Markdown이 담지 못하는 모형은 저장하지 않는다. `save()`가 해당 요소의 이름과 할 일을 알리는
+`ModelError`를 낸다. `#/year`나 `1/(year`처럼 다시 읽으면 같은 단위가 되지 않는 단위가 그런 경우다.
+이 언어는 단위의 대괄호 안에 `[`, `]`, `#`를 쓸 수 없고, 단위의 괄호는 닫혀야 한다. 단위를 바꾸거나
+모형을 JSON으로 저장한다(`m.save("population.json")`). JSON과 `m.to_xmile()`은 이런 단위를 그대로
+담는다.
+
 다시 읽어서 같은 결과가 나오는지 확인한다.
 
 ```python

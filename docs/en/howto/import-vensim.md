@@ -566,6 +566,13 @@ model:
 m.save("population.md")
 ```
 
+A model that SD-Markdown cannot hold is not saved: `save()` raises a `ModelError` that
+names the element and says what to do. One case is a unit that would not read back as
+the same unit, such as `#/year` or `1/(year`: inside the brackets of a unit the language
+cannot write `[`, `]` or `#`, and the parentheses of a unit must close. Change the unit,
+or save the model as JSON (`m.save("population.json")`), which keeps it; `m.to_xmile()`
+keeps it as well.
+
 Read it back and check that it gives the same run:
 
 ```python

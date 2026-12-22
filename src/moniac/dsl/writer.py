@@ -2,8 +2,9 @@
 
 The text reads back to the same model: definitions keep their order (a blank line
 separates kinds) and numbers keep every digit, so ``mn.parse(m.to_markdown())`` has the
-same IR as ``m``. Python functions, stock-side ``inflows``/``outflows`` lists, lookup
-extrapolation, data series and element labels have no SD-Markdown form yet. A model with
+same IR as ``m``. Python functions, data series and element labels have no SD-Markdown
+form yet, and what would change the model is refused (LANG-LIMIT-1): a lookup that
+extrapolates, a unit that does not read back as the same unit. A model with
 named dimensions starts with its ``dim`` lines, and every variable is written with its
 dimensions: ``stock population[region, age] = ...``.
 
@@ -16,6 +17,7 @@ model, and the text would read back with definitions that the model never had.
 from __future__ import annotations
 
 import copy
+import functools
 import math
 import re
 
@@ -23,6 +25,7 @@ import yaml
 
 from ..core.dims import not_too_deep, shown_text
 from ..core.modules import rename_element, resolve, scopes, shorten
+from ..core.units import same_unit
 from ..errors import DimensionError, ModelError
 from ..i18n import msg, pick
 from ..ir.model import subscript_text
@@ -41,6 +44,38 @@ def _unit(text) -> str:
     """A unit as the language can hold it: on one line, and without the brackets and the
     ``#`` that would end it early (a unit from a JSON file can hold any text)."""
     return _one_line(re.sub(r"[\[\]#]", " ", str(text)))
+
+
+@functools.lru_cache(maxsize=1024)
+def _unit_reads_back(unit: str) -> bool:
+    """Whether ``unit``, written as a line of the language writes it, reads back as the
+    same unit (UNIT-4). The parser itself decides, so a character that nobody listed is
+    found as well: a bracket or a ``#`` ends the unit early, and a parenthesis that does
+    not close takes the next line into the definition (LANG-LEX-2)."""
+    from ..errors import MoniacError
+    from .parser import parse
+
+    written = _unit(unit)
+    if not written:
+        return False
+    try:
+        back = parse(f"const unit_holder = 1 [{written}]\nconst unit_after = 2\n")
+    except (MoniacError, RecursionError):
+        return False
+    if list(back.elements) != ["unit_holder", "unit_after"]:
+        return False
+    holder, after = back.elements["unit_holder"], back.elements["unit_after"]
+    return after.unit is None and same_unit(holder.unit, unit)
+
+
+def check_unit(name: str, unit) -> None:
+    """Refuse a unit that SD-Markdown cannot hold (LANG-LIMIT-1). What writes a whole
+    model asks this; a single line (:func:`definition_line`) is written without the
+    characters that would end the unit, because a ``repr`` never raises."""
+    if unit is None or not str(unit).strip():
+        return
+    if not _unit_reads_back(str(unit)):
+        raise ModelError(msg("write_unit", name=name, unit=shown_text(str(unit))))
 
 
 def _equation(text) -> str:
@@ -224,6 +259,7 @@ def macro_lines(macro) -> list[str]:
     for e in macro.elements:
         if e.kind == "lookup" and e.extrapolate:
             raise ModelError(msg("write_extrapolate", name=f"{macro.name}.{e.name}"))
+        check_unit(f"{macro.name}.{e.name}", e.unit)
     out += ["  " + definition_line(element_from_ir(e)) for e in macro.elements]
     out += [f"  return {_equation(macro.result)}", "end"]
     return out
@@ -337,6 +373,7 @@ class _Blocks:
         model when it is left out (LANG-LIMIT-1)."""
         if e.kind == "lookup" and e.extrapolate:
             raise ModelError(msg("write_extrapolate", name=e.name))
+        check_unit(e.name, e.unit)
         own = tuple(e.dims if e.dims is not None else (dims or ()))
         for subs in e.cases or ():
             for i, label in enumerate(subs):

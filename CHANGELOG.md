@@ -178,6 +178,15 @@ All notable changes are listed here. The format follows
   the setting, where it was Python's `OverflowError` (SEM-TIME-7).
 - A dimension finds its elements in a dictionary: `Dim.elements` is still a tuple, and a
   model with a dimension of 200,000 elements is made in a second.
+- A unit that SD-Markdown cannot hold is refused when a model is saved. Version 0.2.0
+  wrote a unit without its `[`, `]` and `#`, so `#/year` was saved as `/year`, another
+  unit, and a unit with a parenthesis that does not close was saved as text that
+  `mn.parse` refused. `to_markdown()`, `to_text()` and `save()` to a `.md` file now raise
+  `ModelError` for a unit that would not read back as the same unit (UNIT-4); the error
+  names the element, shows the unit and says to change it or to save the model as JSON.
+  A line break or a run of blanks in a unit is still written as one blank, and the line
+  of one element (`definition_line`, the `repr` of a variable) is written as before
+  (LANG-LIMIT-1).
 
 ### Fixed
 
@@ -321,6 +330,25 @@ All notable changes are listed here. The format follows
     `LOOKUP(g, x)`.
   - The declaration of an XML file is read whole: an `encoding` that cannot be read, or
     that names another encoding or byte order than the bytes have, is a `ParseError`.
+  - A variable of a Vensim file with the name of a function no longer changes what a
+    call of that name means. With a variable `DELAY CONVEYOR` in the file,
+    `DELAY CONVEYOR(x, 2, 0)` was read as moniac's function, which means something else;
+    the counts of arguments and the actions of `VECTOR SELECT` were skipped in the same
+    way. Only a table function of the file is called in place of a function.
+  - Long names that a reader writes out are counted. A sum over a subrange is written
+    out by element, and a name may be as long as the file: 2000 elements and a name of
+    5000 characters, 10 KB, were an equation of 10 million characters. A file may ask
+    for 5,000,000 characters of names beyond the first 32 of each, in both readers.
+  - A long run of characters costs no memory for each of them. Python's `re` keeps
+    memory for every repetition of a group: a name of 600 KB in quotes took 350 MB and a
+    number of 600,000 digits 140 MB, in SD-Markdown and in both readers. An equation of
+    a Vensim file with more than 16 subscripts on one variable is refused before they
+    are built.
+  - An equation of a Vensim file that is no equation, such as `y = 1 +`, is a
+    `ParseError` with its line, where it was an `EquationError` without one. A name with
+    a character that looks like a letter or a digit and is none for Python, such as the
+    Tamil number `௰`, gets an identifier, where the file ended in an error that showed
+    a name it does not have.
 
 ## [0.2.0] - 2026-12-22
 

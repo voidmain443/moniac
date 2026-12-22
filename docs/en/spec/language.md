@@ -914,6 +914,10 @@ Python API can hold. The IR's JSON form keeps all of them.
   to save the model, for a flow that two stocks name on the same side, for a lookup that
   extends its end segments (`extrapolate`), and for a variable defined for an element
   that more than one dimension holds.
+- A unit that does not read back as the same unit ([UNIT-4](units.md#UNIT-4)) is refused
+  in the same way. Inside the brackets of a unit the language has no form for `[`, `]`
+  and `#`, and the parentheses of a unit must close. A line break or a run of blanks in a
+  unit is written as one blank, which is the same unit.
 - What is only shown is left out: an element's display label (the front matter's `labels`
   give labels by language instead) and an element's documentation in more than one
   language, of which one is written.

@@ -687,6 +687,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "cannot write the model as SD-Markdown: the stocks '{first}' and '{second}' both name the flow '{flow}' among their {side}, and the language writes one stock at each end of a flow. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
         "ko": "모형을 SD-Markdown으로 적을 수 없습니다. 저량 '{first}'와(과) '{second}'이(가) 모두 유량 '{flow}'을(를) {side}에 넣었는데, 이 언어에서는 유량의 한쪽 끝에 저량을 하나만 적습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
     },
+    "write_unit": {
+        "en": "cannot write the model as SD-Markdown: the unit of '{name}', '{unit}', does not read back as the same unit. Inside the brackets of a unit the language has no way to write [, ] or #, and its parentheses must close. Change the unit, or save the model as the IR's JSON, which keeps it: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. '{name}'의 단위 '{unit}'은(는) 다시 읽으면 같은 단위가 되지 않습니다. 이 언어에는 단위의 대괄호 안에 [, ], #를 적는 방법이 없고, 단위의 괄호는 닫혀야 합니다. 단위를 바꾸거나, 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
     "write_extrapolate": {
         "en": "cannot write the model as SD-Markdown: the lookup '{name}' extends its end segments (extrapolate), which the language has no way to write. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
         "ko": "모형을 SD-Markdown으로 적을 수 없습니다. 표 함수 '{name}'은(는) 양 끝 구간을 연장하는데(extrapolate), 이 언어에는 이를 적는 방법이 없습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",

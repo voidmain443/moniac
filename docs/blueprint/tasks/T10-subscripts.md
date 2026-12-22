@@ -416,6 +416,69 @@ XML:
   read whole: one that holds `encoding` and cannot be read, a name that is not one of the
   family of the bytes, and a byte order that the name contradicts are `ParseError`.
 
+## Six more findings: G1 to G6
+
+They came after the brief of the second follow-up, from the worker of T11 and from the
+coordinator's probes, and are fixed on the same branch.
+
+- G1. A variable named like a function switched off Vensim's meaning of the function.
+  The reader asked whether the name was a variable of the file; it asks now whether it
+  is a table of the file, the only thing that a call names in place of a function
+  (FN-CALL-1). `DELAY CONVEYOR`, `QUEUE FIFO`, the counts of arguments and the actions
+  of `VECTOR SELECT` are reported as before, with or without such a variable.
+- G2. Long names written out by element. The terms were counted and the characters were
+  not. Both readers count the characters of a name after its first 32, each time that
+  the name is written for one more element or a second time, and refuse a file that
+  asks for more than 5,000,000 (`MAX_WRITTEN_TEXT`). A name of up to 32 characters costs
+  nothing, so no file of the public test suite comes near: the most there is 4262
+  characters of names in all. 2000 elements and a name of 5000 characters are refused
+  in 0.15 s; 2000 and 500, which is 1 million characters, are read as before.
+- G3. Python's `re` keeps memory for every repetition of a group. The repetitions of
+  the patterns that run over the text of a file or of an equation are possessive:
+  `_QUOTED`, `_GROUP`, `_ITEM` in `io/vensim_arrays.py`; `_LOOKUP_DEF`, `_RANGE`,
+  `_PLAIN_NAME`, `_WORDS`, `_QUOTED` in `io/vensim.py`; `quoted` and `ident` in
+  `io/xmile_expr.py`; `NUMBER`, `_NUMBERISH_RE`, `_SUBS_RE`, `_PATH_RE` in
+  `core/expr.py`; `_PATH` in `dsl/parser.py`; `OUTPUT_RE` and the pattern of a
+  connection in `dsl/blocks.py`; `LABEL` in `ir/nodes.py`. Each was compared with the
+  form it had on 150,000 random texts, with `match`, `fullmatch`, `search` and
+  `finditer`: no difference. A run of 600 KB takes under 10 MB in every case of the
+  coordinator's script but one: a name of 300,000 words takes 35 MB, which are the words
+  themselves and no memory of `re`. More than 16 subscripts on one variable are refused
+  before they are built (300,000 took 370 MB and 9 s).
+- G4. An equation of a Vensim file that is no equation is a `ParseError` with its line
+  and the cause in its text. An identifier is a name of Python whatever the name of the
+  file holds: a character that `\w` takes and a name does not becomes an underscore.
+- G5. A unit that SD-Markdown cannot hold. The coordinator decided: what writes a whole
+  model (`to_markdown()`, `to_text()`, `save()` to `.md`) refuses a unit that does not
+  read back as the same unit by UNIT-4, with a `ModelError` that names the element,
+  shows the unit and says to change it or to save as JSON. The writer decides by reading
+  back the line it would write with the parser itself, and remembers the answer by the
+  text of the unit. `definition_line`, which the `repr` of a variable calls, never
+  raises and writes a unit as before, on one line and without `[`, `]` and `#`: the fix
+  of 0.2.0 against new definitions is tested there now
+  (`test_one_written_line_never_holds_a_second_definition`). Three tests that asserted
+  that a unit with brackets is written were changed to assert the refusal, with the
+  coordinator's word; their other assertions stand.
+- G6. Nothing to fix here.
+
+Open for the maintainer after these:
+
+- Whether SD-Markdown gets a form for `#` in a unit. `#` is a base unit by UNIT-3 and
+  people do write `#/year`; today such a model is saved as JSON or XMILE. It is a
+  change of the language and was not made.
+- `to_xmile()` and the JSON form keep the units that SD-Markdown refuses, with two
+  exceptions in XMILE: a carriage return in a unit reads back as a line feed, and a unit
+  with a form feed or another character that is no character of XML is refused by
+  `to_xmile()` with a `ModelError`.
+- A number too large for a double, such as one of 5000 digits or `1e400`, is infinity
+  without a word in a Vensim file and in SD-Markdown. No rule of the specification says
+  so; the value was left alone.
+- An equation of SD-Markdown has no limit of length. One name with 300,000 dots in an
+  equation of 600 KB is refused, after Python's own parser took 120 MB for it. This is
+  the parser of equations in `core/expr.py` and no pattern.
+- The limit of G2 and `MAX_MACRO_TEXT` of T11 count the same kind of thing and are to be
+  put together when both branches are on the working branch.
+
 ## The second follow-up: 23 December 2026
 
 What changed besides the findings:
