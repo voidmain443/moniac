@@ -820,7 +820,39 @@ Korean: **노화 사슬**
 
 A series of stocks that people or things pass through in order, such as age groups or the stages of a project. The outflow of each stock is the inflow of the next.
 
-Related: [stock](#stock), [material delay](#material_delay), [subscript](#subscript)
+Related: [stock](#stock), [material delay](#material_delay), [subscript](#subscript), [co-flow](#coflow)
+
+### Co-flow { #coflow }
+
+Korean: **공동 흐름**
+
+A second stock beside a stock that holds the total of an attribute of its members, such as the skill of a staff or the age of machines. What flows into the stock adds its own attribute and what flows out takes the average with it, so the average is the total divided by the stock.
+
+Related: [stock](#stock), [inflow](#inflow), [outflow](#outflow), [aging chain](#aging_chain)
+
+### Trend extrapolation { #trend_extrapolation }
+
+Korean: **추세 외삽**
+
+A forecast that continues the growth rate seen in the recent past. People perceive the trend with a delay, so the forecast is right while growth is steady and misses the turning points.
+
+Related: [adaptive expectations](#adaptive_expectations), [information delay](#information_delay), [exponential growth](#exponential_growth)
+
+### Learning curve { #learning_curve }
+
+Korean: **학습 곡선**
+
+The regularity that unit cost falls by a fixed share each time cumulative production doubles. With a progress ratio of 80% each doubling brings the cost to 80% of what it was.
+
+Related: [stock](#stock), [reinforcing loop](#reinforcing_loop), [market share](#market_share)
+
+### Market share { #market_share }
+
+Korean: **시장 점유율**
+
+The share of a market that one product holds. In a model it follows the attractiveness of the product divided by the attractiveness of all products, with a delay because customers do not switch at once.
+
+Related: [learning curve](#learning_curve), [Bass diffusion model](#bass_diffusion), [reinforcing loop](#reinforcing_loop)
 
 ### Supply line { #supply_line }
 
@@ -1170,7 +1202,15 @@ Korean: **부채 비율** · First used in: [practice guide 2](guides.md)
 
 Debt divided by output or income. In the Keen–Minsky model a debt ratio that keeps rising ends in a crisis.
 
-Related: [business cycle](#business_cycle), [stock](#stock)
+Related: [business cycle](#business_cycle), [stock](#stock), [debt dynamics](#debt_dynamics)
+
+### Debt dynamics { #debt_dynamics }
+
+Korean: **부채 동학**
+
+How debt and the debt ratio change over time. Debt grows by new borrowing and by interest on the debt there is, and the ratio settles only when income grows faster than the interest rate.
+
+Related: [debt ratio](#debt_ratio), [exponential growth](#exponential_growth), [reinforcing loop](#reinforcing_loop)
 
 ### Stock-flow consistent model { #sfc_model }
 

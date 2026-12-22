@@ -1444,7 +1444,69 @@ sections:
             연령층이나 프로젝트 단계처럼 사람이나 물건이 차례로 거쳐 가는 저량의 연쇄. 각 저량의
             유출량이 다음 저량의 유입량이 된다.
         avoid: {ko: [연령 사슬, 에이징 체인]}
-        related: [stock, material_delay, subscript]
+        related: [stock, material_delay, subscript, coflow]
+        guide: null
+
+      - id: coflow
+        en: co-flow
+        ko: 공동 흐름
+        definition:
+          en: >-
+            A second stock beside a stock that holds the total of an attribute of its members,
+            such as the skill of a staff or the age of machines. What flows into the stock
+            adds its own attribute and what flows out takes the average with it, so the
+            average is the total divided by the stock.
+          ko: >-
+            저량 옆에 두는 두 번째 저량으로, 숙련도나 기계의 나이처럼 저량 구성원이 지닌 속성의
+            총량을 담는다. 저량에 들어오는 양은 자신의 속성을 더하고 나가는 양은 평균만큼 덜어
+            내므로, 평균은 총량을 저량으로 나눈 값이다.
+        avoid: {ko: [코플로, 동반 흐름, 병행 흐름]}
+        related: [stock, inflow, outflow, aging_chain]
+        guide: null
+
+      - id: trend_extrapolation
+        en: trend extrapolation
+        ko: 추세 외삽
+        definition:
+          en: >-
+            A forecast that continues the growth rate seen in the recent past. People perceive
+            the trend with a delay, so the forecast is right while growth is steady and
+            misses the turning points.
+          ko: >-
+            최근에 관찰한 성장률이 이어진다고 보고 만드는 예측. 사람은 추세를 늦게 인지하므로
+            성장이 일정할 때는 예측이 맞고 전환점에서는 빗나간다.
+        avoid: {ko: [추세 연장, 트렌드 외삽]}
+        related: [adaptive_expectations, information_delay, exponential_growth]
+        guide: null
+
+      - id: learning_curve
+        en: learning curve
+        ko: 학습 곡선
+        definition:
+          en: >-
+            The regularity that unit cost falls by a fixed share each time cumulative
+            production doubles. With a progress ratio of 80% each doubling brings the cost to
+            80% of what it was.
+          ko: >-
+            누적 생산량이 두 배가 될 때마다 단위 원가가 일정한 비율로 떨어지는 규칙성. 진보율이
+            80%이면 누적 생산량이 두 배가 될 때마다 원가가 이전의 80%가 된다.
+        avoid: {ko: [러닝 커브]}
+        related: [stock, reinforcing_loop, market_share]
+        guide: null
+
+      - id: market_share
+        en: market share
+        ko: 시장 점유율
+        definition:
+          en: >-
+            The share of a market that one product holds. In a model it follows the
+            attractiveness of the product divided by the attractiveness of all products, with
+            a delay because customers do not switch at once.
+          ko: >-
+            한 제품이 시장에서 차지하는 비율. 모형에서는 그 제품의 매력도를 모든 제품의 매력도
+            합으로 나눈 값을 따라가며, 고객이 한꺼번에 옮겨 가지 않으므로 지연이 있다.
+        avoid: {ko: [마켓 셰어]}
+        related: [learning_curve, bass_diffusion, reinforcing_loop]
         guide: null
 
       - id: supply_line
@@ -2049,8 +2111,23 @@ sections:
           ko: >-
             부채를 산출이나 소득으로 나눈 비율. 킨-민스키 모형에서는 부채 비율이 끝없이 오르면
             위기로 이어진다.
-        related: [business_cycle, stock]
+        related: [business_cycle, stock, debt_dynamics]
         guide: 2
+
+      - id: debt_dynamics
+        en: debt dynamics
+        ko: 부채 동학
+        definition:
+          en: >-
+            How debt and the debt ratio change over time. Debt grows by new borrowing and by
+            interest on the debt there is, and the ratio settles only when income grows faster
+            than the interest rate.
+          ko: >-
+            부채와 부채 비율이 시간에 따라 변하는 방식. 부채는 신규 차입과 기존 부채의 이자로
+            늘어나며, 소득 성장률이 금리보다 높을 때만 부채 비율이 일정한 값에 자리 잡는다.
+        avoid: {ko: [부채 역학, 부채 다이내믹스]}
+        related: [debt_ratio, exponential_growth, reinforcing_loop]
+        guide: null
 
       - id: sfc_model
         en: stock-flow consistent model

@@ -10,7 +10,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 `mn`은 `import moniac as mn`을 뜻한다. 메서드는 클래스별로 적었다. `Model.run`은 모형
 `m`에서 `m.run(...)`으로 부르고, `df.sd`는 `m.run()`이 돌려준 결과 표에 붙는 접근자다.
 
-본문 항목 페이지: [Model 클래스](reference/model.md), [변수와 식](reference/variables.md), [식에 쓰는 함수](reference/functions.md), [불러오기와 저장](reference/files.md), [모형 IR](reference/ir.md), [실행 결과](reference/results.md), [구조와 그림](reference/structure.md), [분석](reference/analysis.md), [실험, 시뮬레이터, 게임](reference/experiments.md), [차트](reference/charts.md), [데이터](reference/data.md), [모형 라이브러리](reference/library.md), [Claude로 모형 초안 만들기](reference/llm.md), [언어, 용어집, 주피터](reference/settings.md), [오류](reference/errors.md).
+본문 항목 페이지: [Model 클래스](reference/model.md), [변수와 식](reference/variables.md), [식에 쓰는 함수](reference/functions.md), [불러오기와 저장](reference/files.md), [모형 IR](reference/ir.md), [실행 결과](reference/results.md), [구조와 그림](reference/structure.md), [분석](reference/analysis.md), [실험, 시뮬레이터, 게임](reference/experiments.md), [차트](reference/charts.md), [데이터](reference/data.md), [모형 라이브러리](reference/library.md), [구조 카탈로그](reference/patterns.md), [Claude로 모형 초안 만들기](reference/llm.md), [언어, 용어집, 주피터](reference/settings.md), [오류](reference/errors.md).
 
 ## 모형 만들기와 살펴보기 { #model }
 
@@ -291,6 +291,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`CLD.variables`][moniac.dsl.cld.CLD.variables] | Variable names in the order they first appear. |
 | [`CLD.table`][moniac.dsl.cld.CLD.table] | The links: source, target, polarity and whether they are delayed. |
 | [`CLD.loops`][moniac.dsl.cld.CLD.loops] | Feedback loops with their polarity (R = reinforcing, B = balancing). |
+| [`CLD.label`][moniac.dsl.cld.CLD.label] | The text a drawing shows for a variable. |
 | [`CLD.diagram`][moniac.dsl.cld.CLD.diagram] | The diagram: variables on a circle with curved signed links and loop markers (`style="sketch"`, SVG), or Mermaid text (`style="mermaid"`). |
 
 ## 분석 { #analysis }
@@ -405,6 +406,38 @@ moniac에 들어 있는 모형이다. 모형마다 무엇을 보여 주는지는
 | [`mn.library.load`][moniac.library.load] | A library model as a `Model` (also `mn.load(name)`). |
 | [`mn.library.read`][moniac.library.read] | The Markdown source of a library model. |
 | [`mn.library.path`][moniac.library.path] | Path of a library model file; suggests close names for a typo. |
+
+## 구조 카탈로그 { #patterns }
+
+`pt`는 `from moniac import patterns as pt`를 뜻한다. 함수마다 구조 하나를 모듈(`mn.Module`)로 모형에 더하고 그 모듈을 돌려준다. 구조마다 구조도와 행태, 사고실험을 실은 페이지가 [구조 카탈로그](patterns/index.md)에 있다.
+
+| 이름 | 설명 |
+|---|---|
+| [`pt.catalog`][moniac.patterns.catalog] | One row per structure: its title, group, input and output ports and first source. |
+| [`pt.names`][moniac.patterns.names] | The names of the functions that add a structure, in the order of the catalog. |
+| [`pt.exponential_growth`][moniac.patterns.exponential_growth] | Add exponential growth: a stock that grows by the fraction `growth_rate` of itself in every unit of time, `initial * exp(growth_rate * t)`. |
+| [`pt.exponential_decay`][moniac.patterns.exponential_decay] | Add exponential decay: a stock that loses `1 / time_constant` of itself in every unit of time, `initial * exp(-t / time_constant)`. |
+| [`pt.goal_seeking`][moniac.patterns.goal_seeking] | Add goal seeking: a stock that moves towards `goal` and closes `1 / adjustment_time` of the remaining gap in every unit of time. |
+| [`pt.logistic_growth`][moniac.patterns.logistic_growth] | Add logistic growth: a stock that grows almost exponentially while it is small and levels off at `carrying_capacity`, along an S-shaped curve. |
+| [`pt.overshoot_and_collapse`][moniac.patterns.overshoot_and_collapse] | Add overshoot and collapse: a population that harvests a renewable resource. |
+| [`pt.material_delay`][moniac.patterns.material_delay] | Add a material delay of the given `order`: a chain of `order` stocks, each of which passes on its contents with the time constant `delay_time / order`. |
+| [`pt.information_delay`][moniac.patterns.information_delay] | Add an information delay: the value that someone perceives follows the actual value with the average delay `delay_time` (exponential smoothing). |
+| [`pt.adaptive_expectations`][moniac.patterns.adaptive_expectations] | Add adaptive expectations: the expected value is revised by `1 / adjustment_time` of its error, `actual - expected`, in every unit of time. |
+| [`pt.trend_extrapolation`][moniac.patterns.trend_extrapolation] | Add trend extrapolation: the fractional growth rate that a decision maker reads from the recent past of `actual`, and a forecast `forecast_horizon` ahead. |
+| [`pt.aging_chain`][moniac.patterns.aging_chain] | Add an aging chain: one stock for each of `cohorts`, in which whatever enters stays `residence_time` on average and then moves on to the next cohort. |
+| [`pt.coflow`][moniac.patterns.coflow] | Add a co-flow: the average of an attribute of what a stock of the model holds, such as the average skill of a workforce or the average age of machines. |
+| [`pt.stock_management`][moniac.patterns.stock_management] | Add stock management with a supply line: one stage of a supply chain, as in the beer game. |
+| [`pt.capacity_expansion`][moniac.patterns.capacity_expansion] | Add capacity expansion: capacity that follows demand through a construction delay. |
+| [`pt.bass_diffusion`][moniac.patterns.bass_diffusion] | Add Bass diffusion: potential adopters become adopters through advertising (`innovation`, the coefficient p) and through word of mouth (`imitation`, the coefficient q, times the share of the market that has adopted). |
+| [`pt.sir`][moniac.patterns.sir] | Add the SIR model of an epidemic in a closed population. |
+| [`pt.learning_curve`][moniac.patterns.learning_curve] | Add a learning curve: the unit cost falls to `progress_ratio` of its value whenever cumulative production doubles. |
+| [`pt.market_share`][moniac.patterns.market_share] | Add attractiveness and market share: customers move towards the product that is more attractive, in proportion. |
+| [`pt.capital_accumulation`][moniac.patterns.capital_accumulation] | Add capital accumulation: the share `saving_rate` of output is invested, and capital wears out at `depreciation_rate`. |
+| [`pt.debt_dynamics`][moniac.patterns.debt_dynamics] | Add debt dynamics: debt grows by new borrowing, the share `deficit_ratio` of income, and by interest on itself. |
+| [`pt.Pattern`][moniac.patterns.Pattern] | A structure of the catalog: a module whose members have units and Korean labels. |
+| [`Pattern.param`][moniac.patterns.Pattern.param] | A parameter of the structure: a constant for a number, and an auxiliary for an expression of the model, which may change during the run. |
+| [`Pattern.port`][moniac.patterns.Pattern.port] | Give the input port `variable` its unit and its Korean label. |
+| [`Pattern.named`][moniac.patterns.Pattern.named] | The labels of the member `name`: its path in English, and the module's path with the Korean term `ko` in Korean. |
 
 ## Claude로 모형 초안 만들기 { #llm }
 

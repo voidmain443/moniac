@@ -70,11 +70,33 @@ nav:
           - reference/charts.md
           - reference/data.md
           - reference/library.md
+          - reference/patterns.md
           - reference/llm.md
           - reference/settings.md
           - reference/errors.md
       - 명령줄: cli.md
       - 모형 라이브러리: library.md
+      - 구조 카탈로그:
+          - 개요: patterns/index.md
+          - patterns/exponential_growth.md
+          - patterns/exponential_decay.md
+          - patterns/goal_seeking.md
+          - patterns/logistic_growth.md
+          - patterns/overshoot_and_collapse.md
+          - patterns/material_delay.md
+          - patterns/information_delay.md
+          - patterns/adaptive_expectations.md
+          - patterns/trend_extrapolation.md
+          - patterns/aging_chain.md
+          - patterns/coflow.md
+          - patterns/stock_management.md
+          - patterns/capacity_expansion.md
+          - patterns/bass_diffusion.md
+          - patterns/sir.md
+          - patterns/learning_curve.md
+          - patterns/market_share.md
+          - patterns/capital_accumulation.md
+          - patterns/debt_dynamics.md
       - 시각화 예제: gallery.md
       - 용어집: glossary.md
       - 적합성 점검: conformance.md

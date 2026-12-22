@@ -317,7 +317,7 @@ def load_ipython_extension(ipython) -> None:
 
 # Sub-modules and helpers that load on first use, so ``import moniac`` stays quick.
 _LAZY_MODULES = frozenset(
-    {"analysis", "data", "experiment", "io", "jupyter", "library", "llm", "viz"}
+    {"analysis", "data", "experiment", "io", "jupyter", "library", "llm", "patterns", "viz"}
 )
 _HELPERS = {
     "plot": ("viz.plot", "plot"),
@@ -375,6 +375,7 @@ if _typing.TYPE_CHECKING:  # the lazy names, for editors and type checkers
     from . import jupyter as jupyter
     from . import library as library
     from . import llm as llm
+    from . import patterns as patterns
     from . import viz as viz
     from .analysis.calibration import calibrate as calibrate
     from .analysis.equilibrium import equilibrium as equilibrium

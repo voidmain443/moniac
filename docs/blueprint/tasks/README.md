@@ -145,8 +145,8 @@ what that changed and what is open.
 T10 and T11 both change the compiler, so they run one after the other; T17 builds on
 T11's modules, and T18 on T10's dimensions. The second round of phase 2 started on
 22 December 2026: T11, T18 and the rest of T10, which is dimensions in the importers.
-T18 and T11 were merged that day, in that order, and T17 started from the merge of
-T11. The worker of the rest of T10 merges both into its branch before that branch is
+T18 and T11 were merged that day, in that order; T17 started from the merge of T11
+and was merged that night. The worker of the rest of T10 merges both into its branch before that branch is
 merged, because the three tasks meet in the readers and writers of files; "Phase 2
 after the first merges" below has the details. In phase 3 the model tasks
 (T20–T23, T54) only add model files and tests and run in parallel. Track G (T30–T33)
@@ -169,7 +169,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 before its merge | T14, T15 | L |
 | [T11](T11-modules-macros.md) | Modules and macros | 2, merged; fixes of its review and item 5 open | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
-| [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, started | T11 | L |
+| [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, done | T11 | L |
 | [T18](T18-builtins.md) | More built-in functions | 2, done | T13, T10 | L |
 | [T50](T50-browser-practice.md) | Practice in the browser (JupyterLite) and Colab links | 2, done | T01 | M |
 | [T19](T19-validation-modes-archetypes.md) | Validation report, behaviour modes and system archetypes | 3 | T17 | L |
@@ -219,6 +219,10 @@ after the merge.
   place of the argument, since a macro parameter of that kind need not be the first.
 - Both. Korean messages take `을(를)`, `이(가)`, `은(는)` and `(으)로` after a name that
   they insert.
+- T17. The causal loop diagram of a catalog page shows the module of the page; the page
+  of `stock_management` drew all four stages of the beer game. A causal loop diagram
+  made from a model shows labels in the language of the diagram, as the stock-and-flow
+  diagram does. The glossary has the five terms that the catalog added.
 
 Open, each for a branch of its own before 0.3:
 

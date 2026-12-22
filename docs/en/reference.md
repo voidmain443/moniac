@@ -12,7 +12,7 @@ walk-through, start with the [Python guide](python.md); model files have their o
 as `m.run(...)` on a model `m`, and `df.sd` is the accessor on the result table that
 `m.run()` returns.
 
-The entry pages: [Model](reference/model.md), [Variables and equations](reference/variables.md), [Functions for equations](reference/functions.md), [Loading and saving](reference/files.md), [The model IR](reference/ir.md), [Results](reference/results.md), [Structure and diagrams](reference/structure.md), [Analysis](reference/analysis.md), [Experiments, simulators and games](reference/experiments.md), [Charts](reference/charts.md), [Data](reference/data.md), [Model library](reference/library.md), [Drafting models with Claude](reference/llm.md), [Language, glossary and Jupyter](reference/settings.md), [Errors](reference/errors.md).
+The entry pages: [Model](reference/model.md), [Variables and equations](reference/variables.md), [Functions for equations](reference/functions.md), [Loading and saving](reference/files.md), [The model IR](reference/ir.md), [Results](reference/results.md), [Structure and diagrams](reference/structure.md), [Analysis](reference/analysis.md), [Experiments, simulators and games](reference/experiments.md), [Charts](reference/charts.md), [Data](reference/data.md), [Model library](reference/library.md), [Structure catalog](reference/patterns.md), [Drafting models with Claude](reference/llm.md), [Language, glossary and Jupyter](reference/settings.md), [Errors](reference/errors.md).
 
 ## Building and inspecting a model { #model }
 
@@ -293,6 +293,7 @@ Feedback loops, causal links, stock-and-flow diagrams, the studio and causal loo
 | [`CLD.variables`][moniac.dsl.cld.CLD.variables] | Variable names in the order they first appear. |
 | [`CLD.table`][moniac.dsl.cld.CLD.table] | The links: source, target, polarity and whether they are delayed. |
 | [`CLD.loops`][moniac.dsl.cld.CLD.loops] | Feedback loops with their polarity (R = reinforcing, B = balancing). |
+| [`CLD.label`][moniac.dsl.cld.CLD.label] | The text a drawing shows for a variable. |
 | [`CLD.diagram`][moniac.dsl.cld.CLD.diagram] | The diagram: variables on a circle with curved signed links and loop markers (`style="sketch"`, SVG), or Mermaid text (`style="mermaid"`). |
 
 ## Analysis { #analysis }
@@ -407,6 +408,38 @@ The models that ship with moniac; see the [model library](library.md) for what e
 | [`mn.library.load`][moniac.library.load] | A library model as a `Model` (also `mn.load(name)`). |
 | [`mn.library.read`][moniac.library.read] | The Markdown source of a library model. |
 | [`mn.library.path`][moniac.library.path] | Path of a library model file; suggests close names for a typo. |
+
+## Structure catalog { #patterns }
+
+`pt` stands for `from moniac import patterns as pt`. Each function adds a structure to a model as a module (`mn.Module`) and returns it; the [structure catalog](patterns/index.md) has a page for each, with its diagrams, its behaviour and a thought experiment.
+
+| Name | Description |
+|---|---|
+| [`pt.catalog`][moniac.patterns.catalog] | One row per structure: its title, group, input and output ports and first source. |
+| [`pt.names`][moniac.patterns.names] | The names of the functions that add a structure, in the order of the catalog. |
+| [`pt.exponential_growth`][moniac.patterns.exponential_growth] | Add exponential growth: a stock that grows by the fraction `growth_rate` of itself in every unit of time, `initial * exp(growth_rate * t)`. |
+| [`pt.exponential_decay`][moniac.patterns.exponential_decay] | Add exponential decay: a stock that loses `1 / time_constant` of itself in every unit of time, `initial * exp(-t / time_constant)`. |
+| [`pt.goal_seeking`][moniac.patterns.goal_seeking] | Add goal seeking: a stock that moves towards `goal` and closes `1 / adjustment_time` of the remaining gap in every unit of time. |
+| [`pt.logistic_growth`][moniac.patterns.logistic_growth] | Add logistic growth: a stock that grows almost exponentially while it is small and levels off at `carrying_capacity`, along an S-shaped curve. |
+| [`pt.overshoot_and_collapse`][moniac.patterns.overshoot_and_collapse] | Add overshoot and collapse: a population that harvests a renewable resource. |
+| [`pt.material_delay`][moniac.patterns.material_delay] | Add a material delay of the given `order`: a chain of `order` stocks, each of which passes on its contents with the time constant `delay_time / order`. |
+| [`pt.information_delay`][moniac.patterns.information_delay] | Add an information delay: the value that someone perceives follows the actual value with the average delay `delay_time` (exponential smoothing). |
+| [`pt.adaptive_expectations`][moniac.patterns.adaptive_expectations] | Add adaptive expectations: the expected value is revised by `1 / adjustment_time` of its error, `actual - expected`, in every unit of time. |
+| [`pt.trend_extrapolation`][moniac.patterns.trend_extrapolation] | Add trend extrapolation: the fractional growth rate that a decision maker reads from the recent past of `actual`, and a forecast `forecast_horizon` ahead. |
+| [`pt.aging_chain`][moniac.patterns.aging_chain] | Add an aging chain: one stock for each of `cohorts`, in which whatever enters stays `residence_time` on average and then moves on to the next cohort. |
+| [`pt.coflow`][moniac.patterns.coflow] | Add a co-flow: the average of an attribute of what a stock of the model holds, such as the average skill of a workforce or the average age of machines. |
+| [`pt.stock_management`][moniac.patterns.stock_management] | Add stock management with a supply line: one stage of a supply chain, as in the beer game. |
+| [`pt.capacity_expansion`][moniac.patterns.capacity_expansion] | Add capacity expansion: capacity that follows demand through a construction delay. |
+| [`pt.bass_diffusion`][moniac.patterns.bass_diffusion] | Add Bass diffusion: potential adopters become adopters through advertising (`innovation`, the coefficient p) and through word of mouth (`imitation`, the coefficient q, times the share of the market that has adopted). |
+| [`pt.sir`][moniac.patterns.sir] | Add the SIR model of an epidemic in a closed population. |
+| [`pt.learning_curve`][moniac.patterns.learning_curve] | Add a learning curve: the unit cost falls to `progress_ratio` of its value whenever cumulative production doubles. |
+| [`pt.market_share`][moniac.patterns.market_share] | Add attractiveness and market share: customers move towards the product that is more attractive, in proportion. |
+| [`pt.capital_accumulation`][moniac.patterns.capital_accumulation] | Add capital accumulation: the share `saving_rate` of output is invested, and capital wears out at `depreciation_rate`. |
+| [`pt.debt_dynamics`][moniac.patterns.debt_dynamics] | Add debt dynamics: debt grows by new borrowing, the share `deficit_ratio` of income, and by interest on itself. |
+| [`pt.Pattern`][moniac.patterns.Pattern] | A structure of the catalog: a module whose members have units and Korean labels. |
+| [`Pattern.param`][moniac.patterns.Pattern.param] | A parameter of the structure: a constant for a number, and an auxiliary for an expression of the model, which may change during the run. |
+| [`Pattern.port`][moniac.patterns.Pattern.port] | Give the input port `variable` its unit and its Korean label. |
+| [`Pattern.named`][moniac.patterns.Pattern.named] | The labels of the member `name`: its path in English, and the module's path with the Korean term `ko` in Korean. |
 
 ## Drafting models with Claude { #llm }
 

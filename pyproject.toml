@@ -160,7 +160,7 @@ containers = ["moniac"]
 layers = [
   "cli : jupyter : llm",
   "viz",
-  "dsl : io : data : library",
+  "dsl : io : data : library : patterns",
   "analysis | experiment",
   "core",
   "ir | terms",
