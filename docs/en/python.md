@@ -661,8 +661,8 @@ The data index is model time, or dates, which are converted to decimal years. To
 any run against data, use `df.sd.fit(data)` or `mn.fit_table`.
 
 The data connectors return pandas Series for FRED, the World Bank, the Bank of Korea (ECOS)
-and Statistics Korea (KOSIS). They need a network connection, and ECOS and KOSIS also
-need a free key in `ECOS_API_KEY` or `KOSIS_API_KEY`:
+and Statistics Korea (KOSIS). They need a network connection, and FRED, ECOS and KOSIS
+also need a free key of your own in `FRED_API_KEY`, `ECOS_API_KEY` or `KOSIS_API_KEY`:
 
 ```python
 gdp = mn.data.fred("GDPC1")                          # US real GDP

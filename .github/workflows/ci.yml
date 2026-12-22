@@ -95,6 +95,9 @@ jobs:
       - name: Run the tests that download data
         env:
           MONIAC_NETWORK_TESTS: "1"
+          # each person uses a key of their own: without these secrets the two tests skip
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          KOSIS_API_KEY: ${{ secrets.KOSIS_API_KEY }}
         run: uv run --python 3.13 --extra dev pytest -m network
 
   links:

@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -223,6 +224,7 @@ def test_external_check_sorts_failures_from_refusals(site, monkeypatch):
         "https://gone.example.net/": 404,
         "https://bots.example.net/": 403,
         "https://down.example.net/": "Name or service not known",
+        "https://slow.example.net/": check_links.SLOW,
     }
     page.write_text(
         "".join(f"[x]({url}#part)\n" for url in statuses)
@@ -237,12 +239,36 @@ def test_external_check_sorts_failures_from_refusals(site, monkeypatch):
 
     monkeypatch.setattr(check_links, "_fetch", fetch)
     count, errors, warnings = check_links.check_external([page], root)
-    assert count == 4 and sorted(asked) == sorted(statuses)
+    assert count == 5 and sorted(asked) == sorted(statuses)
     assert [e.split(": ", 1)[1] for e in errors] == [
         "https://down.example.net/ (Name or service not known)",
         "https://gone.example.net/ (404)",
     ]
-    assert warnings == ["page.md:3: https://bots.example.net/ (403)"]
+    assert warnings == [
+        "page.md:3: https://bots.example.net/ (403)",
+        "page.md:5: https://slow.example.net/ (no answer in time)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [
+        (TimeoutError("The read operation timed out"), "no answer in time"),
+        (urllib.error.URLError(TimeoutError("timed out")), "no answer in time"),
+        (urllib.error.URLError("Name or service not known"), "Name or service not known"),
+        (ConnectionResetError("Connection reset by peer"), "Connection reset by peer"),
+    ],
+)
+def test_a_host_that_keeps_silent_is_told_from_one_that_is_not_there(monkeypatch, failure, status):
+    methods = []
+
+    def urlopen(request, timeout):
+        methods.append(request.get_method())
+        raise failure
+
+    monkeypatch.setattr(check_links.urllib.request, "urlopen", urlopen)
+    assert check_links._fetch("https://slow.example.net/", 20.0) == status
+    assert methods == ["HEAD", "GET"]  # asked twice before giving up
 
 
 def test_the_repository_has_no_broken_links():

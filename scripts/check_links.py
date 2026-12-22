@@ -20,7 +20,8 @@ docs source that the site builds it from: ``spec/language/#LANG-LEX-7`` must nam
 practice guide (``guides/<name>/``) the notebook ``examples/<lang>/<name>.ipynb``.
 
 ``--external`` runs weekly in CI: addresses that answer 404 or 410, or whose host cannot
-be reached, fail; 401, 403 and 429 (sites that turn away scripts) only warn.
+be reached, fail; 401, 403 and 429 (sites that turn away scripts) only warn, and so does a
+host that is there but does not answer in time, asked twice.
 Exit status 1 means at least one link is broken.
 """
 
@@ -67,6 +68,7 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "example.com", "example.org"
 # a plain client name: no repository, person or address is sent with the requests
 USER_AGENT = "Mozilla/5.0 (compatible; check-links/1.0)"
 WARN_CODES = {401, 403, 429}
+SLOW = "no answer in time"  # the host took the request and kept silent: some do so to scripts
 
 
 @dataclass(frozen=True)
@@ -308,7 +310,8 @@ def check_relative(files: Iterable[Path], root: Path = ROOT) -> tuple[int, list[
 
 
 def _fetch(url: str, timeout: float) -> int | str:
-    """The HTTP status of ``url``, or the reason it could not be reached."""
+    """The HTTP status of ``url``, or the reason it could not be reached; ``SLOW`` when
+    neither of the two requests was answered within ``timeout`` seconds."""
     last: int | str = "not tried"
     for method in ("HEAD", "GET"):
         req = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
@@ -320,7 +323,8 @@ def _fetch(url: str, timeout: float) -> int | str:
             if exc.code in (404, 410):
                 return exc.code
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
-            last = str(getattr(exc, "reason", exc))
+            reason = getattr(exc, "reason", exc)
+            last = SLOW if isinstance(reason, TimeoutError) else str(reason)
     return last
 
 
@@ -344,7 +348,7 @@ def check_external(
         line = f"{where[url]}: {url} ({status})"
         if isinstance(status, int) and status < 400:
             continue
-        (warnings if status in WARN_CODES else errors).append(line)
+        (warnings if status in WARN_CODES or status == SLOW else errors).append(line)
     return len(urls), errors, warnings
 
 

@@ -3,23 +3,25 @@
 Functions return a :class:`pandas.Series` indexed by date (or year) that can
 be passed straight to ``model.run(data=...)`` or :func:`moniac.calibrate`.
 
-========================  =====================================  ==========
-function                  source                                 API key
-========================  =====================================  ==========
-:func:`fred`              FRED, Federal Reserve Bank of St. Louis no
-:func:`worldbank`         World Bank Open Data                   no
-:func:`ecos`              Bank of Korea ECOS (한국은행)            ``ECOS_API_KEY``
-:func:`kosis`             KOSIS (통계청 국가통계포털)               ``KOSIS_API_KEY``
-========================  =====================================  ==========
+========================  ========================================  ==================
+function                  source                                    API key
+========================  ========================================  ==================
+:func:`fred`              FRED, Federal Reserve Bank of St. Louis   ``FRED_API_KEY``
+:func:`worldbank`         World Bank Open Data                      no
+:func:`ecos`              Bank of Korea ECOS (한국은행)               ``ECOS_API_KEY``
+:func:`kosis`             KOSIS (통계청 국가통계포털)                  ``KOSIS_API_KEY``
+========================  ========================================  ==================
 
+A key belongs to one person: each service gives it free of charge to whoever registers,
+and moniac ships none. Pass yours as ``api_key=`` or set the environment variable.
 Network access happens only when you call these functions.
 """
 
 from __future__ import annotations
 
-import io
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -29,21 +31,50 @@ import pandas as pd
 
 from .._version import __version__
 from ..errors import MoniacError
+from ..i18n import msg
 
 _UA = {"User-Agent": f"moniac/{__version__} (+https://pypi.org/project/moniac/)"}
 
 
 class DataSourceError(MoniacError, ConnectionError):
-    """A data service could not be reached or returned an error."""
+    """A data service could not be reached or returned an error.
+
+    ``status`` is the HTTP status of the service's answer, and None when it did not answer.
+    """
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+def _masked(text: str, secret: str | None) -> str:
+    """``text`` with the API key replaced by ``***``, in each form a URL can carry it."""
+    if secret:
+        for form in {secret, urllib.parse.quote(secret), urllib.parse.quote_plus(secret)}:
+            text = text.replace(form, "***")
+    return text
 
 
 def _shown(url: str, secret: str | None) -> str:
     """The URL for an error message: no query string, and the API key masked."""
-    shown = url.split("?")[0]
-    if secret:
-        for form in {secret, urllib.parse.quote(secret), urllib.parse.quote_plus(secret)}:
-            shown = shown.replace(form, "***")
-    return shown
+    return _masked(url.split("?")[0], secret)
+
+
+def _said(exc: urllib.error.HTTPError, secret: str | None) -> str:
+    """What the service says about an error, for the message; FRED explains it in JSON."""
+    try:
+        text = json.loads(exc.read(4096))["error_message"]
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return ""  # no body, or not in this form: the status line has to do
+    return f" ({_masked(' '.join(str(text).split()), secret)})"
+
+
+def _key(service: str, variable: str, given: str | None, where: str) -> str:
+    """The caller's own API key: the argument, or else the environment variable."""
+    key = given or os.environ.get(variable)
+    if not key:
+        raise ValueError(msg("data_key_missing", service=service, variable=variable, where=where))
+    return key
 
 
 def _get(url: str, timeout: float = 30.0, attempts: int = 3, secret: str | None = None) -> bytes:
@@ -59,28 +90,86 @@ def _get(url: str, timeout: float = 30.0, attempts: int = 3, secret: str | None 
                 return resp.read()
         except urllib.error.HTTPError as exc:
             if exc.code < 500:
-                raise DataSourceError(f"{exc.code} {exc.reason}: {_shown(url, secret)}") from exc
+                shown = f"{exc.code} {exc.reason}: {_shown(url, secret)}{_said(exc, secret)}"
+                raise DataSourceError(shown, status=exc.code) from exc
             last = exc
         except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
             last = exc
         time.sleep(1.5 * (attempt + 1))
     host = urllib.parse.urlsplit(url).netloc
-    raise DataSourceError(f"{host} did not respond after {attempts} attempts ({last})") from last
+    status = last.code if isinstance(last, urllib.error.HTTPError) else None
+    raise DataSourceError(
+        f"{host} did not respond after {attempts} attempts ({last})", status=status
+    ) from last
 
 
-def fred(series_id: str, start: str | None = None, end: str | None = None) -> pd.Series:
-    """A FRED series, e.g. ``fred("GDPC1")`` (US real GDP) or ``fred("UNRATE")``."""
-    url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + urllib.parse.quote(series_id)
-    frame = pd.read_csv(io.BytesIO(_get(url)))
-    date_col = frame.columns[0]
-    value_col = series_id if series_id in frame.columns else frame.columns[1]
+_FRED_OBSERVATIONS = "https://api.stlouisfed.org/fred/series/observations"
+_YEAR_MONTH_OR_DAY = re.compile(r"\d{4}(-\d{2}(-\d{2})?)?")
+
+
+def _day(value, *, last: bool) -> str | None:
+    """The first or the last day that ``value`` names, written as FRED writes dates.
+
+    ``"2019"`` and ``"2019-06"`` name a whole year and a whole month, as they do when
+    pandas selects rows by them. Any other form gives None: the request then asks for
+    the whole series, and pandas selects the rows.
+    """
+    if value is None:
+        return None
+    try:
+        if not isinstance(value, str):
+            return pd.Timestamp(value).strftime("%Y-%m-%d")
+        if not _YEAR_MONTH_OR_DAY.fullmatch(value.strip()):
+            return None
+        period = pd.Period(value.strip())
+        return (period.end_time if last else period.start_time).strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        return None
+
+
+def fred(
+    series_id: str,
+    start: str | None = None,
+    end: str | None = None,
+    *,
+    api_key: str | None = None,
+) -> pd.Series:
+    """A FRED series, e.g. ``fred("GDPC1")`` (US real GDP) or ``fred("UNRATE")``.
+
+    FRED identifies every request by an API key, and each person uses their own: it is
+    free at fredaccount.stlouisfed.org/apikeys. Pass it as ``api_key`` or set
+    ``FRED_API_KEY``. ``start`` and ``end`` are dates such as ``"1990-01-01"``; a year or
+    a month, ``"1990"`` or ``"1990-06"``, stands for the whole period.
+
+    This product uses the FRED® API but is not endorsed or certified by the Federal
+    Reserve Bank of St. Louis. Whoever calls this function uses that API and is bound by
+    its terms of use: https://fred.stlouisfed.org/docs/api/terms_of_use.html
+    """
+    key = _key("FRED", "FRED_API_KEY", api_key, "fredaccount.stlouisfed.org/apikeys")
+    query = {"series_id": series_id, "api_key": key, "file_type": "json"}
+    first_day, last_day = _day(start, last=False), _day(end, last=True)
+    if first_day and first_day > "1776-07-04":  # the earliest day FRED accepts
+        query["observation_start"] = first_day
+    if last_day:
+        query["observation_end"] = last_day
+    rows: list[dict] = []
+    while True:  # FRED returns at most 100,000 observations per request
+        page = dict(query, offset=str(len(rows))) if rows else query
+        url = f"{_FRED_OBSERVATIONS}?{urllib.parse.urlencode(page)}"
+        payload = json.loads(_get(url, secret=key))
+        if not isinstance(payload, dict) or "observations" not in payload:
+            raise ValueError(f"FRED error: {_masked(repr(payload), key):.200}")
+        rows += payload["observations"]
+        if not payload["observations"] or len(rows) >= int(payload.get("count", 0)):
+            break
+    values = pd.to_numeric(pd.Series([r.get("value") for r in rows], dtype=object), errors="coerce")
     s = pd.Series(
-        pd.to_numeric(frame[value_col], errors="coerce").to_numpy(),
-        index=pd.to_datetime(frame[date_col]),
+        values.to_numpy(dtype=float),
+        index=pd.DatetimeIndex(pd.to_datetime([r["date"] for r in rows])),
         name=series_id,
     )
     s.index.name = "date"
-    return s.loc[start:end].dropna()
+    return s.sort_index().loc[start:end].dropna()  # FRED writes "." for a missing value
 
 
 def worldbank(
@@ -140,11 +229,7 @@ def ecos(
     ``"20200101"``). The key comes from ``api_key`` or ``ECOS_API_KEY``;
     ``api_key="sample"`` (ECOS's public test key) returns at most 10 rows.
     """
-    key = api_key or os.environ.get("ECOS_API_KEY")
-    if not key:
-        raise ValueError(
-            "ECOS needs an API key: set ECOS_API_KEY or pass api_key= (free at ecos.bok.or.kr)"
-        )
+    key = _key("ECOS", "ECOS_API_KEY", api_key, "ecos.bok.or.kr")
     rows = max_rows or (10 if key == "sample" else 100000)  # the public "sample" key allows 10 rows
     path = "/".join(
         urllib.parse.quote(str(p))
@@ -184,11 +269,7 @@ def kosis(
     you need and index it by period. The key comes from ``api_key`` or
     ``KOSIS_API_KEY``.
     """
-    key = api_key or os.environ.get("KOSIS_API_KEY")
-    if not key:
-        raise ValueError(
-            "KOSIS needs an API key: set KOSIS_API_KEY or pass api_key= (free at kosis.kr/openapi)"
-        )
+    key = _key("KOSIS", "KOSIS_API_KEY", api_key, "kosis.kr/openapi")
     query = {
         "method": "getList",
         "apiKey": key,

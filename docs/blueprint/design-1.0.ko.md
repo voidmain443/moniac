@@ -360,6 +360,12 @@ JupyterLite 0.9(2026년 12월)는 Pyodide 커널로 브라우저 안에서 파�
 | 21. 초월함수의 정밀도 | 로그, `EXP`, 삼각함수의 값은 정확한 값과 마지막 자리 몇 단위 안에서 맞으면 된다. 운영체제마다 수학 라이브러리의 마지막 자릿수가 다르다 |
 | 22. 인코딩 검사 | ruff의 미리보기 규칙 PLW1514 하나를 켜고, 인코딩을 지정하지 않은 채 파일을 여는 코드를 CI에서 막는다 |
 
+0.2.0 배포를 앞둔 2026년 12월 22일에 23번을 정했다.
+
+| 항목 | 결정 |
+|---|---|
+| 23. 자료 서비스의 API 키 | 키는 사용자가 각자 무료로 발급받아 환경 변수나 `api_key=`로 주고, moniac에는 어떤 서비스의 키도 넣지 않는다. `mn.data.fred`도 ECOS, KOSIS처럼 키를 받아 FRED의 정식 API를 읽는다. FRED는 모든 요청을 키로 식별하고 사용자마다 자기 키를 쓰도록 정해 두었다. 키 없이 읽던 사이트의 내려받기 주소는 프로그램의 요청을 거절하는 날이 있었다. FRED가 요구하는 고지문과 이용 약관 링크는 README와 보정 안내서에 싣는다 |
+
 ## 참고
 
 - polars, [`LazyFrame.collect`](https://docs.pola.rs/api/python/stable/reference/lazyframe/api/polars.LazyFrame.collect.html)

@@ -289,10 +289,15 @@ res.plot("debt_ratio")
 ## 데이터, 보정, 정책 분석
 
 ```python
-gdp = mn.data.fred("GDPC1")                                    # 미국 실질 GDP, 키 불필요
-kor = mn.data.worldbank("NY.GDP.MKTP.KD", "KOR", 1990, 2024)   # 한국 실질 GDP
+kor = mn.data.worldbank("NY.GDP.MKTP.KD", "KOR", 1990, 2024)   # 한국 실질 GDP, 키 불필요
+gdp = mn.data.fred("GDPC1")                                    # 미국 실질 GDP, FRED_API_KEY 필요
 rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # 한국은행 기준금리, ECOS_API_KEY 필요
 ```
+
+FRED, ECOS, KOSIS의 API 키는 각자 무료로 발급받는다. moniac에는 키가 들어 있지 않으며, 각자의 키를
+환경 변수 `FRED_API_KEY`, `ECOS_API_KEY`, `KOSIS_API_KEY`에서 읽는다. 이 제품은 FRED® API를
+사용하지만, 세인트루이스 연방준비은행은 이 제품을 보증하거나 인증하지 않았다(원문: "This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.").
+`mn.data.fred`를 호출하면 [FRED® API 이용 약관](https://fred.stlouisfed.org/docs/api/terms_of_use.html)을 따라야 한다.
 
 ```python
 pop = mn.load("population")

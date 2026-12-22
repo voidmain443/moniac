@@ -15,6 +15,12 @@ pyright src/moniac/core src/moniac/dsl src/moniac/analysis   # types: no errors 
 MONIAC_NETWORK_TESTS=1 pytest -m network      # optional: live data connectors
 ```
 
+The live tests call each data service once. FRED and KOSIS give every person a key of their
+own, so their tests run only when `FRED_API_KEY` and `KOSIS_API_KEY` are set, and CI reads
+the two from repository secrets of the same names. A service that is down or turns
+programs away makes its test warn and skip; an answer that says the request was wrong
+fails it.
+
 On Windows, install Git and uv with winget and run the commands in PowerShell, one per
 line. `uv run` creates the environment on its first call:
 

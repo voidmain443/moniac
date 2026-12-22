@@ -13,12 +13,13 @@ import moniac as mn
 
 ## Get the data
 
-The data connectors return pandas objects. FRED and the World Bank need no key; the Bank of
-Korea (ECOS) and Statistics Korea (KOSIS) need a free one.
+The data connectors return pandas objects. The World Bank needs no key. FRED, the Bank of
+Korea (ECOS) and Statistics Korea (KOSIS) give each person a free key of their own, and
+moniac ships none.
 
 | Source | Function | Returns | Key |
 |---|---|---|---|
-| FRED | `mn.data.fred(series_id, start, end)` | Series indexed by date | none |
+| FRED | `mn.data.fred(series_id, start, end)` | Series indexed by date | `FRED_API_KEY` |
 | World Bank | `mn.data.worldbank(indicator, country, start, end)` | Series indexed by year | none |
 | Bank of Korea ECOS | `mn.data.ecos(stat_code, cycle, start, end, *items)` | Series indexed by period | `ECOS_API_KEY` |
 | Statistics Korea KOSIS | `mn.data.kosis(org_id, tbl_id, ...)` | DataFrame of the table's rows | `KOSIS_API_KEY` |
@@ -29,7 +30,8 @@ gdp = mn.data.fred("GDPC1", start="1990-01-01")                      # US real G
 ```
 
 Set the keys as environment variables before Python starts, for example
-`export ECOS_API_KEY=...` in the shell. The ECOS key comes from
+`export FRED_API_KEY=...` in the shell, or pass one to the function as `api_key=`. The FRED
+key comes from [fredaccount.stlouisfed.org/apikeys](https://fredaccount.stlouisfed.org/apikeys), the ECOS key from
 [ecos.bok.or.kr](https://ecos.bok.or.kr) and the KOSIS key from
 [kosis.kr/openapi](https://kosis.kr/openapi/). For a first try, ECOS also accepts
 `api_key="sample"`, which returns at most ten rows.
@@ -45,18 +47,25 @@ national.index = national.index.astype(int)
 KOSIS tables differ a lot from one another, so `kosis` returns the rows as they come:
 `PRD_DE` is the period, `DT` the value and the `C1_NM`, `C2_NM` ... columns name the
 categories. Pick the rows you need and index them by period, as above. A service that does
-not answer raises `mn.data.DataSourceError` after three attempts.
+not answer raises `mn.data.DataSourceError` after three attempts. A service that refuses
+the request, for example because it does not know the key, raises it at once: the message
+carries the service's explanation, and `error.status` the HTTP status.
 
-The FRED site sometimes refuses downloads by programs, as it did with some requests on
-19 December 2026, and `mn.data.fred` then raises `DataSourceError: 403 Forbidden`. Try
-again later, or download the series as a CSV file from its page on the FRED site with a
-browser and read the file with pandas:
+Without a FRED key, download the series as a CSV file from its page on the FRED site with
+a browser and read the file with pandas:
 `pd.read_csv("GDPC1.csv", index_col=0, parse_dates=True)["GDPC1"]` is also a Series indexed
 by date.
 
-Save what you downloaded, so the analysis runs offline and gives the same numbers next
-time: `population.rename("population").to_csv("korea_population.csv")`. The repository
-ships that snapshot in `examples/data/`, and the rest of this guide reads it.
+This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis. Whoever calls `mn.data.fred` uses that API and is bound by the
+[FRED® API Terms of Use](https://fred.stlouisfed.org/docs/api/terms_of_use.html). Every service has terms for its data, and FRED's
+restrict storing and passing on what its API returns: read the terms of a service before
+you keep or share a download.
+
+Save what you downloaded, where the terms of the service allow it, so the analysis runs
+offline and gives the same numbers next time:
+`population.rename("population").to_csv("korea_population.csv")`. The repository ships
+that snapshot of a World Bank series in `examples/data/`, and the rest of this guide
+reads it.
 
 ## Line the data up with the model
 

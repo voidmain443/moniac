@@ -300,10 +300,15 @@ steady state matches the analytic one, Goodwin's first integral stays constant t
 ## Data, calibration and policy analysis
 
 ```python
-gdp = mn.data.fred("GDPC1")                                    # US real GDP, no key needed
-kor = mn.data.worldbank("NY.GDP.MKTP.KD", "KOR", 1990, 2024)   # Korea's real GDP
+kor = mn.data.worldbank("NY.GDP.MKTP.KD", "KOR", 1990, 2024)   # Korea's real GDP, no key needed
+gdp = mn.data.fred("GDPC1")                                    # US real GDP; FRED_API_KEY
 rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # BOK base rate; ECOS_API_KEY
 ```
+
+FRED, ECOS and KOSIS give each person a free API key of their own. moniac ships none and
+reads yours from `FRED_API_KEY`, `ECOS_API_KEY` or `KOSIS_API_KEY`. This product uses the
+FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis;
+whoever calls `mn.data.fred` is bound by the [FRED® API Terms of Use](https://fred.stlouisfed.org/docs/api/terms_of_use.html).
 
 ```python
 pop = mn.load("population")

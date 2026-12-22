@@ -645,7 +645,8 @@ fit.plot()             # 추정한 실행과 자료
 `df.sd.fit(data)`나 `mn.fit_table`로 자료와의 차이를 측정할 수 있다.
 
 데이터 커넥터는 FRED, 세계은행, 한국은행 ECOS, 통계청 KOSIS의 시계열을 pandas Series로 가져온다.
-인터넷 연결이 필요하고, ECOS와 KOSIS는 `ECOS_API_KEY`나 `KOSIS_API_KEY`에 무료 키를 넣어야 한다.
+인터넷 연결이 필요하고, FRED, ECOS, KOSIS는 각자 무료로 발급받은 키를 `FRED_API_KEY`, `ECOS_API_KEY`,
+`KOSIS_API_KEY`에 넣어야 한다.
 
 ```python
 gdp = mn.data.fred("GDPC1")                          # 미국 실질 GDP

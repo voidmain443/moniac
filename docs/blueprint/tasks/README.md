@@ -33,6 +33,9 @@ only while XMILE is the interchange format.
   them the standard Korean terms, `INF` for infinity, the specification's grammar as the
   reference for the parser, and the provisional rules that are settled against XMILE
   before 1.0.
+- Item 23, decided on 22 December 2026: `mn.data.fred` reads FRED through its API with a
+  key that each person gets for themselves, as ECOS and KOSIS work. moniac ships no key
+  of any service.
 
 ## Dependency graph
 
@@ -164,21 +167,13 @@ analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
 ## Small follow-ups
 
-Too small for a specification of their own; take one beside a related task. Look at the
-first one before 0.2.0 is released.
+Too small for a specification of their own; take one beside a related task.
 
-- On 19 December 2026 the data services were unreliable. FRED refused `fredgraph.csv` with
-  403 (Access Denied) on one computer every time, for `curl` as well as moniac, and in two
-  of four runs on GitHub's servers, while its pages opened in a browser. In the other two
-  runs the World Bank's API timed out or answered 502. One test covers both services, so
-  the `network` job of CI failed every time. Write one test per service, and report a
-  refusal or a timeout as a warning. If FRED keeps refusing, read it through its API
-  (`api.stlouisfed.org`, with a free key in `FRED_API_KEY`) and correct the pages that say
-  FRED needs no key: the READMEs and `howto/calibrate.md`. Do not imitate a browser to get
-  past the refusal.
-- `scripts/check_links.py --external` runs in CI every Monday. `kosis.kr` sometimes does
-  not answer GitHub's servers within 20 seconds, and the run then fails although the link
-  works. Try such an address once more, and report a second timeout as a warning.
+- The live tests of FRED and KOSIS need a key of whoever runs them, and the `network` job
+  of CI reads `FRED_API_KEY` and `KOSIS_API_KEY` from repository secrets. Until the
+  maintainer adds them, CI skips the two tests, and `mn.data.fred` has run against the live
+  service only as far as FRED's answer to an unknown key. Read FRED's terms of use before
+  adding its secret.
 - Add `src/moniac/ir` to the packages whose type errors fail CI; it has none today.
 - import-linter 2.18 warns that `ignore_imports` in `pyproject.toml` is now called
   `ignored_imports`. Rename it and raise the lowest version in the `dev` extra to the

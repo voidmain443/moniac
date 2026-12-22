@@ -14,12 +14,12 @@ mn.set_lang("ko")   # 메시지와 차트의 이름표를 한국어로
 
 ## 자료 받기
 
-데이터 커넥터는 pandas 객체를 돌려준다. FRED와 세계은행은 키 없이 쓸 수 있고, 한국은행 ECOS와
-통계청 KOSIS는 무료 키가 필요하다.
+데이터 커넥터는 pandas 객체를 돌려준다. 세계은행은 키 없이 쓸 수 있다. FRED, 한국은행 ECOS, 통계청
+KOSIS의 키는 각자 무료로 발급받는데, moniac에는 키가 들어 있지 않다.
 
 | 출처 | 함수 | 돌려주는 값 | 키 |
 |---|---|---|---|
-| FRED | `mn.data.fred(series_id, start, end)` | 날짜를 인덱스로 하는 Series | 없음 |
+| FRED | `mn.data.fred(series_id, start, end)` | 날짜를 인덱스로 하는 Series | `FRED_API_KEY` |
 | 세계은행 | `mn.data.worldbank(indicator, country, start, end)` | 연도를 인덱스로 하는 Series | 없음 |
 | 한국은행 ECOS | `mn.data.ecos(stat_code, cycle, start, end, *items)` | 기간을 인덱스로 하는 Series | `ECOS_API_KEY` |
 | 통계청 KOSIS | `mn.data.kosis(org_id, tbl_id, ...)` | 통계표의 행을 담은 DataFrame | `KOSIS_API_KEY` |
@@ -29,8 +29,10 @@ population = mn.data.worldbank("SP.POP.TOTL", "KOR", 1960, 2024)   # 인구(명)
 gdp = mn.data.fred("GDPC1", start="1990-01-01")                      # 미국 실질 GDP, 분기별
 ```
 
-키는 파이썬을 시작하기 전에 환경 변수로 설정한다. 셸에서 `export ECOS_API_KEY=...`를 실행하는
-식이다. ECOS 키는 [ecos.bok.or.kr](https://ecos.bok.or.kr)에서, KOSIS 키는
+키는 파이썬을 시작하기 전에 환경 변수로 설정한다. 셸에서 `export FRED_API_KEY=...`를 실행하는
+식이다. 함수에 `api_key=`로 넘겨도 된다. FRED 키는
+[fredaccount.stlouisfed.org/apikeys](https://fredaccount.stlouisfed.org/apikeys)에서, ECOS 키는
+[ecos.bok.or.kr](https://ecos.bok.or.kr)에서, KOSIS 키는
 [kosis.kr/openapi](https://kosis.kr/openapi/)에서 받는다. 처음 시험할 때는 ECOS에
 `api_key="sample"`을 줘도 되는데, 이 키로는 최대 10행만 받는다.
 
@@ -45,16 +47,23 @@ national.index = national.index.astype(int)
 KOSIS 통계표는 표마다 구성이 많이 달라서 `kosis`는 받은 행을 그대로 돌려준다. `PRD_DE`는 기간,
 `DT`는 값이고, `C1_NM`, `C2_NM` 같은 열에 분류 이름이 들어 있다. 위 예처럼 필요한 행을 골라 기간을
 인덱스로 삼으면 된다. 서비스가 응답하지 않으면 세 번 시도한 뒤 `mn.data.DataSourceError`를 낸다.
+등록되지 않은 키를 보냈을 때처럼 서비스가 요청을 거절하면 다시 시도하지 않고 바로 이 오류를 낸다.
+이때 메시지에는 서비스의 설명이 들어가고, HTTP 상태 코드는 `error.status`에 있다.
 
-FRED 사이트는 프로그램의 내려받기를 거절할 때가 있다. 2026년 12월 19일에도 일부 요청이 거절됐다.
-이때 `mn.data.fred`는 `DataSourceError: 403 Forbidden`을 낸다. 나중에 다시 시도하거나, 브라우저로
-FRED의 해당 자료 페이지에서 CSV 파일을 내려받아 pandas로 읽는다.
+FRED 키가 없으면 브라우저로 FRED의 해당 자료 페이지에서 CSV 파일을 내려받아 pandas로 읽는다.
 `pd.read_csv("GDPC1.csv", index_col=0, parse_dates=True)["GDPC1"]`로 읽으면 `mn.data.fred`의 결과처럼
 날짜를 인덱스로 하는 Series가 나온다.
 
-받은 자료는 파일로 저장해 둔다. 그러면 인터넷 없이도 분석을 다시 실행할 수 있고, 다음에 실행해도
-같은 숫자가 나온다. `population.rename("population").to_csv("korea_population.csv")`처럼 저장하면
-된다. 저장소의 `examples/data/`에 이렇게 저장한 파일이 있고, 아래 예제는 모두 이 파일을 읽는다.
+이 제품은 FRED® API를 사용하지만, 세인트루이스 연방준비은행은 이 제품을 보증하거나 인증하지
+않았다(원문: "This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis."). `mn.data.fred`를 호출하면
+[FRED® API 이용 약관](https://fred.stlouisfed.org/docs/api/terms_of_use.html)을 따라야 한다. 자료 서비스마다 이용 약관이 있고, FRED의 약관은
+API로 받은 자료를 저장하거나 남에게 넘기는 일을 제한한다. 받은 자료를 보관하거나 공유하기 전에 그
+서비스의 약관을 읽는다.
+
+받은 자료는 약관이 허용하는 범위에서 파일로 저장해 둔다. 그러면 인터넷 없이도 분석을 다시 실행할
+수 있고, 다음에 실행해도 같은 숫자가 나온다.
+`population.rename("population").to_csv("korea_population.csv")`처럼 저장하면 된다. 저장소의
+`examples/data/`에 세계은행 자료를 이렇게 저장한 파일이 있고, 아래 예제는 모두 이 파일을 읽는다.
 
 ## 자료를 모형의 시간에 맞추기
 

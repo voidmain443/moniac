@@ -590,6 +590,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "No Korean font found for matplotlib. Install one (e.g. 'fonts-nanum' or 'pip install koreanize-matplotlib') or call moniac.use_korean_font(path).",
         "ko": "matplotlib에서 쓸 한글 글꼴을 찾지 못했습니다. 글꼴을 설치하거나('fonts-nanum', 'pip install koreanize-matplotlib') moniac.use_korean_font(경로)를 호출하십시오.",
     },
+    # --- data services -----------------------------------------------------
+    "data_key_missing": {
+        "en": "{service} needs an API key, and each person uses their own: set {variable} or pass api_key= (free at {where})",
+        "ko": "{service} API 키가 없습니다. 키는 사람마다 따로 발급받습니다. 환경 변수 {variable}에 넣거나 api_key=로 넘기십시오(무료 발급: {where}).",
+    },
 }
 
 

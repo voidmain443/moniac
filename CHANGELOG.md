@@ -193,6 +193,21 @@ arguments, method forms and a bilingual glossary.
 - Korean messages, documents and notebooks use the glossary's terms: 모형, 정상 상태,
   타임스텝, 표 함수, 자료 변수, 파이프라인 지연 and 저량-유량도.
 - `seed=None` now means fresh random numbers, as `rng=None` does; before, it meant 0.
+- `mn.data.fred` reads FRED through its API and needs an API key, as `ecos` and `kosis` do:
+  FRED identifies every request by a key, and each person uses their own. The key is free;
+  set `FRED_API_KEY` or pass `api_key=`. Before, the function read the download address of
+  the FRED site without a key, which turned programs away on some days. `start` and `end`
+  now go to FRED, so a long series is no longer downloaded whole; a year or a month
+  (`"1990"`, `"1990-06"`) still stands for the whole period. A missing key raises a
+  `ValueError` in English or Korean for FRED, ECOS and KOSIS alike. `DataSourceError` has a
+  `status` attribute with the HTTP status of the answer, and its message carries FRED's
+  explanation of an error, never the key. The README and the calibration guide carry the
+  notice and the link to the terms of use that FRED asks of programs that use its API.
+- The tests that call the live data services are one per service (World Bank, ECOS with its
+  public test key, FRED and KOSIS when a key is set). A service that is down or turns
+  programs away makes its test warn and skip, so an outage no longer fails the weekly run.
+  `scripts/check_links.py --external` likewise warns about a host that takes a request and
+  does not answer in time, as `kosis.kr` and the FRED site do to scripts on some days.
 - `mn.dt_test` refuses an adaptive method (`rk45`, `lsoda` and the others) with a
   `SimulationError` that suggests a fixed-step method or a comparison of two solvers.
   Halving `dt` only changes the times an adaptive run reports, so the test reported no

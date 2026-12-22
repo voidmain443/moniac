@@ -21,13 +21,21 @@ Recorded on 16 December 2026, byte for byte:
 
 The ECOS requests used ECOS's public test key `sample`, which returns at most ten rows.
 
+Recorded on 22 December 2026, byte for byte:
+
+| File | Request |
+|---|---|
+| `fred_no_key.json` | FRED `series/observations?series_id=DGS10&file_type=json` without a key (status 400) |
+| `fred_invalid_key.json` | The same request with the key of FRED's documentation, which is not registered (status 400) |
+
 Written by hand in the service's format, because the service needs a key or did not
 answer when the files were recorded; the values are illustrative:
 
 | File | Format |
 |---|---|
-| `fred_DGS10.csv` | FRED `fredgraph.csv?id=DGS10`: `observation_date` and the series, an empty field on a holiday |
+| `fred_DGS10.json` | FRED `series/observations?series_id=DGS10&file_type=json`, as FRED's documentation shows it: one object per day, `.` for the value on a holiday |
 | `kosis_DT_1B040A3.json` | KOSIS `statisticsParameterData.do` with `jsonVD=Y`: one object per cell, `-` for a missing value |
 
 The tests change copies of these responses to cover the other cases (a missing value,
-the older FRED format, an empty World Bank answer); the changes are in the tests.
+a FRED series that comes in two requests, an empty World Bank answer); the changes are in
+the tests.

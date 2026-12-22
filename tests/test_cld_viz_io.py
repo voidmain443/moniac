@@ -165,14 +165,6 @@ def test_api_keys_are_required():
         mn.data.ecos("722Y001", "M", "202001", "202012", "0101000")
 
 
-@pytest.mark.network
-def test_fred_and_worldbank_download():
-    s = mn.data.fred("GDPC1")
-    assert len(s) > 100 and s.index.is_monotonic_increasing
-    w = mn.data.worldbank("NY.GDP.MKTP.KD", "KOR", 2000, 2010)
-    assert list(w.index) == list(range(2000, 2011))
-
-
 def test_llm_offline_helpers():
     from moniac import llm
 
