@@ -39,6 +39,13 @@ only while XMILE is the interchange format.
 - Item 24, decided on 22 December 2026: the release of 0.2.0 is on hold, and phase 2
   starts before it. Version 0.2.0 stays on the branch `phase-1`, which takes nothing but
   fixes for the release. Phase 2 is collected on the branch `phase-2`.
+- Item 25, decided later on 22 December 2026: the whole package gets a security review,
+  and 0.2.0 is released with its fixes, which ends the hold of item 24. The review covers
+  how model text becomes Python, what the package shows in a notebook and serves in the
+  studio, and what happens to an API key on the way to a data service. `CHANGELOG.md`
+  lists what was found under Security. A check of how equations compute came with it:
+  every value is now an IEEE double, as SEM-VAL-1 and SEM-VAL-3 say (the first entry
+  under Fixed). The branches of phase 2 are merged after the release and make up 0.3.
 
 ## Dependency graph
 
@@ -121,13 +128,16 @@ flowchart LR
 
 Phase 0 is done: T03 released 0.1.0 on 2026-12-15. Phase 1 is done: its ten tasks were
 merged on 16 and 17 December 2026, followed by two rounds of fixes, and make up version
-0.2.0. `CHANGELOG.md` lists what they added. Version 0.2.0 is not published: it waits on
-the branch `phase-1` until the maintainer releases it (decision 24), and PyPI and `main`
-still have 0.1.0.
+0.2.0. `CHANGELOG.md` lists what they added. Version 0.2.0 also carries the fixes of the
+security review of 22 December 2026 (decision 25) and is the release that follows 0.1.0.
 
 Phase 2 started on 22 December 2026 with T10, T12, T50 and T05, each in a worktree and
-branch of its own. A finished branch is merged into the working branch, one at a time and
-with all checks after each merge, and the result is pushed to `phase-2` on GitHub. T10
+branch of its own. The four branches are merged after the release of 0.2.0, one at a time
+and with all checks after each merge, and the result is pushed to `phase-2` on GitHub.
+The fixes of the security review touch files that T05, T12, T50 and T10 changed as well
+(the diagram code, the Vensim reader, the data functions, the compiler), so each merge
+keeps them: the tests in `tests/test_hardening.py`, `tests/test_data_sources.py` and
+`tests/spec/test_spec_semantics.py` fail if one is lost. T10
 and T11 both change the compiler, so they run one after the other;
 T17 builds on T11's modules, and T18 on T10's dimensions. T12, T05 and T50 depend only on
 finished tasks and run beside T10. In phase 3 the model tasks (T20–T23, T54) only add

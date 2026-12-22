@@ -10,7 +10,26 @@ All notable changes are listed here. The format follows
 
 The foundation for 1.0: a public model representation, a first specification of what a
 model means, tests for every built-in function, polars and xarray output, `rng`
-arguments, method forms and a bilingual glossary.
+arguments, method forms and a bilingual glossary. The release also carries the fixes of a
+security review of the whole package ([Security](#security)); they concern 0.1.0 as well,
+so please upgrade.
+
+Coming from 0.1.0, six things behave differently:
+
+- `mn.data.fred` needs your own FRED API key (free), as `ecos` and `kosis` need theirs:
+  [Get API keys for the data services](https://voidmain443.github.io/moniac/howto/data-keys/)
+  says where to get each key and how to set it.
+- A key that a service does not accept raises `mn.data.DataSourceError` for all three
+  services; ECOS and KOSIS raised `ValueError` before.
+- `mn.read_vensim` reads a string of one line as the path of a file, whatever files exist.
+  Pass the text of a model as `mn.read_vensim(text=...)`.
+- `seed=None` means fresh random numbers; before, it meant 0.
+- `INF` is a reserved name: a model with a variable `INF` must rename it.
+- Equations compute as the specification says, which changes some results: a sum of
+  conditions counts them (`(a > 1) + (b > 1)` is 2 when both hold; it was 1), and a
+  division by zero through a function or a variable that is one number
+  (`1 / MAX(0, x)`, `1 / STEP(1, 5)`) gives an infinity and a warning where it stopped
+  the run. See the first entry under Fixed.
 
 ### Added
 
@@ -86,6 +105,37 @@ arguments, method forms and a bilingual glossary.
 
 ### Fixed
 
+- Every value that an equation computes is an IEEE double, as the rules SEM-VAL-1 and
+  SEM-VAL-3 of the specification say. Before, in 0.1.0 as well, a number written in a
+  model, what a function handed back and a truth value computed by the rules of Python
+  and NumPy wherever no stock or constant stood beside them:
+    - A sum of conditions counted wrong: `(a > 1) + (b > 1)` gave 1 with both true, also
+      through variables (`aux big = a > 1`), and `-(a > 1)` or `(a > 1) - (b > 1)` stopped
+      the run.
+    - `EXP(a > 1)`, like the other mathematical functions, computed a truth value in half
+      precision: 2.71875 for *e*.
+    - A whole number wrapped around past 2 ** 63 without a word (`ABS(-3) ** 50` gave
+      6.05e18 for 7.18e23) and took no negative power (`ABS(2) ** -1` stopped the run).
+    - A division by zero stopped the run where the rule gives an infinity and a warning:
+      `1 / MAX(0, x)`, `1 / STEP(1, 5)`, `1 / IF_THEN_ELSE(c, 1, 0)`, and `1 / a` for
+      `aux a = 0`.
+    - `a ** a ** a` for `aux a = 9` computed a whole number of hundreds of millions of
+      digits and did not come back.
+
+  Computed constants (`m.params`), `m.links()`, `m.loops()`, `Simulator.set` and
+  `m.equilibrium()` compute the same way; for a model that divides by a constant of zero
+  they stopped with a `ZeroDivisionError`. `QUANTUM` keeps an infinity or NaN in a single
+  run as it did in an ensemble. The generated code (`m.source()`) shows the conversions as
+  `_as_float(...)`. A run takes a few percent longer.
+- `m.links()`, `m.loops()` and `m.diagram("cld")` work for a model that draws random
+  numbers (`RANDOM_UNIFORM`, `RANDOM_NORMAL`) or holds a table inside an equation
+  (`WITH_LOOKUP(x, (...))`). Before, they stopped with an error, for the library model
+  `retirement_wealth` among others. A random function counts as the centre of its
+  distribution when the links are found, so `volatility -> annual_return` has no sign and
+  `expected_return -> annual_return` is positive.
+- A model whose front matter holds a number for a title (`title: 2024`), or something
+  other than a table for `labels` or `layout`, draws, writes and runs; before, drawing or
+  saving it stopped with a `TypeError` or an `AttributeError`.
 - `Simulator.done` and `DecisionGame.done` return a Python `bool`, so the button of
   `DecisionGame.widget()` keeps working after the first decision.
 - `PULSE_TRAIN` with a repeat interval of zero or less gives one pulse, like `PULSE`;
@@ -198,11 +248,23 @@ arguments, method forms and a bilingual glossary.
   set `FRED_API_KEY` or pass `api_key=`. Before, the function read the download address of
   the FRED site without a key, which turned programs away on some days. `start` and `end`
   now go to FRED, so a long series is no longer downloaded whole; a year or a month
-  (`"1990"`, `"1990-06"`) still stands for the whole period. A missing key raises a
-  `ValueError` in English or Korean for FRED, ECOS and KOSIS alike. `DataSourceError` has a
-  `status` attribute with the HTTP status of the answer, and its message carries FRED's
-  explanation of an error, never the key. The README and the calibration guide carry the
-  notice and the link to the terms of use that FRED asks of programs that use its API.
+  (`"1990"`, `"1990-06"`) still stands for the whole period. The README and the guides
+  carry the notice and the link to the terms of use that FRED asks of programs that use
+  its API. moniac ships no key of any service and reads none from a file.
+- The data functions say what went wrong and what to do, in English and Korean. Without a
+  key, or with one that cannot be a key (a line break, a blank or other text pasted with
+  it), `fred`, `ecos` and `kosis` raise a `ValueError` that names the environment variable
+  and the page that gives a key, and send nothing. A key that the service does not accept
+  raises `DataSourceError`, for ECOS and KOSIS too, which raised `ValueError`. Other
+  failures say which it was: the service turned the request down (with its own
+  explanation), too many requests came in a short time, the service did not answer after
+  three attempts, it sent the request on to another address, or it answered with a page
+  that is no data. `DataSourceError.status` holds the HTTP status of the answer (`None`
+  when there was none), so a program can tell a refused request from a network that is
+  down. `mn.data.kosis` takes the key as `apiKey=` too, the name KOSIS gives it. The new
+  guide [Get API keys for the data services](docs/en/howto/data-keys.md) has the steps for
+  each service, the ways to set a key on each system, the table of errors and what moniac
+  does with a key.
 - The tests that call the live data services are one per service (World Bank, ECOS with its
   public test key, FRED and KOSIS when a key is set). A service that is down or turns
   programs away makes its test warn and skip, so an outage no longer fails the weekly run.
@@ -253,6 +315,68 @@ arguments, method forms and a bilingual glossary.
   `mn.optimize`, `Simulator` and `DecisionGame`: use `rng`. `seed=` still works and warns
   with a `DeprecationWarning` until 1.0. The `seed` argument of random functions inside
   equations (`RANDOM_NORMAL(..., seed)`) is part of the model and stays.
+
+### Security
+
+A review of the whole package on 22 December 2026 looked at three things: how model text
+becomes Python, what the package shows in a notebook and serves in the studio, and what
+happens to API keys on the way to a data service. The whitelist for equations, the
+contents of the published files and the studio's server held; what follows was found and
+fixed. All of it is in 0.1.0 as well.
+
+- An API key stays out of tracebacks, and not only out of messages. In 0.1.0 a failed
+  request to ECOS or KOSIS showed `***` in its message, while the error underneath it
+  still held the address with the key, and so did the local variables that pytest
+  (`-l`, and its default report), IPython's `%xmode Verbose` and error trackers print.
+  Now an error of `fred`, `ecos` or `kosis` leaves with one frame of moniac that holds no
+  key, without the error of the standard library chained to it, and the key is masked in
+  whatever way a service writes it back (in the other case, or escaped as in an address,
+  JSON or HTML). A key passed as `api_key=` is still a variable of your own code, so an
+  environment variable is the safer place for it.
+- A request that carries a key is not followed to another host or from HTTPS to HTTP.
+  Before, a redirect took the key along in the address.
+- A key with a line break, a blank or letters outside ASCII is refused before anything is
+  sent, and is not shown. An answer is read up to 256 MB.
+- A label of a variable could put HTML into a notebook. `Diagram.to_markdown()` and the
+  Markdown form that Jupyter shows wrap the Mermaid text of a diagram in a code block, and
+  a label with a line break and a line of backticks (in `labels:` of a model file, or in
+  the IR) closed that block. Labels are now written on one line with Mermaid's codes for
+  the characters that matter, and a code block is closed by a longer fence than anything
+  inside it. The table of loops under a causal loop diagram escapes its cells too.
+- The reply of a language model is shown as text. `GenerationResult` in a notebook showed
+  the reply and the list of problems as Markdown, in which HTML runs; both are now in
+  code blocks.
+- Saving the layout in the studio does not write through a link. A folder with a model
+  from someone else could hold a link named `<model>.layout.json` that points at another
+  of your files, and "Save layout" overwrote that file. The layout is now written to a new
+  file that then takes the name; a link or anything else that is no ordinary file is left
+  alone, and the studio says so. The file holds positions only.
+- `mn.read_vensim` no longer looks whether a file exists to decide if a string is a path
+  or text, so the text of a model cannot name a file to read (rule: nothing builds a file
+  path from model text). A string of several lines is text, a string of one line is a
+  path, and `text=` reads text of any shape.
+- `mn.library.read`, `path` and `load` take one of the names of the library and nothing
+  else; `"../../README"` reached a file outside it.
+- `m.to_markdown()`, `m.to_text()` and `m.save()` write a unit, a note and a title on one
+  line, and a description cannot open an `sd` block. A line break in one of them (from a
+  JSON file or a program) became a line of the model, which read back with definitions
+  the model never had.
+- Two elements of a model IR whose names differ only in form (`a` and a full-width `ａ`)
+  are refused as one name defined twice; the second replaced the first without a word.
+- The studio refuses a `Host` header with anything but a number for the port, and a token
+  outside ASCII is a wrong token (403) and no longer an error of the server.
+- The page of `Diagram.html()` loads Mermaid in one exact release
+  (`mermaid@11.17.2` on jsDelivr), not the newest release of version 11.
+- An equation can no longer hold up a run with a whole number too large to compute
+  (`MAX(9, 9) ** MAX(9, 9) ** 9`): every value is a double, so the result is an infinity
+  (see Fixed).
+- The release workflow names every action by the commit of one release, and only the push
+  of a tag publishes to PyPI.
+
+Known and not changed in this release: a model can still ask for more work than a
+computer finishes (a run of 10 ** 12 steps, a delay of order 10 ** 9), so run models from
+people you do not know with a time limit; and some malformed files end in a plain Python
+error (`TypeError`, `RecursionError`) where a `MoniacError` belongs.
 
 ## [0.1.0] - 2026-12-15
 
