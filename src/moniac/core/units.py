@@ -81,9 +81,9 @@ _ALIASES = {
     "krw": "KRW",
     "원": "KRW",
 }
-_TOKEN_RE = re.compile(r"\s*(?:(\*\*|\^)|([*/·×()])|(\d+(?:\.\d+)?)|([^\s*/^()·×]+))")
+_TOKEN_RE = re.compile(r"\s*(?:(\*\*|\^)|([*/·×()])|([0-9]+(?:\.[0-9]+)?)|([^\s*/^()·×]+))")
 # the power after ^ or **, which may have a sign: year^-1 (UNIT-1)
-_EXPONENT_RE = re.compile(r"\s*([+-]?)\s*(\d+(?:\.\d+)?)")
+_EXPONENT_RE = re.compile(r"\s*([+-]?)\s*([0-9]+(?:\.[0-9]+)?)")
 
 
 @dataclass(frozen=True)

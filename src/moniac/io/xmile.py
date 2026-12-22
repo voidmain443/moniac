@@ -25,6 +25,7 @@ evaluated.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 import re
@@ -33,7 +34,7 @@ from dataclasses import dataclass, replace
 from os import PathLike
 
 from .. import ir
-from ..core.dims import MAX_DIMS, shown_count, shown_text
+from ..core.dims import MAX_DIMS, not_too_deep, shown_count, shown_text
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
 from ..core.model import Model
@@ -43,6 +44,7 @@ from .arrays import (
     MAX_CELLS,
     MAX_PARTS,
     Budget,
+    Sizes,
     check_count,
     check_depth,
     element_label,
@@ -99,8 +101,8 @@ ENCODINGS = {
     "utf-16": ("utf-16", "utf16", "utf-16le", "utf-16be", "utf-16-le", "utf-16-be"),
     "utf-32": ("utf-32", "utf32", "utf-32le", "utf-32be", "utf-32-le", "utf-32-be", "ucs-4"),
 }
-_DECLARATION = re.compile(r"<\?xml\b([^?>]{0,400})")
-_DECLARED = re.compile(r"""\bencoding\s{0,50}=\s{0,50}["']([^"']{0,100})["']""")
+# the name of the encoding in the declaration; each part is read once, whatever its length
+_DECLARED = re.compile(r"""(?<![\w.-])encoding\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _BOMS = (
     (b"\xef\xbb\xbf", "utf-8", "utf-8"),
     (b"\xff\xfe\x00\x00", "utf-32", "utf-32-le"),
@@ -142,12 +144,21 @@ def decode_xml(data: bytes) -> str:
         text = data[mark:].decode(codec)
     except UnicodeDecodeError:
         raise ParseError(msg("xmile_not_text", encoding=family.upper())) from None
-    declaration = _DECLARATION.match(text)
-    declared = _DECLARED.search(declaration.group(1)) if declaration else None
-    if declared and declared.group(1).strip().lower() not in ENCODINGS[family]:
-        raise ParseError(
-            msg("xmile_encoding", declared=shown_text(declared.group(1)), encoding=family.upper())
-        )
+    if text.startswith("<?xml") and not text[5:6].isalnum():
+        end = text.find("?>")
+        declaration = text[5 : end if end >= 0 else len(text)]
+        if "encoding" in declaration:
+            # a declaration that names an encoding names the one of the bytes, byte
+            # order included; a name that cannot be read is not passed over
+            found = _DECLARED.search(declaration)
+            name = (found.group(1) or found.group(2) or "") if found else declaration.strip()
+            key = name.strip().lower()
+            order = codec.rsplit("-", 1)[-1]  # le or be, or 8 for UTF-8
+            other = {"le": "be", "be": "le"}.get(order, "")
+            if found is None or key not in ENCODINGS[family] or (other and key.endswith(other)):
+                raise ParseError(
+                    msg("xmile_encoding", declared=shown_text(name), encoding=family.upper())
+                )
     return text
 
 
@@ -238,6 +249,7 @@ class _Variable:
     ident: str
     where: str
     points: tuple[tuple[float, float], ...] | None = None
+    table: str | None = None  # the lookup made of the points, when an equation calls them
     gf_type: str = "continuous"
     dims: tuple[_Dim, ...] = ()
 
@@ -251,9 +263,27 @@ class _Reader:
         self.dims: dict[str, _Dim] = {}
         self.used = Used()
         self.budget = Budget()
+        self.sizes = Sizes(self.budget)
+        self.chains: set[str] = set()  # the equations that compare a comparison
+        self.owner: str | None = None
         self.macros: set[str] = set()
         self.current = ""  # the element being read, for error messages
         self.where = ""
+        self._by_ident: dict[str, _Variable] | None = None
+
+    def by_ident(self) -> dict[str, _Variable]:
+        """The variables by their identifier, made once when the equations are read."""
+        if self._by_ident is None:
+            self._by_ident = {v.ident: v for v in self.variables.values()}
+        return self._by_ident
+
+    @functools.cached_property
+    def shapes(self) -> dict[str, tuple[str, ...]]:
+        return {v.ident: tuple(d.ident for d in v.dims) for v in self.by_ident().values()}
+
+    @functools.cached_property
+    def dim_idents(self) -> set[str]:
+        return {d.ident for d in self.dims.values()}
 
     # ---- XML helpers ----------------------------------------------------
     def children(self, node: ET.Element, tag: str | None = None) -> list[ET.Element]:
@@ -307,7 +337,10 @@ class _Reader:
             self.report.changed("method", where, None, method=specs.get("method", ""))
         saveper = None
         for key, value in specs.attrib.items():
-            if _local(key) in ("saveper", "save_interval") and _NUMBER.fullmatch(value.strip()):
+            if _local(key) in ("saveper", "save_interval"):
+                if not _NUMBER.fullmatch(value.strip()):
+                    place = f"{where}/@{_local(key)}"
+                    raise ParseError(msg("xmile_number", where=place, text=shown_text(value)))
                 saveper = float(value)
         return ir.Settings(
             start=0.0 if start is None else start,
@@ -459,7 +492,7 @@ class _Reader:
             return self.lookup(var, args)
         if text.upper() == "LOOKUP" and len(args) == 2 and key not in self.variables:
             table = args[0]
-            target = next((v for v in self.variables.values() if ir.Name(v.ident) == table), None)
+            target = self.by_ident().get(table.id) if isinstance(table, ir.Name) else None
             if target is None:
                 raise BadArguments("LOOKUP", "the first argument names no graphical function")
             return self.lookup(target, args[1:])
@@ -476,7 +509,11 @@ class _Reader:
         upper = text.upper().removeprefix("STD.")
         if upper in ARRAY_FUNCTIONS and len(args) == 1 and self.dims:
             return self.array_call(upper, args[0])
-        return read_call(text, args)
+        built = read_call(text, args)
+        # DELAY(x, t) is DELAY_FIXED(x, t, INITIAL(x)): the second x is counted here,
+        # before anything walks the equation that holds it twice
+        self.sizes.charge(built, args, self.where)
+        return built
 
     # ---- arrays ---------------------------------------------------------
     def dimensions(self) -> tuple[ir.Dimension, ...]:
@@ -551,7 +588,7 @@ class _Reader:
 
     def array_call(self, name: str, arg: ir.Expr) -> ir.Expr:
         """A function over the elements of an array: ``SUM(x[*])``, ``MEAN(x)``."""
-        idents = {v.ident: v for v in self.variables.values() if v.dims}
+        idents = self.by_ident()
 
         def marks(tree: ir.Expr) -> list[str]:
             found: list[str] = []
@@ -561,7 +598,7 @@ class _Reader:
             return found
 
         def mark(node: ir.Expr) -> ir.Expr:  # a bare array stands for all its elements
-            if isinstance(node, ir.Name) and node.id in idents:
+            if isinstance(node, ir.Name) and node.id in idents and idents[node.id].dims:
                 dims = tuple(d.ident for d in idents[node.id].dims)
                 return ir.Subscript(node, dims, dims)
             return node
@@ -589,7 +626,18 @@ class _Reader:
             return ir.Call(var.ident, args)
         if var.points is None or var.gf_type != "continuous":
             raise BadArguments(var.ident, "not a graphical function")
-        return ir.Call("WITH_LOOKUP", (args[0], ir.Points(var.points)))
+        # the table of a variable is one lookup of the model, which every call names: the
+        # points are written once, however many equations call the variable
+        if var.table is None:
+            var.table = identifier(f"{var.ident}_table", self.used)
+            self.report.changed("gf_called", var.where, var.node.get("name"), ident=var.table)
+        return ir.Call(var.table, args)
+
+    def compared_in_a_row(self) -> None:
+        """The equation being read compares a comparison, ``a > b > c``."""
+        if self.where not in self.chains:
+            self.chains.add(self.where)
+            self.report.changed("comparison_row", self.where, self.owner)
 
     def equation(self, var: _Variable, text: str | None) -> ir.Expr | None:
         """The IR of an equation of ``var``; None when the variable has to be skipped."""
@@ -597,6 +645,8 @@ class _Reader:
             self.report.skipped("no_equation", var.where, var.node.get("name"))
             return None
         self.where = var.where
+        self.owner = var.node.get("name")
+        self.sizes.clear()
         full, text = text, text if len(text) <= 120 else text[:117] + "..."
         try:
             expr = parse(full, self)
@@ -676,6 +726,9 @@ class _Reader:
                 self.report.skipped("dotted_name", var.where, var.node.get("name"), text=path)
             elif element is not None:
                 elements[var.ident] = element
+        for var in self.variables.values():
+            if var.table is not None and var.points is not None:
+                elements[var.table] = ir.Element(var.table, "lookup", points=var.points)
         self.attach(taken, elements)
         return ir.Model("xmile_model", self.sim, tuple(elements.values()), dims=dims)
 
@@ -829,8 +882,7 @@ class _Reader:
                 if subs in own:
                     raise XmileSyntaxError("an element twice")
                 own[subs] = p
-            shape = {v.ident: tuple(d.ident for d in v.dims) for v in self.variables.values()}
-            idents = {d.ident for d in self.dims.values()}
+            shape, idents = self.shapes, self.dim_idents
             self.where = var.where
             for head in heads:
                 subs = self.part(var, head.get(attribute, ""))
@@ -1033,15 +1085,16 @@ def read_xmile(
         raise ParseError(msg("xmile_root", tag=_local(root.tag)))
     report = ImportReport("xmile", strict=strict)
     reader = _Reader(root, report)
-    model_ir = reader.read()
-    report.check()
-    header = reader.child(root, "header")
-    title = reader.text(header, "name") if header is not None else None
-    meta: dict = {"import": report.as_meta()}
-    model_name = name or (path.stem.split(".")[0] if path is not None else "xmile_model")
-    if title and title != model_name:
-        meta = {"title": title, **meta}
-    model = from_ir(replace(model_ir, name=model_name, meta=meta))
+    with not_too_deep(ParseError):
+        model_ir = reader.read()
+        report.check()
+        header = reader.child(root, "header")
+        title = reader.text(header, "name") if header is not None else None
+        meta: dict = {"import": report.as_meta()}
+        model_name = name or (path.stem.split(".")[0] if path is not None else "xmile_model")
+        if title and title != model_name:
+            meta = {"title": title, **meta}
+        model = from_ir(replace(model_ir, name=model_name, meta=meta))
     if path is not None:
         model.path = path.resolve()
     return model

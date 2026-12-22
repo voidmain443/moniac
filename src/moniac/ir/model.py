@@ -506,7 +506,10 @@ class Model:
         """
         from .jsonio import dumps
 
-        return dumps(self)
+        try:
+            return dumps(self)
+        except RecursionError:  # the caller's own stack was deep already
+            raise ModelError(msg("stack_deep")) from None
 
     @classmethod
     def from_json(cls, text: str) -> Model:

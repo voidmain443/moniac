@@ -17,7 +17,10 @@ the next line that is `---` or `...` are the front matter, in YAML. Blanks aroun
 opening line are ignored. The closing line starts with its three characters, and only
 blanks and tabs may follow them: an indented `---` is a line of the front matter, as it
 is in YAML, where it continues a value. The front matter must be a YAML mapping; anything
-else is an error. Without such a closing line the document has no front matter. A model
+else is an error. It is plain YAML: an anchor or an alias (`&name`, `*name`) is an error,
+because an alias stands for its whole value wherever it is written. Text that is not
+YAML, and a time setting that is no number, are errors that name the line or the setting.
+Without such a closing line the document has no front matter. A model
 that is saved writes every value of the front matter on the line of its key, and a text
 with a line break in double quotes with the break as an escape, so that no text of the
 model can write a closing line.
@@ -73,9 +76,10 @@ that a definition introduces must also not start with two underscores and must n
 reserved: `time`, `dt`, `time_step`, `initial_time`, `final_time` and `saveper` in any
 case, and `PI` and `INF` as written.
 
-**LANG-LEX-6**{ #LANG-LEX-6 } A number is written in decimal, with an optional fraction and
-an optional exponent (`3`, `0.25`, `.5`, `2.`, `1e-3`, `6.02E23`); an underscore may
-separate two digits (`1_000`). Its value is the nearest IEEE 754 double. A sign in front of
+**LANG-LEX-6**{ #LANG-LEX-6 } A number is written in decimal with the digits 0 to 9, with
+an optional fraction and an optional exponent (`3`, `0.25`, `.5`, `2.`, `1e-3`,
+`6.02E23`); an underscore may separate two digits (`1_000`). A digit of another script,
+such as `٣` or `３`, is no digit of a number, and a number written with one is an error. Its value is the nearest IEEE 754 double. A sign in front of
 a number is an operator, except in lookup points, in settings and on the right of a
 definition that consists of the signed number alone ([LANG-DEF-3](#LANG-DEF-3)).
 
@@ -843,7 +847,7 @@ INTEG: /(?i:INTEG)(?!\w)/
 
 // Numbers (LANG-LEX-6): decimal, with an optional fraction and exponent; an
 // underscore may separate two digits.
-NUMBER: /(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?(?!\w)/
+NUMBER: /(?:[0-9](?:_?[0-9])*(?:\.(?:[0-9](?:_?[0-9])*)?)?|\.[0-9](?:_?[0-9])*)(?:[eE][+-]?[0-9](?:_?[0-9])*)?(?!\w)/
 
 // Operators (LANG-EXPR-2 to LANG-EXPR-5), with the typographic and Vensim spellings.
 OR: /or(?!\w)/ | /:OR:/i
@@ -897,13 +901,28 @@ moniac's parser accepts exactly the lines that this grammar accepts.
 
 ## Limits of version 0.2
 
-**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.2 has no way to write these parts of a
-model, which the [model IR](ir.md) and the Python API can hold: flows attached from the
-stock's side (`inflows`, `outflows`), an element's display label (the front matter's
-`labels` give labels by language instead), a lookup that extends its end segments
-(`extrapolate`), the values of a data variable over time, and an element's documentation
-in more than one language. A model that uses them keeps them in the IR's JSON form;
-written as SD-Markdown, it loses them.
+**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.2 writes the link between a flow and a
+stock as an end of the flow (`flow out: a ->`), whichever side named it in the model. A
+flow that a stock lists among its `inflows` or `outflows` is written with that stock at
+its end, and the model that reads back has the same wiring and the same results.
+
+The language has no form for some parts of a model that the [model IR](ir.md) and the
+Python API can hold. The IR's JSON form keeps all of them.
+
+- What changes the numbers of the model is never left out. `to_markdown()`, `to_text()`
+  and `save()` to a `.md` file raise `ModelError`, which names the element and says how
+  to save the model, for a flow that two stocks name on the same side, for a lookup that
+  extends its end segments (`extrapolate`), and for a variable defined for an element
+  that more than one dimension holds.
+- A unit that does not read back as the same unit ([UNIT-4](units.md#UNIT-4)) is refused
+  in the same way. Inside the brackets of a unit the language has no form for `[`, `]`
+  and `#`, and the parentheses of a unit must close. A line break or a run of blanks in a
+  unit is written as one blank, which is the same unit.
+- What is only shown is left out: an element's display label (the front matter's `labels`
+  give labels by language instead) and an element's documentation in more than one
+  language, of which one is written.
+- The values of a data variable over time are left out. The model that reads back has the
+  data variable without its values, which is an error when the model runs.
 
 SD-Markdown 0.2 has no subranges of a dimension and no mappings between dimensions: two
 dimensions with the same elements are different dimensions, and an element that belongs

@@ -769,12 +769,28 @@ def test_polarity_and_delay(line, polarity, delayed):
 
 @pytest.mark.spec("LANG-LIMIT-1")
 def test_what_sd_markdown_cannot_write():
+    from moniac.core.passes import wiring
+
+    # a link that the stock named is written as an end of the flow: the same wiring
+    # and the same results, whichever side named it
     m = mn.Model("limits", stop=2)
-    m.stock("s", 1, inflows=["f"])
+    m.stock("s", 1, inflows=["f"], outflows=["out"])
+    m.stock("r", 5, inflows=["out"])
     m.flow("f", 1, label="inflow")
-    m.lookup("g", [(0, 0), (1, 1)], extrapolate=True)
-    m.aux("y", "g(time) + s + d")
+    m.flow("out", "s / 4")
+    m.aux("y", "s + r")
+    text = m.to_markdown()
+    assert "flow f: -> s = 1" in text and "flow out: s -> r = s / 4" in text
+    again = mn.parse(text)
+    assert wiring(again.to_ir()) == wiring(m.to_ir())
+    assert again.run().equals(m.run())
+    assert mn.parse(m.to_text()).run().equals(m.run())
+    back = {e.name: e for e in again.to_ir().elements}
+    assert back["s"].inflows == () and back["f"].target == "s"
+
+    # what is only shown is left out, and so are the values of a data variable
     m.data("d", pd.Series([1.0, 2.0], index=[0, 2]))
+    m.aux("z", "s + d")
     full = m.to_ir()
     both = {"en": "sum", "ko": "합"}
     full = dataclasses.replace(
@@ -784,9 +800,43 @@ def test_what_sd_markdown_cannot_write():
         ),
     )
     assert ir.Model.from_json(full.to_json()) == full  # the IR keeps everything
-    back = {e.name: e for e in mn.parse(mn.from_ir(full).to_text()).to_ir().elements}
-    assert back["s"].inflows == () and back["f"].target is None
+    shown = mn.parse(mn.from_ir(full).to_text())
+    back = {e.name: e for e in shown.to_ir().elements}
     assert back["f"].label is None
-    assert back["g"].extrapolate is False
-    assert back["d"].data is None
     assert back["y"].doc == "sum"
+    assert back["d"].data is None
+    with pytest.raises(mn.MoniacError, match="'d'"):  # no values: an error at the run
+        shown.run()
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+def test_what_changes_the_numbers_is_never_left_out(tmp_path):
+    def two_stocks():
+        m = mn.Model("two", stop=2)
+        m.flow("out", 1)
+        m.stock("a", 25, outflows=["out"])
+        m.stock("b", 10, outflows=["out"])
+        return m
+
+    def extended():
+        m = mn.Model("extended", stop=2)
+        m.lookup("g", [(0, 0), (1, 1)], extrapolate=True)
+        m.aux("y", "g(time)")
+        return m
+
+    def shared():
+        m = mn.Model("shared", stop=2)
+        m.dim("all", ["a", "b", "c"])
+        m.dim("part", ["a", "b"])
+        m.aux("z", {"a": "1", "b": "2"}, dims="part")
+        return m
+
+    for build, named in ((two_stocks, "'out'"), (extended, "'g'"), (shared, "'z'")):
+        m = build()
+        for write in (m.to_markdown, m.to_text, lambda m=m: m.save(tmp_path / "model.md")):
+            with pytest.raises(mn.ModelError, match=named) as caught:
+                write()
+            assert ".json" in str(caught.value)  # how to save the model
+        assert not (tmp_path / "model.md").exists()
+        m.save(tmp_path / "model.json")  # the IR's JSON keeps everything
+        assert mn.load(tmp_path / "model.json").run().equals(m.run())

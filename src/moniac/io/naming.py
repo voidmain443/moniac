@@ -60,7 +60,10 @@ def identifier(name: str, used: set[str], translated: frozenset[str] | None = No
     The result is added to ``used``.
     """
     text = name.strip().strip('"').replace("\\n", " ")
-    base = re.sub(r"\W+", "_", unicodedata.normalize("NFKC", text)).strip("_") or "var"
+    base = re.sub(r"\W+", "_", unicodedata.normalize("NFKC", text))
+    # a character that the pattern takes for part of a word and a name cannot hold, such
+    # as the Tamil number ten: an underscore as well
+    base = "".join(c if ("a" + c).isidentifier() else "_" for c in base).strip("_") or "var"
     if base[0].isdigit():
         base = "v_" + base
     if base.startswith("__"):

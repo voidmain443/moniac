@@ -61,7 +61,7 @@ MODULE_FROM_RE = re.compile(
 )
 MACRO_OPEN_RE = re.compile(rf"^(?:macro|매크로)\s+(?P<name>{_IDENT})\s*\((?P<params>[^()]*)\)\s*:$")
 INPUT_RE = re.compile(rf"^(?:input|입력)\s+(?P<rest>{_IDENT}.*)$")
-OUTPUT_RE = re.compile(rf"^(?:output|출력)\s+(?P<names>{_IDENT}(?:\s*,\s*{_IDENT})*)\s*,?$")
+OUTPUT_RE = re.compile(rf"^(?:output|출력)\s+(?P<names>{_IDENT}(?:\s*,\s*{_IDENT})*+)\s*,?$")
 RETURN_RE = re.compile(r"^(?:return|반환)\s+(?P<expr>\S.*)$")
 END_RE = re.compile(r"^(?:end|끝)$")
 _BLOCK_WORD_RE = re.compile(rf"^(?:module|모듈|macro|매크로|input|입력|output|출력)\s+{_IDENT}")
@@ -105,7 +105,7 @@ def split_arguments(text: str, line: int) -> dict[str, str]:
     if parts and not parts[-1]:  # a comma at the end
         parts.pop()
     for part in parts:
-        m = re.match(rf"^(?P<name>{_IDENT}(?:\s*\.\s*{_IDENT})*)\s*=(?!=)\s*(?P<expr>\S.*)$", part)
+        m = re.match(rf"^(?P<name>{_IDENT}(?:\s*\.\s*{_IDENT})*+)\s*=(?!=)\s*(?P<expr>\S.*)$", part)
         if not m:
             raise ParseError(msg("parse_line", line=line, text=part), line=line)
         try:

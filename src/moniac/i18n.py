@@ -57,6 +57,26 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "line {line}: cannot read this definition: {text}",
         "ko": "{line}번째 줄: 정의를 읽을 수 없습니다: {text}",
     },
+    "front_matter_yaml": {
+        "en": "line {line}: the front matter is not YAML that moniac can read ({error})",
+        "ko": "{line}번째 줄: 머리말이 moniac이 읽을 수 있는 YAML이 아닙니다({error})",
+    },
+    "front_matter_alias": {
+        "en": "line {line}: the front matter uses an anchor or an alias of YAML (&name, *name); write each value where it stands",
+        "ko": "{line}번째 줄: 머리말에 YAML의 앵커나 별칭(&name, *name)이 있습니다. 값은 쓰이는 자리마다 직접 적어 주십시오",
+    },
+    "front_matter_setting": {
+        "en": "the time setting {setting} in the front matter is '{text}', which is not a number",
+        "ko": "머리말의 시간 설정 {setting}에 적힌 '{text}'은(는) 숫자가 아닙니다",
+    },
+    "vensim_comparison_row": {
+        "en": "line {line}: the equation of '{name}' has comparisons in a row, as in a > b > c, and Vensim's documentation does not say how they are grouped: write the parentheses, (a > b) > c",
+        "ko": "{line}번째 줄: '{name}'의 방정식에 a > b > c처럼 비교가 이어져 있는데, Vensim 문서에는 이를 어떻게 묶는지가 없습니다. (a > b) > c처럼 괄호를 적어 주십시오",
+    },
+    "vensim_range_number": {
+        "en": "line {line}: the numbered range {text} writes a number with digits other than 0 to 9",
+        "ko": "{line}번째 줄: 번호 범위 {text}의 숫자에 0부터 9까지가 아닌 글자가 있습니다",
+    },
     "parse_no_blocks": {
         "en": "no ```sd code block found in the document",
         "ko": "문서에서 ```sd 코드 블록을 찾지 못했습니다",
@@ -526,6 +546,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is a table function: call it with an input, like {name}(x)",
         "ko": "'{name}'는 표 함수입니다. {name}(x)처럼 입력값을 넣어 쓰십시오",
     },
+    "lookup_no_points": {
+        "en": "the table function '{name}' has no points; a table needs at least one",
+        "ko": "표 함수 '{name}'에 점이 없습니다. 표에는 점이 하나 이상 있어야 합니다",
+    },
     "lookup_empty": {
         "en": "a table function needs points: [(x1, y1), (x2, y2), ...] or x=..., y=...",
         "ko": "표 함수에는 점이 필요합니다: [(x1, y1), (x2, y2), ...] 또는 x=..., y=...",
@@ -659,9 +683,29 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the model '{source}' cannot become the module '{module}': {reason}",
         "ko": "모형 '{source}'을(를) 모듈 '{module}'(으)로 넣을 수 없습니다: {reason}",
     },
+    "write_flow_stocks": {
+        "en": "cannot write the model as SD-Markdown: the stocks '{first}' and '{second}' both name the flow '{flow}' among their {side}, and the language writes one stock at each end of a flow. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. 저량 '{first}'와(과) '{second}'이(가) 모두 유량 '{flow}'을(를) {side}에 넣었는데, 이 언어에서는 유량의 한쪽 끝에 저량을 하나만 적습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
+    "write_unit": {
+        "en": "cannot write the model as SD-Markdown: the unit of '{name}', '{unit}', does not read back as the same unit. Inside the brackets of a unit the language has no way to write [, ] or #, and its parentheses must close. Change the unit, or save the model as the IR's JSON, which keeps it: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. '{name}'의 단위 '{unit}'은(는) 다시 읽으면 같은 단위가 되지 않습니다. 이 언어에는 단위의 대괄호 안에 [, ], #를 적는 방법이 없고, 단위의 괄호는 닫혀야 합니다. 단위를 바꾸거나, 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
+    "write_extrapolate": {
+        "en": "cannot write the model as SD-Markdown: the lookup '{name}' extends its end segments (extrapolate), which the language has no way to write. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. 표 함수 '{name}'은(는) 양 끝 구간을 연장하는데(extrapolate), 이 언어에는 이를 적는 방법이 없습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
+    "write_shared_element": {
+        "en": "cannot write the model as SD-Markdown: '{name}' is defined for the element '{element}', which more than one dimension holds ({dims}), and the language has no subranges, so the text would not read back. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. '{name}'은(는) 원소 '{element}'에 대해 정의되었는데 이 원소가 여러 차원({dims})에 속합니다. 이 언어에는 부분 범위가 없어서 적은 글을 다시 읽을 수 없습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
     "write_bad_name": {
         "en": "cannot write the model as text: '{name}' stands where a name belongs and is no name",
         "ko": "모형을 글로 적을 수 없습니다. 이름이 올 자리에 있는 '{name}'은(는) 이름이 아닙니다",
+    },
+    "stack_deep": {
+        "en": "an equation of this model is nested too deep for the program that called moniac, whose own calls are nested deep already: call moniac from fewer nested calls, or split the equation into several variables",
+        "ko": "moniac을 부른 프로그램의 호출이 이미 깊어서 이 모형의 식을 처리할 수 없습니다. 호출을 덜 깊게 하거나 식을 변수 여러 개로 나누십시오",
     },
     "model_deep": {
         "en": "an equation of this model is too long or nested too deep to compile: split it into several variables",
@@ -1231,6 +1275,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: the dimensions of the file have {count} elements together, more than the {limit} that moniac reads from one file",
         "ko": "{where}: 파일의 차원들에 원소가 모두 {count}개 있습니다. moniac이 파일 하나에서 읽는 한도 {limit}개를 넘습니다",
     },
+    "import_too_much_again": {
+        "en": "{where}: the file asks moniac to write more than {limit} terms a second time, inside functions that moniac writes with their argument twice; give the argument a variable of its own",
+        "ko": "{where}: 이 파일을 읽으려면 인수를 두 번 적어야 하는 함수 안에서 항을 {limit}개 넘게 다시 써야 합니다. 그 인수를 별도 변수로 만들어 주십시오",
+    },
+    "import_too_much_text": {
+        "en": "{where}: the file asks moniac to write names of more than 32 characters so often that what they add is more than {limit} characters; give the long name a shorter one",
+        "ko": "{where}: 이 파일을 읽으려면 32자를 넘는 이름을 여러 번 써야 하고, 그렇게 늘어나는 글자가 {limit}자를 넘습니다. 긴 이름을 짧게 바꿔 주십시오",
+    },
     "import_too_much_written": {
         "en": "{where}: the file asks moniac to write out more than {limit} terms and numbers for single elements; moniac reads no file that takes more",
         "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 항과 숫자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
@@ -1331,6 +1383,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the range of values after the unit of '{name}' is not kept",
         "ko": "'{name}'의 단위 뒤에 적힌 값의 범위는 보존하지 않습니다",
     },
+    "import_gf_called": {
+        "en": "the graphical function of '{name}' is called by an equation: its points are the lookup '{ident}', which the calls name",
+        "ko": "방정식이 '{name}'에 딸린 표를 호출합니다. 그 점들을 표 함수 '{ident}'(으)로 만들었고 호출은 이 이름을 씁니다",
+    },
+    "import_comparison_row": {
+        "en": "the equation of '{name}' compares a comparison without parentheses, as in a > b > c: it was read as XMILE groups its operators, (a > b) > c, and not as a chain",
+        "ko": "'{name}'의 방정식에 a > b > c처럼 괄호 없이 비교가 이어져 있습니다. 연쇄 비교가 아니라 XMILE이 연산자를 묶는 대로 (a > b) > c로 읽었습니다",
+    },
     "import_game": {
         "en": "GAME in the equation of '{name}' was read as its argument; moniac has no gaming mode",
         "ko": "'{name}'의 방정식에 있는 GAME을 그 인수로 읽었습니다. moniac에는 게임 모드가 없습니다",
@@ -1426,6 +1486,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_data": {
         "en": "data variable '{name}' gets its values at run time, which XMILE cannot hold; give it values in the model first",
         "ko": "자료 변수 '{name}'은(는) 실행할 때 값을 받는데, XMILE에는 이를 담을 수 없습니다. 먼저 모형 안에서 값을 주십시오",
+    },
+    "xmile_too_much_again": {
+        "en": "XMILE has no function that names the argument once for some functions of this model (a chain of comparisons, INTEGER, XIDZ, ZIDZ, PULSE), and written out they repeat more than {limit} characters: give the repeated argument a variable of its own, or save the model as the IR's JSON",
+        "ko": "XMILE에는 이 모형의 일부 함수(비교 연쇄, INTEGER, XIDZ, ZIDZ, PULSE)를 인수를 한 번만 적어 나타낼 함수가 없어서, 풀어 쓰면 {limit}자 넘게 되풀이해 적어야 합니다. 되풀이되는 인수를 별도 변수로 만들거나 모형을 IR의 JSON으로 저장하십시오",
     },
     "xmile_get_data": {
         "en": "GET_DATA_AT_TIME reads a data variable, which XMILE does not have; write the series as a lookup and call it with the time",
