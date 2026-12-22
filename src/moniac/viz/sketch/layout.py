@@ -163,8 +163,8 @@ class Layout(Skeleton, Routing):
             todo.remove(n)
             r0 = 0.0
             if placed:
-                ax = sum(p.x for p in placed) / len(placed)
-                ay = sum(p.y for p in placed) / len(placed)
+                ax = math.fsum(p.x for p in placed) / len(placed)
+                ay = math.fsum(p.y for p in placed) / len(placed)
                 if len(placed) == 1:
                     r0 = 64.0  # leave room for the arrow to the one variable it is linked to
                 if n.kind == "const" and len(placed) == 1:
@@ -294,8 +294,8 @@ class Layout(Skeleton, Routing):
                 keep = [i for i, o in enumerate(owners) if o != n.name]
                 rects = [rects[i] for i in keep]
                 owners = [owners[i] for i in keep]
-                ax = sum(p.x for p in nbs) / len(nbs)
-                ay = sum(p.y for p in nbs) / len(nbs) - (
+                ax = math.fsum(p.x for p in nbs) / len(nbs)
+                ay = math.fsum(p.y for p in nbs) / len(nbs) - (
                     30.0 if n.kind == "const" and len(nbs) == 1 else 0.0
                 )
                 arr = np.array(rects, dtype=float) if rects else np.zeros((0, 4))

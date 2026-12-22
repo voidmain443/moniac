@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from .geometry import direction as _dir
 from .geometry import nearest_on as _nearest_on
 from .geometry import simplify as _simplify
@@ -128,8 +130,8 @@ class Skeleton:
                 right[s] = outs.pop(0)
             top[s], bottom[s] = ins, outs
             need = max(
-                sum(self.nodes[f].w + 44 for f in top[s]) + 20,
-                sum(self.nodes[f].w + 44 for f in bottom[s]) + 20,
+                math.fsum(self.nodes[f].w + 44 for f in top[s]) + 20,
+                math.fsum(self.nodes[f].w + 44 for f in bottom[s]) + 20,
             )
             n = self.nodes[s]
             n.w = max(n.w, need)

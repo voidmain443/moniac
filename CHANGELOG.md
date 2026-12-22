@@ -141,6 +141,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- A diagram is the same under every supported Python. A loop marker could stand in another
+  place under Python 3.11 than under Python 3.12 and later, whose built-in `sum` rounds
+  floats in another way; the layout now sums with `math.fsum`.
 - An equation that holds half of a surrogate pair raises `EquationError`, as any other
   text that is no equation does. It raised Python's `UnicodeEncodeError` before.
 
