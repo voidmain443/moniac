@@ -12,7 +12,11 @@ computed from its runs.
 --check compares the pages and the diagrams (SVG). It does not compare the charts (PNG):
 their bytes depend on the version of matplotlib. The charts have no time stamp and no
 random numbers, and the Korean ones use the font in lite/fonts/, so two runs on one
-computer write the same files.
+computer write the same files. It writes nothing into the folder that it checks.
+
+--docs FOLDER writes or checks another folder in place of docs/, with the same layout
+(FOLDER/en/patterns/, FOLDER/en/assets/patterns/ and the two of ko); the tests check a
+copy this way.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ import inspect
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -298,6 +303,13 @@ n차 물질 지연과 노화 사슬은 저량이 줄지어 이어진 구조다. 
 }
 
 STALE: list[str] = []
+#: The folder of the pages and their figures; --docs gives another.
+DOCS = ROOT / "docs"
+
+
+def named(target: Path) -> str:
+    """A page or a figure as a message names it: ``docs/en/patterns/sir.md``."""
+    return str(Path("docs") / target.relative_to(DOCS))
 
 
 def experiment_code(text: str) -> str:
@@ -344,19 +356,18 @@ def save_svg(sketch, target: Path, write: bool) -> None:
     if write:
         sketch.save(target)
         return
-    fresh = target.with_name(f".{target.name}.check")
-    fresh.parent.mkdir(parents=True, exist_ok=True)
-    sketch.save(fresh)
-    if not target.exists() or target.read_bytes() != fresh.read_bytes():
-        STALE.append(str(target.relative_to(ROOT)))
-    fresh.unlink()
+    with tempfile.TemporaryDirectory() as scratch:  # not beside the target: see --check
+        fresh = Path(scratch) / target.name
+        sketch.save(fresh)
+        if not target.exists() or target.read_bytes() != fresh.read_bytes():
+            STALE.append(named(target))
 
 
 def save_png(value, target: Path, write: bool) -> None:
     if write:
         figure_of(value).savefig(target, dpi=DPI, facecolor="white", metadata={"Software": None})
     elif not target.exists():
-        STALE.append(str(target.relative_to(ROOT)))
+        STALE.append(named(target))
     plt.close("all")
 
 
@@ -546,8 +557,8 @@ def build(lang: str, write: bool) -> dict[Path, str]:
     family = list(matplotlib.rcParams["font.family"])
     if lang == "ko":
         mn.use_korean_font(str(FONT))
-    folder = ROOT / "docs" / lang / "assets" / "patterns"
-    pages = ROOT / "docs" / lang / "patterns"
+    folder = DOCS / lang / "assets" / "patterns"
+    pages = DOCS / lang / "patterns"
     if write:
         folder.mkdir(parents=True, exist_ok=True)
         pages.mkdir(parents=True, exist_ok=True)
@@ -565,7 +576,11 @@ def build(lang: str, write: bool) -> dict[Path, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if a page is out of date")
+    parser.add_argument("--docs", type=Path, help="the folder to write or check, in place of docs/")
     args = parser.parse_args()
+    if args.docs is not None:
+        global DOCS
+        DOCS = args.docs.resolve()
     os.chdir(ROOT)
     started = time.perf_counter()
     assert [e["id"] for e in ENTRIES] == pt.names(), "catalog_pages.py: one entry per structure"
@@ -574,7 +589,7 @@ def main() -> int:
             if not args.check:
                 target.write_text(text, encoding="utf-8")
             elif not target.exists() or target.read_text(encoding="utf-8") != text:
-                STALE.append(str(target.relative_to(ROOT)))
+                STALE.append(named(target))
     if args.check and STALE:
         print("out of date (run scripts/make_catalog.py):", ", ".join(STALE))
         return 1

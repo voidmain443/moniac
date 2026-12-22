@@ -122,24 +122,27 @@ def test_structure_catalog_check_fails_on_a_stale_page_and_a_stale_diagram(tmp_p
     import sys
 
     script = ROOT / "scripts" / "make_catalog.py"
-    page = ROOT / "docs" / "ko" / "patterns" / "goal_seeking.md"
-    diagram = ROOT / "docs" / "en" / "assets" / "patterns" / "goal_seeking_sfd.svg"
-    for target in (page, diagram):
-        kept = tmp_path / target.name
-        shutil.copy(target, kept)
-        try:
-            target.write_text(target.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-            result = subprocess.run(
-                [sys.executable, str(script), "--check"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
-        finally:
-            shutil.copy(kept, target)
+    # a copy is checked: the pages of the repository stay as they are, so that a second
+    # run of the tests in this folder reads them whole
+    docs = tmp_path / "docs"
+    for lang in ("en", "ko"):
+        for part in ("patterns", "assets/patterns"):
+            shutil.copytree(ROOT / "docs" / lang / part, docs / lang / part)
+    for name in ("ko/patterns/goal_seeking.md", "en/assets/patterns/goal_seeking_sfd.svg"):
+        target = docs / name
+        kept = target.read_bytes()
+        target.write_bytes(kept + b"\n")
+        result = subprocess.run(
+            [sys.executable, str(script), "--check", "--docs", str(docs)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        target.write_bytes(kept)
         assert result.returncode == 1
-        assert target.relative_to(ROOT).as_posix() in result.stdout.replace("\\", "/")
+        stale = result.stdout.replace("\\", "/")
+        assert f"docs/{name}" in stale and stale.count("docs/") == 1, stale
 
 
 CATALOG_TEXT = re.compile(r"<text[^>]*>([^<]+)<")

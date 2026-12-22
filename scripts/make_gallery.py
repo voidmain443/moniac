@@ -15,6 +15,7 @@ import argparse
 import ast
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import matplotlib
@@ -511,11 +512,13 @@ def build(lang: str, write_images: bool) -> str:
                 value.save(folder / name)
             else:
                 target = folder / name
-                fresh = folder / f".{name}.check"
-                value.save(fresh)
-                if not target.exists() or target.read_bytes() != fresh.read_bytes():
-                    stale.append(str(target.relative_to(ROOT)))
-                fresh.unlink()
+                # saved outside the folder that is checked, so that two checks at the
+                # same time do not meet
+                with tempfile.TemporaryDirectory() as scratch:
+                    fresh = Path(scratch) / name
+                    value.save(fresh)
+                    if not target.exists() or target.read_bytes() != fresh.read_bytes():
+                        stale.append(str(target.relative_to(ROOT)))
             parts.append(f"![{title}](assets/gallery/{name})\n")
         else:
             name = f"{i:02d}_{example['id']}.png"
