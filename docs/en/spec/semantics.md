@@ -35,6 +35,13 @@ saves every step. Without a save period, every step is saved.
 `j = 0, 1, ...` up to the stop, and at the stop itself when that time is not among them.
 `p` is the save period, or `dt` when the save period is shorter or not given.
 
+**SEM-TIME-7**{ #SEM-TIME-7 } The start, the stop, `dt` and the save period are numbers
+that a run can count its steps and its saved times with. The start and the stop are
+finite, the stop comes after the start and `dt` is above zero. A `dt` or a save period
+that is infinite, and a `dt` so small that `(stop - start) / dt` is no finite number, is
+an error that names the setting. Each of these errors comes before the first step,
+whatever the method.
+
 ## Initial values
 
 **SEM-INIT-1**{ #SEM-INIT-1 } A constant's value is the value the run gives it, if it gives
@@ -158,6 +165,13 @@ the linear interpolation between the points of their series; before the first po
 after the last they hold the first and the last value. Missing values (NaN) are left out
 first. Dates become decimal years.
 
+**SEM-RUN-5**{ #SEM-RUN-5 } A run saves at most 100,000,000 values: its rows
+([SEM-TIME-5](#SEM-TIME-5), [SEM-TIME-6](#SEM-TIME-6)) times its columns times the members
+of its ensemble ([SEM-RUN-3](#SEM-RUN-3)). A run that would save more is an error before
+its table is made. The error gives the start, the stop, `dt` and the save period, and says
+to raise the save period. The limit counts what is saved: a run of many steps that saves
+few rows is not limited.
+
 ## Dimensions
 
 **SEM-DIM-1**{ #SEM-DIM-1 } A variable with dimensions has one value for every combination
@@ -198,6 +212,14 @@ constant with dimensions varies over the runs through an array with the runs as 
 axis, or one element at a time through an array under the name of its column.
 `Ensemble.to_xarray()` has the dimensions `time`, then `run` or the swept parameters, then
 those of the variable.
+
+**SEM-DIM-7**{ #SEM-DIM-7 } An equation computes at most 10,000,000 numbers at a time: one
+for each combination of the elements of the dimensions that meet in one of its
+expressions, those that `!` marks included. `SUM(x[a!, b!] * y[c!, d!])` computes a number
+for each combination of `a`, `b`, `c` and `d` before it adds them up, whatever the
+dimensions of its variable. An equation that would compute more is an error that names
+the variable and the dimensions. moniac counts from the sizes of the dimensions when it
+prepares the model for a run, before it makes any array.
 
 ## Modules and macros
 

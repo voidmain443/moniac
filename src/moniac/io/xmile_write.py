@@ -48,6 +48,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import ir
 from .._version import __version__
+from ..core.dims import shown_text
 from ..core.expr import reserved_kind
 from ..core.integrator import ADAPTIVE
 from ..core.model import Model
@@ -395,6 +396,11 @@ def document(model: Model, mark: str = "*", reserved: dict[str, str] | None = No
     return _Document(model, mark, reserved).text()
 
 
+# The characters that XML 1.0 has no way to write: a document with one of them is not
+# well-formed, and no tool reads it
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
 def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     """``model`` as an XMILE 1.0 document; written to ``path`` when one is given.
 
@@ -404,6 +410,11 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     that differ only in case raises :class:`~moniac.ModelError`.
     """
     text = document(model)
+    found = _NOT_XML.search(text)
+    if found:  # a description or a unit with a character that no XML document may hold
+        around = text[max(0, found.start() - 30) : found.start()]
+        code = f"U+{ord(found.group()):04X}"
+        raise ModelError(msg("xmile_character", code=code, text=shown_text(around)))
     if path is not None:
         Path(path).write_text(text, encoding="utf-8")
     return text

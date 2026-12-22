@@ -781,7 +781,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "run_too_large": {
         "en": "the run would save {count} values ({rows} rows, {columns} columns, {members} member(s)), more than the {limit} that a run saves; with start={start}, stop={stop}, dt={dt} and saveper={saveper}, raise saveper to save fewer rows",
-        "ko": "이 실행은 값을 {count}개 저장하게 됩니다({rows}행, {columns}열, 앙상블 {members}개). 한 번의 실행이 저장하는 한도 {limit}개를 넘습니다. 지금 설정은 start={start}, stop={stop}, dt={dt}, saveper={saveper}입니다. saveper를 키워 저장하는 행을 줄이십시오",
+        "ko": "이 실행은 값을 {count}개 저장해야 합니다({rows}행, {columns}열, 앙상블 {members}개). 한 번의 실행이 저장하는 한도 {limit}개를 넘습니다. 지금 설정은 start={start}, stop={stop}, dt={dt}, saveper={saveper}입니다. saveper를 키워 저장하는 행을 줄이십시오",
     },
     "bad_time": {
         "en": "time settings are invalid: start={start}, stop={stop}, dt={dt}",
@@ -1283,6 +1283,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is an auxiliary that a stock uses as a flow; it was read as a flow",
         "ko": "'{name}'은(는) 저량이 유량으로 쓰는 보조변수입니다. 유량으로 읽었습니다",
     },
+    "import_data": {
+        "en": "the file imports or exports data (<data>); moniac reads no other file for a model, so the values that the import would bring are not in the model",
+        "ko": "파일에 데이터를 가져오거나 내보내는 부분(<data>)이 있습니다. moniac은 모형을 읽을 때 다른 파일을 읽지 않으므로, 가져왔을 값은 모형에 없습니다",
+    },
     "import_layout": {
         "en": "the diagram of the file is not read; moniac draws its own",
         "ko": "파일의 그림 배치는 읽지 않습니다. moniac이 구조도를 새로 그립니다",
@@ -1306,6 +1310,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_no_file": {
         "en": "no XMILE file at {path}. A string without a tag is read as the path of a file: pass the text of a model as text=",
         "ko": "{path}에 XMILE 파일이 없습니다. 태그가 없는 문자열은 파일 경로로 읽습니다. 모형의 텍스트는 text=로 넘기십시오",
+    },
+    "xmile_character": {
+        "en": "the model has the character {code}, which no XML document may hold, after '{text}'; take it out of the text of the model before writing XMILE",
+        "ko": "모형의 '{text}' 뒤에 XML 문서에 쓸 수 없는 문자 {code}이(가) 있습니다. XMILE로 쓰기 전에 모형의 글에서 이 문자를 빼십시오",
     },
     "xmile_unknown_name": {
         "en": "{where}: the equation '{text}' uses '{name}', and the file has no variable of that name",
@@ -1394,6 +1402,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "pysd_names": {
         "en": "PySD writes the names of dimensions and elements into Python code, so it gets them only when they are ASCII letters, digits and underscores and do not begin with a digit. Rename: {names}",
         "ko": "PySD는 차원과 원소의 이름을 파이썬 코드에 써 넣습니다. 그래서 ASCII 영문자, 숫자, 밑줄로만 되어 있고 숫자로 시작하지 않는 이름만 넘깁니다. 다음 이름을 바꿔 주십시오: {names}",
+    },
+    "pysd_dimensions": {
+        "en": "PySD reads an underscore in the name of a dimension as a blank and then does not find the dimension, so it gets no dimension with an underscore in its name. Rename: {names}",
+        "ko": "PySD는 차원 이름의 밑줄을 빈칸으로 읽고, 그 뒤에는 그 차원을 찾지 못합니다. 그래서 이름에 밑줄이 있는 차원은 넘기지 않습니다. 다음 이름을 바꿔 주십시오: {names}",
+    },
+    "pysd_failed": {
+        "en": "PySD could not load the model ({error}); a variable with a name that PySD uses for itself, such as 'component', is one cause",
+        "ko": "PySD가 모형을 불러오지 못했습니다({error}). PySD가 내부에서 쓰는 이름(예: 'component')을 가진 변수가 원인일 수 있습니다",
     },
     "pysd_functions": {
         "en": "PySD's reader of XMILE cannot run {names}, which this model uses; the model cannot be given to PySD",

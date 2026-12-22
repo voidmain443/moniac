@@ -170,6 +170,14 @@ All notable changes are listed here. The format follows
 - The Vensim reader builds the model IR. It reads `DELAY N` and `SMOOTH N`, `==`, `GAME`,
   names and comments with odd quotes, and time settings given by a constant of the model.
   A time setting that an equation computes is now an error; it was ignored before.
+- A run has limits that are checked before it starts. It saves at most 100,000,000 values
+  (rows times columns times members of the ensemble, SEM-RUN-5); the error says to raise
+  `saveper`, and a run of many steps that saves few rows is not limited. An equation
+  computes at most 10,000,000 numbers at a time (SEM-DIM-7). A `dt` or a save period that
+  a run cannot count with, such as infinity or 1e-320, is a `SimulationError` that names
+  the setting, where it was Python's `OverflowError` (SEM-TIME-7).
+- A dimension finds its elements in a dictionary: `Dim.elements` is still a tuple, and a
+  model with a dimension of 200,000 elements is made in a second.
 
 ### Fixed
 
@@ -195,6 +203,36 @@ All notable changes are listed here. The format follows
   floats in another way; the layout now sums with `math.fsum`.
 - An equation that holds half of a surrogate pair raises `EquationError`, as any other
   text that is no equation does. It raised Python's `UnicodeEncodeError` before.
+- The readers of Vensim and XMILE files, after a security review. Whatever a file holds,
+  reading it ends in a `ParseError` that names what is wrong or in a model that computes
+  what the file says, in a time that grows with the file. The limits stand in one place of
+  the guide and are the same in both readers: 100,000 elements in a dimension and 200,000
+  in all dimensions of a file, 100,000 parts of a variable over all its definitions,
+  2,000,000 terms and numbers written out for a file, 11 digits in a numbered range, ranges
+  100 deep, and equations nested 80 levels or with 250 terms in a row. A file of 205 bytes
+  took 3.5 s and 177 MB, and one of 1,182 bytes 4.9 s and 1,089 MB; both are refused at
+  once. Passes that took time with the square of the file take time with the file: 400,000
+  blanks in a unit, 32,000 names that ask for one identifier, 128,000 points of a table and
+  a dimension of 200,000 elements are each read in seconds where they took minutes.
+- Both readers read these as the file says, where they read something else without a
+  word. A name in quotes is that name only where an equation writes it in quotes, so
+  `"x-y" = 100` no longer changes `x-y`. A table named like a function gets another name
+  and the call stays the function. A reserved name such as `Time` keeps its meaning when
+  an element has it, with an entry in the report. A subscript is an element or a range of
+  the file and never arithmetic on a number. `(a01-a03)` keeps its zeros. An exception of
+  `:EXCEPT:` that does not fit its subscripts, a name that no variable of an XMILE file
+  has, a number such as `1_0`, and `<ypts sep="">` are errors. The attributes
+  `moniac:part` are used only where each element's own equation says the same. The data
+  section of an XMILE file is in the report. `TIME STEP = 0` is no longer read as 1.
+- XMILE is decoded by moniac, from UTF-8, UTF-16 or UTF-32 with or without a byte-order
+  mark, and the parser gets that text. A document type in UTF-32 passed the check and its
+  entities were expanded; it is refused in every encoding, and by the parser itself. A
+  file in another encoding is a `ParseError` where Python's `LookupError` or `ValueError`
+  came back.
+- `m.to_xmile()` raises `ModelError` for a character that no XML document may hold, where
+  it wrote a file that no tool could read. `m.to_pysd()` raises `ModelError` for a
+  dimension with an underscore in its name and for a variable named like a part of PySD's
+  own program, where PySD's `KeyError` or `AttributeError` came back.
 
 ## [0.2.0] - 2026-12-22
 

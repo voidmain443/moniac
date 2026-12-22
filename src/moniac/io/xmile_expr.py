@@ -92,7 +92,7 @@ def _tokens(text: str) -> list[tuple[str, str]]:
 #: The most levels that an XMILE equation may be nested: parentheses, the operators in
 #: front of a value, IF inside IF. The parser counts them, so the depth of the text is
 #: never the depth of Python's own stack.
-MAX_NESTING = 200
+MAX_NESTING = 100
 #: The most digits of a whole number in an equation.
 MAX_DIGITS = 300
 
@@ -270,7 +270,10 @@ def parse(text: str, scope: Scope) -> ir.Expr:
     parser = _Parser(text, scope)
     if not parser.tokens:
         raise XmileSyntaxError("the equation is empty")
-    expr = parser.expression()
+    try:
+        expr = parser.expression()
+    except RecursionError:  # the caller's own stack was deep already
+        raise XmileSyntaxError(f"nested more than {MAX_NESTING} levels deep") from None
     if parser.i != len(parser.tokens):
         raise XmileSyntaxError(f"unexpected {parser.peek()[1]!r}")
     return expr

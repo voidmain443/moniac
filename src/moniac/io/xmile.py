@@ -649,6 +649,8 @@ class _Reader:
     # ---- elements -------------------------------------------------------
     def read(self) -> ir.Model:
         self.model = self.root_model()
+        if self.child(self.root, "data") is not None:  # values that another file holds
+            self.report.skipped("data", "/xmile/data")
         self.sim = self.settings()
         dims = self.dimensions()
         taken = self.collect(self.model)

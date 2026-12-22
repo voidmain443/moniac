@@ -42,7 +42,7 @@ def _state(values, shape) -> np.ndarray:
 
 
 #: The most values that a run saves: rows times columns times the members of an
-#: ensemble (SEM-RUN-8). A run that asks for more is refused before its table is made.
+#: ensemble (SEM-RUN-5). A run that asks for more is refused before its table is made.
 MAX_SAVED = 100_000_000
 
 

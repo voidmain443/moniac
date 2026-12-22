@@ -82,7 +82,7 @@ Not supported, by construct:
 | an equation that is not XMILE syntax | 1 |
 | an order of `DELAYN` that is not a constant | 1 |
 | line 10 | 1 |
-| the function `ALLOCATE available` | 1 |
+| the function `ALLOCATE AVAILABLE` | 1 |
 | the function `INVERT MATRIX` | 1 |
 | the function `TABBED ARRAY` | 1 |
 | the missing value `:NA:` | 1 |
@@ -234,7 +234,7 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/active_initial/test_active_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.stmx) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
 | [tests/active_initial/test_active_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.xmile) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
 | [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | passed |  |
-| [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | not supported | the function `ALLOCATE available` |
+| [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | not supported | the function `ALLOCATE AVAILABLE` |
 | [tests/allocate_by_priority/test_allocate_by_priority.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_by_priority/test_allocate_by_priority.mdl) | passed |  |
 | [tests/arguments/test_arguments.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl) | passed |  |
 | [tests/arithmetics/test_arithmetics.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics/test_arithmetics.mdl) | passed |  |

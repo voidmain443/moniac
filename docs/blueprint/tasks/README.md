@@ -166,7 +166,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1, done | T14 | L |
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
-| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 before its merge | T14, T15 | L |
+| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 and the fixes of its review before their merge | T14, T15 | L |
 | [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review; the size of copies and item 5 open | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, done | T11 | L |
@@ -232,8 +232,10 @@ Open, each for a branch of its own before 0.3:
   the branch confirmed ten groups of problems, which the task file lists with the
   decisions for the fixes. One of them is in version 0.2.0: a model saved as Markdown
   reads back as another model when a title or a name of 72 letters or more ends in
-  three hyphens after a space. The fixes are a follow-up on the branch, and the merge
-  follows them.
+  three hyphens after a space. The follow-up fixed the ten groups on the branch on
+  23 December 2026, with the limits of the readers in one place of the guide and three
+  new rules (SEM-TIME-7, SEM-RUN-5, SEM-DIM-7); the task file records the fixes. The
+  branch waits for its merge.
 - T11: the size of what copies add. The limits of the review's fixes count elements,
   modules and the characters of paths, and not the equations that come with a copy or the
   names of a macro's elements: a document of 12.6 KB still takes 18 minutes and 1 GB. The

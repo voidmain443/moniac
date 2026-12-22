@@ -91,6 +91,7 @@ class Range:
     ident: str = ""
     elements: tuple[str, ...] | None = None
     used: bool = False  # a variable has it as a dimension
+    depth: int = 1  # 1, or one more than the deepest range among its items
 
 
 def plain(name: str) -> str:
@@ -311,11 +312,12 @@ class Arrays:
         if r.elements is not None:
             return r.elements
         where = f"line {r.line}"
+        too_deep = ParseError(
+            msg("vensim_range_depth", line=r.line, name=r.name[:80], limit=MAX_RANGE_DEPTH),
+            r.line,
+        )
         if key in stack or len(stack) >= MAX_RANGE_DEPTH:  # inside itself, or too deep
-            raise ParseError(
-                msg("vensim_range_depth", line=r.line, name=r.name[:80], limit=MAX_RANGE_DEPTH),
-                r.line,
-            )
+            raise too_deep
         out: list[str] = []
         for item in [self.ranges[r.source].name] if r.source else r.items:
             m = numbered_range(item)
@@ -341,6 +343,10 @@ class Arrays:
                 new = [self.label(n, where) for n in new]
             elif canonical(item) in self.ranges:
                 new = list(self.elements(canonical(item), (*stack, key)))
+                # the depth is that of the ranges, in whatever order the file has them
+                r.depth = max(r.depth, self.ranges[canonical(item)].depth + 1)
+                if r.depth > MAX_RANGE_DEPTH:
+                    raise too_deep
             else:
                 new = [self.label(item, where)]
             self.budget.dimension(len(out) + len(new), where)

@@ -64,6 +64,10 @@ _UNIT = re.compile(r"[\w /*^.,%$()\[\]+\-°·:]*")
 
 # What PySD may get as the name of a dimension or of an element
 _SAFE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# PySD 3.15 reads an underscore in the name of a dimension in an equation as a blank, and
+# then does not find the dimension, which it keeps under the name as it was written
+# (KeyError 'age group' for age_group)
+_SAFE_DIMENSION = re.compile(r"[A-Za-z][A-Za-z0-9]*")
 
 #: The names of PySD 3.15 for what XMILE calls ``DT``, ``STARTTIME`` and ``STOPTIME``, for
 #: the save interval, and pi as a number: PySD's reader of XMILE has none of XMILE's names.
@@ -110,6 +114,9 @@ def xmile_for_pysd(model: Model) -> str:
     unsafe = sorted({shown_text(n) for n in names if not _SAFE_NAME.fullmatch(n)})
     if unsafe:
         raise ModelError(msg("pysd_names", names=", ".join(repr(n) for n in unsafe)))
+    unsafe = sorted(d.name for d in tree.dims if not _SAFE_DIMENSION.fullmatch(d.name))
+    if unsafe:
+        raise ModelError(msg("pysd_dimensions", names=", ".join(repr(n) for n in unsafe)))
     taken = {e.name.lower() for e in tree.elements} | {d.name.lower() for d in tree.dims}
     elements: list[ir.Element] = []
     for e in tree.elements:
@@ -175,6 +182,12 @@ def to_pysd(model: Model, **kwargs: Any):
         path = folder / "model.xmile"
         path.write_text(text, encoding="utf-8")
         loaded = pysd.read_xmile(str(path), **kwargs)
+    except (AttributeError, KeyError) as exc:
+        # a name of the model met a name of PySD's own program, for instance a variable
+        # named ``component``; an error that PySD raises itself goes on as it is
+        shutil.rmtree(folder, ignore_errors=True)
+        error = shown_text(f"{type(exc).__name__}: {exc}")
+        raise ModelError(msg("pysd_failed", error=error)) from exc
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise

@@ -74,7 +74,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | 한 변수에 두 번 쓴 첨자 범위 | 2 |
 | 현실성 검사와 첨자가 있는 자료 변수 | 2 |
 | XMILE 문법이 아닌 방정식 | 1 |
-| `ALLOCATE available` 함수 | 1 |
+| `ALLOCATE AVAILABLE` 함수 | 1 |
 | `INVERT MATRIX` 함수 | 1 |
 | `TABBED ARRAY` 함수 | 1 |
 | line 10 | 1 |
@@ -229,7 +229,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/active_initial/test_active_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.stmx) | 차이 | `Stock A` (t=0): 0, 기준 45(상대 오차 1.0e+00); 일치하는 다른 결과 `output_stella.csv`; 도구 간 차이 |
 | [tests/active_initial/test_active_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.xmile) | 차이 | `Stock A` (t=0): 0, 기준 45(상대 오차 1.0e+00); 일치하는 다른 결과 `output_stella.csv`; 도구 간 차이 |
 | [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | 통과 |  |
-| [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | 지원 안 함 | `ALLOCATE available` 함수 |
+| [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | 지원 안 함 | `ALLOCATE AVAILABLE` 함수 |
 | [tests/allocate_by_priority/test_allocate_by_priority.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_by_priority/test_allocate_by_priority.mdl) | 통과 |  |
 | [tests/arguments/test_arguments.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl) | 통과 |  |
 | [tests/arithmetics/test_arithmetics.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics/test_arithmetics.mdl) | 통과 |  |

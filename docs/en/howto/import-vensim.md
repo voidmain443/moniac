@@ -88,6 +88,13 @@ Names become identifiers: spaces turn into underscores and quotes go away, so
 The range in front of a table's points, `[(0,0)-(4,2)]`, and the range after a unit are
 dropped. The model runs with Euler, Vensim's default.
 
+A name in quotes is that name only where an equation writes it in quotes: with a variable
+`"x-y"` in the file, `x-y` in an equation is still `x` minus `y`. A name with a character
+that Vensim does not read as part of a name has to stand in quotes where it is defined;
+without them the import stops with a `ParseError` that shows the name. A table function
+never gets the name of a function: a table `"ABS+"` becomes `ABS_`, with an entry in the
+report, and `ABS(x)` stays the function.
+
 `DELAY N` and `SMOOTH N` are read as `DELAYN` and `SMOOTHN`. `GAME(x)` is read as `x`,
 because moniac has no gaming mode.
 
@@ -147,13 +154,13 @@ regions.run()["population[north,age3]"].iloc[-1]    # 81.7...
 
 | In the Vensim file | In the model |
 |---|---|
-| `region: north, south`, a numbered range `(age1-age3)`, a range inside a range | A dimension, when a variable has the range as a subscript. Its name becomes an identifier; the names of its elements stay as they are |
+| `region: north, south`, a numbered range `(age1-age3)`, a range inside a range | A dimension, when a variable has the range as a subscript. Its name becomes an identifier; the names of its elements stay as they are, and `(a01-a03)` keeps its zeros: `a01`, `a02`, `a03` |
 | `rate[age] = 0, 0.01, -0.02`, with `;` between the rows of a table | A constant with one value for each element |
 | An equation whose subscripts are the ranges of its variables, `births[region] = population[region] * rate` | One equation for all elements, without the subscripts |
 | An equation for one element or for a subrange, `growth[region, grown] = …` | A part of the variable for each element that the equation stands for |
 | `x[region!]` in `SUM`, `PROD`, `VMIN` and `VMAX`; `ELMCOUNT(region)` | The same in moniac. Over a subrange the function is written out: `SUM(x[grown!])` becomes `x[age2] + x[age3]` |
 | A mapping by position, `from: f1, f2 -> to` or `a <-> b` | In each part, the element at the same place |
-| `:EXCEPT:` | The parts that are left |
+| `:EXCEPT:` | The parts that are left. An exception has one subscript for each subscript of the left side, each inside that subscript; any other is a `ParseError` |
 | A range or an element as a number, `IF THEN ELSE(region = south, 1, 0)` | The number of the element: its place in the largest range that holds it |
 | A stock defined part by part | A stock and a flow named `<stock>_net_flow` for its rates |
 
@@ -168,6 +175,7 @@ with `strict=True` it stops the import:
 | `subscript_shared` | An element picked by a name that two dimensions of the variable share |
 | `subscript_use` | A subscript that names no dimension of the equation's left side, or a variable that was left out |
 | `subscript_value` | A range used as a number where no element stands for it |
+| `element_reserved` | An element with a name that has a meaning of its own, such as `Time`, `FINAL TIME` or `PI`. In an equation the name keeps that meaning; as a subscript, `x[Time]`, it is the element |
 | `subscript_lookup` | A table function with subscripts |
 | `mapping` | A mapping that lists its elements, `from: f1, f2 -> (to: t2, t1)` |
 
@@ -175,11 +183,10 @@ The name of an element has to be a name that moniac's language accepts: words wi
 blank between them, without a comma, a square bracket, a quote, a backslash or one of
 `! # ; : =`. A file with another name, or with a line break or a tab inside a name of a
 range, ends in a `ParseError` that shows the name; the reader never puts another name in
-its place.
+its place. A subscript in an equation is an element or a range of the file, read as it is
+written, quotes included; any other text between the brackets is a `ParseError`.
 
-Sizes have limits. A dimension may have 100,000 elements, a variable 100,000 equations for its
-parts or numbers, and a variable 1,000,000 elements over all its dimensions. A file that
-asks for more ends in a `ParseError` before anything of that size is built.
+Sizes have [limits](#limits).
 
 moniac orders variables, not their elements. A variable whose elements depend on each
 other (`x[south] = 2 * x[north]`) is read, and the run reports a loop without a stock;
@@ -258,18 +265,27 @@ is named after the file; the name in the header becomes its title. A string with
 `mn.read_xmile(text=...)` always reads text. A document with a document type
 (`<!DOCTYPE`) or an entity declaration is refused: a model needs neither.
 
+A file is read in UTF-8, UTF-16 or UTF-32, with or without a byte-order mark. moniac
+decodes the bytes itself, and an encoding named in the first line has to be the one that
+the file is in. A file in another encoding, such as EUC-KR or Shift JIS, ends in a
+`ParseError`: save it as UTF-8. A number is written with the digits 0 to 9, as XMILE
+writes numbers; `1_0` and digits of other scripts are not numbers.
+
 | Read | Skipped, with an entry in the report |
 |---|---|
 | Stocks with their inflows and outflows, flows, auxiliaries | Graphical functions with dimensions, and subscripts that are expressions (`x[i + 1]`) |
 | [Arrays](#xmile-arrays): `<dimensions>`, arrayed variables, `<element>`, subscripts and the array functions | A variable with a dimension that the file does not define, or with several `<eqn>` |
 | Graphical functions (`<gf>`), on their own or inside a variable, with `<xpts>` or `<xscale>`; the types `continuous` and, on their own, `extrapolate` | Graphical functions of the type `discrete` |
 | One-way flows (`<non_negative/>`), as `MAX(equation, 0)` | Non-negative stocks: the stock is read, but nothing stops it from falling below zero |
-| Units, documentation, the simulation settings and the method | Modules, other models in the file and macros |
+| Units, documentation, the simulation settings and the method | Modules, other models in the file and macros; the data section (`<data>`): moniac reads no other file for a model |
 | XMILE's equation syntax: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, quoted names, comments in braces | Conveyors, queues and variables without an equation |
 
 A function that moniac does not have (`LOGNORMAL`, `PREVIOUS`, `SELF`, or a
 vendor's own) is an error that names the function and the variable, as is a call to a
-macro. The diagram (`<views>`) is ignored.
+macro. A name that no variable of the file has is an error that shows the name as the
+equation writes it. A graphical function with the name of a function gets another name,
+`ABS_` for `ABS`, with an entry in the report: `ABS(x)` is the function and `"ABS"(x)`,
+in quotes, the graphical function. The diagram (`<views>`) is ignored.
 
 !!! warning "Non-negative stocks"
 
@@ -317,12 +333,42 @@ marks the dimension for a function over the array:
 | `MIN(x[*])`, `MAX(x[*])` with one argument | `VMIN(x[region!])`, `VMAX(x[region!])` |
 | `MEAN(x[*])`, `SIZE(x[*])` | `SUM(x[region!]) / ELMCOUNT(region)`, `ELMCOUNT(region)` |
 
-The names of elements and the limits on sizes are those of the
-[Vensim reader](#subscripts). An element that two dimensions of one variable share cannot
+The names of elements are those of the [Vensim reader](#subscripts), and the
+[limits](#limits) are the same. An element that two dimensions of one variable share cannot
 be picked by its name, and the variable is left out with the entry `subscript_shared`.
+
+moniac writes a part for a whole dimension with the attributes `moniac:part` and
+`moniac:eqn` ([below](#to-xmile)). The reader uses them only where each element's own
+`<eqn>` is that part for the element. Otherwise it reads every element with its own
+equation, as other tools do, and the report has the entry `moniac_part`.
 
 The [checklist](#checklist) below applies to an XMILE model too. Compare with a run that
 Stella exported as a CSV file.
+
+## Limits { #limits }
+
+Whatever a file holds, reading it ends in a model that computes what the file says or in
+a `ParseError` that names what is wrong. Both readers count with the same numbers, and a
+file that asks for more than one of them is refused before anything of that size is built:
+
+| Limit | What is counted |
+|---|---|
+| 100,000 | The elements of one dimension |
+| 200,000 | The elements of all dimensions of one file together |
+| 100,000 | The parts of one variable, over all its definitions: its equations for single elements, the numbers of its list, and each term of a function that the reader writes out over a subrange |
+| 1,000,000 | The elements of one variable over all its dimensions |
+| 2,000,000 | The terms and numbers that the reader writes out for single elements, over the whole file |
+| 11 | The digits of a number in a numbered range, `(a1-a99999999999)` |
+| 100 | Ranges inside one another. A range inside itself is an error as well |
+| 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. Split a longer equation into several variables |
+
+The model itself has two more limits at the run, whatever it was read from. An equation
+computes at most 10,000,000 numbers at a time ([SEM-DIM-7](../spec/semantics.md#SEM-DIM-7)),
+and a run saves at most 100,000,000 values ([SEM-RUN-5](../spec/semantics.md#SEM-RUN-5));
+for a run above that, raise `saveper`. A time setting that a run cannot count with, such as
+`SAVEPER = INF`, is an error of the run that names the setting
+([SEM-TIME-7](../spec/semantics.md#SEM-TIME-7)). `TIME STEP = 0` is read as it is written,
+and the run reports it.
 
 ## Write XMILE { #to-xmile }
 
@@ -353,6 +399,7 @@ with dimensions with the same variables, equations and values. XMILE holds less 
 | Python functions (`mn.vectorize`) | An error: only the SD-Markdown language is written |
 | [Dimensions](../language.md#dimensions) | `<dimensions>` and arrayed variables. A variable with dimensions is written with its subscripts, `population[region]`, and a marked subscript as `*`: `SUM(population[*])`. `VMIN` and `VMAX` are `MIN` and `MAX` with one argument |
 | Values and equations for the parts of a variable | An `<element>` for each element. A part for a whole dimension is written out for every element; the first carries the part as moniac holds it (`moniac:part`, `moniac:eqn`), which other tools ignore |
+| A character that no XML document may hold, such as a control character other than a tab or a line break | An error that names the character. JSON (`m.save("model.json")`) holds every character |
 | `ELMCOUNT` | `moniac.ELMCOUNT(region)` |
 | Two names that differ only in case; two elements of a dimension that differ only in case, or in a blank against an underscore | An error: XMILE does not tell them apart |
 
@@ -386,7 +433,11 @@ A model with dimensions goes to PySD as well, with the same names for its column
 program that it generates, and the name of a dimension without escaping it. moniac
 therefore gives PySD only names of ASCII letters, digits and underscores that do not begin
 with a digit; for a model with another name, such as the element `0-14`, `m.to_pysd()`
-raises a `ModelError` that lists the names. PySD reads the equation of an arrayed stock
+raises a `ModelError` that lists the names. PySD 3.15 reads an underscore in the name of a
+dimension as a blank and then does not find the dimension, so the name of a dimension has
+letters and digits only (`AgeGroup`, not `age_group`). A name of the model that meets a
+name of PySD's own program, such as a variable named `component`, makes PySD fail with a
+`KeyError` or an `AttributeError`; `m.to_pysd()` raises a `ModelError` with that error. PySD reads the equation of an arrayed stock
 from the stock itself, so the initial values of such a stock go to PySD in a variable
 named `<stock>_initial`.
 

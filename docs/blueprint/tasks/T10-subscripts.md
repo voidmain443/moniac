@@ -159,7 +159,8 @@ A review of the branch on 22 December 2026, before the merge, found no code exec
 no access to files or to the network. It confirmed ten groups of problems, each with a
 reproduction. Six are in the code of item 6. Four were there before and are reached by a
 hostile file; the second is in version 0.2.0. The fixes are a follow-up on the branch,
-started that day, and the merge follows them.
+started that day and finished on 23 December; "The fixes of the review" below records
+them. The merge follows.
 
 1. New. A file of a few hundred bytes takes seconds and hundreds of megabytes: the limits
    of the guide are asked of one thing at a time. Two large subranges of one range take
@@ -217,3 +218,46 @@ The decisions for the fixes:
 What the review did not reach: `to_pysd()` with PySD running on hostile names, the HTML of
 the import report and `m.diagram()` with labels that hold markup, round trips of labels
 with control characters, and modules and macros with subscripts.
+
+### The fixes of the review
+
+The follow-up fixed the ten groups on the branch on 23 December 2026. The limits stand in
+one place, the section "Limits" of `docs/en/howto/import-vensim.md` and of its Korean
+edition, and in `moniac/io/arrays.py`; both readers count with the same numbers.
+
+1. `io/arrays.py` has a budget for a file: 100,000 elements in a dimension, 200,000 in
+   all dimensions, 100,000 parts of a variable over all its definitions, 2,000,000 terms
+   and numbers written out, 11 digits in a numbered range. Each is asked before the list
+   is built. A numbered range is read by a parser that is linear, and the sets of the
+   ranges are made once. The engine has the rule SEM-DIM-7: an equation computes at most
+   10,000,000 numbers at a time, counted from the shapes at compile.
+2. The writer keeps every value of the front matter on the line of its key (LANG-DOC-2).
+3. A subscript is a code of the reader's own table or an error; nothing reaches `int()`.
+4. `io/xmile.py` decodes UTF-8, UTF-16 and UTF-32 itself, checks the text and gives the
+   parser the text; the tree builder refuses a document type too.
+5. A part from `moniac:part` is taken only when each element's own `<eqn>` is that part
+   for the element; otherwise the entry `moniac_part`.
+6. A reserved name keeps its meaning, with the entry `element_reserved`.
+7. A name in quotes is replaced only where it is written in quotes. Only a table function
+   is renamed away from the name of a function, because only a table takes a call
+   (FN-CALL-1); another variable may be named `step` or `delay`, as the test models and
+   the round trips of XMILE need. A name that no variable of an XMILE file has is an
+   error.
+8. Ranges nest at most 100 deep, in whatever order the file has them, and a function over
+   a subrange is written out as a tree of rows of 16.
+9. An equation of a file is nested at most 80 levels and joins at most 250 terms in a
+   row; the error is a `ParseError` that names the variable. The rules SEM-TIME-7 and
+   SEM-RUN-5 check the settings and the saved values (100,000,000) before a run.
+10. The nine passes are linear. `Dim.elements` is a tuple with a dictionary behind it.
+
+The items that looked wrong: an exception of `:EXCEPT:` that does not fit is an error,
+`(a01-a03)` keeps its zeros, `TIME STEP = 0` is read as 0 and the run reports it, numbers
+of XMILE have the digits 0 to 9, and `<data>` is an entry of the report.
+
+What the review had not reached, checked with the code running: the HTML of a model and
+its diagrams escape markup from both readers, and the import report has no HTML of its
+own; JSON keeps every character, and `to_xmile()` now refuses a character that XML cannot
+hold; modules and macros with subscripts end in a model or in an error of moniac's; PySD
+3.15 fails with `KeyError` for a dimension with an underscore and with `AttributeError`
+for a variable named `component`, and `to_pysd()` now raises `ModelError` for both.
+

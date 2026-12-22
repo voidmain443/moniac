@@ -103,6 +103,26 @@ def test_saved_times_of_adaptive_methods(dt, saveper, times):
     assert df.index.tolist() == times
 
 
+@pytest.mark.spec("SEM-TIME-7")
+@pytest.mark.parametrize("method", ["euler", "rk2", "rk4", "rk45"])
+@pytest.mark.parametrize(
+    "settings,named",
+    [
+        ({"saveper": math.inf}, "saveper is inf"),
+        ({"dt": 1e-320}, "dt is 1e-320"),
+        ({"dt": math.inf}, "dt is inf"),
+        ({"dt": math.nan}, "dt=nan"),
+        ({"dt": 0}, "dt=0"),
+        ({"stop": math.inf}, "stop=inf"),
+        ({"start": math.nan}, "start=nan"),
+        ({"stop": -1}, "stop=-1"),
+    ],
+)
+def test_time_settings_are_numbers_that_a_run_can_count_with(settings, named, method):
+    with pytest.raises(mn.SimulationError, match=named):
+        mn.parse(GROWTH).run(**{"stop": 10, **settings}, method=method)
+
+
 # --------------------------------------------------------------------------
 # initial values
 # --------------------------------------------------------------------------
@@ -840,3 +860,47 @@ def test_series_of_inputs():
     dates = pd.Series([1.0, 3.0], index=pd.to_datetime(["2000-01-01", "2002-01-01"]))
     df = run("data d\naux y = d", start=2000, stop=2002, data={"d": dates})
     assert df["y"].tolist() == pytest.approx([1, 2, 3], abs=0.01)
+
+
+@pytest.mark.spec("SEM-RUN-5")
+def test_a_run_saves_a_limited_number_of_values(monkeypatch):
+    from moniac.core import integrator
+
+    assert integrator.MAX_SAVED == 100_000_000
+    model = mn.parse("const k = 1\nstock s = 0\nflow f: -> s = k")  # columns s and f
+    with pytest.raises(mn.SimulationError, match="would save 400000002 values") as caught:
+        model.run(stop=200_000_000)  # 200,000,001 rows of two columns
+    for part in ("start=0.0", "stop=200000000.0", "dt=1.0", "saveper=1.0", "raise saveper"):
+        assert part in str(caught.value)
+    with pytest.raises(mn.SimulationError, match="would save"):
+        model.run(stop=200_000_000, method="rk45")
+    monkeypatch.setattr(integrator, "MAX_SAVED", 2 * 11 * 3)
+    assert "3 runs" in repr(model.run(stop=10, k=[1, 2, 3]))  # rows x columns x members: the limit
+    with pytest.raises(mn.SimulationError, match="11 rows, 2 columns, 4 member"):
+        model.run(stop=10, k=[1, 2, 3, 4])
+    # what is saved counts, not the steps: 100,000 steps and three rows
+    monkeypatch.setattr(integrator, "MAX_SAVED", 6)
+    df = model.run(stop=100_000, saveper=50_000)
+    assert df.index.tolist() == [0, 50_000, 100_000] and df["s"].iloc[-1] == 100_000
+
+
+@pytest.mark.spec("SEM-DIM-7")
+def test_an_equation_computes_a_limited_number_of_numbers_at_a_time(monkeypatch):
+    from moniac.core import dims
+
+    assert dims.MAX_NUMBERS == 10_000_000
+    head = "dim a: a1, a2, a3\ndim b: b1, b2\ndim c: c1, c2\nconst x[a, b] = 1\nconst y[c] = 2\n"
+    marked = head + "aux t = SUM(x[a!, b!] * y[c!])"  # 3 x 2 x 2 numbers, and one value
+    whole = head + "aux z[a, b, c] = x[a, b] * y[c]"
+    monkeypatch.setattr(dims, "MAX_NUMBERS", 12)
+    assert run(marked, stop=1)["t"].iloc[-1] == 24
+    assert run(whole, stop=1)["z[a3,b2,c2]"].iloc[-1] == 2
+    monkeypatch.setattr(dims, "MAX_NUMBERS", 11)
+    with pytest.raises(
+        mn.DimensionError, match=r"'t' computes 12 numbers.*\[a, b, c\].*at most 11"
+    ):
+        run(marked, stop=1)
+    with pytest.raises(mn.DimensionError, match="'z' computes 12 numbers"):
+        run(whole, stop=1)
+    # each expression is counted alone: two sums of six numbers are not twelve at a time
+    assert run(head + "aux t = SUM(x[a!, b!]) + SUM(x[a!, b!])", stop=1)["t"].iloc[-1] == 12
