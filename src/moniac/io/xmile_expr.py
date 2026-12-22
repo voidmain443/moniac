@@ -17,6 +17,8 @@ from collections.abc import Callable
 from typing import Protocol
 
 from .. import ir
+from ..errors import ModelError
+from ..i18n import msg
 
 
 class XmileSyntaxError(ValueError):
@@ -295,6 +297,10 @@ _PRECEDENCE.update({"+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "unary": 7, "**": 8}
 _COMPARE_TEXT = {"==": "=", "!=": "<>"}
 _BINARY_TEXT = {"%": "MOD", "**": "^", "and": "AND", "or": "OR"}
 _ATOM = 9
+#: The most characters that :func:`~moniac.io.xmile_write.to_xmile` writes a second time
+#: for one document, where XMILE has no function that names an argument once: a chain of
+#: comparisons, ``INTEGER``, ``XIDZ``, ``ZIDZ`` and ``PULSE``.
+MAX_REPEATED = 1_000_000
 
 
 def number_text(value: float) -> str:
@@ -324,6 +330,14 @@ class Writer:
         self.name = name
         self.call = call
         self.subscript = subscript
+        self.repeated = 0
+
+    def repeat(self, count: int) -> None:
+        """``count`` more characters that are written a second time: asked before they
+        are written."""
+        self.repeated += count
+        if self.repeated > MAX_REPEATED:
+            raise ModelError(msg("xmile_too_much_again", limit=MAX_REPEATED))
 
     def text(self, expr: ir.Expr) -> str:
         """``expr`` as XMILE text."""
@@ -361,10 +375,12 @@ class Writer:
             left = self._wrap(expr.left, level)
             return f"{left} {symbol} {self._wrap(expr.right, level, strict=True)}", level
         if isinstance(expr, ir.Compare):
+            written = [self._write(operand) for operand in expr.operands]  # each once
+            self.repeat(sum(len(text) for text, _ in written[1:-1]))  # a < b < c has b twice
             parts = []
-            for op, left, right in zip(expr.ops, expr.operands, expr.operands[1:]):
+            for op, left, right in zip(expr.ops, written, written[1:]):
                 level = _PRECEDENCE[op]
-                a, b = self._wrap(left, level, strict=True), self._wrap(right, level, strict=True)
+                a, b = (f"({text})" if own <= level else text for text, own in (left, right))
                 parts.append(f"{a} {_COMPARE_TEXT.get(op, op)} {b}")
             if len(parts) == 1:
                 return parts[0], _PRECEDENCE[expr.ops[0]]

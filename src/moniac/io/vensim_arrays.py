@@ -51,6 +51,7 @@ from .arrays import (
     MAX_RANGE_DIGITS,
     Budget,
     check_count,
+    check_depth,
     element_label,
     numbered,
 )
@@ -346,7 +347,9 @@ class Arrays:
                 new = numbered(name, int(first), int(last), where, width)
                 new = [self.label(n, where) for n in new]
             elif canonical(item) in self.ranges:
+                self.budget.pending += len(out)  # counted while the inner range is read
                 new = list(self.elements(canonical(item), (*stack, key)))
+                self.budget.pending -= len(out)
                 # the depth is that of the ranges, in whatever order the file has them
                 r.depth = max(r.depth, self.ranges[canonical(item)].depth + 1)
                 if r.depth > MAX_RANGE_DEPTH:
@@ -651,6 +654,13 @@ class Arrays:
             marks = any(s.reduce for s in _own_subscripts(joined))
             return ir.Call(node.func, (joined,)) if marks else joined
         return _children(node, lambda child: self.write(child, binding, line, name))
+
+    def written(self, node: ir.Expr, binding: dict[str, str], line: int, name: str) -> ir.Expr:
+        """:meth:`write`, with the depth of what was written checked: a function over
+        a range written out is a sum where a call stood."""
+        out = self.write(node, binding, line, name)
+        check_depth(out, f"line {line}", name)
+        return out
 
     def _subscript(
         self,

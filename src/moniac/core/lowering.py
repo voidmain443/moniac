@@ -24,7 +24,7 @@ from ..errors import ModelError
 from ..i18n import msg
 from ..ir.nodes import label_text
 from . import functions as F
-from .dims import Space, check_dim_count
+from .dims import Space, check_dim_count, not_too_deep
 from .elements import Element
 from .expr import element_ir, parse_ir
 from .timeutil import time_function
@@ -282,6 +282,11 @@ def from_ir(model_ir: ir.Model) -> Model:
     expanded IR (from ``m.explain(stage="expanded")``) cannot be turned back, because
     its hidden elements are not part of the model.
     """
+    with not_too_deep(ModelError):
+        return _from_ir(model_ir)
+
+
+def _from_ir(model_ir: ir.Model) -> Model:
     from .model import Model
 
     if not isinstance(model_ir, ir.Model):

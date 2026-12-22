@@ -683,6 +683,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "cannot write the model as text: '{name}' stands where a name belongs and is no name",
         "ko": "모형을 글로 적을 수 없습니다. 이름이 올 자리에 있는 '{name}'은(는) 이름이 아닙니다",
     },
+    "stack_deep": {
+        "en": "an equation of this model is nested too deep for the program that called moniac, whose own calls are nested deep already: call moniac from fewer nested calls, or split the equation into several variables",
+        "ko": "moniac을 부른 프로그램의 호출이 이미 깊어서 이 모형의 식을 처리할 수 없습니다. 호출을 덜 깊게 하거나 식을 변수 여러 개로 나누십시오",
+    },
     "model_deep": {
         "en": "an equation of this model is too long or nested too deep to compile: split it into several variables",
         "ko": "이 모형의 식 하나가 너무 길거나 너무 깊게 중첩되어 컴파일할 수 없습니다. 변수 여러 개로 나누십시오",
@@ -1251,6 +1255,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: the dimensions of the file have {count} elements together, more than the {limit} that moniac reads from one file",
         "ko": "{where}: 파일의 차원들에 원소가 모두 {count}개 있습니다. moniac이 파일 하나에서 읽는 한도 {limit}개를 넘습니다",
     },
+    "import_too_much_again": {
+        "en": "{where}: the file asks moniac to write more than {limit} terms a second time, inside functions that moniac writes with their argument twice; give the argument a variable of its own",
+        "ko": "{where}: 이 파일을 읽으려면 인수를 두 번 적어야 하는 함수 안에서 항을 {limit}개 넘게 다시 써야 합니다. 그 인수를 별도 변수로 만들어 주십시오",
+    },
     "import_too_much_written": {
         "en": "{where}: the file asks moniac to write out more than {limit} terms and numbers for single elements; moniac reads no file that takes more",
         "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 항과 숫자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
@@ -1351,6 +1359,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the range of values after the unit of '{name}' is not kept",
         "ko": "'{name}'의 단위 뒤에 적힌 값의 범위는 보존하지 않습니다",
     },
+    "import_gf_called": {
+        "en": "the graphical function of '{name}' is called by an equation: its points are the lookup '{ident}', which the calls name",
+        "ko": "방정식이 '{name}'에 딸린 표를 호출합니다. 그 점들을 표 함수 '{ident}'(으)로 만들었고 호출은 이 이름을 씁니다",
+    },
     "import_game": {
         "en": "GAME in the equation of '{name}' was read as its argument; moniac has no gaming mode",
         "ko": "'{name}'의 방정식에 있는 GAME을 그 인수로 읽었습니다. moniac에는 게임 모드가 없습니다",
@@ -1446,6 +1458,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_data": {
         "en": "data variable '{name}' gets its values at run time, which XMILE cannot hold; give it values in the model first",
         "ko": "자료 변수 '{name}'은(는) 실행할 때 값을 받는데, XMILE에는 이를 담을 수 없습니다. 먼저 모형 안에서 값을 주십시오",
+    },
+    "xmile_too_much_again": {
+        "en": "XMILE has no function that names the argument once for some functions of this model (a chain of comparisons, INTEGER, XIDZ, ZIDZ, PULSE), and written out they repeat more than {limit} characters: give the repeated argument a variable of its own, or save the model as the IR's JSON",
+        "ko": "XMILE에는 이 모형의 일부 함수(비교 연쇄, INTEGER, XIDZ, ZIDZ, PULSE)를 인수를 한 번만 적어 나타낼 함수가 없어서, 풀어 쓰면 {limit}자 넘게 되풀이해 적어야 합니다. 되풀이되는 인수를 별도 변수로 만들거나 모형을 IR의 JSON으로 저장하십시오",
     },
     "xmile_get_data": {
         "en": "GET_DATA_AT_TIME reads a data variable, which XMILE does not have; write the series as a lookup and call it with the time",

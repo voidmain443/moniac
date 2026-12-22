@@ -14,8 +14,10 @@ readers never put another name in its place.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from .. import ir
-from ..core.dims import shown_count, shown_text
+from ..core.dims import MARKED, shown_count, shown_text
 from ..errors import ParseError
 from ..i18n import msg
 from ..ir.nodes import is_label, label_text
@@ -41,10 +43,17 @@ MAX_RANGE_DEPTH = 100
 #: parentheses inside parentheses.
 MAX_NESTED = 80
 #: The most terms of one sum or product written in a row, ``a + b + c``; the rows and the
-#: levels on the way to any one name or number are together no more than this.
+#: levels on the way to any one name or number are together no more than this, where a
+#: level inside a function counts as two terms and one inside a function over a
+#: dimension as five (:func:`check_depth`).
 MAX_ROW = 250
+#: The most terms that the readers write a second time for one file, where a function of
+#: the file has no function of moniac that names its argument once: XMILE's ``DELAY``
+#: without an initial value, Vensim's ``VECTOR SELECT`` that weights its values.
+MAX_AGAIN = 200_000
 
 __all__ = [
+    "MAX_AGAIN",
     "MAX_CELLS",
     "MAX_ELEMENTS",
     "MAX_FILE_ELEMENTS",
@@ -73,18 +82,23 @@ class Budget:
 
     def __init__(self) -> None:
         self.elements = 0  # of all dimensions
+        self.pending = 0  # of the dimensions that are being read around this one
         self.parts = 0  # of the variable being read
         self.written = 0  # for all variables
+        self.again = 0  # terms written a second time, for all variables
 
     def dimension(self, count: int, where: str) -> None:
         """``count`` more elements of a dimension of the file."""
         check_count(count, MAX_ELEMENTS, where, "elements")
-        if self.elements + count > MAX_FILE_ELEMENTS:
+        # with what the ranges around this one hold so far: a range inside a range is
+        # read before the outer one is finished
+        total = self.elements + self.pending + count
+        if total > MAX_FILE_ELEMENTS:
             raise ParseError(
                 msg(
                     "import_too_many_file_elements",
                     where=where,
-                    count=self.elements + count,
+                    count=total,
                     limit=MAX_FILE_ELEMENTS,
                 )
             )
@@ -108,22 +122,117 @@ class Budget:
             raise ParseError(msg("import_too_much_written", where=where, limit=MAX_WRITTEN))
         self.written += count
 
+    def repeat(self, count: int, where: str) -> None:
+        """``count`` more terms that a reader writes a second time."""
+        if self.again + count > MAX_AGAIN:
+            raise ParseError(msg("import_too_much_again", where=where, limit=MAX_AGAIN))
+        self.again += count
 
-def check_depth(expr: ir.Expr, where: str, name: str) -> None:
-    """Refuse an equation that is nested deeper, or has a longer row of terms, than the
-    engine compiles. The tree is walked with a list, so its depth is never the depth of
-    Python's own stack, and the error names the variable."""
-    stack = [(expr, 1, 1)]
+
+#: What a level costs in terms of a row. The compiler and the passes before it call
+#: themselves for each level of an equation, and the frames of Python's stack that one
+#: level takes were measured under every supported Python: 3 for an operator, 6 for a
+#: call and 15 for a function over a dimension with the sum inside it. With 250 terms an
+#: equation takes 750 frames of the 1000 that Python gives, so a file that a reader
+#: accepts also runs from a caller that is 150 frames deep itself.
+_CALL_COST = 2
+_REDUCER_COST = 5
+
+
+def _cost(node: ir.Expr) -> int:
+    if isinstance(node, ir.Call):
+        return _REDUCER_COST if node.func.upper() in _OVER_DIMENSION else _CALL_COST
+    return _CALL_COST if isinstance(node, ir.Conditional) else 1
+
+
+_OVER_DIMENSION = frozenset(MARKED)
+
+
+def measure(expr: ir.Expr) -> tuple[int, int, int, int]:
+    """The size of ``expr`` written out, the number of its nodes, the levels that it is
+    nested and the length of its longest way from the top to a name or a number.
+
+    A reader may put one tree into an equation at two places. Such a tree is one object
+    here and is looked at once, so the time is that of the nodes and not that of the
+    text they would write; the size counts it at every place. Nothing here calls
+    itself, so the depth of the tree is never the depth of Python's own stack.
+    """
+    seen: dict[int, tuple[int, int, int]] = {}
+    stack = [expr]
     while stack:
-        node, nested, depth = stack.pop()
-        if nested > MAX_NESTED or depth > MAX_ROW:
-            raise ParseError(
-                msg("import_equation_deep", where=where, name=name, nested=MAX_NESTED, row=MAX_ROW)
-            )
-        for place, child in enumerate(node.children()):
+        node = stack[-1]
+        if id(node) in seen:
+            stack.pop()
+            continue
+        children = node.children()
+        waiting = [c for c in children if id(c) not in seen]
+        if waiting:
+            stack.extend(waiting)
+            continue
+        stack.pop()
+        size, nested, longest = 1, 1, 0
+        for place, child in enumerate(children):
+            child_size, child_nested, child_longest = seen[id(child)]
             # a + b + c is one row: the sum on the left of a sum is no level deeper
             same = place == 0 and isinstance(node, ir.Binary) and isinstance(child, ir.Binary)
-            stack.append((child, nested if same else nested + 1, depth + 1))
+            size += child_size
+            nested = max(nested, child_nested + (0 if same else 1))
+            longest = max(longest, child_longest)
+        seen[id(node)] = (size, nested, longest + _cost(node))
+    size, nested, longest = seen[id(expr)]
+    return size, len(seen), nested, longest
+
+
+def check_depth(expr: ir.Expr, where: str, name: str, budget: Budget | None = None) -> None:
+    """Refuse an equation that is nested deeper, or has a longer row of terms, than the
+    engine compiles from a caller that is deep itself; the error names the variable.
+    With ``budget``, what the equation writes a second time is counted for the file."""
+    size, nodes, nested, longest = measure(expr)
+    if nested > MAX_NESTED or longest > MAX_ROW:
+        raise ParseError(
+            msg("import_equation_deep", where=where, name=name, nested=MAX_NESTED, row=MAX_ROW)
+        )
+    if budget is not None and size > nodes:
+        budget.repeat(size - nodes, where)
+
+
+class Sizes:
+    """The size of the trees that a reader builds for one equation, each looked at once.
+
+    A function that writes an argument a second time is charged for it when its call is
+    built (:meth:`charge`), before anything walks the tree that holds the argument
+    twice."""
+
+    #: The nodes that a function may add around its arguments without a charge.
+    FREE = 16
+
+    def __init__(self, budget: Budget):
+        self.budget = budget
+        self.sizes: dict[int, tuple[ir.Expr, int]] = {}  # the node keeps its id alive
+
+    def size(self, expr: ir.Expr) -> int:
+        stack = [expr]
+        while stack:
+            node = stack[-1]
+            if id(node) in self.sizes:
+                stack.pop()
+                continue
+            waiting = [c for c in node.children() if id(c) not in self.sizes]
+            if waiting:
+                stack.extend(waiting)
+                continue
+            stack.pop()
+            self.sizes[id(node)] = (node, 1 + sum(self.sizes[id(c)][1] for c in node.children()))
+        return self.sizes[id(expr)][1]
+
+    def charge(self, built: ir.Expr, args: Sequence[ir.Expr], where: str) -> None:
+        """Count what ``built`` holds beyond its arguments ``args``, each once."""
+        extra = self.size(built) - sum(self.size(a) for a in args) - self.FREE
+        if extra > 0:
+            self.budget.repeat(extra, where)
+
+    def clear(self) -> None:
+        self.sizes.clear()
 
 
 def element_label(text: str, where: str) -> str:

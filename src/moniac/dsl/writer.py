@@ -20,7 +20,7 @@ import re
 
 import yaml
 
-from ..core.dims import shown_text
+from ..core.dims import not_too_deep, shown_text
 from ..core.modules import rename_element, resolve, scopes, shorten
 from ..errors import DimensionError, ModelError
 from ..i18n import msg, pick
@@ -360,6 +360,11 @@ def front_matter(values: dict) -> str:
 
 def to_markdown(model) -> str:
     """A literate Markdown model document (front matter + ``sd`` block)."""
+    with not_too_deep(ModelError):
+        return _to_markdown(model)
+
+
+def _to_markdown(model) -> str:
     front = {
         k: v
         for k, v in model.meta.items()

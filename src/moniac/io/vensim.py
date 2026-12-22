@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import ir
-from ..core.dims import shown_text
+from ..core.dims import not_too_deep, shown_text
 from ..core.expr import is_number, join_multiword, number_value, parse_ir, read_points
 from ..core.lowering import from_ir
 from ..core.model import Model
@@ -368,11 +368,11 @@ class _Reader:
         self.arrays.left = set()
         self.arrays.budget.variable()
         if integ:
-            rate, initial = (self.arrays.write(tree, {}, d.line, d.name) for tree in integ)
+            rate, initial = (self.arrays.written(tree, {}, d.line, d.name) for tree in integ)
             return ir.Element(ident, "stock", equation=initial, rate=rate, **common)
         if is_number(text):
             return ir.Element(ident, "const", value=number_value(text), **common)
-        equation = self.arrays.write(self.expression(text, ident, d), {}, d.line, d.name)
+        equation = self.arrays.written(self.expression(text, ident, d), {}, d.line, d.name)
         return ir.Element(ident, "aux", equation=equation, **common)
 
     def text(self, d: _Definition) -> str:
@@ -455,9 +455,9 @@ class _Reader:
             a.budget.write(len(parts) * size, f"line {d.line}")
             for case, binding in parts:
                 a.left = {s for s in case if s in a.by_ident}
-                cases.append(ir.Case(case, a.write(trees[0], binding, d.line, name)))
+                cases.append(ir.Case(case, a.written(trees[0], binding, d.line, name)))
                 if integ:
-                    rates.append(ir.Case(case, a.write(trees[1], binding, d.line, name)))
+                    rates.append(ir.Case(case, a.written(trees[1], binding, d.line, name)))
         if not a.covered(ident, [c.subs for c in cases]):
             self.report.skipped("subscript_cover", where, name)
             return []
@@ -495,7 +495,11 @@ class _Reader:
                 return vensim_call(node)  # Vensim's meaning of the name, or a Skip
             return node
 
-        return ir.transform(tree, game)
+        # a function that moniac writes with an argument twice is counted, and the
+        # depth is that of what was rewritten
+        rewritten = ir.transform(tree, game)
+        check_depth(rewritten, f"line {d.line}", _plain(d.name), self.arrays.budget)
+        return rewritten
 
     def read(self) -> ir.Model:
         self.arrays.finish()
@@ -564,15 +568,16 @@ def read_vensim(
     """
     text, source = _source(path_or_text, text)
     report = ImportReport("vensim", strict=strict)
-    model_ir = _Reader(text, report).read()
-    report.check()
-    model = from_ir(
-        replace(
-            model_ir,
-            name=name or (source.stem.split(".")[0] if source is not None else "vensim_model"),
-            meta={"import": report.as_meta()},
+    with not_too_deep(ParseError):
+        model_ir = _Reader(text, report).read()
+        report.check()
+        model = from_ir(
+            replace(
+                model_ir,
+                name=name or (source.stem.split(".")[0] if source is not None else "vensim_model"),
+                meta={"import": report.as_meta()},
+            )
         )
-    )
     if source is not None:
         model.path = source.resolve()
     return model

@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from os import PathLike
 
 from .. import ir
-from ..core.dims import MAX_DIMS, shown_count, shown_text
+from ..core.dims import MAX_DIMS, not_too_deep, shown_count, shown_text
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
 from ..core.model import Model
@@ -44,6 +44,7 @@ from .arrays import (
     MAX_CELLS,
     MAX_PARTS,
     Budget,
+    Sizes,
     check_count,
     check_depth,
     element_label,
@@ -248,6 +249,7 @@ class _Variable:
     ident: str
     where: str
     points: tuple[tuple[float, float], ...] | None = None
+    table: str | None = None  # the lookup made of the points, when an equation calls them
     gf_type: str = "continuous"
     dims: tuple[_Dim, ...] = ()
 
@@ -261,6 +263,7 @@ class _Reader:
         self.dims: dict[str, _Dim] = {}
         self.used = Used()
         self.budget = Budget()
+        self.sizes = Sizes(self.budget)
         self.macros: set[str] = set()
         self.current = ""  # the element being read, for error messages
         self.where = ""
@@ -504,7 +507,11 @@ class _Reader:
         upper = text.upper().removeprefix("STD.")
         if upper in ARRAY_FUNCTIONS and len(args) == 1 and self.dims:
             return self.array_call(upper, args[0])
-        return read_call(text, args)
+        built = read_call(text, args)
+        # DELAY(x, t) is DELAY_FIXED(x, t, INITIAL(x)): the second x is counted here,
+        # before anything walks the equation that holds it twice
+        self.sizes.charge(built, args, self.where)
+        return built
 
     # ---- arrays ---------------------------------------------------------
     def dimensions(self) -> tuple[ir.Dimension, ...]:
@@ -617,7 +624,12 @@ class _Reader:
             return ir.Call(var.ident, args)
         if var.points is None or var.gf_type != "continuous":
             raise BadArguments(var.ident, "not a graphical function")
-        return ir.Call("WITH_LOOKUP", (args[0], ir.Points(var.points)))
+        # the table of a variable is one lookup of the model, which every call names: the
+        # points are written once, however many equations call the variable
+        if var.table is None:
+            var.table = identifier(f"{var.ident}_table", self.used)
+            self.report.changed("gf_called", var.where, var.node.get("name"), ident=var.table)
+        return ir.Call(var.table, args)
 
     def equation(self, var: _Variable, text: str | None) -> ir.Expr | None:
         """The IR of an equation of ``var``; None when the variable has to be skipped."""
@@ -625,6 +637,7 @@ class _Reader:
             self.report.skipped("no_equation", var.where, var.node.get("name"))
             return None
         self.where = var.where
+        self.sizes.clear()
         full, text = text, text if len(text) <= 120 else text[:117] + "..."
         try:
             expr = parse(full, self)
@@ -704,6 +717,9 @@ class _Reader:
                 self.report.skipped("dotted_name", var.where, var.node.get("name"), text=path)
             elif element is not None:
                 elements[var.ident] = element
+        for var in self.variables.values():
+            if var.table is not None and var.points is not None:
+                elements[var.table] = ir.Element(var.table, "lookup", points=var.points)
         self.attach(taken, elements)
         return ir.Model("xmile_model", self.sim, tuple(elements.values()), dims=dims)
 
@@ -1060,15 +1076,16 @@ def read_xmile(
         raise ParseError(msg("xmile_root", tag=_local(root.tag)))
     report = ImportReport("xmile", strict=strict)
     reader = _Reader(root, report)
-    model_ir = reader.read()
-    report.check()
-    header = reader.child(root, "header")
-    title = reader.text(header, "name") if header is not None else None
-    meta: dict = {"import": report.as_meta()}
-    model_name = name or (path.stem.split(".")[0] if path is not None else "xmile_model")
-    if title and title != model_name:
-        meta = {"title": title, **meta}
-    model = from_ir(replace(model_ir, name=model_name, meta=meta))
+    with not_too_deep(ParseError):
+        model_ir = reader.read()
+        report.check()
+        header = reader.child(root, "header")
+        title = reader.text(header, "name") if header is not None else None
+        meta: dict = {"import": report.as_meta()}
+        model_name = name or (path.stem.split(".")[0] if path is not None else "xmile_model")
+        if title and title != model_name:
+            meta = {"title": title, **meta}
+        model = from_ir(replace(model_ir, name=model_name, meta=meta))
     if path is not None:
         model.path = path.resolve()
     return model
