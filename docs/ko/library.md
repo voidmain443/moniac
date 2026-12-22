@@ -200,3 +200,19 @@ print(mn.library.read("solow_growth"))  # 모형 문서 원문
 
 - Forrester, J. W. (1969). Urban Dynamics. MIT Press.
 - Sterman, J. D. (2000). Business Dynamics: Systems Thinking and Modeling for a Complex World. Irwin/McGraw-Hill.
+
+## 인구 모듈을 단 솔로 성장
+
+`solow_population` · 행태: 목표 추구
+
+라이브러리 모형 둘을 모듈로 엮었다. 솔로 모형이 상수로 두는 노동력 증가율을 인구 모형이 정해 주므로, 출생이나 수명이 달라지면 1인당 자본과 산출이 움직인다.
+
+사고실험:
+
+- `fewer_births`: 출생률이 연 3%에서 2%로 내려가 노동력이 더 늘지 않는다. 1인당 자본은 어디에 머물고 총산출은 어떻게 되나?
+- `longer_life`: 평균 수명이 50년에서 80년으로 늘어난다. 1인당 산출은 줄어드는데 총산출은 왜 늘어나나?
+
+출처:
+
+- Solow, R. M. (1956). A contribution to the theory of economic growth. Quarterly Journal of Economics, 70(1), 65-94.
+- Sterman, J. D. (2000). Business Dynamics: Systems Thinking and Modeling for a Complex World. Irwin/McGraw-Hill.

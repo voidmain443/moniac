@@ -284,8 +284,11 @@ class Reader:
         if _BLOCK_WORD_RE.match(text) or macro.result is not None:
             where = msg("where_in_macro")
             raise ParseError(msg("parse_block_line", line=line, where=where, text=text), line=line)
-        part = self.definition(text, line, doc, {})
-        assert isinstance(part, Element)  # no dimensions, so no parts
+        part = self.definition(text, line, doc, self.dims)
+        if isinstance(part, Parts) or part.dims:
+            name = part.element.name if isinstance(part, Parts) else part.name
+            error = msg("macro_subscript", macro=macro.name, name=name)
+            raise ParseError(f"line {line}: {error}", line=line)
         macro.elements.append(part)
 
     # ------------------------------------------------------------------

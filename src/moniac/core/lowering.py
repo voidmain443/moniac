@@ -290,6 +290,8 @@ def from_ir(model_ir: ir.Model) -> Model:
     # of a module and the name code gives it are one name too (IR-MOD-2)
     clash = ir.model.name_clash([e.name for e in model_ir.elements])
     if clash is not None:  # IR-ELEM-2
+        if "." in clash[0] or "." in clash[1]:
+            raise ModelError(msg("name_clash", first=clash[0], second=clash[1]))
         raise ModelError(msg("ir_duplicate", name=clash[1]))
     s = model_ir.settings
     for value in (s.start, s.stop, s.dt):

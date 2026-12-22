@@ -1117,6 +1117,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": 'moniac does not write dimensions to XMILE yet, and this model has {dims}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
         "ko": '차원이 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형의 차원은 {dims}입니다. 차원을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
     },
+    "xmile_modules": {
+        "en": 'moniac does not write modules and macros to XMILE yet, and this model has {names}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
+        "ko": '모듈이나 매크로가 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형에는 {names}이(가) 있습니다. 모듈과 매크로를 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
+    },
     "xmile_case": {
         "en": "'{first}' and '{second}' differ only in case, and XMILE names ignore case; rename one before writing XMILE",
         "ko": "'{first}'와(과) '{second}'은(는) 대소문자만 다른데, XMILE 이름은 대소문자를 구별하지 않습니다. XMILE로 쓰기 전에 한쪽 이름을 바꾸십시오",

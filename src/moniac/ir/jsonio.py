@@ -421,6 +421,8 @@ def loads(text: str) -> Model:
     # a member of a module and the name that code gives it (IR-MOD-2)
     clash = name_clash([e.name for e in elements])
     if clash is not None:  # IR-ELEM-2
+        if "." in clash[0] or "." in clash[1]:
+            raise ModelError(msg("name_clash", first=clash[0], second=clash[1]))
         raise ModelError(msg("ir_duplicate", name=clash[1]))
     try:
         dims = tuple(

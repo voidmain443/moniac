@@ -200,3 +200,19 @@ Sources:
 
 - Forrester, J. W. (1969). Urban Dynamics. MIT Press.
 - Sterman, J. D. (2000). Business Dynamics: Systems Thinking and Modeling for a Complex World. Irwin/McGraw-Hill.
+
+## Solow growth with a population module
+
+`solow_population` · Behaviour: goal seeking
+
+Two library models composed as modules. The population model gives the growth rate of the labour force that the Solow model takes as a constant, so a change in births or lifetimes moves capital and output per worker.
+
+Thought experiments:
+
+- `fewer_births`: The birth rate falls from 3% to 2% a year, so the labour force stops growing. Where does capital per worker settle, and what happens to total output?
+- `longer_life`: The average lifetime rises from 50 to 80 years. Why does output per worker fall while total output rises?
+
+Sources:
+
+- Solow, R. M. (1956). A contribution to the theory of economic growth. Quarterly Journal of Economics, 70(1), 65-94.
+- Sterman, J. D. (2000). Business Dynamics: Systems Thinking and Modeling for a Complex World. Irwin/McGraw-Hill.
