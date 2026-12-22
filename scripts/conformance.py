@@ -295,7 +295,6 @@ for _mdl, _others in {
         "samples/SIR/SIR_legacy.stmx",
         "samples/SIR/SIR_reciprocal-dt.xmile",
     ),
-    "tests/rounding/test_rounding.mdl": ("tests/rounding/test_rounding.xmile",),
 }.items():
     for _other in _others:
         NOTES[_other] = NOTES[_mdl]
@@ -322,6 +321,18 @@ NOTES.update(
         "tests/active_initial/test_active_initial.xmile": _ACTIVE_INITIAL,
         "tests/smooth_and_stock/test_smooth_and_stock.stmx": _SMOOTH_AND_STOCK,
         "tests/smooth_and_stock/test_smooth_and_stock.xmile": _SMOOTH_AND_STOCK,
+        "tests/rounding/test_rounding.xmile": Note(
+            TOOLS,
+            "The canonical output comes from Vensim, whose `INTEGER` drops the fraction and "
+            "whose `MODULO` keeps the sign of the dividend. XMILE 1.0 defines `INT` as the "
+            "next integer below and `MOD` as the floored remainder (section 3.3.1), and "
+            "moniac reads the file that way: `INT(-9.9)` is −10 and `-9.1 MOD 3` is 2.9.",
+            "기준 결과는 Vensim에서 나왔다. Vensim의 `INTEGER`는 소수부를 버리고 `MODULO`는 "
+            "나뉘는 수의 부호를 따른다. XMILE 1.0은 `INT`를 그 수보다 크지 않은 가장 큰 정수로, "
+            "`MOD`를 내림 나머지로 정의하며(3.3.1절), moniac은 파일을 그 정의대로 읽는다. "
+            "`INT(-9.9)`는 −10이고 `-9.1 MOD 3`은 2.9다.",
+            ("modulo",),
+        ),
         "tests/zeroled_decimals/test_zeroled_decimals.xmile": Note(
             TOOLS,
             "The file asks for `RK4` and moniac integrates with it; the canonical output was "

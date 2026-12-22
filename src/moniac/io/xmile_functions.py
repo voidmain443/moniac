@@ -8,7 +8,7 @@ order:
 =============================  ======================================================
 XMILE                          moniac
 =============================  ======================================================
-``INT(x)``                     ``INTEGER(x)``
+``INT(x)``                     ``x // 1``: XMILE rounds down, ``INTEGER`` toward zero
 ``a MOD b``                    ``MODULO(a, b)``
 ``RANDOM(lo, hi, seed)``       ``RANDOM_UNIFORM(lo, hi, seed)``
 ``NORMAL(mean, sd, seed)``     ``RANDOM_NORMAL(-INF, INF, mean, sd, seed)``
@@ -36,6 +36,13 @@ from collections.abc import Callable
 from .. import ir
 from ..core import functions as F
 from .xmile_expr import XmileSyntaxError
+
+
+#: The namespace of XMILE 1.0.
+NAMESPACE = "http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"
+#: The XML namespace of what moniac adds to a document: the attributes
+#: ``moniac:saveper`` (the save interval) and ``moniac:kind`` (a computed constant).
+MONIAC_NAMESPACE = "https://voidmain443.github.io/moniac/xmile"
 
 
 class UnknownFunction(XmileSyntaxError):
@@ -118,7 +125,7 @@ _READ: dict[str, tuple[int, int | None, Callable[[Args], ir.Expr]]] = {
         for name in ("ABS", "ARCCOS", "ARCSIN", "ARCTAN", "COS", "EXP", "LN", "LOG10")
     },
     **{name: (1, 1, _same(name)) for name in ("SIN", "SQRT", "TAN", "TANH")},
-    "INT": (1, 1, _same("INTEGER")),
+    "INT": (1, 1, lambda a: ir.Binary("//", a[0], ir.Number(1))),
     "MAX": (2, None, _same("MAX")),
     "MIN": (2, None, _same("MIN")),
     "PI": (0, 0, lambda a: ir.Name("PI")),
@@ -144,6 +151,11 @@ _READ: dict[str, tuple[int, int | None, Callable[[Args], ir.Expr]]] = {
 
 #: Functions of XMILE 1.0 that moniac has no function for.
 MISSING = ("EXPRND", "LOGNORMAL", "POISSON", "PREVIOUS", "SELF")
+#: The names of the functions of XMILE 1.0, in lower case. XMILE reserves them, so a
+#: variable with such a name is written in double quotes.
+STANDARD_NAMES = frozenset(
+    name.lower() for name in (*_READ, *MISSING) if name not in ("SAFEDIV", "IF_THEN_ELSE", "TANH")
+)
 
 
 def read_call(name: str, args: Args) -> ir.Expr:
@@ -178,7 +190,6 @@ def read_call(name: str, args: Args) -> ir.Expr:
 _SAME = ("ABS", "EXP", "LN", "LOG10", "SQRT", "SIN", "COS", "TAN", "ARCSIN", "ARCCOS")
 _WRITE_NAMES = {
     **{name: name for name in (*_SAME, "ARCTAN", "MIN", "MAX", "STEP")},
-    "INTEGER": "INT",
     "RANDOM_UNIFORM": "RANDOM",
     "SMOOTH": "SMTH1",
     "SMOOTHI": "SMTH1",
@@ -238,6 +249,8 @@ def write_call(call: ir.Call, args: list[str], *, fixed_step: bool) -> str:
         return "(" + f" {name} ".join(g) + ")"
     if name == "NOT" and len(args) == 1:
         return f"(NOT {g[0]})"
+    if name == "INTEGER" and len(args) == 1 and not _draws(call.args[0]):
+        return f"(IF {g[0]} < 0 THEN -INT(-{g[0]}) ELSE INT({args[0]}))"
     if name == "LOG" and len(args) == 2:
         return f"(LN({args[0]}) / LN({args[1]}))"
     if name == "MODULO" and len(args) == 2:

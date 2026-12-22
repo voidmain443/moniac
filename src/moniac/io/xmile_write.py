@@ -14,6 +14,9 @@ What XMILE has no place for:
   through flows.
 - A table inside an equation (``WITH_LOOKUP`` that is not the whole equation) becomes a
   graphical function of its own, named after the element with ``_table`` at the end.
+- XMILE has one kind of variable for constants and auxiliaries. A constant is written
+  as an auxiliary; one that an expression computes carries the attribute
+  ``moniac:kind="const"``, which keeps it a constant when moniac reads the document.
 - A data variable with values becomes an auxiliary: a number, or a graphical function of
   time. One whose values come at run time cannot be written.
 - Functions of moniac that XMILE lacks are written in the namespace ``moniac``
@@ -26,6 +29,7 @@ case cannot be written.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from os import PathLike
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
@@ -38,12 +42,7 @@ from ..core.model import Model
 from ..errors import ModelError
 from ..i18n import msg
 from .xmile_expr import RESERVED_WORDS, Writer, number_text
-from .xmile_functions import write_call
-
-#: The namespace of XMILE 1.0.
-NAMESPACE = "http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"
-#: The namespace of the attributes moniac adds (``moniac:saveper``).
-MONIAC_NAMESPACE = "https://voidmain443.github.io/moniac/xmile"
+from .xmile_functions import MONIAC_NAMESPACE, NAMESPACE, STANDARD_NAMES, write_call
 
 _METHOD_NAMES = {"euler": "Euler", "rk2": "RK2", "rk4": "RK4"}
 _RESERVED_TEXT = {
@@ -98,17 +97,19 @@ class _Document:
             kind = reserved_kind(name)
             if kind is not None:
                 return _RESERVED_TEXT[kind]
-        return f'"{name}"' if name.lower() in RESERVED_WORDS else name
+        reserved = name.lower() in RESERVED_WORDS or name.lower() in STANDARD_NAMES
+        return f'"{name}"' if reserved else name
 
-    def call(self, call: ir.Call, args: list[str]) -> str:
-        if call.func in self.lookups:
-            return f"{self.name(call.func)}({', '.join(args)})"
+    def call(self, call: ir.Call, write: Callable[[ir.Expr], str]) -> str:
         if call.func.upper() == "WITH_LOOKUP" and len(call.args) == 2:
             table = call.args[1]
             if isinstance(table, ir.Points):
                 name = _unique(f"{self.owner}_table", self.taken)
                 self.tables.append(self.gf(name, table.points))
-                return f"{name}({args[0]})"
+                return f"{name}({write(call.args[0])})"
+        args = [write(a) for a in call.args]
+        if call.func in self.lookups:
+            return f"{self.name(call.func)}({', '.join(args)})"
         return write_call(call, args, fixed_step=self.fixed_step)
 
     def equation(self, owner: str, expr: ir.Expr) -> str:
@@ -134,7 +135,10 @@ class _Document:
         )
 
     def variable(self, tag: str, e: ir.Element, body: list[str]) -> str:
-        lines = [f"      <{tag} name={quoteattr(e.name)}>"]
+        # XMILE has no constants; the mark keeps a computed constant one when moniac
+        # reads the document back, and other tools ignore it
+        mark = ' moniac:kind="const"' if e.kind == "const" and e.value is None else ""
+        lines = [f"      <{tag} name={quoteattr(e.name)}{mark}>"]
         doc = _doc(e.doc)
         if doc:
             lines.append(f"        <doc>{escape(doc)}</doc>")

@@ -8,11 +8,13 @@ same equations::
     ours = m.run()
 
 PySD is optional: ``pip install "moniac[interop]"``. Functions that the XMILE writer puts
-into moniac's own namespace (``moniac.TANH`` and the like) are unknown to PySD.
+into moniac's own namespace (``moniac.TANH`` and the like) are unknown to PySD, so a model
+that uses one raises :class:`~moniac.ModelError`, which names the functions.
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import weakref
@@ -20,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.model import Model
-from ..errors import MoniacError
+from ..errors import ModelError, MoniacError
 from ..i18n import msg
 from .xmile_write import to_xmile
 
@@ -36,10 +38,14 @@ def to_pysd(model: Model, **kwargs: Any):
         import pysd  # pyright: ignore[reportMissingImports] - an optional dependency
     except ImportError:
         raise MoniacError(msg("pysd_missing")) from None
+    text = to_xmile(model)
+    own = sorted(set(re.findall(r"moniac\.([A-Z_0-9]+)\(", text)))
+    if own:
+        raise ModelError(msg("pysd_functions", names=", ".join(own)))
     folder = Path(tempfile.mkdtemp(prefix="moniac-pysd-"))
     try:
         path = folder / "model.xmile"
-        to_xmile(model, path)
+        path.write_text(text, encoding="utf-8")
         loaded = pysd.read_xmile(str(path), **kwargs)
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)

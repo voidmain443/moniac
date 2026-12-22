@@ -33,7 +33,7 @@ from ..i18n import msg
 from .naming import canonical, identifier
 from .report import ImportReport
 from .xmile_expr import ArrayError, ModuleError, XmileSyntaxError, parse
-from .xmile_functions import BadArguments, UnknownFunction, read_call
+from .xmile_functions import MONIAC_NAMESPACE, BadArguments, UnknownFunction, read_call
 
 #: The integration methods a file may name, in lower case: those of XMILE that moniac
 #: has (``euler``, ``rk2``, ``rk4``, ``rk45``) and moniac's other methods.
@@ -149,6 +149,9 @@ class _Reader:
     def settings(self) -> ir.Settings:
         specs = self.child(self.root, "sim_specs")
         where = "/xmile/sim_specs"
+        if specs is None:  # the standard also allows it inside the root model
+            specs = self.child(self.model, "sim_specs")
+            where = "/xmile/model/sim_specs"
         if specs is None:
             return ir.Settings()
         start = self.number(specs, "start", where)
@@ -157,8 +160,9 @@ class _Reader:
         dt_node = self.child(specs, "dt")
         if dt and dt_node is not None and dt_node.get("reciprocal", "").lower() == "true":
             dt = 1.0 / dt
-        written = specs.get("method", "euler").strip().lower()
-        method = METHODS.get(written)
+        # "gear, rk4" names a method and the one to fall back on
+        written = [m.strip().lower() for m in specs.get("method", "euler").split(",")]
+        method = next((METHODS[m] for m in written if m in METHODS), None)
         if method is None:
             method = "euler"
             self.report.changed("method", where, None, method=specs.get("method", ""))
@@ -177,14 +181,16 @@ class _Reader:
 
     def default_non_negative(self, kind: str) -> bool:
         """Whether ``<behavior>`` makes every stock or every flow non-negative."""
-        behavior = self.child(self.root, "behavior")
-        if behavior is None:
-            return False
-        result = _flag(self.child(behavior, "non_negative"))
-        section = self.child(behavior, kind)
-        if section is not None and self.child(section, "non_negative") is not None:
-            result = _flag(self.child(section, "non_negative"))
-        return bool(result)
+        for parent in (self.model, self.root):  # the model's own setting comes first
+            behavior = self.child(parent, "behavior")
+            if behavior is None:
+                continue
+            section = self.child(behavior, kind)
+            own = None if section is None else _flag(self.child(section, "non_negative"))
+            result = _flag(self.child(behavior, "non_negative")) if own is None else own
+            if result is not None:
+                return result
+        return False
 
     # ---- the model ------------------------------------------------------
     def root_model(self) -> ET.Element:
@@ -286,8 +292,9 @@ class _Reader:
             if target is None:
                 raise BadArguments("LOOKUP", "the first argument names no graphical function")
             return self.lookup(target, args[1:])
-        if key in self.variables:
-            return self.lookup(self.variables[key], args)
+        var = self.variables.get(key)
+        if var is not None and (var.tag == "gf" or var.points is not None):
+            return self.lookup(var, args)  # a variable that is no table leaves the function
         if key in self.macros:
             raise ParseError(msg("xmile_macro_call", where=self.where, name=text))
         if "." in text and not text.lower().startswith(("std.", "moniac.")):
@@ -360,8 +367,9 @@ class _Reader:
 
     # ---- elements -------------------------------------------------------
     def read(self) -> ir.Model:
+        self.model = self.root_model()
         self.sim = self.settings()
-        taken = self.collect(self.root_model())
+        taken = self.collect(self.model)
         for var in taken:
             gf = var.node if var.tag == "gf" else self.child(var.node, "gf")
             if gf is not None:
@@ -414,9 +422,15 @@ class _Reader:
                 self.report.changed("non_negative_flow", var.where, name)
             return ir.Element(var.ident, "flow", equation=equation, **common)
         value = ir.literal_number(equation)
+        if value is None and _infinity(equation) is not None:
+            value = _infinity(equation)
         if value is not None and var.points is None:
             return ir.Element(var.ident, "const", value=value, **common)
-        return ir.Element(var.ident, "aux", equation=equation, **common)
+        # moniac marks a constant that an expression of constants computes; XMILE itself
+        # has one kind of variable for constants and auxiliaries
+        marked = var.node.get(f"{{{MONIAC_NAMESPACE}}}kind") == "const"
+        kind = "const" if marked and var.points is None else "aux"
+        return ir.Element(var.ident, kind, equation=equation, **common)
 
     def can_fall(self, stock: _Variable) -> bool:
         """Whether a flow can lower ``stock``: it has an outflow, or an inflow that may
@@ -471,6 +485,15 @@ class _Reader:
                         s = elements[stock]
                         elements[stock] = replace(s, **{attr: (*getattr(s, attr), flow)})
             elements[flow] = element
+
+
+def _infinity(expr: ir.Expr) -> float | None:
+    """The value of ``INF`` or ``-INF``, else None."""
+    if expr == ir.Name("INF"):
+        return float("inf")
+    if expr == ir.Unary("-", ir.Name("INF")):
+        return float("-inf")
+    return None
 
 
 def _flag(node: ET.Element | None) -> bool | None:

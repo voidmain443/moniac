@@ -223,14 +223,15 @@ def number_text(value: float) -> str:
 class Writer:
     """Prints expressions of the IR as XMILE text.
 
-    ``name`` gives the text of a name and ``call`` the text of a call from the texts of
-    its arguments (the function table of the XMILE writer); operators are written here.
+    ``name`` gives the text of a name, and ``call`` the text of a call: it gets the call
+    and a function that writes an argument (the function table of the XMILE writer
+    decides which arguments to write). Operators are written here.
     """
 
     def __init__(
         self,
         name: Callable[[str], str],
-        call: Callable[[ir.Call, list[str]], str],
+        call: Callable[[ir.Call, Callable[[ir.Expr], str]], str],
     ):
         self.name = name
         self.call = call
@@ -250,12 +251,14 @@ class Writer:
         if isinstance(expr, ir.Name):
             return self.name(expr.id), _ATOM
         if isinstance(expr, ir.Call):
-            return self.call(expr, [self.text(a) for a in expr.args]), _ATOM
+            return self.call(expr, self.text), _ATOM
         if isinstance(expr, ir.Unary):
             level = _PRECEDENCE["unary"]
             symbol = "NOT " if expr.op == "not" else expr.op
             return symbol + self._wrap(expr.operand, level), level
         if isinstance(expr, ir.Binary):
+            if expr.op == "//" and expr.right == ir.Number(1):
+                return f"INT({self.text(expr.left)})", _ATOM  # XMILE's INT rounds down
             if expr.op == "//":
                 both = f"{self.text(expr.left)}, {self.text(expr.right)}"
                 return f"moniac.FLOORDIV({both})", _ATOM
