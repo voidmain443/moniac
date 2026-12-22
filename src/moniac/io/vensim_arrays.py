@@ -41,7 +41,7 @@ from ..core.expr import is_number, number_value
 from ..dsl.parser import split_top_level
 from ..errors import ParseError
 from ..i18n import msg
-from .arrays import MAX_ELEMENTS, MAX_PARTS, check_count, element_label, numbered
+from .arrays import MAX_CELLS, MAX_ELEMENTS, MAX_PARTS, check_count, element_label, numbered
 from .naming import canonical
 from .report import ImportReport
 
@@ -205,6 +205,11 @@ class Arrays:
         self.table: list[tuple[str, str]] = []  # the subscripts met in equations
         self.by_ident: dict[str, Range] = {}
         self.variables: set[str] = set()  # the identifiers of the model's variables
+        self.places: dict[str, dict[str, int]] = {}  # range -> element -> its number
+        self.numbers: dict[str, int] = {}  # element -> its number as a value
+        self.sets: dict[str, frozenset[str]] = {}  # range -> its elements
+        #: The dimensions that the part being written has as a whole (set by the reader).
+        self.left: set[str] = set()
 
     # ---- ranges ---------------------------------------------------------
     def define(self, name: str, rest: str, copy: bool, line: int) -> None:
@@ -266,7 +271,8 @@ class Arrays:
             check_count(len(out) + len(new), MAX_ELEMENTS, where, "elements")
             out += new
         if len(set(out)) != len(out):
-            twice = next(x for i, x in enumerate(out) if x in out[:i])
+            seen: set[str] = set()
+            twice = next(x for x in out if x in seen or seen.add(x))
             raise ParseError(
                 msg("vensim_element_twice", line=r.line, name=r.name, text=twice), r.line
             )
@@ -323,6 +329,18 @@ class Arrays:
             return
         for key in family:
             self.ranges[key].used = True
+        cells = math.prod(len(self.ranges[k].elements or ()) for k in family)
+        if cells > MAX_CELLS:
+            raise ParseError(
+                msg(
+                    "import_too_many_cells",
+                    where=f"line {line}",
+                    name=name,
+                    count=cells,
+                    limit=MAX_CELLS,
+                ),
+                line,
+            )
         self.family[ident] = tuple(family)
 
     def shown(self, text: str) -> str:
@@ -406,25 +424,29 @@ class Arrays:
                     bound[key] = onto[0]
         return bound
 
+    def holds(self, r: Range, label: str) -> bool:
+        """Whether ``label`` is an element of ``r`` (asked once for each part)."""
+        if r.key not in self.sets:
+            self.sets[r.key] = frozenset(r.elements or ())
+        return label in self.sets[r.key]
+
     @staticmethod
     def _size(r: Range) -> int:
         return len(r.elements or ())
 
     def place(self, r: Range, label: str) -> int:
-        """The number that Vensim gives an element when a range is used as a value: its
-        place, counted from 1, in the largest range that holds the range (the first of
-        them in the file when several are as large)."""
-        own = set(r.elements or ())
-        best = r
-        for other in self.ranges.values():
-            if own <= set(other.elements or ()) and len(other.elements or ()) > len(
-                best.elements or ()
-            ):
-                best = other
-        first = next(
-            o for o in self.ranges.values() if set(o.elements or ()) == set(best.elements or ())
-        )
-        return (first.elements or ()).index(label) + 1
+        """The number that Vensim gives an element when it or its range is used as a
+        value: its place, counted from 1, in the largest range that holds the range (the
+        first of them in the file when several are as large)."""
+        places = self.places.get(r.key)
+        if places is None:
+            own = frozenset(r.elements or ())
+            sets = {k: frozenset(o.elements or ()) for k, o in self.ranges.items()}
+            size = max(len(x) for x in sets.values() if own <= x)
+            first = next(k for k, x in sets.items() if own <= x and len(x) == size)
+            places = {x: n for n, x in enumerate(self.ranges[first].elements or (), start=1)}
+            self.places[r.key] = places
+        return places[label]
 
     def write(self, node: ir.Expr, binding: dict[str, str], line: int, name: str) -> ir.Expr:
         """``node`` with its subscripts written for moniac: ``binding`` gives the element
@@ -437,10 +459,13 @@ class Arrays:
                 raise Skip("subscript_value", text=r.name)
             return ir.Number(float(self.place(r, binding[r.key])))
         if isinstance(node, ir.Name) and node.id not in self.variables:
-            label = self.labels.get(canonical(node.id))
-            holders = [r for r in self.ranges.values() if label in (r.elements or ())]
-            if label is not None and holders:  # an element as a value: its number
-                return ir.Number(float(self.place(max(holders, key=self._size), label)))
+            key = canonical(node.id)
+            if key in self.labels:  # an element as a value: its number
+                if key not in self.numbers:
+                    label = self.labels[key]
+                    holders = [r for r in self.ranges.values() if label in (r.elements or ())]
+                    self.numbers[key] = self.place(max(holders, key=self._size), label)
+                return ir.Number(float(self.numbers[key]))
         if isinstance(node, ir.Call) and node.func.upper() == "ELMCOUNT" and len(node.args) == 1:
             arg = node.args[0]
             if isinstance(arg, ir.Name) and arg.id in self.by_ident:
@@ -478,6 +503,8 @@ class Arrays:
                 subs.append(binding[key])
                 picked.append((binding[key], own))
             elif key == own.key:
+                if not marked and own.ident not in self.left:
+                    raise Skip("subscript_use", text=text)  # a range the left side lacks
                 subs.append(own.ident)
                 marks += [own.ident] if marked else []
             elif key in self.ranges:
@@ -488,11 +515,11 @@ class Arrays:
             else:
                 raise ParseError(msg("vensim_subscript_unknown", line=line, text=text), line)
         for label, own in picked:
-            if label not in (own.elements or ()):
+            if not self.holds(own, label):
                 raise ParseError(
                     msg("vensim_subscript_element", line=line, text=label, name=own.name), line
                 )
-            if any(r is not own and label in (r.elements or ()) for _, _, _, r in items):
+            if any(r is not own and self.holds(r, label) for _, _, _, r in items):
                 raise Skip("subscript_shared", text=label)
         if not picked and not marks:
             return node.value  # every dimension of the variable, by its name
@@ -518,12 +545,17 @@ class Arrays:
         lists = [self.ranges[k].elements or () for k in order]
         check_count(math.prod(len(x) for x in lists), MAX_PARTS, f"line {line}", "parts")
         left_out = [[set(self.members(k, line)) for k in group] for group in excepts]
+        at = {
+            target: {x: n for n, x in enumerate(self.ranges[target].elements or ())}
+            for key, target in needs.items()
+            if key != target
+        }
         out = []
         for combo in itertools.product(*lists):
             binding = dict(zip(order, combo))
             for key, target in needs.items():  # a mapped range: the element at the same place
                 if key != target:
-                    place = (self.ranges[target].elements or ()).index(binding[target])
+                    place = at[target][binding[target]]
                     binding[key] = (self.ranges[key].elements or ())[place]
             case = tuple(
                 binding[s] if s in binding else self.ranges[own].ident if s in self.ranges
@@ -560,11 +592,18 @@ class Arrays:
         shape = [len(r.elements or ()) for r in family]
         check_count(math.prod(shape), MAX_PARTS, f"line {defs[0][2]}", "numbers")
         cells: dict[tuple[int, ...], float] = {}
+        at = [{x: i for i, x in enumerate(own.elements or ())} for own in family]
         for subs, numbers, line in defs:
-            places = [
-                [(own.elements or ()).index(x) for x in self.members(s, line)]
-                for s, own in zip(subs, family)
-            ]
+            places = []
+            for s, own, place in zip(subs, family, at):
+                members = self.members(s, line)
+                strange = next((x for x in members if x not in place), None)
+                if strange is not None:
+                    raise ParseError(
+                        msg("vensim_subscript_element", line=line, text=strange, name=own.name),
+                        line,
+                    )
+                places.append([place[x] for x in members])
             count = math.prod(len(p) for p in places)
             if len(numbers) not in (1, count):
                 raise ParseError(

@@ -39,7 +39,7 @@ from ..core.lowering import from_ir
 from ..core.model import Model
 from ..errors import ParseError
 from ..i18n import msg
-from .arrays import MAX_ELEMENTS, MAX_PARTS, check_count, element_label
+from .arrays import MAX_CELLS, MAX_ELEMENTS, MAX_PARTS, check_count, element_label
 from .naming import canonical, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
@@ -303,6 +303,17 @@ class _Reader:
             else:
                 key = canonical(name)
                 ident = identifier(name, used)
+                cells = math.prod(len(d.elements) for d in dims)
+                if cells > MAX_CELLS:
+                    raise ParseError(
+                        msg(
+                            "import_too_many_cells",
+                            where=where,
+                            name=shown_text(name),
+                            count=cells,
+                            limit=MAX_CELLS,
+                        )
+                    )
                 var = _Variable(node, tag, key, ident, where, dims=dims)
                 if ident != name.strip():
                     self.report.changed("name", where, name, ident=ident)

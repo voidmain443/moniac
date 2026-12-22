@@ -302,6 +302,7 @@ class _Reader:
             return ir.Element(ident, "lookup", points=points, **common)
         text = self.text(d)
         integ = self.integ(text, ident, d)
+        self.arrays.left = set()
         if integ:
             rate, initial = (self.arrays.write(tree, {}, d.line, d.name) for tree in integ)
             return ir.Element(ident, "stock", equation=initial, rate=rate, **common)
@@ -340,6 +341,10 @@ class _Reader:
             "dims": dims,
         }
         numbers = [read_numbers(d.body) for d in defs]
+        ranges = tuple(a.ranges[k].key for k in a.family[ident] or ())
+        if len(defs) == 1 and numbers[0] is not None and len(numbers[0]) == 1:
+            if defs[0].subs == ranges and not defs[0].excepts:  # one number for every element
+                return [ir.Element(ident, "const", value=numbers[0][0], **common)]
         if all(n is not None for n in numbers) and not any(d.excepts for d in defs):
             listed = [(d.subs or (), n or (), d.line) for d, n in zip(defs, numbers)]
             values = a.values(ident, listed, name)
@@ -380,6 +385,7 @@ class _Reader:
             for tree in trees:
                 bound.update(a.needs(tree, subs, d.line, name))
             for case, binding in a.parts(ident, subs, d.excepts, bound, d.line):
+                a.left = {s for s in case if s in a.by_ident}
                 cases.append(ir.Case(case, a.write(trees[0], binding, d.line, name)))
                 if integ:
                     rates.append(ir.Case(case, a.write(trees[1], binding, d.line, name)))

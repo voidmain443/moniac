@@ -97,9 +97,11 @@ class Dim:
         labels = tuple(clean_label(e, self.name) for e in elements)
         if not labels:
             raise DimensionError(msg("dim_empty", dim=self.name))
-        twice = next((x for i, x in enumerate(labels) if x in labels[:i]), None)
-        if twice is not None:
-            raise DimensionError(msg("dim_label_twice", dim=self.name, label=twice))
+        seen: set[str] = set()
+        for label in labels:  # one pass: a dimension of a file may have many elements
+            if label in seen:
+                raise DimensionError(msg("dim_label_twice", dim=self.name, label=label))
+            seen.add(label)
         self.elements = labels
 
     def __len__(self) -> int:

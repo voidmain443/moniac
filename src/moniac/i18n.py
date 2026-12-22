@@ -860,9 +860,21 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: '{text}' cannot name an element of a dimension: an element is words of visible characters with one blank between them, without a comma, a bracket, a quote, a backslash or one of ! # ; : =",
         "ko": "{where}: '{text}'은(는) 차원의 원소 이름이 될 수 없습니다. 원소 이름은 보이는 글자로 된 낱말을 빈칸 하나로 이은 것이고, 쉼표, 대괄호, 따옴표, 역슬래시와 ! # ; : = 는 쓸 수 없습니다",
     },
-    "import_too_many": {
-        "en": "{where}: the file asks for {count} {what}, and a reader builds at most {limit}",
-        "ko": "{where}: 파일이 {what} {count}개를 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    "import_too_many_elements": {
+        "en": "{where}: the file asks for a dimension of {count} elements, and a reader builds at most {limit}",
+        "ko": "{where}: 파일이 원소가 {count}개인 차원을 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_too_many_parts": {
+        "en": "{where}: the file asks for {count} equations for the parts of one variable, and a reader builds at most {limit}",
+        "ko": "{where}: 파일이 한 변수의 부분별 방정식 {count}개를 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_too_many_numbers": {
+        "en": "{where}: the file asks for {count} numbers for one variable, and a reader builds at most {limit}",
+        "ko": "{where}: 파일이 한 변수에 숫자 {count}개를 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_too_many_cells": {
+        "en": "{where}: the dimensions of '{name}' give it {count} elements, and a reader takes a variable of at most {limit}",
+        "ko": "{where}: '{name}'의 차원을 곱하면 원소가 {count}개입니다. 가져올 때는 변수 하나에 {limit}개까지만 받습니다",
     },
     "import_subscript_cover": {
         "en": "'{name}' is not defined for every element of a subscript range of the file, so the variable was left out",

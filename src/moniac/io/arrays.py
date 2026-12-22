@@ -4,6 +4,8 @@ A file is untrusted input, and it decides how many elements a model has. The rea
 therefore count before they build: a numbered range (``(a1-a1000000000)`` in Vensim), a
 ``size`` (``<dim name="d" size="1000000000"/>`` in XMILE) or an equation written for the
 parts of a variable is refused above these limits before a list of that length exists.
+A variable with several dimensions has the product of their sizes as its number of
+elements, and that product has a limit of its own.
 
 A name from a file names an element only if it is one by the rule of the language
 (LANG-DIM-1), in the form NFKC. A name that is none is an error that shows it; the
@@ -22,8 +24,10 @@ MAX_ELEMENTS = 100_000
 #: The most parts (equations for single elements) and the most numbers that the readers
 #: build for one variable.
 MAX_PARTS = 100_000
+#: The most elements one variable may have: the product of the sizes of its dimensions.
+MAX_CELLS = 1_000_000
 
-__all__ = ["MAX_ELEMENTS", "MAX_PARTS", "element_label", "check_count", "numbered"]
+__all__ = ["MAX_CELLS", "MAX_ELEMENTS", "MAX_PARTS", "element_label", "check_count", "numbered"]
 
 
 def element_label(text: str, where: str) -> str:
@@ -36,9 +40,11 @@ def element_label(text: str, where: str) -> str:
 
 
 def check_count(count: int, limit: int, where: str, what: str) -> None:
-    """Refuse ``count`` things above ``limit`` before any of them is built."""
+    """Refuse ``count`` things above ``limit`` before any of them is built. ``what`` is
+    ``"elements"`` (of a dimension), ``"parts"`` or ``"numbers"`` (of a variable) or
+    ``"cells"`` (the elements of one variable)."""
     if count > limit:
-        raise ParseError(msg("import_too_many", where=where, what=what, count=count, limit=limit))
+        raise ParseError(msg(f"import_too_many_{what}", where=where, count=count, limit=limit))
 
 
 def numbered(prefix: str, first: int, last: int, where: str) -> list[str]:

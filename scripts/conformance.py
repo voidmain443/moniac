@@ -285,6 +285,40 @@ NOTES: dict[str, Note] = {
     ),
 }
 
+_SINGLE_PRECISION = Note(
+    TOOLS,
+    "The reference was computed in single precision: a stock that grows by 0.1 a step "
+    "reads 8.95002 where the double-precision sum is 8.95. The largest difference, "
+    "5.3e-6, is the size of single-precision rounding.",
+    "기준 결과는 단정밀도로 계산됐다. 한 스텝에 0.1씩 느는 저량이 배정밀도 합 8.95 대신 "
+    "8.95002로 적혀 있다. 가장 큰 차이인 5.3e-6은 단정밀도 반올림 오차 수준이다.",
+)
+for _path in (
+    "tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl",
+    "tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl",
+    "tests/subscript_individually_defined_1_of_2d_arrays/"
+    "subscript_individually_defined_1_of_2d_arrays.mdl",
+    "tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl",
+    "tests/subscripted_trend/test_subscripted_trend.mdl",
+):
+    NOTES[_path] = _SINGLE_PRECISION
+NOTES["tests/subscripted_round/test_subscripted_round.mdl"] = Note(
+    SEMANTIC,
+    "As in `tests/rounding`: `MODULO` of a negative number keeps the dividend's sign in "
+    "Vensim and the divisor's in moniac. Every other column agrees.",
+    "`tests/rounding`과 같다. 음수의 `MODULO`가 Vensim에서는 나뉘는 수의 부호를, moniac에서는 "
+    "나누는 수의 부호를 따른다. 다른 열은 모두 일치한다.",
+    ("modulo",),
+)
+NOTES["tests/data_from_other_model/model_to_generate_data.mdl"] = Note(
+    TOOLS,
+    "The output file of the folder belongs to its other model, "
+    "`test_data_from_other_model.mdl`, which reads this model's run as data. The two "
+    "models share the name `conflict var` and nothing else that the file lists.",
+    "이 폴더의 결과 파일은 다른 모형 `test_data_from_other_model.mdl`의 것이다. 그 모형은 이 "
+    "모형의 실행 결과를 데이터로 읽는다. 두 모형에 함께 있는 이름은 `conflict var`뿐이다.",
+)
+
 # The XMILE files of a folder are translations of its Vensim model, so most notes hold for
 # them as well.
 for _mdl, _others in {
@@ -375,6 +409,13 @@ UNSUPPORTED_NOTES: dict[str, dict[str, str]] = {
 
 # Wider tolerances: path -> relative tolerance (the reason is the model's note).
 TOLERANCES: dict[str, float] = {
+    "tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl": 2e-5,
+    "tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl": 2e-5,
+    "tests/subscript_individually_defined_1_of_2d_arrays/"
+    "subscript_individually_defined_1_of_2d_arrays.mdl": 2e-5,
+    "tests/subscript_individually_defined_stocks/"
+    "test_subscript_individually_defined_stocks.mdl": 2e-5,
+    "tests/subscripted_trend/test_subscripted_trend.mdl": 2e-5,
     "tests/exp/test_exp.mdl": 2e-5,
     "tests/exp/test_exp.stmx": 2e-5,
     "tests/exp/test_exp.xmile": 2e-5,
@@ -389,9 +430,55 @@ TOLERANCES: dict[str, float] = {
 # Constructs moniac cannot read yet: (pattern on the error message, English, Korean).
 CONSTRUCTS = [
     (
+        r"(ALLOCATE AVAILABLE|ALLOCATE BY PRIORITY|INVERT MATRIX|VECTOR SELECT|TABBED ARRAY)",
+        "the function `{0}`",
+        "`{0}` 함수",
+    ),
+    (
+        r"GET DIRECT|GET XLS|inputs\.xlsx?",
+        "data equations and `GET` functions",
+        "데이터 방정식과 `GET` 함수",
+    ),
+    (
+        r"which two dimensions of one variable share",
+        "an element that two dimensions of one variable share",
+        "한 변수의 두 차원에 함께 있는 원소",
+    ),
+    (
+        r"has the subscript range '[^']*' twice",
+        "a subscript range twice on one variable",
+        "한 변수에 두 번 쓴 첨자 범위",
+    ),
+    (
+        r"not defined for every element",
+        "a variable defined for a part of a subscript range",
+        "첨자 범위의 일부에만 정의된 변수",
+    ),
+    (
+        r"lookup '[^']*' has subscripts|unsupported syntax \(call\)",
+        "lookups with subscripts",
+        "첨자가 있는 표 함수",
+    ),
+    (
+        r"is an array that moniac cannot read|cannot read this dimension",
+        "an array in a form outside XMILE (several equations for one variable, a table "
+        "with dimensions, an element that the dimension lacks)",
+        "XMILE 밖의 형식으로 쓴 배열(한 변수에 방정식 여러 개, 차원이 있는 표, 차원에 없는 원소)",
+    ),
+    (
+        r"cannot read the equation '\?\?\?'",
+        "an equation that the converter left empty (`???`)",
+        "변환기가 비워 둔 방정식(`???`)",
+    ),
+    (
+        r":THE CONDITION:|:INTERPOLATE:",
+        "reality checks and data variables with subscripts",
+        "현실성 검사와 첨자가 있는 데이터 변수",
+    ),
+    (
         r"subscript|cannot read Vensim equation: [^=\"]+:|is an array",
-        "subscripts (T10)",
-        "첨자(T10)",
+        "another use of subscripts",
+        "그 밖의 첨자 용법",
     ),
     (r"macro", "macros (T11)", "매크로(T11)"),
     (r"the module '|a variable of a module", "modules (T11)", "모듈(T11)"),
