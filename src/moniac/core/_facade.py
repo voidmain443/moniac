@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .elements import Element
     from .frames import TableLike
     from .model import Model
+    from .modules import Module
     from .results import Ensemble
     from .symbolic import Variable
 
@@ -60,6 +61,20 @@ class ModelFacade:
         from ..dsl.parser import parse_file
 
         return parse_file(path)
+
+    def module(self, name: str, source: Model | str | PathLike[str], /, **bindings) -> Module:
+        """Add a model as a module and return the module: ``m.module("labour", "population")``.
+
+        ``source`` is the id of a library model, the path of a model file or a
+        :class:`~moniac.Model`. Its variables become variables of this model under the
+        module's name (``labour.population``). Each keyword argument names a constant
+        or an auxiliary of the source and gives it an equation of this model, which
+        makes it an input of the module: ``birth_rate=fertility * 0.5``. The module
+        runs with the time settings of this model.
+        """
+        from ..dsl.blocks import include
+
+        return include(cast("Model", self), name, source, bindings)
 
     def to_text(self) -> str:
         """The model in the moniac language (equations only)."""

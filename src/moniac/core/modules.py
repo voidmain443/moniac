@@ -100,9 +100,8 @@ def rename_element(e: Element, name: str, fn: Callable[[str], str]) -> Element:
             return equation
         return str(rename(parse_ir(equation, e.name), fn))
 
-    new = copy.copy(e)
+    new = copy.deepcopy(e)
     new.name = name
-    new.doc, new.label = copy.deepcopy(e.doc), copy.deepcopy(e.label)
     new.equation, new.net = text(e.equation), text(e.net)
     new.source = fn(e.source) if e.source else e.source
     new.target = fn(e.target) if e.target else e.target
@@ -311,17 +310,21 @@ class Module:
         return self.model.data(f"{self.path}.{name}", series, **options)
 
 
-def _label(source: Model, name: str) -> dict | None:
-    """The labels that the front matter of ``source`` gives ``name``, by language."""
+def _take_labels(model: Model, path: str, source: Model) -> None:
+    """Put the labels that the front matter of ``source`` gives its variables into the
+    front matter of ``model``, under the names the variables have there."""
     labels = source.meta.get("labels")
     if not isinstance(labels, dict):
-        return None
-    out = {
-        str(lang): str(table[name])
-        for lang, table in labels.items()
-        if isinstance(table, dict) and name in table
-    }
-    return out or None
+        return
+    for lang, table in labels.items():
+        if not isinstance(table, dict):
+            continue
+        ours = model.meta.setdefault("labels", {})
+        if not isinstance(ours, dict) or not isinstance(ours.setdefault(lang, {}), dict):
+            return
+        for name, text in table.items():
+            if name in source.elements:
+                ours[lang].setdefault(f"{path}.{name}", text)
 
 
 def include_model(
@@ -338,17 +341,12 @@ def include_model(
     """
     parent, local = split_path(path)
     path = f"{parent}.{_local_name(local)}" if parent else _local_name(local)
-    bound = {normalize_name(str(k)): v for k, v in (bindings or {}).items()}
-    for name in bound:
+
+    def kind_of(name: str):
         e = source.elements.get(name)
-        if e is None:
-            options = difflib.get_close_matches(name, list(source.elements), n=3, cutoff=0.6)
-            hint = " " + msg("did_you_mean", options=", ".join(map(repr, options)))
-            raise ModelError(
-                msg("module_no_member", module=path, name=name, hint=hint if options else "")
-            )
-        if e.kind not in ("const", "aux"):
-            raise ModelError(msg("module_bind", module=path, name=name, kind=e.kind))
+        return (None if e is None else e.kind), list(source.elements)
+
+    bound = _bound(path, bindings, kind_of)
     heads = {n.split(".", 1)[0] for n in (*source.elements, *source.module_records)}
 
     def prefixed(name: str) -> str:
@@ -362,7 +360,7 @@ def include_model(
             raise ModelError(msg("macro_twice", name=macro.name))
         model.add_macro(macro)
     inputs = tuple(n for n in bound if "." not in n)
-    model.add_module(path, inputs=inputs, doc=source.meta.get("title"))
+    model.add_module(path, inputs=inputs)
     for record in source.module_records.values():
         model.add_module(
             f"{path}.{record.name}", inputs=record.inputs, outputs=record.outputs, doc=record.doc
@@ -370,8 +368,6 @@ def include_model(
     for name, e in source.elements.items():
         new = rename_element(e, f"{path}.{name}", prefixed)
         new.line = None
-        if new.label is None:
-            new.label = _label(source, name)
         if new.dims is None and source.dims:
             new.dims = source.dims_of(name)
         if name in bound:
@@ -380,5 +376,68 @@ def include_model(
                 model.elements[new.name].dims = new.dims
             continue
         model.add(new)
+    _take_labels(model, path, source)
     model.absorb_functions(source)
+    return Module.of(model, path)
+
+
+def _bound(module: str, bindings: Mapping[str, Any] | None, kind_of: Callable) -> dict[str, Any]:
+    """``bindings`` by normalised name, after checking that each names a constant or an
+    auxiliary; ``kind_of`` gives the kind of a member, or None when there is none."""
+    bound = {normalize_name(str(k)): v for k, v in (bindings or {}).items()}
+    for name in bound:
+        kind, names = kind_of(name)
+        if kind is None:
+            options = difflib.get_close_matches(name, names, n=3, cutoff=0.6)
+            hint = " " + msg("did_you_mean", options=", ".join(map(repr, options)))
+            raise ModelError(
+                msg("module_no_member", module=module, name=name, hint=hint if options else "")
+            )
+        if kind not in ("const", "aux"):
+            raise ModelError(msg("module_bind", module=module, name=name, kind=kind))
+    return bound
+
+
+def copy_module(
+    model: Model, source: str, path: str, bindings: Mapping[str, Any] | None = None
+) -> Module:
+    """Add a copy of the module ``source`` of ``model`` as the module ``path``.
+
+    The copy has the elements, the modules and the ports of ``source``; a name that
+    pointed into ``source`` points into the copy, and every other name stays. Each of
+    ``bindings`` replaces a constant or an auxiliary of the copy with an auxiliary whose
+    equation is the binding, which becomes an input.
+    """
+    parent, local = split_path(path)
+    path = f"{parent}.{_local_name(local)}" if parent else _local_name(local)
+    prefix = source + "."
+
+    def moved(name: str) -> str:
+        return path + name[len(source) :] if name.startswith(prefix) else name
+
+    members = [n for n in model.elements if n.startswith(prefix)]
+    local_names = [n[len(prefix) :] for n in members]
+
+    def kind_of(name: str):
+        e = model.elements.get(prefix + name)
+        return (None if e is None else e.kind), local_names
+
+    bound = _bound(path, bindings, kind_of)
+    record = model.module_records[source]
+    inputs = [*record.inputs, *(n for n in bound if "." not in n and n not in record.inputs)]
+    nested = [r for p, r in model.module_records.items() if p.startswith(prefix)]
+    model.add_module(path, inputs=inputs, outputs=record.outputs, doc=record.doc)
+    for r in nested:
+        model.add_module(moved(r.name), inputs=r.inputs, outputs=r.outputs, doc=r.doc)
+    for name in members:
+        e = model.elements[name]
+        short = name[len(prefix) :]
+        if short in bound:
+            model.aux(moved(name), bound[short], unit=e.unit, doc=e.doc, label=e.label)
+            if e.dims:
+                model.elements[moved(name)].dims = e.dims
+        else:
+            new = rename_element(e, moved(name), moved)
+            new.line = None
+            model.add(new)
     return Module.of(model, path)
