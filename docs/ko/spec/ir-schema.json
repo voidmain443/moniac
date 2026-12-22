@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "moniac model IR",
-  "description": "The JSON form of a moniac model's intermediate representation (IR), version 0.1. Every way of writing a model (the Python API, SD-Markdown, the Vensim reader) produces this form, and the compiler checks and runs it. Writers sort keys, indent by two spaces, put each equation on one line and leave out fields that hold their default value.",
+  "description": "The JSON form of a moniac model's intermediate representation (IR), version 0.2. Every way of writing a model (the Python API, SD-Markdown, the Vensim reader) produces this form, and the compiler checks and runs it. Writers sort keys, indent by two spaces, put each equation on one line and leave out fields that hold their default value.",
   "type": "object",
   "required": ["moniac_ir", "name", "settings", "elements"],
   "additionalProperties": false,
@@ -24,6 +24,11 @@
     "meta": {
       "description": "Further information as JSON values: the front matter of a model file (title, description, labels, references, thought experiments) without the keys that 'name' and 'settings' hold.",
       "type": "object"
+    },
+    "dims": {
+      "description": "The model's named dimensions, in the order they were defined; left out for a model without dimensions. Names are unique. Since version 0.2.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/dimension"}
     }
   },
   "$defs": {
@@ -54,6 +59,31 @@
         "prefixItems": [{"$ref": "#/$defs/number"}, {"$ref": "#/$defs/number"}],
         "items": false,
         "minItems": 2
+      }
+    },
+    "label": {
+      "description": "The name of an element of a dimension, such as 'seoul' or '0-14': text without commas, square brackets, quotes, '!', '#', ';', ':' or '=', and without blanks at its ends.",
+      "type": "string",
+      "minLength": 1
+    },
+    "dimension": {
+      "description": "A named dimension and its elements.",
+      "type": "object",
+      "required": ["name", "elements"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"description": "The dimension's name: an identifier that no element of the model and no element of a dimension has.", "$ref": "#/$defs/identifier"},
+        "elements": {"description": "The names of its elements, in order, each once.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/label"}}
+      }
+    },
+    "case": {
+      "description": "One part of an element that is defined part by part.",
+      "type": "object",
+      "required": ["subs", "equation"],
+      "additionalProperties": false,
+      "properties": {
+        "subs": {"description": "One subscript for each dimension of the element, in their order: an element of that dimension, or the dimension's name for all of its elements.", "type": "array", "minItems": 1, "items": {"type": "string"}},
+        "equation": {"description": "The equation of this part; for a stock, its initial value.", "$ref": "#/$defs/expression"}
       }
     },
     "settings": {
@@ -103,20 +133,23 @@
         "points": {"description": "A lookup's (x, y) points, interpolated linearly in between.", "$ref": "#/$defs/points"},
         "extrapolate": {"description": "Whether a lookup extends its first and last segments beyond its points; by default it holds the end values.", "type": "boolean"},
         "data": {"$ref": "#/$defs/data"},
-        "dims": {"description": "The names of the element's dimensions; left out for a single value.", "type": "array", "items": {"type": "string"}},
+        "dims": {"description": "The names of the element's dimensions, each a dimension of the model; left out for a single value. An element with dimensions holds one value for every combination of their elements.", "type": "array", "items": {"type": "string"}},
+        "values": {"description": "For a constant or a stock with dimensions: its value, or initial value, for every combination of elements, the last dimension changing fastest. Since version 0.2.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/number"}},
+        "cases": {"description": "For a flow, an auxiliary, a constant or the initial value of a stock with dimensions that is defined part by part: the equation of each part, in place of 'equation'. Every combination of elements belongs to exactly one part. Since version 0.2.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}},
         "owner": {"description": "Expanded IR only: for an element that a stateful function added, the element whose equation called the function.", "$ref": "#/$defs/identifier"}
       },
       "allOf": [
-        {"if": {"properties": {"kind": {"enum": ["flow", "aux"]}}}, "then": {"required": ["equation"]}},
-        {"if": {"properties": {"kind": {"const": "const"}}}, "then": {"oneOf": [{"required": ["value"]}, {"required": ["equation"]}]}},
+        {"if": {"properties": {"kind": {"enum": ["flow", "aux"]}}}, "then": {"oneOf": [{"required": ["equation"]}, {"required": ["cases"]}]}},
+        {"if": {"properties": {"kind": {"const": "const"}}}, "then": {"oneOf": [{"required": ["value"]}, {"required": ["equation"]}, {"required": ["values"]}, {"required": ["cases"]}]}},
         {"if": {"properties": {"kind": {"const": "lookup"}}}, "then": {"required": ["points"]}}
       ]
     },
     "expression": {
-      "description": "An expression tree. The set of node types is closed: number, name, call, unary, binary, compare, conditional and points.",
+      "description": "An expression tree. The set of node types is closed: number, name, subscript, call, unary, binary, compare, conditional and points.",
       "oneOf": [
         {"$ref": "#/$defs/number_node"},
         {"$ref": "#/$defs/name_node"},
+        {"$ref": "#/$defs/subscript_node"},
         {"$ref": "#/$defs/call_node"},
         {"$ref": "#/$defs/unary_node"},
         {"$ref": "#/$defs/binary_node"},
@@ -143,6 +176,18 @@
       "properties": {
         "type": {"const": "name"},
         "id": {"description": "The name as written.", "type": "string"}
+      }
+    },
+    "subscript_node": {
+      "description": "A variable with subscripts, such as population[seoul, age]. Each subscript is the name of one of the variable's dimensions, which stays, or an element of one of them, which selects that element and removes the dimension; a dimension that is not named stays. Since version 0.2.",
+      "type": "object",
+      "required": ["type", "value", "subs"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "subscript"},
+        "value": {"description": "The variable.", "$ref": "#/$defs/name_node"},
+        "subs": {"description": "The subscripts as written, each once.", "type": "array", "minItems": 1, "items": {"type": "string"}},
+        "reduce": {"description": "The dimension names among 'subs' that are marked with '!': the enclosing SUM, PROD, VMIN or VMAX removes them.", "type": "array", "items": {"type": "string"}}
       }
     },
     "call_node": {

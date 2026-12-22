@@ -1,6 +1,6 @@
 # moniac 명세
 
-버전 0.1, 2026년 12월 17일 초안. moniac 0.2와 함께 나온다.
+버전 0.2, 2026년 12월 22일 초안. moniac 0.3과 함께 나온다.
 
 이 페이지는 영어 명세 [moniac specification](https://voidmain443.github.io/moniac/spec/)의
 번역이다. 영어 원문과 번역이 다르면 영어 원문을 따른다.
@@ -11,7 +11,7 @@ SD-Markdown, 모형을 어떤 방식으로 쓰든 모두 이것으로 읽히는 
 모형을 읽고 실행할 수 있다. 교사는 `SMOOTH3`이나 `DELAY_FIXED`가 무엇을 계산하는지 인용할 글을
 하나로 정할 수 있다.
 
-버전 0.1은 지금의 moniac을 그대로 기록한다. 관리자의 결정을 기다리는 동작은 규칙에 지금의 동작을
+이 명세는 지금의 moniac을 그대로 기록한다. 관리자의 결정을 기다리는 동작은 규칙에 지금의 동작을
 쓰고 *잠정* 규칙으로 표시했으며, 다른 선택지는 [열린 질문](open-questions.md)에 정리했다.
 Vensim이나 Stella가 다르게 동작하는 곳은 [참고용 부록](differences.md)에 그 차이를 기록하되,
 명세가 그 도구를 기본으로 따르지는 않는다. 모형의 뜻은 다른 도구의 동작이 아니라 moniac 명세가
@@ -21,7 +21,7 @@ Vensim이나 Stella가 다르게 동작하는 곳은 [참고용 부록](differen
 
 | 페이지 | 내용 |
 |---|---|
-| [SD-Markdown](language.md) | 문서, 줄, 정의, 식, 설정, 머리말, 인과지도, 문법 |
+| [SD-Markdown](language.md) | 문서, 줄, 정의, 차원, 식, 설정, 머리말, 인과지도, 문법 |
 | [모형 IR](ir.md) | 모형의 JSON 형식, 모든 필드, 버전 |
 | [시뮬레이션](semantics.md) | 시간 격자, 초기값, 식의 계산 순서, 대수 루프, 적분 방법, 값, 실행 |
 | [내장 함수](functions.md) | 모든 함수, 상태 함수의 숨은 저량, 시간 함수, 표 함수, 난수 |
@@ -44,7 +44,7 @@ Vensim이나 Stella가 다르게 동작하는 곳은 [참고용 부록](differen
 모든 잠정 규칙은 [열린 질문](open-questions.md)에 있다.
 
 오류와 경고는 moniac의 클래스 이름으로 부른다. 오류는 `mn.MoniacError`를 상속한 예외
-(`ParseError`, `EquationError`, `ModelError`, `UndefinedNameError`, `AlgebraicLoopError`,
+(`ParseError`, `EquationError`, `ModelError`, `UndefinedNameError`, `DimensionError`, `AlgebraicLoopError`,
 `SimulationError`)이고, 경고는 `SimulationWarning`이다. 다른 구현은 같은 상황을 자기 방식으로
 알리면 된다.
 
@@ -71,11 +71,11 @@ def test_initial_values_follow_their_inputs(): ...
 ## 버전
 
 명세, SD-Markdown 언어, 모형 IR은 각각 MAJOR.MINOR 형식의 버전 번호를 가진다. 지금은 셋 다
-0.1이다.
+0.2다.
 
-- 명세: 버전 0.1은 moniac 0.2와, 버전 1.0은 moniac 1.0과 함께 나온다.
-- 언어: 이 버전이 설명하는 언어가 SD-Markdown 0.1이다.
-- IR: JSON 형식에 `"moniac_ir": "0.1"`이 들어간다([IR-VER-1](ir.md#IR-VER-1)).
+- 명세: 버전 0.2는 moniac 0.3과, 버전 1.0은 moniac 1.0과 함께 나온다.
+- 언어: 이 버전이 설명하는 언어가 SD-Markdown 0.2다.
+- IR: JSON 형식에 `"moniac_ir": "0.2"`가 들어간다([IR-VER-1](ir.md#IR-VER-1)).
 
 새 부 버전은 앞 버전에 내용을 더할 뿐, 앞 버전에서 올바르던 모형의 뜻을 바꾸지 않는다. 새 주
 버전은 뜻을 바꿀 수 있으며, 무엇을 바꿨는지 밝힌다.
@@ -83,6 +83,7 @@ def test_initial_values_follow_their_inputs(): ...
 | 버전 | moniac | 바뀐 점 |
 |---|---|---|
 | 0.1 | 0.2 | 첫 버전 |
+| 0.2 | 0.3 | 이름 있는 차원. SD-Markdown에 `dim` 줄, 첨자, 값 목록, 부분별 정의를 더했고, IR에 `dims`, `values`, `cases`와 `subscript` 노드를, 함수에 `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT`를 더했다 |
 
 ## 라이선스와 인용
 
@@ -93,5 +94,5 @@ def test_initial_values_follow_their_inputs(): ...
 코드 예시, 문법 파일 [`sd-markdown.lark`](sd-markdown.lark), JSON 스키마
 [`ir-schema.json`](ir-schema.json)은 MIT 라이선스로도 이용할 수 있다.
 
-인용 예: moniac 기여자, *moniac 명세*, 버전 0.1, 2026, <https://voidmain443.github.io/moniac/ko/spec/>,
+인용 예: moniac 기여자, *moniac 명세*, 버전 0.2, 2026, <https://voidmain443.github.io/moniac/ko/spec/>,
 CC BY 4.0.

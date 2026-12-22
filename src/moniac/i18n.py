@@ -334,7 +334,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "stock_net_cases": {
         "en": "stock '{name}' has net= and initial values given as an expression for each element; give the initial values as numbers, or through a constant with dimensions",
-        "ko": "저량 '{name}'에 net=과 원소별 초깃값 식을 함께 줄 수 없습니다. 초깃값을 숫자로 주거나 차원이 있는 상수로 주십시오",
+        "ko": "저량 '{name}'에 net=과 원소별 초기값 식을 함께 줄 수 없습니다. 초기값을 숫자로 주거나 차원이 있는 상수로 주십시오",
     },
     "dim_override": {
         "en": "'{name}' has dimensions: give it a number, values by element (a dictionary, a pandas Series or an array), or an array with one more axis in front for the runs of an ensemble; a constant with dimensions cannot vary in time",
@@ -381,7 +381,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "parse_case_integ": {
         "en": "line {line}: INTEG() defines '{name}' for all its elements at once: write {name}[dimension] = INTEG(rate, initial), with a number for each element after the rate if the initial values differ",
-        "ko": "{line}번째 줄: INTEG()는 '{name}'의 모든 원소를 한꺼번에 정의합니다. {name}[차원] = INTEG(변화율, 초깃값)으로 쓰고, 초깃값이 원소마다 다르면 변화율 뒤에 원소별 숫자를 나열하십시오",
+        "ko": "{line}번째 줄: INTEG()는 '{name}'의 모든 원소를 한꺼번에 정의합니다. {name}[차원] = INTEG(변화율, 초기값)으로 쓰고, 초기값이 원소마다 다르면 변화율 뒤에 원소별 숫자를 나열하십시오",
     },
     "equilibrium_guess": {
         "en": "'{name}' in guess= is not a stock of this model; stocks: {stocks}",
@@ -619,7 +619,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "explain_initial": {
         "en": "Initial values, in order",
-        "ko": "초깃값을 계산하는 순서",
+        "ko": "초기값을 계산하는 순서",
     },
     "explain_step": {
         "en": "At every time step, in order",

@@ -1,6 +1,6 @@
 # moniac specification
 
-Version 0.1, draft of 17 December 2026. It ships with moniac 0.2.
+Version 0.2, draft of 22 December 2026. It ships with moniac 0.3.
 
 This specification defines what a moniac model means, apart from the code that runs it:
 the SD-Markdown language that models are written in, the model IR that every way of
@@ -8,7 +8,7 @@ writing a model is read into, and the way a model is simulated. Results can be c
 against its rules, other tools can read and run moniac models from it, and teachers can
 cite one text for what a function such as `SMOOTH3` or `DELAY_FIXED` computes.
 
-Version 0.1 documents moniac as it is. Where the behaviour waits for a decision of the
+The specification documents moniac as it is. Where the behaviour waits for a decision of the
 maintainers, the rule says what moniac does now and is marked *provisional*; the
 [open questions](open-questions.md) list the alternatives. Where Vensim or Stella behave
 differently, the specification records the difference in an
@@ -19,7 +19,7 @@ specification, not the behaviour of another tool, defines what a model means.
 
 | Page | Contents |
 |---|---|
-| [SD-Markdown](language.md) | Documents, lines, definitions, expressions, settings, front matter, causal loop diagrams, the grammar |
+| [SD-Markdown](language.md) | Documents, lines, definitions, dimensions, expressions, settings, front matter, causal loop diagrams, the grammar |
 | [Model IR](ir.md) | The JSON form of a model, every field, versions |
 | [Simulation](semantics.md) | The time grid, initial values, the order of equations, algebraic loops, integration methods, values, runs |
 | [Built-in functions](functions.md) | Every function, the hidden stocks of stateful functions, time functions, lookups, random numbers |
@@ -45,7 +45,8 @@ decided yet. It may change in version 1.0, and every provisional rule appears in
 
 The words used for errors and warnings are moniac's classes: an error is one of the
 exceptions that derive from `mn.MoniacError` (`ParseError`, `EquationError`,
-`ModelError`, `UndefinedNameError`, `AlgebraicLoopError`, `SimulationError`), and a
+`ModelError`, `UndefinedNameError`, `DimensionError`, `AlgebraicLoopError`,
+`SimulationError`), and a
 warning is a `SimulationWarning`. Another implementation reports the same conditions in
 its own way.
 
@@ -73,11 +74,11 @@ the same checks against its own results.
 ## Versions
 
 The specification, the SD-Markdown language and the model IR each have a version number
-of the form MAJOR.MINOR. All three are 0.1 now:
+of the form MAJOR.MINOR. All three are 0.2 now:
 
-- the specification: version 0.1 ships with moniac 0.2, and version 1.0 with moniac 1.0;
-- the language: SD-Markdown 0.1 is the language this version describes;
-- the IR: the JSON form carries `"moniac_ir": "0.1"` ([IR-VER-1](ir.md#IR-VER-1)).
+- the specification: version 0.2 ships with moniac 0.3, and version 1.0 with moniac 1.0;
+- the language: SD-Markdown 0.2 is the language this version describes;
+- the IR: the JSON form carries `"moniac_ir": "0.2"` ([IR-VER-1](ir.md#IR-VER-1)).
 
 A new minor version adds to the one before and keeps the meaning of every model that was
 valid in it; a new major version may change meanings and says which.
@@ -85,6 +86,7 @@ valid in it; a new major version may change meanings and says which.
 | Version | moniac | Changes |
 |---|---|---|
 | 0.1 | 0.2 | The first version |
+| 0.2 | 0.3 | Named dimensions: `dim` lines, subscripts, lists of values and definitions part by part in SD-Markdown; `dims`, `values`, `cases` and the `subscript` node in the IR; `SUM`, `PROD`, `VMIN`, `VMAX` and `ELMCOUNT` |
 
 ## Licence and citation
 
@@ -94,5 +96,5 @@ The text of the specification, like the rest of moniac's documentation, is under
 Code samples, the grammar file [`sd-markdown.lark`](sd-markdown.lark) and the JSON Schema
 [`ir-schema.json`](ir-schema.json) are also available under the MIT licence.
 
-Suggested citation: moniac contributors, *moniac specification*, version 0.1, 2026,
+Suggested citation: moniac contributors, *moniac specification*, version 0.2, 2026,
 <https://voidmain443.github.io/moniac/spec/>, CC BY 4.0.

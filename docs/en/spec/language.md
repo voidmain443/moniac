@@ -1,6 +1,6 @@
 # SD-Markdown
 
-Language version 0.1. This page defines the text form of a moniac model: which parts of a
+Language version 0.2. This page defines the text form of a moniac model: which parts of a
 document are model code, how model code splits into lines, and what each line means. The
 [SD-Markdown reference](../language.md) shows the same language with examples. What the
 definitions compute is on the pages [Simulation](semantics.md) and
@@ -82,7 +82,8 @@ is defined.
 ## Definitions
 
 **LANG-DEF-1**{ #LANG-DEF-1 } A definition introduces one element of the model. Every
-element has its own name; a second definition of a name is an error that names both lines.
+element has its own name; a second definition of a name is an error that names both lines,
+except for the parts of one variable ([LANG-DIM-5](#LANG-DIM-5)).
 The elements keep the order of their definitions.
 
 **LANG-DEF-2**{ #LANG-DEF-2 } A definition may start with a keyword that gives the kind of
@@ -135,6 +136,78 @@ for all times. Running a model whose data variable has no values is an error.
 **LANG-DEF-10**{ #LANG-DEF-10 } A unit in square brackets may come before the `=` (after the
 name, or after the flow ends) or at the end of the line after a blank. Its text is the
 element's unit ([UNIT-1](units.md#UNIT-1)). A definition has at most one unit.
+
+## Dimensions
+
+A dimension is a named list of elements, such as the regions of a country or age groups. A
+variable with dimensions holds one value for every combination of their elements
+([SEM-DIM-1](semantics.md#SEM-DIM-1)).
+
+```sd
+dim region: seoul, busan
+dim age: "0-14", "15-64", "65+"
+
+stock population[region, age] = 10, 60, 30; 5, 30, 15
+flow deaths[region, age]: population -> = population * mortality
+const mortality[age] = 0.001, 0.002, 0.05
+aux total = SUM(population[region!, age!])
+aux elderly[region] = population["65+"]
+```
+
+**LANG-DIM-1**{ #LANG-DIM-1 } `dim NAME: a, b, c` defines a dimension with its elements in
+order; `차원` may be written for `dim`. An element is a name, or text in quotes when it is
+not a name: text without a comma, a square bracket, a quote or one of `! # ; : =`, and
+without blanks at its ends. A dimension has at least one element and each element once.
+Its name is not the name of an element of the model, and no element of a dimension has
+the name of a dimension; each is an error, as is a second definition of a dimension. A
+dimension may be defined before or after the definitions that use it.
+
+**LANG-DIM-2**{ #LANG-DIM-2 } In a model with at least one dimension, a square bracket
+directly after the name of a definition, without a blank, holds its subscripts, and a
+unit before the `=` follows a blank: `stock population[region] [person] = 100`. Subscripts
+that are all names of dimensions give the variable those dimensions, in that order; each
+dimension at most once. A definition without subscripts defines a single value. A
+subscript that is neither a dimension nor an element of one is an error that names the
+line. Lookups and data variables have no dimensions. In a model without dimensions the
+bracket is a unit, as in version 0.1.
+
+**LANG-DIM-3**{ #LANG-DIM-3 } The equation of a variable with dimensions is one equation
+for all its elements. It may use single values and variables whose dimensions the
+variable has; a dimension that the variable does not have is an error that names the
+variable and its line, unless the equation selects an element or removes the dimension
+([LANG-DIM-6](#LANG-DIM-6)). The same holds for the initial value of a stock, the rate of
+`INTEG` and a computed constant.
+
+**LANG-DIM-4**{ #LANG-DIM-4 } A constant, and the initial value of a stock, may be a list
+of two or more numbers, separated by commas or semicolons, one for each combination of
+elements; the last dimension changes fastest. A semicolon means the same as a comma and
+may end each run of the last dimension. `INTEG(rate, n1, n2, ...)` gives a stock's initial
+values in the same way. A list whose length is not the number of combinations is an
+error, and so is a list for a definition without subscripts.
+
+**LANG-DIM-5**{ #LANG-DIM-5 } A variable may be defined part by part: a definition whose
+subscripts name an element in place of a dimension defines the part with that element,
+`aux weight[seoul] = 1`. All definitions of one name must then be parts, with the same
+kind, the same dimensions, the same flow ends and at most one unit; together they cover
+every combination of elements exactly once. A part that is missing or covered twice is
+an error. When every part of a constant, or of a stock's initial value, is a number or a
+list of numbers, the variable has these values as in [LANG-DIM-4](#LANG-DIM-4). A part may
+not be written with `INTEG`. An element that belongs to more than one dimension cannot
+stand for its dimension in a definition.
+
+**LANG-DIM-6**{ #LANG-DIM-6 } In an expression, a square bracket directly after a name
+holds subscripts: `population[seoul, age]`. Each subscript is the name of one of the
+variable's dimensions, which stays, or an element of exactly one of them, which selects
+that element and removes the dimension; a dimension that is not named stays. A dimension
+followed by `!` is marked for the innermost enclosing `SUM`, `PROD`, `VMIN` or `VMAX`,
+which removes it ([FN-DIM-1](functions.md#FN-DIM-1)). A subscript on a variable without
+dimensions, an unknown or ambiguous subscript, a dimension named twice, a `!` on an
+element and a `!` outside these functions are errors. A subscript is never a number or an
+expression.
+
+**LANG-DIM-7**{ #LANG-DIM-7 } moniac writes a model with dimensions as its `dim` lines
+followed by its definitions, each variable with all its dimensions as subscripts, values
+as lists and parts on their own lines. The text reads back to the same model.
 
 ## Expressions
 
@@ -192,8 +265,8 @@ with blanks is the same as the name with underscores: `IF THEN ELSE`, `DELAY FIX
 `WITH LOOKUP`. The names of the built-in functions are listed under
 [Function names](#function-names).
 
-**LANG-EXPR-8**{ #LANG-EXPR-8 } Nothing else is an expression. Strings, attributes, indexing,
-named arguments, functions defined in the model text and every other construct of a
+**LANG-EXPR-8**{ #LANG-EXPR-8 } Nothing else is an expression. Strings, attributes, indexing
+other than the subscripts of [LANG-DIM-6](#LANG-DIM-6), named arguments, functions defined in the model text and every other construct of a
 programming language are errors, reported before the model runs.
 
 ## Simulation settings
@@ -280,11 +353,12 @@ appears in its annotation or after it.
 
 ## Keywords
 
-The words with a meaning in SD-Markdown 0.1, in both languages:
+The words with a meaning in SD-Markdown 0.2, in both languages:
 
 | Where | Words |
 |---|---|
 | Element kinds ([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
+| Dimensions ([LANG-DIM-1](#LANG-DIM-1)) | `dim` `차원` |
 | Stock form ([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
 | Operators ([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
 | Reserved names ([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` `INF` |
@@ -295,7 +369,7 @@ The words with a meaning in SD-Markdown 0.1, in both languages:
 
 ## Function names
 
-The built-in functions of version 0.1, by the name moniac lists in `mn.functions`, with the
+The built-in functions of version 0.2, by the name moniac lists in `mn.functions`, with the
 other spellings that mean the same function ([LANG-EXPR-7](#LANG-EXPR-7)). Every name may
 also be written in any case. [Built-in functions](functions.md) defines each one.
 
@@ -316,6 +390,7 @@ also be written in any case. [Built-in functions](functions.md) defines each one
 | `RANDOM_NORMAL` | `RANDOM NORMAL` |
 | `PINK_NOISE` | `PINK NOISE` |
 | `WITH_LOOKUP` | `WITH LOOKUP` |
+| `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | |
 | `INTEG` | (only as a whole stock definition, [LANG-DEF-4](#LANG-DEF-4)) |
 
 ## Grammar
@@ -324,7 +399,7 @@ The grammar below is also published as the file [`sd-markdown.lark`](sd-markdown
 in the notation of the [Lark](https://github.com/lark-parser/lark) parser, a form of EBNF
 that the file's first lines explain. moniac's tests read every example with it.
 
-**LANG-GRAM-1**{ #LANG-GRAM-1 } Model code conforms to SD-Markdown 0.1 when the grammar
+**LANG-GRAM-1**{ #LANG-GRAM-1 } Model code conforms to SD-Markdown 0.2 when the grammar
 accepts each of its logical lines from `line`, each line of its diagrams from `cld_line`,
 and the code meets the rules of this page. Every SD-Markdown example in moniac's
 documentation conforms: the fenced `sd`, `cld` and `markdown` blocks of the pages under
@@ -577,12 +652,16 @@ CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
 
 moniac's parser accepts exactly the lines that this grammar accepts.
 
-## Limits of version 0.1
+## Limits of version 0.2
 
-**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.1 has no way to write these parts of a
+**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.2 has no way to write these parts of a
 model, which the [model IR](ir.md) and the Python API can hold: flows attached from the
 stock's side (`inflows`, `outflows`), an element's display label (the front matter's
 `labels` give labels by language instead), a lookup that extends its end segments
 (`extrapolate`), the values of a data variable over time, and an element's documentation
 in more than one language. A model that uses them keeps them in the IR's JSON form;
 written as SD-Markdown, it loses them.
+
+SD-Markdown 0.2 has no subranges of a dimension and no mappings between dimensions: two
+dimensions with the same elements are different dimensions, and an element that belongs
+to both cannot select one of them by its name alone.
