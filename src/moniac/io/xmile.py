@@ -834,7 +834,10 @@ def read_xmile(
         path_or_text, text, reader="read_xmile", is_text=_markup, no_file="xmile_no_file"
     )
     # text is Unicode already, whatever encoding its first line names
-    data = _ENCODING.sub(rb"\1", raw.encode("utf-8")) if isinstance(raw, str) else raw
+    try:
+        data = _ENCODING.sub(rb"\1", raw.encode("utf-8")) if isinstance(raw, str) else raw
+    except UnicodeEncodeError as exc:  # half of a surrogate pair: no text of a file
+        raise ParseError(msg("xmile_xml", error=exc.reason)) from None
     root = parse_xml(data)
     if _local(root.tag) != "xmile":
         raise ParseError(msg("xmile_root", tag=_local(root.tag)))

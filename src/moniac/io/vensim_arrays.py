@@ -41,6 +41,7 @@ from ..core.expr import is_number, number_value
 from ..dsl.parser import split_top_level
 from ..errors import ParseError
 from ..i18n import msg
+from ..ir.nodes import is_label, label_text
 from .arrays import MAX_CELLS, MAX_ELEMENTS, MAX_PARTS, check_count, element_label, numbered
 from .naming import canonical
 from .report import ImportReport
@@ -108,17 +109,23 @@ def range_head(body: str) -> tuple[str, str, bool] | None:
 
 
 def check_names(raw: str, line: int) -> None:
-    """Refuse a line break or a tab inside a name of a subscript range.
+    """Refuse a name of a subscript range that cannot name an element as it is written.
 
-    Vensim reads a blank there. An element with another name than the file has would be
-    a name that nobody wrote, so the reader says so and shows it. A backslash at the end
-    of a line is Vensim's way to go on in the next line, and stays one blank.
+    The reader folds blanks and line breaks of an equation into one blank, as Vensim does.
+    For the names of elements that would put a name into the model that nobody wrote, so
+    each name is checked before: a name with a line break, a tab, two blanks or another
+    character that an element may not have (LANG-DIM-1) is an error that shows it. A
+    backslash at the end of a line is Vensim's way to go on in the next line, and stays
+    one blank.
     """
-    raw = re.sub(r"\\[ \t\r]*\n\s*", " ", raw)  # a line that goes on: Vensim's own syntax
+    raw = re.sub(r"\\[ \t\r]*\n\s*", " ", raw)
     for piece in re.split(r"<->|->|[,:()]", raw):
-        if any(not ch.isprintable() for ch in piece.strip()):
-            shown = shown_text(piece.strip())
-            raise ParseError(msg("import_bad_element", where=f"line {line}", text=shown), line)
+        text = piece.strip()
+        if len(text) >= 2 and text[0] == text[-1] == '"':
+            text = text[1:-1]
+        if text and not is_label(label_text(text)):
+            where = f"line {line}"
+            raise ParseError(msg("import_bad_element", where=where, text=shown_text(text)), line)
 
 
 def split_name(

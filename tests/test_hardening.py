@@ -3,9 +3,11 @@ classes, the public names and the version number in every place that carries it.
 
 import json
 import re
+import time
 import urllib.error
 from dataclasses import replace
 from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
 
 import numpy as np
 import pandas as pd
@@ -351,6 +353,16 @@ NOT_ELEMENTS = [
     *("a\uff0cb", "a\uff02b", "a\uff3cb", "a\uff1db"),  # NFKC makes a comma, a quote, \ and =
 ]
 DIMS = "dim d: a, zz\nstock s[d] = 1\nflow f[d]: -> s = 0\n"
+VENSIM_END = (
+    "INITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\nTIME STEP = 1 ~~|\nSAVEPER = TIME STEP ~~|\n"
+)
+XMILE_DIMS = (
+    '<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+    "<sim_specs><start>0</start><stop>2</stop><dt>1</dt></sim_specs>"
+    "<dimensions>%s</dimensions><model><variables>"
+    '<aux name="x"><dimensions><dim name="region"/></dimensions><eqn>1</eqn></aux>'
+    "</variables></model></xmile>"
+)
 
 
 @pytest.mark.spec("LANG-DIM-1", "IR-DIM-1")
@@ -388,6 +400,145 @@ def test_what_cannot_name_an_element_is_refused_wherever_it_comes_from(label):
     ):
         with pytest.raises(mn.MoniacError):
             mn.parse(text)
+
+
+@pytest.mark.spec("LANG-DIM-1", "IR-DIM-1")
+@pytest.mark.parametrize("label", NOT_ELEMENTS, ids=[ascii(x) for x in NOT_ELEMENTS])
+def test_a_file_cannot_name_an_element_that_the_language_refuses(label):
+    # T10, item 6: a name from a file names an element only if it passes LANG-DIM-1. The
+    # readers end in a ParseError that shows the name, never in another name.
+    quoted = f'region: zz, "{label}" ~~|\nx[region] = 1 ~~|\n' + VENSIM_END
+    with pytest.raises(mn.ParseError, match="line 1") as info:
+        mn.read_vensim(quoted)
+    assert "\n" not in str(info.value) and "\r" not in str(info.value)
+    xmile = (
+        XMILE_DIMS % f'<dim name="region"><elem name="zz"/><elem name={quoteattr(label)}/></dim>'
+    )
+    with pytest.raises(mn.ParseError) as info:
+        mn.read_xmile(xmile)
+    assert "\n" not in str(info.value) and "\r" not in str(info.value)
+    # the same name without quotes is either refused or, where the characters are syntax
+    # of Vensim (a comma, nothing at all), read as what Vensim reads: elements that pass
+    try:
+        m = mn.read_vensim(f"region: zz, {label} ~~|\nx[region] = 1 ~~|\n" + VENSIM_END)
+    except mn.ParseError:
+        return
+    assert label in ("a,b", "", " ", "\t")
+    assert m.dims["region"].elements in (("zz", "a", "b"), ("zz",))
+
+
+@pytest.mark.parametrize("name", ["so\nuth", 'so"uth', "so\\uth", "so[uth", "so]uth"])
+def test_an_element_name_from_a_file_with_a_break_a_quote_a_backslash_or_a_bracket(name):
+    started = time.perf_counter()
+    for text in (
+        f'region: north, "{name}" ~~|\nx[region] = 1 ~~|\n' + VENSIM_END,
+        f"region: north, {name} ~~|\nx[region] = 1 ~~|\n" + VENSIM_END,
+    ):
+        with pytest.raises(mn.ParseError):
+            mn.read_vensim(text)
+    # as a subscript in an equation it is an element that the range lacks, or an
+    # equation that cannot be read
+    used = f"region: north, south ~~|\nx[region] = 1 ~~|\ny = x[{name}] ~~|\n" + VENSIM_END
+    with pytest.raises((mn.ParseError, mn.EquationError)):
+        mn.read_vensim(used)
+    dims = f'<dim name="region"><elem name="north"/><elem name={quoteattr(name)}/></dim>'
+    with pytest.raises(mn.ParseError, match="cannot name an element"):
+        mn.read_xmile(XMILE_DIMS % dims)
+    part = f"<element subscript={quoteattr(name)}><eqn>1</eqn></element>"
+    with pytest.raises(mn.ParseError):
+        mn.read_xmile(
+            (XMILE_DIMS % '<dim name="region"><elem name="north"/></dim>').replace(
+                "<eqn>1</eqn>", part
+            )
+        )
+    # in an equation of XMILE a subscript that is no name leaves the variable out, with
+    # an entry of the report, or is an equation that cannot be read
+    used = (XMILE_DIMS % '<dim name="region"><elem name="north"/></dim>').replace(
+        "</variables>", f'<aux name="y"><eqn>{escape("x[" + name + "]")}</eqn></aux></variables>'
+    )
+    try:
+        m = mn.read_xmile(used)
+    except mn.ParseError:
+        pass
+    else:
+        assert "y" not in m.elements
+        assert [e["action"] for e in m.meta["import"]["entries"]] == ["skipped"]
+    assert time.perf_counter() - started < 1
+
+
+def test_a_file_cannot_ask_for_more_elements_than_the_readers_build():
+    from moniac.io.arrays import MAX_CELLS, MAX_ELEMENTS, MAX_PARTS
+
+    big = 10**9
+    files = [
+        f"region: (a1-a{big}) ~~|\nx[region] = 1 ~~|\n",
+        f"region: north, (a1-a{big}), (b1-b{big}) ~~|\nx[region] = 1 ~~|\n",
+        f"region: (a1-a{10**30}) ~~|\nx[region] = 1 ~~|\n",
+        f"inner: (a1-a{MAX_ELEMENTS}) ~~|\nouter: inner, b ~~|\nx[outer] = 1 ~~|\n",
+        # no dimension is too large, the variable is
+        "a: (a1-a2000) ~~|\nb: (b1-b2000) ~~|\nx[a, b] = 1 ~~|\n",
+    ]
+    for text in files:
+        started = time.perf_counter()
+        with pytest.raises(mn.ParseError, match=r"line \d+.*at most"):
+            mn.read_vensim(text + VENSIM_END)
+        assert time.perf_counter() - started < 1, text[:40]
+    documents = [
+        XMILE_DIMS % f'<dim name="region" size="{big}"/>',
+        XMILE_DIMS % f'<dim name="region" size="{MAX_ELEMENTS + 1}"/>',
+        (XMILE_DIMS % '<dim name="region" size="2000"/><dim name="b" size="2000"/>').replace(
+            '<dim name="region"/>', '<dim name="region"/><dim name="b"/>'
+        ),
+    ]
+    for text in documents:
+        started = time.perf_counter()
+        with pytest.raises(mn.ParseError, match="at most"):
+            mn.read_xmile(text)
+        assert time.perf_counter() - started < 1, text[-200:]
+    # a size that is no whole number of ASCII digits is no size
+    for size in ("1e9", "-1", "0", "\uff13", "9" * 40, ""):
+        with pytest.raises(mn.ParseError, match="dimension"):
+            mn.read_xmile(XMILE_DIMS % f'<dim name="region" size="{size}"/>')
+    assert MAX_ELEMENTS == MAX_PARTS == 100_000 and MAX_CELLS == 1_000_000
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match=f"원소가 {big}개인 차원.*{MAX_ELEMENTS}개까지"):
+        mn.read_xmile(documents[0])
+
+
+def test_a_dimension_at_the_limit_is_read_in_time():
+    from moniac.io.arrays import MAX_ELEMENTS
+
+    n = MAX_ELEMENTS
+    started = time.perf_counter()
+    m = mn.read_vensim(
+        f"region: (r1-r{n}) ~~|\nsub: (r1-r{n - 1}) ~~|\nx[region] = 1 ~~|\n"
+        f"y[sub] = x[sub] + region ~~|\ny[r{n}] = 3 ~~|\n" + VENSIM_END
+    )
+    assert len(m.dims["region"].elements) == n
+    back = mn.read_xmile(XMILE_DIMS % f'<dim name="region" size="{n}"/>')
+    assert back.dims["region"].elements[-1] == str(n)
+    assert time.perf_counter() - started < 20  # seconds, where a quadratic pass takes minutes
+
+
+def test_pysd_gets_no_name_of_a_dimension_or_an_element_that_it_would_not_escape():
+    # PySD 3.15 writes the name of a dimension between two quotes of generated Python
+    # code as it is; see moniac.io.pysd
+    from moniac.io.pysd import xmile_for_pysd
+
+    for label in ("a'b", "a b", "0-14", "a.b", "é", "1"):
+        m = mn.Model("t", stop=1)
+        try:
+            m.dim("region", ["zz", label])
+        except mn.DimensionError:
+            continue  # no element of any model
+        m.const("x", 1, dims="region")
+        with pytest.raises(mn.ModelError, match="PySD"):
+            xmile_for_pysd(m)
+    m = mn.Model("t", stop=1)
+    m.dim("지역", ["a", "b"])
+    m.const("x", 1, dims="지역")
+    with pytest.raises(mn.ModelError, match="지역"):
+        xmile_for_pysd(m)
 
 
 @pytest.mark.spec("LANG-DIM-1", "LANG-LEX-5")
