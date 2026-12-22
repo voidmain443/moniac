@@ -252,13 +252,16 @@ def _module_diagram(model, view, direction, constants, polarity, title) -> Diagr
     return Diagram("\n".join(lines) + "\n", title=title)
 
 
-def cld_diagram(cld, *, direction: str = "LR") -> Diagram:
-    """Causal loop diagram with link polarity (and ‖ for delays)."""
+def cld_diagram(cld, *, direction: str = "LR", lang: str | None = None) -> Diagram:
+    """Causal loop diagram with link polarity (and ‖ for delays).
+
+    A diagram made from a model shows the labels of its variables in ``lang``.
+    """
     ids: dict[str, str] = {}
     lines = [f"flowchart {direction}"]
     for v in cld.variables:
         ids[v] = f"n{len(ids)}"
-        lines.append(f"  {ids[v]}({_q(v)})")
+        lines.append(f"  {ids[v]}({_q(cld.label(v, lang))})")
     for link in cld.links:
         lab = link["polarity"] + (" ‖" if link.get("delayed") else "")
         lines.append(f"  {ids[link['source']]} -->|{_q(lab)}| {ids[link['target']]}")
@@ -297,6 +300,11 @@ def draw_model(
 ):
     """The diagram :meth:`moniac.Model.diagram` returns (see there for the options)."""
     if style == "mermaid":
+        if kind == "cld":
+            from ..dsl.cld import CLD
+
+            direction = kwargs.get("direction", "LR")
+            return cld_diagram(CLD.from_model(model), direction=direction, lang=lang)
         return model_diagram(model, kind=kind, **kwargs)
     if style != "sketch":
         raise ValueError(f"style must be 'sketch' or 'mermaid', not {style!r}")
@@ -305,7 +313,7 @@ def draw_model(
     if kind == "cld":
         from ..dsl.cld import CLD
 
-        return cld_sketch(CLD.from_model(model), positions=positions)
+        return cld_sketch(CLD.from_model(model), positions=positions, lang=lang)
     if kind != "sfd":
         raise ValueError(f"kind must be 'sfd' or 'cld', not {kind!r}")
     if run is True:
@@ -316,15 +324,15 @@ def draw_model(
     return sketch(model, run=run, baseline=baseline, positions=positions, lang=lang, **kwargs)
 
 
-def draw_cld(cld, *, style: str = "sketch", positions=None, **kwargs):
+def draw_cld(cld, *, style: str = "sketch", positions=None, lang: str | None = None, **kwargs):
     """The diagram :meth:`moniac.CLD.diagram` returns: SVG sketch or Mermaid text."""
     if style == "mermaid":
-        return cld_diagram(cld, **kwargs)
+        return cld_diagram(cld, lang=lang, **kwargs)
     if style != "sketch":
         raise ValueError(f"style must be 'sketch' or 'mermaid', not {style!r}")
     from .sketch import cld_sketch
 
-    return cld_sketch(cld, positions=positions)
+    return cld_sketch(cld, positions=positions, lang=lang)
 
 
 def cld_markdown(cld) -> str:

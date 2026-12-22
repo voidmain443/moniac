@@ -644,6 +644,23 @@ chain.aux("fast_view", ADJUST(chain["customer_demand"], 2))       # 따로 움�
 SD-Markdown에서는 [블록](language.md#modules-and-macros)으로 쓴다. XMILE 쓰기는 아직 모듈과 매크로를
 지원하지 않는다.
 
+여러 모형에 공통으로 나오는 구조는 moniac에 모듈로 들어 있다. [구조 카탈로그](patterns/index.md)에는
+목표 추구, 지연, 노화 사슬 같은 구조마다 함수가 하나씩 있다. `pt.stock_management`는 위의 공급망 한
+단계와 같은 구조이며, 모든 변수에 단위가 붙어 있고 숫자는 상수로 들어 있다.
+
+```python
+from moniac import patterns as pt
+
+beer = mn.Model("beer_game", stop=40, dt=0.25, time_unit="week")
+incoming = beer.aux("customer_demand", 4 + mn.step(4, 5), unit="cases/week")
+for name in ["retailer", "wholesaler", "distributor", "factory"]:
+    stage = pt.stock_management(beer, name, demand=incoming, delay=2, adjustment_time=4)
+    incoming = stage.orders
+beer.check()                                        # [] : 단위가 모두 맞는다
+beer.run({"retailer.delay": 4})["factory.orders"].max()
+pt.catalog()                                        # 구조 목록을 표로
+```
+
 ## 한 단계씩 실행하기
 
 `Simulator`는 직접 진행하는 실행이다. `for` 문으로 순회하면 한 단계씩 나아간다. 반복문 안에서는 모든

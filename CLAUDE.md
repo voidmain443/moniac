@@ -46,10 +46,13 @@ In PowerShell, run one command per line and set variables with `$env:NAME = "1"`
 - Models are text that people share: equations pass the whitelist in `core/expr.py`, and
   nothing evaluates model text or builds a file path from it.
 - No new required dependency. Tests never call a paid API.
-- After changing public functions, the glossary, library models, charts or the Vensim
-  reader, run the matching generator (`scripts/gen_api_docs.py`, `gen_glossary_docs.py`,
-  `gen_library_docs.py`, `make_gallery.py`, `conformance.py --write`). Tests fail when the
-  API, glossary, library or gallery pages are stale; no test checks the conformance page.
+- After changing public functions, the glossary, library models, charts, the structures
+  of `moniac.patterns` or the Vensim reader, run the matching generator
+  (`scripts/gen_api_docs.py`, `gen_glossary_docs.py`, `gen_library_docs.py`,
+  `make_gallery.py`, `make_catalog.py`, `conformance.py --write`). Tests fail when the API,
+  glossary, library, gallery or catalog pages are stale; no test checks the conformance
+  page. A change to a diagram's layout makes the diagrams of the gallery and of the
+  catalog stale.
 
 ## Working with the maintainer
 

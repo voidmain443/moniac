@@ -112,7 +112,7 @@ def rename_element(e: Element, name: str, fn: Callable[[str], str]) -> Element:
     return new
 
 
-def _local_name(name: str) -> str:
+def local_name(name: str) -> str:
     """The name of a module or of a port: one name, without a dot or two underscores
     in a row, which join the parts of a path."""
     norm = normalize_name(name)
@@ -154,10 +154,10 @@ class Module:
     def __init__(self, parent: Model | Module, name: str, /, **arguments: Any):
         outer = parent if isinstance(parent, Module) else None
         self.model: Model = outer.model if outer is not None else parent  # type: ignore[assignment]
-        local = _local_name(name)
+        local = local_name(name)
         self.path = f"{outer.path}.{local}" if outer is not None else local
-        inputs = tuple(_local_name(p) for p in type(self).inputs)
-        outputs = tuple(_local_name(p) for p in type(self).outputs)
+        inputs = tuple(local_name(p) for p in type(self).inputs)
+        outputs = tuple(local_name(p) for p in type(self).outputs)
         doc = (type(self).__doc__ or "").strip() if type(self) is not Module else ""
         self.model.add_module(self.path, inputs=inputs, doc=doc.split("\n\n")[0] or None)
         ports: dict[str, Any] = {}
@@ -342,7 +342,7 @@ def include_model(
     settings of ``source`` are not used: the module runs with those of ``model``.
     """
     parent, local = split_path(path)
-    path = f"{parent}.{_local_name(local)}" if parent else _local_name(local)
+    path = f"{parent}.{local_name(local)}" if parent else local_name(local)
 
     def kind_of(name: str):
         e = source.elements.get(name)
@@ -418,7 +418,7 @@ def copy_module(
     equation is the binding, which becomes an input.
     """
     parent, local = split_path(path)
-    path = f"{parent}.{_local_name(local)}" if parent else _local_name(local)
+    path = f"{parent}.{local_name(local)}" if parent else local_name(local)
     not_inside(source, path)
     prefix = source + "."
 

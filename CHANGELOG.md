@@ -26,6 +26,24 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The structure catalog, `moniac.patterns` (`from moniac import patterns as pt`): nineteen
+  structures that recur in system dynamics, each a function that adds a module and
+  returns it with its ports as attributes. Growth and adjustment: `exponential_growth`,
+  `exponential_decay`, `goal_seeking`, `logistic_growth`, `overshoot_and_collapse`.
+  Delays and expectations: `material_delay` and `information_delay` of any order,
+  `adaptive_expectations`, `trend_extrapolation`. Chains: `aging_chain` with the cohorts
+  the caller names, `coflow`. Decisions: `stock_management` with a supply line,
+  `capacity_expansion`. Diffusion: `bass_diffusion`, `sir`. Competition and learning:
+  `learning_curve`, `market_share`. Economy: `capital_accumulation`, `debt_dynamics`. A
+  parameter given as a number is a constant of the module (`retailer.delay`) that a run
+  can change, every member has a unit so that `m.check()` stays empty, and Korean labels
+  come with it. `pt.catalog()` lists the structures, and the documentation has a page for
+  each with its causal loop diagram, stock-and-flow diagram, behaviour, equations, a
+  thought experiment and sources, written by `scripts/make_catalog.py`; a test fails when
+  a page or a diagram is stale. Four `pt.stock_management` stages chained through
+  `orders` are the beer game and equal the same model written by hand, number for number.
+- Glossary entries for co-flow (공동 흐름), trend extrapolation (추세 외삽), learning
+  curve (학습 곡선), market share (시장 점유율) and debt dynamics (부채 동학).
 - Modules and macros. `mn.Module` describes a part of a model with input and output ports
   once (`class StockManagement(mn.Module)`), and each use adds it under a name, so its
   variables are `retailer.orders`, also inside another module (`plant.line1.buffer`).
@@ -113,6 +131,12 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- A causal loop diagram made from a model (`m.diagram("cld")`, `mn.CLD.from_model(m)`)
+  shows each variable by its label in the language of the diagram, as the stock-and-flow
+  diagram does: `채택자` instead of `adopters` after `mn.set_lang("ko")` or with
+  `lang="ko"`, in the sketch and in the Mermaid form. `CLD.label(name, lang)` gives that
+  text. `variables`, `table()`, `loops()` and positions keep the names, and a diagram
+  written as text (`mn.cld(...)`) is unchanged.
 - The site of a call in an IR document is a whole number from 1. `mn.ir.Model.from_json`
   refuses anything else there; it took any value.
 - A seed of a random function that is no finite number counts as 0; it was an error

@@ -17,12 +17,16 @@ if TYPE_CHECKING:
 class CLDFacade:
     """Methods of :class:`~moniac.CLD` that call ``viz``."""
 
-    def diagram(self, *, style: str = "sketch", positions=None, **kwargs):
+    def diagram(self, *, style: str = "sketch", positions=None, lang: str | None = None, **kwargs):
         """The diagram: variables on a circle with curved signed links and loop markers
-        (``style="sketch"``, SVG), or Mermaid text (``style="mermaid"``)."""
+        (``style="sketch"``, SVG), or Mermaid text (``style="mermaid"``).
+
+        A diagram made from a model (``CLD.from_model``) shows each variable by its label
+        in ``lang``, the current language when none is given.
+        """
         from ..viz.diagram import draw_cld
 
-        return draw_cld(cast("CLD", self), style=style, positions=positions, **kwargs)
+        return draw_cld(cast("CLD", self), style=style, positions=positions, lang=lang, **kwargs)
 
     def _repr_markdown_(self) -> str:
         from ..viz.diagram import cld_markdown
