@@ -14,13 +14,14 @@ definition, lists of values and definitions written part by part (LANG-DIM-1 to 
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..core.dims import Dim, did_you_mean
+from ..core.dims import Dim, check_values, did_you_mean
 from ..core.elements import Element
 from ..core.expr import STRING, is_signed_number, number_value
 from ..errors import DimensionError, ParseError
@@ -143,11 +144,11 @@ def values_array(
 ) -> np.ndarray:
     """``values`` as an array over ``dims``; the last dimension changes fastest."""
     shape = tuple(len(space[d]) for d in dims)
-    if len(values) != int(np.prod(shape, dtype=int)):
+    if len(values) != math.prod(shape):
         error = msg(
             "values_count",
             owner=name,
-            expected=int(np.prod(shape, dtype=int)),
+            expected=math.prod(shape),
             dims=subscript_text(dims),
             got=len(values),
         )
@@ -163,6 +164,14 @@ class Parts:
     dims: tuple[str, ...]
     #: for each part its subscripts, its text or values, and its line
     parts: list[tuple[tuple[str, ...], str | tuple[float, ...], int]] = field(default_factory=list)
+
+    @property
+    def numeric(self) -> bool:
+        """Whether every part gives numbers to a constant or to a stock: the variable
+        then has an array of values, one for each of its elements (LANG-DIM-5)."""
+        return self.element.kind in ("const", "stock") and all(
+            isinstance(v, tuple) or is_signed_number(v) for _, v, _ in self.parts
+        )
 
     def add(self, other: Parts, line: int) -> None:
         """Add the part that another line defines."""
@@ -199,10 +208,7 @@ class Parts:
         """The element of all the parts: an array of values when every part of a constant
         or a stock gives numbers, else an equation for each part."""
         e = self.element
-        numeric = e.kind in ("const", "stock") and all(
-            isinstance(v, tuple) or is_signed_number(v) for _, v, _ in self.parts
-        )
-        if not numeric:
+        if not self.numeric:
             cases: dict[tuple[str, ...], str] = {}
             for subs, value, line in self.parts:
                 if isinstance(value, tuple):
@@ -219,6 +225,12 @@ class Parts:
             e.cases = cases
             return e
         shape = tuple(len(space[d]) for d in self.dims)
+        try:  # the size comes from the shape, before an array of it is made (SEM-DIM-8)
+            check_values(math.prod(shape), 0, e.name, self.dims)
+        except DimensionError as exc:
+            raise DimensionError(
+                msg("line_error", line=e.line, error=exc), name=e.name, line=e.line
+            ) from None
         array = np.full(shape, np.nan)
         filled = np.zeros(shape, dtype=int)
         for subs, value, line in self.parts:

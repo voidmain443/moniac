@@ -362,11 +362,16 @@ file that asks for more than one of them is refused before anything of that size
 | 100 | Ranges inside one another. A range inside itself is an error as well |
 | 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. Split a longer equation into several variables |
 
-The model itself has two more limits at the run, whatever it was read from. An equation
-computes at most 10,000,000 numbers at a time ([SEM-DIM-7](../spec/semantics.md#SEM-DIM-7)),
-and a run saves at most 100,000,000 values ([SEM-RUN-5](../spec/semantics.md#SEM-RUN-5));
-for a run above that, raise `saveper`. A time setting that a run cannot count with, such as
-`SAVEPER = INF`, is an error of the run that names the setting
+The model itself has three more limits, whatever it was read from. Its variables with
+dimensions hold at most 2,000,000 values in all, one for each element of each variable
+([SEM-DIM-8](../spec/semantics.md#SEM-DIM-8)): a file whose variables are each under the
+limit above can still pass this one, and the error then comes when the model is first
+run. An equation computes at most 10,000,000 numbers at a time
+([SEM-DIM-7](../spec/semantics.md#SEM-DIM-7)), and a run saves at most 100,000,000 values
+([SEM-RUN-5](../spec/semantics.md#SEM-RUN-5)); for a run above that, raise `saveper`.
+
+A time setting that a run cannot count with, such as `SAVEPER = INF`, is an error of the run
+that names the setting
 ([SEM-TIME-7](../spec/semantics.md#SEM-TIME-7)). `TIME STEP = 0` is read as it is written,
 and the run reports it.
 

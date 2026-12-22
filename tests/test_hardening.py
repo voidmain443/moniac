@@ -2558,7 +2558,8 @@ def test_sem_dim_7_an_expression_computes_at_most_ten_million_numbers_at_a_time(
     text = lines + "const x[d0, d1] = 1\nconst y[d2, d3] = 2\n"
     with pytest.raises(mn.DimensionError, match="12960000 numbers"):
         mn.parse(text + "aux t = SUM(x[d0!, d1!] * y[d2!, d3!])\n@sim stop=1").run()
-    with pytest.raises(mn.DimensionError, match=r"'z' computes 12960000.*\[d0, d1, d2, d3\]"):
+    # a variable of that size is refused for its values, before its equation (SEM-DIM-8)
+    with pytest.raises(mn.DimensionError, match=r"'z' has 12960000 values.*\[d0, d1, d2, d3\]"):
         mn.parse(text + "aux z[d0, d1, d2, d3] = x[d0, d1] * y[d2, d3]\n@sim stop=1").run()
     mn.set_lang("ko")
     with pytest.raises(mn.DimensionError, match="한 번에 숫자를 12960000개.*10000000개까지"):
@@ -3417,3 +3418,173 @@ def test_modules_and_macros_with_subscripts_end_in_a_model_or_an_error_of_moniac
             text
             + "macro DBL(v):\n  return v * 2\nend\naux t = DBL(SUM(x[d0!, d1!] * y[d2!, d3!]))\n@sim stop=1"
         ).run()
+
+
+# --------------------------------------------------------------------------
+# the values that the variables of one model hold in all (SEM-DIM-8)
+# --------------------------------------------------------------------------
+
+
+def _dims_of(*sides: int) -> str:
+    """Lines ``dim d0: ...`` and on: dimension ``i`` has ``sides[i]`` elements, named
+    ``e{i}x0`` and on."""
+    return "".join(
+        f"dim d{i}: " + ", ".join(f"e{i}x{j}" for j in range(n)) + "\n" for i, n in enumerate(sides)
+    )
+
+
+def _by_parts(kind: str, equation: str, dims: int, side: int) -> str:
+    """A variable ``x`` over ``dims`` dimensions of ``side`` elements each, defined part
+    by part: one line for each element of the first dimension."""
+    rest = ", ".join(f"d{i}" for i in range(1, dims))
+    lines = "".join(f"{kind} x[e0x{j}, {rest}] = {equation}\n" for j in range(side))
+    return _dims_of(*[side] * dims) + lines + "@sim stop=1\n"
+
+
+@pytest.mark.spec("SEM-DIM-8")
+@pytest.mark.parametrize(
+    "kind, equation", [("const", "1"), ("stock", "2"), ("aux", "time"), ("const", "time * 0 + 1")]
+)
+def test_a_variable_defined_part_by_part_is_counted_before_an_array_of_its_shape(kind, equation):
+    """The parts of a variable were put together in arrays of its shape before anything
+    asked how large the shape was. A constant of 32^5 values whose parts are numbers, in a
+    document of 2.2 KB, took 13.7 s and 1.4 GB to read, and was read. Parts with
+    equations were an array of 268 MB before the error of SEM-DIM-7. Twenty dimensions of
+    ten elements reached NumPy, which raised ValueError. The sizes here do no harm
+    without the fix either: 24^5 values, and a shape that NumPy refuses at once."""
+    for dims, side in ((5, 24), (20, 10)):
+        error = _measured(_by_parts(kind, equation, dims, side), 5, 10)
+        assert isinstance(error, mn.DimensionError), error
+        assert f"line {dims + 1}: 'x' has " in str(error), error
+        assert "at most 2000000 values in all" in str(error)
+    assert "'x' has 7962624 values" in str(_measured(_by_parts(kind, equation, 5, 24), 5, 10))
+    mn.set_lang("ko")
+    with pytest.raises(mn.DimensionError, match="6번째 줄.*'x'의 값은 7962624개입니다"):
+        mn.parse(_by_parts(kind, equation, 5, 24))
+
+
+@pytest.mark.spec("SEM-DIM-8")
+def test_the_values_of_the_variables_of_a_model_are_counted_together():
+    """Each variable was under every limit, and nothing counted them together. A run
+    names a column for each value of a variable and lists a constant by element: twenty
+    auxiliaries of 64,000 values took 330 MB for a run of two steps, and the cost grew
+    with the number of variables, which no rule held."""
+    over = "[d0, d1, d2]"
+    cube = _dims_of(40, 40, 40)  # 64,000 values a variable; 31 of them have 1,984,000
+
+    def many(count: int) -> str:
+        return cube + "".join(f"aux v{i}{over} = time + {i}\n" for i in range(count))
+
+    message = _refused(many(32) + "@sim stop=1\n", 5, mn.DimensionError)
+    assert "line 35: 'v31' has 64000 values, one for each combination of [d0, d1, d2]" in message
+    assert "the variables before it have 1984000" in message
+    # a constant, a stock and a variable defined part by part count as an auxiliary does
+    parts = "".join(f"const k[e0x{j}, d1, d2] = {j}\n" for j in range(40))
+    for last in (f"const k{over} = 1\n", f"stock s{over} = 1\n", parts):
+        message = _refused(many(31) + last + "@sim stop=1\n", 5, mn.DimensionError)
+        assert "line 35: " in message and " has 64000 values" in message, message
+    # the hidden elements of a stateful function count, when the model is compiled:
+    # 30 auxiliaries and s have 1,984,000 values, and the smooth adds two hidden elements
+    smooth = many(30) + f"aux s{over} = SMOOTH(v0{over}, 3)\n@sim stop=1\n"
+    with pytest.raises(mn.DimensionError, match="a hidden variable of 's' has 64000 values"):
+        mn.parse(smooth).compiled  # noqa: B018
+    fits = many(28) + f"aux s{over} = SMOOTH(v0{over}, 3)\n@sim stop=1\n"  # 1,984,000 values
+    assert isinstance(_measured(fits, 30, 600), mn.Model)
+    # what the copies of a module bring counts, at the line of the copy
+    copies = "".join(f'module u{i} from "unit"\n' for i in range(31))
+    text = cube + f"module unit:\n  aux x{over} = time\nend\n" + copies + "@sim stop=1\n"
+    assert "line 37: 'u30.x' has 64000 values" in _refused(text, 5, mn.DimensionError)
+    mn.set_lang("ko")
+    with pytest.raises(mn.DimensionError, match="'s'의 숨은 변수의 값은 64000개입니다"):
+        mn.parse(smooth).compiled  # noqa: B018
+    with pytest.raises(mn.DimensionError, match="35번째 줄.*앞선 변수들의 값은 1984000개"):
+        mn.parse(many(32))
+
+
+@pytest.mark.spec("SEM-DIM-8")
+def test_every_way_into_a_model_counts_the_values_of_its_variables():
+    """The Python API, a reader, and an IR document: the count is made when the model is
+    prepared for a run, and before ``to_xmile()`` writes the parts of a variable out for
+    single elements, which it did for as many elements as the document named."""
+    import json
+
+    import numpy as np
+
+    def built(value) -> mn.Model:
+        m = mn.Model("built")
+        a = mn.Dim("a", [f"a{i}" for i in range(1500)])
+        b = mn.Dim("b", [f"b{i}" for i in range(1500)])
+        m.const("k", value, dims=(a, b))
+        m.aux("t", "SUM(k[a!, b!])")
+        return m
+
+    with pytest.raises(mn.DimensionError, match="'k' has 2250000 values.*at most 2000000"):
+        built(1.0).compiled  # noqa: B018
+    for value in (np.ones((1500, 1500)), {("a0", "b0"): 1.0}):
+        with pytest.raises(mn.DimensionError, match="'k' has 2250000 values"):
+            built(value)
+    # each variable of the file is under the limit of the readers, the three are not
+    ranges = "a: (a1-a1000) ~~|\nb: (b1-b1000) ~~|\n"
+    file = ranges + "x[a, b] = 1 ~~|\ny[a, b] = 2 ~~|\nz[a, b] = 3 ~~|\n" + VENSIM_END
+    read = mn.read_vensim(file)
+    with pytest.raises(mn.DimensionError, match="'z' has 1000000 values.*before it have 2000000"):
+        read.run()
+    # an IR document: two parts over dimensions of 130 elements, 2,197,000 values
+    small = mn.parse(
+        _dims_of(2, 2, 2) + "aux x[e0x0, d1, d2] = 1\naux x[e0x1, d1, d2] = time\n@sim stop=1\n"
+    )
+    document = json.loads(small.to_ir().to_json())
+    for dim in document["dims"]:
+        dim["elements"] = [f"e{dim['name'][1:]}x{j}" for j in range(130)]
+    wide = mn.from_ir(mn.ir.Model.from_json(json.dumps(document)))
+    for use in (wide.to_xmile, wide.run, lambda: wide.compiled):
+        with pytest.raises(mn.DimensionError, match="'x' has 2197000 values"):
+            use()
+    for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        assert "SEM-DIM-8" in text and "2,000,000" in text, page
+
+
+@pytest.mark.spec("SEM-DIM-8")
+def test_a_model_at_the_limit_of_values_reads_and_runs_in_seconds():
+    """31 variables of 64,000 values, 1,984,000 in all: 0.3 s and 150 MB to read and
+    compile, and 0.9 s and 700 MB for a run of two steps, on the laptop."""
+    import time
+    import tracemalloc
+
+    over = "[d0, d1, d2]"
+    lines = "".join(f"aux v{i}{over} = time + {i}\n" for i in range(30))
+    text = _dims_of(40, 40, 40) + lines + f"const k{over} = 2\naux t = SUM(k[d0!, d1!, d2!])\n"
+    m = _measured(text + "@sim stop=1\n", 20, 600)
+    assert isinstance(m, mn.Model)
+    tracemalloc.start()
+    began = time.perf_counter()
+    try:
+        df = m.run()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert time.perf_counter() - began < 30 * _pace()
+    assert peak < 1500 * 2**20
+    assert df.shape == (2, 30 * 64_000 + 1) and df["t"].iloc[-1] == 2 * 64_000
+
+
+@pytest.mark.spec("LANG-MOD-8")
+def test_a_copy_of_an_array_defined_part_by_part_counts_every_value():
+    """The parts of a constant were counted as the numbers written, 400 for an array of
+    160,000 values, where a list of the same values counted each: the copies of such an
+    array were not held by the limit of nodes."""
+    import re
+
+    unit = (
+        _dims_of(400, 400)
+        + "module unit:\n"
+        + "".join(f"  const k[e0x{j}, d1] = {j}\n" for j in range(400))
+        + "  aux y = SUM(k[d0!, d1!])\nend\n"
+    )
+    one = _measured(unit + 'module u0 from "unit"\n@sim stop=1\n', 30, 600)
+    assert isinstance(one, mn.Model)
+    assert one.run()["u0.y"].iloc[-1] == 400 * sum(range(400))
+    two = 'module u0 from "unit"\nmodule u1 from "unit"\n@sim stop=1\n'
+    message = _refused(unit + two, 5, mn.ParseError)
+    assert "line 407" in message and re.search(r"32000\d nodes", message), message

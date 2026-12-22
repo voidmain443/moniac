@@ -26,7 +26,7 @@ from .. import ir
 from ..errors import EquationError, ModelError
 from ..i18n import msg
 from . import functions as F
-from .dims import Space
+from .dims import Space, shown_count
 from .macros import arity_error, check_macros, expand_call
 from .passes import check_arity, wiring
 
@@ -34,14 +34,6 @@ from .passes import check_arity, wiring
 #: (FN-STATE-2). The stages of a ``SMOOTHN`` or a ``DELAYN`` are counted from the
 #: order, before one of them is made.
 MAX_HIDDEN = 100_000
-
-
-def _shown(count: int) -> str:
-    """``count`` as a message shows it: its digits, or a power of ten that it reaches
-    when it is too long to print."""
-    if count.bit_length() <= 64:
-        return str(count)
-    return f"1e{(count.bit_length() - 1) * 30103 // 100000}"
 
 
 @dataclass(frozen=True)
@@ -129,7 +121,7 @@ class _State:
                     "stateful_total",
                     owner=owner,
                     name=function,
-                    more=_shown(more),
+                    more=shown_count(more),
                     have=self.hidden,
                     limit=MAX_HIDDEN,
                 )

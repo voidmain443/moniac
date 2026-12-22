@@ -28,12 +28,13 @@ from __future__ import annotations
 
 import contextvars
 import difflib
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from .. import ir
-from ..core.dims import Dim
+from ..core.dims import Dim, check_values
 from ..core.elements import Element, normalize_name
 from ..core.expr import element_ir, parse_ir
 from ..core.lowering import element_to_ir
@@ -163,10 +164,23 @@ class Reader:
         self.modules: dict[str, dict] = {}
         self.macros: dict[str, _Macro] = {}
         self.lines_of: dict[str, int] = {}
+        self.values = 0  # the values of the variables with dimensions made so far
 
     @property
     def module(self) -> str:
         return self.stack[-1][0] if self.stack else ""
+
+    def line_of(self, name: str) -> int | None:
+        """The line that defines ``name``; for an element that a copy brought, the
+        ``from`` line of the copy."""
+        if name in self.lines_of:
+            return self.lines_of[name]
+        copies = {item.path: item.line for item in self.order if isinstance(item, _From)}
+        while "." in name:
+            name = name.rpartition(".")[0]
+            if name in copies:
+                return copies[name]
+        return None
 
     # ------------------------------------------------------------------
     def line(self, text: str, line: int, doc: str | None) -> None:
@@ -544,8 +558,13 @@ class Reader:
         try:
             trees = [element_ir(e, t) for t in (e.equation, e.net, *(e.cases or {}).values()) if t]
             if isinstance(item, Parts):
+                array = item.numeric
+                if array:  # the parts make an array, and a copy holds each of its values
+                    nodes += math.prod(len(self.dims[d]) for d in item.dims)
                 for subs, part, _ in item.parts:
                     letters += sum(map(len, subs))
+                    if array:
+                        continue
                     if isinstance(part, str):
                         trees.append(parse_ir(part, e.name))
                     else:
@@ -560,8 +579,19 @@ class Reader:
         # path of what it means: at most the path of the module, and a dot
         return nodes, named, letters + named * (len(member.module) + 1)
 
+    def _hold(self, member: _Member) -> None:
+        """Count the values of ``member`` with those of the variables before it
+        (SEM-DIM-8). The count comes from the sizes of the dimensions: a document that
+        asks for too many values is refused before an array of any of them is made."""
+        item = member.item
+        dims = item.dims if isinstance(item, Parts) else tuple(item.dims or ())
+        if dims:
+            count = math.prod(len(self.dims[d]) for d in dims if d in self.dims)
+            self.values = check_values(count, self.values, member.name, dims)
+
     def _element(self, member: _Member, known: set[str]) -> Element:
         item = member.item
+        self._hold(member)
         e = item.finish(self.dims) if isinstance(item, Parts) else item
         if not member.module:
             return e

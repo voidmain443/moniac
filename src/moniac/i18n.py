@@ -298,6 +298,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "equation of '{owner}' computes {count} numbers at a time, one for each combination of {dims}; an expression may compute at most {limit}",
         "ko": "'{owner}' 식은 한 번에 숫자를 {count}개 계산합니다({dims}의 조합마다 하나). 식 하나가 한 번에 계산할 수 있는 숫자는 {limit}개까지입니다",
     },
+    "values_too_many": {
+        "en": "'{owner}' has {count} values, one for each combination of {dims}, and the variables before it have {have}; the variables of one model may have at most {limit} values in all. Use fewer dimensions, or dimensions with fewer elements",
+        "ko": "'{owner}'의 값은 {count}개입니다({dims}의 조합마다 하나). 앞선 변수들의 값은 {have}개이고, 한 모형의 변수가 담을 수 있는 값은 모두 합쳐 {limit}개까지입니다. 차원의 수나 차원의 원소를 줄이십시오",
+    },
+    "values_too_many_hidden": {
+        "en": "a hidden variable of '{owner}' has {count} values, one for each combination of {dims}, and the variables before it have {have}; the variables of one model, the hidden ones of its smooths and delays included, may have at most {limit} values in all. Use fewer dimensions, or dimensions with fewer elements",
+        "ko": "'{owner}'의 숨은 변수의 값은 {count}개입니다({dims}의 조합마다 하나). 앞선 변수들의 값은 {have}개이고, 한 모형의 변수가 담을 수 있는 값은 평활과 지연의 숨은 변수까지 합쳐 {limit}개까지입니다. 차원의 수나 차원의 원소를 줄이십시오",
+    },
     "dim_mismatch": {
         "en": "the equation of '{owner}' has the dimension {extra}, which '{owner}' does not have (its dimensions: {have}). Give '{owner}' that dimension, select one element (x[element]), or remove the dimension with SUM(x[dimension!])",
         "ko": "'{owner}'의 식에 차원 {extra}가 있지만 '{owner}'에는 그 차원이 없습니다('{owner}'의 차원: {have}). '{owner}'에 그 차원을 주거나, 원소 하나를 고르거나(x[원소]), SUM(x[차원!])으로 차원을 없애십시오",

@@ -904,3 +904,47 @@ def test_an_equation_computes_a_limited_number_of_numbers_at_a_time(monkeypatch)
         run(whole, stop=1)
     # each expression is counted alone: two sums of six numbers are not twelve at a time
     assert run(head + "aux t = SUM(x[a!, b!]) + SUM(x[a!, b!])", stop=1)["t"].iloc[-1] == 12
+
+
+@pytest.mark.spec("SEM-DIM-8")
+def test_the_variables_of_a_model_hold_a_limited_number_of_values(monkeypatch):
+    from moniac.core import dims
+
+    assert dims.MAX_VALUES == 2_000_000
+    head = "dim a: a1, a2, a3\ndim b: b1, b2\n"
+    rest = "stock s[a] = 0\nflow f[a]: -> s = k[a, b1]\naux x = SUM(s[a!])\n"
+    # k has 6 values, s and f have 3 each; x, without dimensions, is not counted
+    given = {
+        "const k[a, b] = 1\n": 3,  # an equation for every element
+        "const k[a, b] = 1, 2; 3, 4; 5, 6\n": 9,  # a list
+        "const k[a1, b] = 1\nconst k[a2, b] = 2, 3\nconst k[a3, b] = 4\n": 7,  # numbers by part
+        "aux k[a1, b] = time\naux k[a2, b] = 2\naux k[a3, b] = 4\n": 6,  # equations by part
+    }
+    for k, x in given.items():
+        monkeypatch.setattr(dims, "MAX_VALUES", 12)
+        assert run(head + k + rest, stop=1)["x"].iloc[-1] == x
+        monkeypatch.setattr(dims, "MAX_VALUES", 11)
+        with pytest.raises(
+            mn.DimensionError, match=r"'f' has 3 values.*\[a\].*before it have 9.*at most 11"
+        ):
+            run(head + k + rest, stop=1)
+    # the hidden elements of a stateful function count as the variables do: the input
+    # of the smooth and its stock, 3 values each, besides the 3 of x and the 3 of y
+    smooth = head + "aux x[a] = time\naux y[a] = SMOOTH(x[a], 2)\n"
+    monkeypatch.setattr(dims, "MAX_VALUES", 12)
+    assert run(smooth, stop=2)["y[a3]"].iloc[-1] == 0.5
+    monkeypatch.setattr(dims, "MAX_VALUES", 8)
+    with pytest.raises(mn.DimensionError, match="a hidden variable of 'y' has 3 values"):
+        run(smooth, stop=1)
+    # the count comes from the sizes of the dimensions, before an array is made
+    names = ", ".join(f"d{i}" for i in range(1, 20))
+    wide = "".join(f"dim d{i}: p{i}, q{i}\n" for i in range(20))
+    wide += f"const z[p0, {names}] = 1\nconst z[q0, {names}] = 2\n"
+    monkeypatch.setattr(dims, "MAX_VALUES", 2**20 - 1)
+    with pytest.raises(mn.DimensionError, match="line 21: 'z' has 1048576 values"):
+        mn.parse(wide)
+    mn.set_lang("ko")
+    with pytest.raises(
+        mn.DimensionError, match="'z'의 값은 1048576개입니다.*모두 합쳐 1048575개까지"
+    ):
+        mn.parse(wide)

@@ -550,7 +550,6 @@ def parse(text: str, name: str | None = None) -> Model:
         time_unit=settings.get("time_unit"),
         meta=meta,
     )
-    lines_of = reader.lines_of
     try:
         for dim in dims.values():
             model.dim(dim)
@@ -560,7 +559,7 @@ def parse(text: str, name: str | None = None) -> Model:
     except DimensionError as exc:
         if exc.line is not None:
             raise
-        where = lines_of.get(exc.name or "")
+        where = reader.line_of(exc.name or "")
         if where is None:
             where = next((n for n, text, _ in lines if parse_dimension(text, n)), 1)
         raise DimensionError(

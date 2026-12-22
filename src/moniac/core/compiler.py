@@ -144,6 +144,8 @@ class CompiledModel:
         resolve_names(self.ir, self.functions)
         self.space: Space = check_dims(self.ir)
         self.expanded: Expanded = expand_stateful(self.ir, self.space)
+        if self.space:  # with the hidden elements, before a column of a variable is named
+            self.space.check_values(self.expanded.model.elements)
         self.order: Order = sort_equations(self.expanded.model)
         self._read(self.expanded.model)
 

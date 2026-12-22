@@ -212,6 +212,20 @@ All notable changes are listed here. The format follows
   `ModelError` at once. A model at the limit compiles in about 2.5 s. An order of infinity
   (`1e999`) is an `EquationError`, where it raised Python's `OverflowError`. Version 0.2.0
   has both faults.
+- The variables of one model hold a limited number of values. A variable with dimensions
+  holds a value for each combination of the elements of its dimensions, and nothing
+  counted these values over a model, or for a variable whose parts are numbers. A constant
+  of 32^5 values given part by part, in a document of 2.2 KB, took 13.7 s and 1.4 GB to
+  read; twenty dimensions of ten elements raised NumPy's `ValueError`; twenty auxiliaries
+  of 64,000 values took 330 MB for a run of two steps, and the cost grew with their
+  number. The variables with dimensions of one model now hold at most 2,000,000 values in
+  all, the hidden elements of smooths and delays included (SEM-DIM-8). The count comes
+  from the sizes of the dimensions, when a document is read and when a model is prepared
+  for a run, before an array is made, and the error is a `DimensionError` that names the
+  variable. `m.to_xmile()` asks the same before it writes the parts of a variable out for
+  single elements. A copy of a module counts every value of an array that parts define
+  (LANG-MOD-8). A model at the limit reads and compiles in 0.3 s and runs two steps in
+  about a second with 770 MB.
 - A sum of hundreds of terms and calls nested hundreds deep give `EquationError`, under
   every supported Python, where they raised `RecursionError` or `SyntaxError`. A sum of 300
   terms reads and runs as before.

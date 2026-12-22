@@ -48,7 +48,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import ir
 from .._version import __version__
-from ..core.dims import shown_text
+from ..core.dims import check_dims, shown_text
 from ..core.expr import reserved_kind
 from ..core.integrator import ADAPTIVE
 from ..core.model import Model
@@ -100,6 +100,8 @@ class _Document:
         self.model = model
         self.mark = mark
         self.ir = model.to_ir()
+        if self.ir.dims:  # the parts of a variable are written out for single elements
+            check_dims(self.ir)
         self.names = {e.name for e in self.ir}
         self.taken = {n.lower() for n in self.names}
         if len(self.taken) != len(self.names):

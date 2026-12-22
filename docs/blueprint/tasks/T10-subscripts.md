@@ -261,3 +261,38 @@ hold; modules and macros with subscripts end in a model or in an error of moniac
 3.15 fails with `KeyError` for a dimension with an underscore and with `AttributeError`
 for a variable named `component`, and `to_pysd()` now raises `ModelError` for both.
 
+## State after the merge of 23 December 2026
+
+Item 6 is merged with the fixes of its review, so every item of the task is merged. The
+conformance run passes 175 of the 283 test models. The helpers of the branch's tests
+that bound time multiply their bounds by the pace of the machine, as the other hardening
+tests do: a machine of CI under coverage is about five times slower than the laptop where
+the bounds were set.
+
+The merge was probed with the questions of the review, and one more limit came of it,
+the rule SEM-DIM-8. A variable with dimensions holds one value for each combination of
+the elements of its dimensions. Nothing counted these values over a model, and the parts
+of a variable were put together in arrays of its shape before its size was asked:
+
+- A constant of 32^5 values whose parts are numbers, in a document of 2.2 KB, took 13.7 s
+  and 1.4 GB to read, and was read. Twenty dimensions of ten elements raised NumPy's
+  `ValueError`.
+- A run names a column for each value of a variable and lists a constant by element, at
+  about 380 bytes a value: twenty auxiliaries of 64,000 values took 330 MB for a run of
+  two steps, and the cost grew with the number of variables.
+- `to_xmile()` wrote the parts of a variable out for single elements, for as many elements
+  as an IR document named.
+
+The variables with dimensions of one model now hold at most 2,000,000 values in all, the
+hidden elements of stateful functions included. `check_values` in
+`src/moniac/core/dims.py` asks from the sizes of the dimensions: the parser before it puts
+the parts of a variable together, `check_dims` before it checks that the parts cover the
+elements, the compiler once more with the hidden elements, and `to_xmile()` before it
+writes. A copy of a module counts every value of an array that parts define (LANG-MOD-8).
+A model at the limit reads and compiles in 0.3 s with 220 MB, and a run of two steps takes
+about a second and 770 MB. The number is the maintainer's to confirm.
+
+Not done: a variable with dimensions has no chart and no slider in the studio, lookups
+and data variables cannot have dimensions, and the readers skip what the conformance
+page lists as not supported.
+

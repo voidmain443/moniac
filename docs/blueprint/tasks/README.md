@@ -146,9 +146,9 @@ T10 and T11 both change the compiler, so they run one after the other; T17 build
 T11's modules, and T18 on T10's dimensions. The second round of phase 2 started on
 22 December 2026: T11, T18 and the rest of T10, which is dimensions in the importers.
 T18 and T11 were merged that day, in that order; T17 started from the merge of T11
-and was merged that night. The worker of the rest of T10 merges both into its branch before that branch is
-merged, because the three tasks meet in the readers and writers of files; "Phase 2
-after the first merges" below has the details. In phase 3 the model tasks
+and was merged that night. The worker of the rest of T10 merged both into its branch,
+because the three tasks meet in the readers and writers of files, and that branch was
+merged on 23 December 2026; "Phase 2 after the first merges" below has the details. In phase 3 the model tasks
 (T20–T23, T54) only add model files and tests and run in parallel. Track G (T30–T33)
 starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
@@ -246,6 +246,13 @@ Merged on 23 December 2026:
   SEM-DIM-7), and the task file records the fixes. One of the ten is in version 0.2.0: a
   model saved as Markdown reads back as another model when a title or a name of 72
   letters or more ends in three hyphens after a space.
+- The values that the variables of a model hold, found while the merge of T10 was probed.
+  A variable defined part by part was put together in arrays of its shape before its
+  size was asked, and nothing counted the variables of a model together: a constant of
+  32^5 values in a document of 2.2 KB took 13.7 s and 1.4 GB to read. The variables with
+  dimensions of one model hold at most 2,000,000 values in all (SEM-DIM-8), counted from
+  the sizes of the dimensions before an array is made. The code is of the first part of
+  T10, merged on 22 December 2026, which no release has.
 
 Open, each for a branch of its own before 0.3:
 

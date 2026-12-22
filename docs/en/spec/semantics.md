@@ -221,6 +221,15 @@ dimensions of its variable. An equation that would compute more is an error that
 the variable and the dimensions. moniac counts from the sizes of the dimensions when it
 prepares the model for a run, before it makes any array.
 
+**SEM-DIM-8**{ #SEM-DIM-8 } The variables with dimensions of one model hold at most
+2,000,000 values in all. Such a variable holds one value for each combination of the
+elements of its dimensions, whether an equation, a list or parts define it. The hidden
+elements of stateful functions ([IR-EXP-1](ir.md#IR-EXP-1)) that have dimensions count as
+the variables do. A model that would hold more is an error that names the variable at
+which the count passes the limit. moniac counts from the sizes of the dimensions, when it
+reads a document and when it prepares the model for a run, before it makes an array for a
+variable from its shape or names a column for one of its values.
+
 ## Modules and macros
 
 **SEM-MOD-1**{ #SEM-MOD-1 } A module changes names and nothing else. A model with modules

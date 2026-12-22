@@ -43,6 +43,43 @@ REDUCERS = ("SUM", "PROD", "VMIN", "VMAX")
 #: The most numbers that one expression may compute at a time: the product of the sizes
 #: of the dimensions that meet in it, those that ``!`` marks included (SEM-DIM-7).
 MAX_NUMBERS = 10_000_000
+#: The most values that the variables of one model hold in all: a variable with
+#: dimensions holds one for each combination of their elements, and the hidden elements
+#: of stateful functions count as the variables do (SEM-DIM-8).
+MAX_VALUES = 2_000_000
+
+
+def shown_count(count: int) -> str:
+    """``count`` as a message shows it: its digits, or a power of ten that it reaches
+    when it is too long to print."""
+    if count.bit_length() <= 64:
+        return str(count)
+    return f"1e{(count.bit_length() - 1) * 30103 // 100000}"
+
+
+def check_values(
+    count: int, have: int, owner: str, dims: Sequence[str], hidden: bool = False
+) -> int:
+    """``have + count``: the values that a model's variables hold once ``owner``, a
+    variable over ``dims`` with ``count`` values, joins those that hold ``have``.
+
+    Raises :class:`~moniac.DimensionError` when a model may not hold that many
+    (SEM-DIM-8). ``count`` is the product of the sizes of ``dims``, so the question is
+    asked before an array of the variable is made. With ``hidden``, the values are those
+    of a hidden element that a stateful function of ``owner`` added."""
+    if have + count > MAX_VALUES:
+        raise DimensionError(
+            msg(
+                "values_too_many_hidden" if hidden else "values_too_many",
+                owner=owner,
+                count=shown_count(count),
+                dims=subscript_text(dims),
+                have=have,
+                limit=MAX_VALUES,
+            ),
+            name=owner,
+        )
+    return have + count
 
 
 class Labels(tuple):
@@ -331,6 +368,7 @@ def as_values(value: Any, dims: Sequence[Dim], owner: str, base: np.ndarray | No
     if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
         return float(value)
     shape = _shape(dims)
+    check_values(math.prod(shape), 0, owner, [d.name for d in dims])
     if isinstance(value, pd.DataFrame):
         value = _table_series(value, dims)
     if isinstance(value, pd.Series):
@@ -411,8 +449,8 @@ class Space:
         return tuple(len(self.labels[d]) for d in dims)
 
     def size(self, dims: Sequence[str]) -> int:
-        """The number of values of a variable with ``dims``."""
-        return int(np.prod(self.shape(dims), dtype=int)) if dims else 1
+        """The number of values of a variable with ``dims``, as an exact whole number."""
+        return math.prod(self.shape(dims))
 
     def elements(self, dims: Sequence[str]) -> list[tuple[str, ...]]:
         """The elements of each of ``dims``."""
@@ -624,6 +662,16 @@ class Space:
                 name=owner,
             )
 
+    def check_values(self, elements: Iterable[ir.Element]) -> None:
+        """Refuse a model whose variables with dimensions hold more values in all than
+        :data:`MAX_VALUES` (SEM-DIM-8). The count comes from the sizes of the dimensions
+        of ``elements``, before an array or a column of any of them is made."""
+        have = 0
+        for e in elements:
+            dims = self.of.get(e.name, e.dims)
+            if dims:
+                have = check_values(self.size(dims), have, e.owner or e.name, dims, e.hidden)
+
     # ------------------------------------------------------------------
     def case_index(self, name: str, subs: Sequence[str]) -> tuple:
         """The part of ``name`` that the subscripts of a case select, as an array index."""
@@ -761,6 +809,7 @@ def check_dims(model: ir.Model, space: Space | None = None) -> Space:
     by_name = {e.name: e for e in model.elements}
     for e in model.elements:
         _check_declared(e, space)
+    space.check_values(model.elements)  # before an array of the shape of a variable
     for e in model.elements:
         if e.cases:
             _check_cases(e, space)
