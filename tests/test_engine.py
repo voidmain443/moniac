@@ -121,6 +121,35 @@ def test_adaptive_solver_rejects_step_features():
         m.run(method="rk45")
 
 
+def test_a_refused_adaptive_run_does_not_load_scipy():
+    """A run that would save too much is refused before the solver is imported: the first
+    import of scipy in a process takes seconds, and a refusal has no use for it."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "import moniac as mn\n"
+        "m = mn.parse('stock s = 0\\nflow f: -> s = 1\\n@sim stop=1e12')\n"
+        "for method in ('rk45', 'lsoda'):\n"
+        "    try:\n"
+        "        m.run(method=method)\n"
+        "    except mn.SimulationError as exc:\n"
+        "        assert 'would save' in str(exc), exc\n"
+        "    else:\n"
+        "        raise SystemExit('the run was not refused')\n"
+        "assert 'scipy.integrate' not in sys.modules\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_lookup_override_and_extrapolation():
     m = mn.parse(
         "lookup g = (0, 0), (1, 1)\naux y = g(time)\nstock s = 0\nflow f: -> s = y\n@sim stop=3 dt=1"
