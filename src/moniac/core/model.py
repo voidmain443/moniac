@@ -7,20 +7,22 @@ import difflib
 import html
 import math
 import numbers
+import re
 import warnings
 from collections.abc import Callable, Iterable, Mapping
 from os import PathLike
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 
-from ..errors import ModelError, SimulationError, SimulationWarning
+from ..errors import DimensionError, ModelError, SimulationError, SimulationWarning
 from ..i18n import get_lang, label, msg, pick
 from . import functions as F
 from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
+from .dims import Dim, as_values, dim_names, key_subs
 from .elements import Element, normalize_name
 from .explain import Explanation, explain
 from .expr import is_number, number_value
@@ -73,6 +75,13 @@ def _equation_text(value) -> str:
     if isinstance(value, (np.ndarray, list, tuple)):
         raise TypeError(msg("expr_array"))
     return str(value).strip()
+
+
+def _is_array_value(value) -> bool:
+    """True for a value given by element: a table, an array or a list of numbers."""
+    if isinstance(value, (pd.Series, pd.DataFrame, list, tuple)):
+        return True
+    return isinstance(value, np.ndarray) and value.ndim > 0
 
 
 def _refuse_nan(name: str, value) -> None:
@@ -140,12 +149,16 @@ class Model(ModelFacade):
         self._elements: dict[str, Element] = {}
         self._functions: dict = {}
         self._compiled: CompiledModel | None = None
+        self._dims: dict[str, Dim] = {}
+        self._inferred: dict[str, tuple[str, ...]] = {}
 
     # ------------------------------------------------------------------
     # construction
     # ------------------------------------------------------------------
     def _put(self, element: Element, *values) -> Model:
         element.name = normalize_name(element.name)
+        if element.name in self._dims:
+            raise DimensionError(msg("dim_name_clash", name=element.name))
         self._functions.update(functions_used(values))
         self._elements[element.name] = element
         self.invalidate()
@@ -161,11 +174,97 @@ class Model(ModelFacade):
         self._put(element)
         return self._handle(element.name)
 
+    # ------------------------------------------------------------------
+    # named dimensions
+    # ------------------------------------------------------------------
+    def dim(self, name: str | Dim, elements: Iterable | None = None) -> Dim:
+        """Add a named dimension and return it: ``m.dim("region", ["seoul", "busan"])``.
+
+        A :class:`~moniac.Dim` passed as ``dims=`` to a builder method is added the same
+        way. Adding a dimension again with the same elements changes nothing; other
+        elements under the same name are an error.
+        """
+        dim = name if isinstance(name, Dim) else Dim(name, elements if elements is not None else ())
+        known = self._dims.get(dim.name)
+        if known is not None:
+            if known != dim:
+                raise DimensionError(
+                    msg("dim_redefined", dim=dim.name) + f" ({', '.join(known.elements)})"
+                )
+            return known
+        if dim.name in self._elements:
+            raise DimensionError(msg("dim_name_clash", name=dim.name))
+        for other in (*self._dims.values(), dim):
+            for label in other.elements:
+                if label == dim.name or (other is dim and label in self._dims):
+                    raise DimensionError(msg("dim_label_clash", label=label, dim=other.name))
+        self._dims[dim.name] = dim
+        self.invalidate()
+        return dim
+
+    @property
+    def dims(self) -> dict[str, Dim]:
+        """The model's named dimensions by name, in the order they were added."""
+        return dict(self._dims)
+
+    def dims_of(self, name: str | Variable) -> tuple[str, ...]:
+        """The names of the dimensions of the variable ``name`` (empty for a single value).
+
+        A variable built without ``dims=`` has the dimensions of its equation.
+        """
+        key = as_name(name)
+        e = self._elements.get(key)
+        if e is None or not self._dims:
+            return ()
+        if e.dims is not None:
+            return tuple(e.dims)
+        got = self._inferred.get(key)
+        if got is None:
+            from .lowering import infer_element_dims
+
+            self._inferred[key] = ()  # equations in a circle bring each other no dimension
+            got = self._inferred[key] = infer_element_dims(self, e)
+        return got
+
+    def _use_dims(self, name: str, dims) -> tuple[str, ...] | None:
+        """The names of ``dims=``; the dimensions given as objects join the model."""
+        if dims is None:
+            return None
+        items = [dims] if isinstance(dims, (Dim, str)) else list(dims)
+        for d in items:
+            if isinstance(d, Dim):
+                self.dim(d)
+        names = dim_names(items)
+        for d in names:
+            if d not in self._dims:
+                hint = did_you_mean(d, self._dims)
+                raise DimensionError(msg("dim_unknown", owner=name, dim=d, hint=hint), name=name)
+        return names
+
+    def _body(self, name: str, value, dims: tuple[str, ...] | None, numbers: bool) -> dict:
+        """The fields of an element that hold its value: ``equation``, ``cases`` or
+        ``value``. ``numbers`` says whether the kind takes numbers by element (a constant
+        or the initial value of a stock)."""
+        if isinstance(value, Mapping) or (numbers and _is_array_value(value)):
+            if not dims:
+                raise DimensionError(msg("dims_needed", owner=name), name=name)
+            space = [self._dims[d] for d in dims]
+            if isinstance(value, Mapping) and any(
+                isinstance(v, (Expr, str)) for v in value.values()
+            ):
+                cases = {key_subs(k, space, name): _equation_text(v) for k, v in value.items()}
+                return {"cases": cases}
+            if not numbers:
+                raise TypeError(msg("expr_array"))
+            return {"value": as_values(value, space, name)}
+        return {"equation": _equation_text(value)}
+
     def stock(
         self,
         name: str,
-        initial: Number | Expr | str = 0.0,
+        initial: Number | Expr | str | Mapping | TableLike = 0.0,
         *,
+        dims: Dim | str | Iterable[Dim | str] | None = None,
         unit: str | None = None,
         doc: str | None = None,
         inflows: Iterable[str | Variable] = (),
@@ -179,31 +278,41 @@ class Model(ModelFacade):
         the flows that name it as ``target`` (inflows) or ``source`` (outflows);
         ``inflows=``/``outflows=`` attach flows from this side instead. ``net=``
         gives the rate of change directly, like Vensim ``INTEG(net, initial)``.
+
+        ``dims=`` gives the stock named dimensions (:class:`~moniac.Dim`): it then holds
+        one value for every combination of their elements. Its initial value is a
+        number or expression for all of them, or values by element: a pandas Series or
+        DataFrame whose index levels carry the dimension names, a dictionary from
+        element to number or expression, or an array in the order of ``dims``.
         """
+        key = normalize_name(name)
+        names = self._use_dims(key, dims)
         self._put(
             Element(
                 name,
                 "stock",
-                equation=_equation_text(initial),
                 unit=unit,
                 doc=doc,
                 inflows=[_name(f) for f in inflows],
                 outflows=[_name(f) for f in outflows],
                 net=None if net is None else _equation_text(net),
                 label=label,
+                dims=names,
+                **self._body(key, initial, names, numbers=True),
             ),
-            initial,
+            *(initial.values() if isinstance(initial, Mapping) else (initial,)),
             net,
         )
-        return Variable(self, normalize_name(name))
+        return Variable(self, key)
 
     def flow(
         self,
         name: str,
-        equation: Number | Expr | str,
+        equation: Number | Expr | str | Mapping,
         *,
         source: str | Variable | None = None,
         target: str | Variable | None = None,
+        dims: Dim | str | Iterable[Dim | str] | None = None,
         unit: str | None = None,
         doc: str | None = None,
         label: str | dict | None = None,
@@ -211,46 +320,65 @@ class Model(ModelFacade):
         """Add a flow from the stock ``source`` to the stock ``target`` and return it.
 
         Leave ``source`` out for a flow that comes from outside the model and
-        ``target`` out for one that leaves it.
+        ``target`` out for one that leaves it. A flow has the dimensions of its
+        equation, or those of ``dims=``; a dictionary from element to expression gives
+        an equation for each element.
         """
+        key = normalize_name(name)
+        names = self._use_dims(key, dims)
         self._put(
             Element(
                 name,
                 "flow",
-                equation=_equation_text(equation),
                 source=_name(source) if source is not None else None,
                 target=_name(target) if target is not None else None,
                 unit=unit,
                 doc=doc,
                 label=label,
+                dims=names,
+                **self._body(key, equation, names, numbers=False),
             ),
-            equation,
+            *(equation.values() if isinstance(equation, Mapping) else (equation,)),
         )
-        return Variable(self, normalize_name(name))
+        return Variable(self, key)
 
     def aux(
         self,
         name: str,
-        equation: Number | Expr | str,
+        equation: Number | Expr | str | Mapping,
         *,
+        dims: Dim | str | Iterable[Dim | str] | None = None,
         unit: str | None = None,
         doc: str | None = None,
         label: str | dict | None = None,
     ) -> Variable:
-        """Add an auxiliary variable, computed from other variables at every step, and return it."""
+        """Add an auxiliary variable, computed from other variables at every step, and return it.
+
+        It has the dimensions of its equation, or those of ``dims=``; a dictionary from
+        element to expression gives an equation for each element.
+        """
+        key = normalize_name(name)
+        names = self._use_dims(key, dims)
         self._put(
             Element(
-                name, "aux", equation=_equation_text(equation), unit=unit, doc=doc, label=label
+                name,
+                "aux",
+                unit=unit,
+                doc=doc,
+                label=label,
+                dims=names,
+                **self._body(key, equation, names, numbers=False),
             ),
-            equation,
+            *(equation.values() if isinstance(equation, Mapping) else (equation,)),
         )
-        return Variable(self, normalize_name(name))
+        return Variable(self, key)
 
     def const(
         self,
         name: str,
-        value: Number | Expr | str,
+        value: Number | Expr | str | Mapping | TableLike,
         *,
+        dims: Dim | str | Iterable[Dim | str] | None = None,
         unit: str | None = None,
         doc: str | None = None,
         label: str | dict | None = None,
@@ -259,17 +387,31 @@ class Model(ModelFacade):
 
         ``value`` is a number, or an expression of other constants that is computed
         again whenever they change. Infinity (``math.inf``) is a number too; NaN is not.
+
+        With ``dims=`` the constant has a value for every element of its dimensions:
+        one number for all of them, or values by element as a pandas Series or
+        DataFrame whose index levels carry the dimension names, a dictionary, or an
+        array in the order of ``dims``.
         """
-        _refuse_nan(normalize_name(name), value)
-        text = _equation_text(value)
-        if is_number(text):
-            element = Element(
-                name, "const", value=number_value(text), unit=unit, doc=doc, label=label
-            )
+        key = normalize_name(name)
+        names = self._use_dims(key, dims)
+        common = {"unit": unit, "doc": doc, "label": label, "dims": names}
+        body = self._body(key, value, names, numbers=True)
+        if "value" in body:
+            if np.isnan(body["value"]).any():
+                raise ModelError(msg("const_nan", name=key))
+            element = Element(name, "const", **body, **common)
+        elif "cases" in body:
+            element = Element(name, "const", **body, **common)
         else:
-            element = Element(name, "const", equation=text, unit=unit, doc=doc, label=label)
-        self._put(element, value)
-        return Variable(self, normalize_name(name))
+            _refuse_nan(key, value)
+            text = body["equation"]
+            if is_number(text):
+                element = Element(name, "const", value=number_value(text), **common)
+            else:
+                element = Element(name, "const", equation=text, **common)
+        self._put(element, *(value.values() if isinstance(value, Mapping) else (value,)))
+        return Variable(self, key)
 
     def lookup(
         self,
@@ -338,15 +480,28 @@ class Model(ModelFacade):
             if e is None or e.kind != "const":
                 raise ModelError(msg("unknown_param", name=name, hint=""))
             self._functions.update(functions_used([value]))
+            if e.dims and (isinstance(value, Mapping) or _is_array_value(value)):
+                space = [self._dims[d] for d in e.dims]
+                base = (
+                    np.broadcast_to(e.value, [len(d) for d in space])
+                    if e.value is not None
+                    else None
+                )
+                array = as_values(value, space, name, base=base)
+                if np.isnan(array).any():
+                    raise ModelError(msg("const_nan", name=name))
+                e.value, e.equation, e.cases = array, None, None
+                self.invalidate()
+                continue
             _refuse_nan(name, value)
             text = _equation_text(value)
             if not is_number(text):
-                e.value, e.equation = None, text
+                e.value, e.equation, e.cases = None, text, None
                 self.invalidate()
             else:
-                if e.value is None:
+                if e.value is None or e.is_array:
                     self.invalidate()
-                e.value, e.equation = number_value(text), None
+                e.value, e.equation, e.cases = number_value(text), None, None
         return self
 
     def with_params(self, mapping: Mapping | None = None, /, **values) -> Model:
@@ -369,6 +524,7 @@ class Model(ModelFacade):
         place, for example ``m.elements["births"].equation = "..."``.
         """
         self._compiled = None
+        self._inferred = {}
         return self
 
     def copy(self, name: str | None = None) -> Model:
@@ -376,6 +532,7 @@ class Model(ModelFacade):
         new = copy.copy(self)
         new._elements = {k: copy.deepcopy(v) for k, v in self._elements.items()}
         new._functions = dict(self._functions)
+        new._dims = dict(self._dims)
         new.meta = copy.deepcopy(self.meta)
         new.invalidate()
         if name:
@@ -461,8 +618,15 @@ class Model(ModelFacade):
 
     @property
     def params(self) -> dict[str, float]:
-        """Current constant values (computed constants are evaluated)."""
+        """Current constant values (computed constants are evaluated).
+
+        A constant with dimensions has one entry for each element, named as the columns
+        of a run: ``mortality[0-14]``.
+        """
         out: dict[str, float] = {}
+        arrays = any(e.kind == "const" and (e.dims or e.cases) for e in self._elements.values())
+        if arrays or self._dims:
+            return self._params_by_element()
         for n, e in self._elements.items():
             if e.kind == "const" and e.value is not None:
                 out[n] = e.value
@@ -471,23 +635,50 @@ class Model(ModelFacade):
             env = {**out}
             for name in comp.const_order:
                 code = comp.code(comp.nodes[name].expr)
-                ns = comp.namespace()
+                ns = self._constant_namespace(comp)
                 ns.update({"v_" + k: v for k, v in env.items()})
-                ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
-                reserved = (
-                    self.dt,
-                    self.start,
-                    self.stop,
-                    math.pi,
-                    math.inf,
-                    self.saveper or self.dt,
-                )
-                for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_INF", "_SAVEPER"), reserved):
-                    ns[key] = np.float64(value)
                 with np.errstate(all="ignore"):  # IEEE arithmetic (SEM-VAL-1)
                     env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST
                 out[name] = env[name]
         return out
+
+    def _constant_namespace(self, comp: CompiledModel) -> dict:
+        ns = comp.namespace()
+        ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
+        reserved = (self.dt, self.start, self.stop, math.pi, math.inf, self.saveper or self.dt)
+        for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_INF", "_SAVEPER"), reserved):
+            ns[key] = np.float64(value)
+        return ns
+
+    def constant_values(self, values: Mapping | None = None) -> dict:
+        """The value of every constant, computed ones included, as the engine holds them:
+        a number, or an array for a constant with dimensions.
+
+        ``values`` replaces the values of constants given as numbers, as
+        :func:`prepare_inputs` returns them.
+        """
+        comp = self.compiled
+        if values is None:
+            values = prepare_inputs(self, None, None, need_data=False)[0]
+        env = dict(values)
+        ns = self._constant_namespace(comp)
+        ns.update({"v_" + k: v for k, v in env.items()})
+        for name in comp.const_order:
+            if name not in env:
+                with np.errstate(all="ignore"):
+                    env[name] = eval(comp.value_code(name), ns)  # noqa: S307 - generated from a checked AST
+            ns["v_" + name] = env[name]
+        return env
+
+    def _params_by_element(self) -> dict[str, float]:
+        comp = self.compiled
+        out: dict[str, float] = {}
+        for n, value in self.constant_values().items():
+            columns = comp.space.columns(n) if comp.space else [n]
+            flat = np.broadcast_to(value, comp.space.shape(comp.nodes[n].dims)).reshape(-1)
+            out.update(zip(columns, map(float, flat)))
+        order = [c for n in self._elements if n in comp.nodes for c in comp.space.columns(n)]
+        return {k: out[k] for k in order if k in out}
 
     @property
     def units(self) -> dict[str, str]:
@@ -719,36 +910,23 @@ class Model(ModelFacade):
                 )
             ctx.half_dt = 1e-9 * max(1.0, abs(t1 - t0))
             times, out = integrate_adaptive(
-                init, ev, ctx, len(comp.stock_names), len(comp.record_names), method
+                init, ev, ctx, len(comp.state_names), len(comp.columns), method
             )
         else:
-            times, out = integrate(
-                init, ev, ctx, len(comp.stock_names), len(comp.record_names), method
-            )
-        meta = {
-            "model": self.name,
-            "time_unit": self.time_unit,
-            "units": self.units,
-            "kinds": {n: self._elements[n].kind for n in comp.record_names},
-            # constants too, so a chart of runs that vary a constant can name it
-            "labels": {n: self.label(n) for n in (*comp.record_names, *self._elements)},
-            "method": method,
-            "dt": step,
-            "rng": base_seed,
-        }
-        self._warn_nonfinite(times, out, comp.record_names)
+            times, out = integrate(init, ev, ctx, len(comp.state_names), len(comp.columns), method)
+        meta = {**result_meta(self, comp), "method": method, "dt": step, "rng": base_seed}
+        self._warn_nonfinite(times, out, comp.columns)
         if size is None:
-            df = pd.DataFrame(
-                out, index=pd.Index(times, name="time"), columns=list(comp.record_names)
-            )
+            df = pd.DataFrame(out, index=pd.Index(times, name="time"), columns=list(comp.columns))
+            flat = flat_values(comp, values)
             if include_constants:
-                for n, v in values.items():
-                    df[n] = float(v)
+                for n, v in flat.items():
+                    df[n] = v
             df.attrs.update(meta)
-            df.attrs["params"] = {k: float(v) for k, v in values.items() if np.ndim(v) == 0}
+            df.attrs["params"] = flat
             return output(df)
         params_frame = pd.DataFrame(varied) if varied else pd.DataFrame(index=pd.RangeIndex(size))
-        return Ensemble(times, comp.record_names, out, params_frame, meta)
+        return Ensemble(times, comp.columns, out, params_frame, meta)
 
     @staticmethod
     def _warn_nonfinite(times, out, names) -> None:
@@ -799,26 +977,174 @@ def resolve_time(
     return t0, t1, step, save
 
 
+def result_meta(model: Model, comp: CompiledModel) -> dict:
+    """What a result table says about its columns in ``attrs``: the model, the time
+    unit, and the unit, kind and label of every column.
+
+    For a model with dimensions, ``dims`` holds the elements of every dimension and
+    ``var_dims`` the dimensions of every variable that has any; a variable's unit,
+    kind and label are listed under its own name and under each of its columns
+    (``population[seoul,0-14]``).
+    """
+    units = model.units
+    kinds = {n: model.elements[n].kind for n in comp.record_names}
+    # constants too, so a chart of runs that vary a constant can name it
+    labels = {n: model.label(n) for n in (*comp.record_names, *model.elements)}
+    meta: dict = {"model": model.name, "time_unit": model.time_unit}
+    families = comp.families()
+    if families:
+        for name in families:
+            columns = comp.space.columns(name)
+            tails = [c[len(name) :] for c in columns]
+            kinds.update(dict.fromkeys(columns, kinds[name]))
+            labels.update({c: labels[name] + t for c, t in zip(columns, tails)})
+            if name in units:
+                units.update(dict.fromkeys(columns, units[name]))
+        meta["dims"] = {d: list(x) for d, x in comp.space.labels.items()}
+        meta["var_dims"] = {n: list(d) for n, d in families.items()}
+    meta.update({"units": units, "kinds": kinds, "labels": labels})
+    return meta
+
+
+def flat_values(comp: CompiledModel, values: Mapping) -> dict[str, float]:
+    """The constants of a single run by name, a constant with dimensions as one entry for
+    each element (``mortality[0-14]``)."""
+    out: dict[str, float] = {}
+    for name, v in values.items():
+        if np.ndim(v) == 0:
+            out[name] = float(v)
+        elif comp.space and np.ndim(v) == len(comp.nodes[name].dims):
+            out.update(zip(comp.space.columns(name), map(float, np.reshape(v, -1))))
+    return out
+
+
+_ELEMENT_KEY = re.compile(r"\s*([^\W\d]\w*)\s*\[(.*)\]\s*")
+
+
+class _Inputs:
+    """The constants of a run while :func:`prepare_inputs` reads the overrides."""
+
+    def __init__(self, model: Model, comp: CompiledModel):
+        self.model, self.comp = model, comp
+        self.values: dict[str, Any] = {}
+        self.sizes: dict[str, int] = {}
+        self.varied: dict[str, np.ndarray] = {}
+        for n, e in model.elements.items():
+            if e.kind == "const" and e.value is not None:
+                dims = self.dims(n)
+                if dims:
+                    full = np.broadcast_to(e.value, comp.space.shape(dims))
+                    self.values[n] = np.array(full, dtype=float)
+                else:
+                    self.values[n] = np.float64(e.value)
+
+    def dims(self, name: str) -> tuple[str, ...]:
+        return self.comp.nodes[name].dims if self.comp.space and name in self.comp.nodes else ()
+
+    def dims_of_key(self, raw) -> tuple[str, ...]:
+        """The dimensions of the constant that a key of ``params`` names (none if it
+        names no constant)."""
+        try:
+            return self.dims(normalize_name(as_name(raw)))
+        except (ModelError, TypeError):
+            return ()
+
+    def element_key(self, raw: str) -> tuple[str, tuple] | None:
+        """``("mortality", index)`` for the key ``"mortality[0-14]"`` of a constant with
+        dimensions, else None."""
+        m = _ELEMENT_KEY.fullmatch(raw)
+        if not m or not self.comp.space:
+            return None
+        try:
+            name = normalize_name(m.group(1))
+        except ModelError:
+            return None
+        e = self.model.elements.get(name)
+        dims = self.dims(name)
+        if e is None or e.kind != "const" or not dims:
+            return None
+        labels = tuple(x.strip().strip("\"'") for x in m.group(2).split(","))
+        space = [self.model.dims[d] for d in dims]
+        subs = key_subs(labels, space, name)
+        return name, tuple(slice(None) if s == d.name else d.index(s) for s, d in zip(subs, space))
+
+    def base(self, name: str) -> np.ndarray:
+        """The values of a constant with dimensions, to change one part of."""
+        if name not in self.values:  # a computed constant: its value so far
+            got = self.model.constant_values(
+                {k: v for k, v in self.values.items() if np.ndim(v) == len(self.dims(k))}
+            )[name]
+            shape = self.comp.space.shape(self.dims(name))
+            self.values[name] = np.array(np.broadcast_to(got, shape), dtype=float)
+        return self.values[name]
+
+    def set_part(self, key: str, name: str, index: tuple, val) -> None:
+        """Give the elements at ``index`` of ``name`` a number, or a value for each run."""
+        base = self.base(name)
+        rank = len(self.dims(name))
+        if isinstance(val, (list, tuple, np.ndarray)) and np.ndim(val) == 1:
+            arr = np.asarray(val, dtype=float)
+            if base.ndim == rank:
+                base = np.array(np.broadcast_to(base, (len(arr), *base.shape)))
+            self.sizes[key] = len(arr)
+            self.varied[key] = arr
+            part = base[(slice(None), *index)]
+            part[...] = arr.reshape(-1, *([1] * (part.ndim - 1)))
+        elif np.ndim(val) == 0 and not callable(val):
+            base[(Ellipsis, *index)] = float(val)
+        else:
+            raise ModelError(msg("dim_override", name=key))
+        self.values[name] = base
+
+    def set_all(self, name: str, val) -> None:
+        """Give a constant with dimensions a value for every element, or for some."""
+        dims = self.dims(name)
+        space = [self.model.dims[d] for d in dims]
+        if callable(val) and not isinstance(val, np.ndarray):
+            raise ModelError(msg("dim_override", name=name))
+        if isinstance(val, np.ndarray) and val.ndim == len(dims) + 1:
+            arr = np.asarray(val, dtype=float)
+            if arr.shape[1:] != self.comp.space.shape(dims):
+                as_values(arr[0], space, name)  # raises with the shapes
+            self.sizes[name] = len(arr)
+            self.values[name] = arr
+            flat = arr.reshape(len(arr), -1)
+            self.varied.update(zip(self.comp.space.columns(name), flat.T))
+            return
+        partial = isinstance(val, (Mapping, pd.Series, pd.DataFrame))
+        got = as_values(val, space, name, base=self.base(name) if partial else None)
+        shape = self.comp.space.shape(dims)
+        self.values[name] = np.array(np.broadcast_to(got, shape), dtype=float)
+
+
 def prepare_inputs(
-    model: Model, params: Mapping | None, data: TableLike | Mapping | None
+    model: Model,
+    params: Mapping | None,
+    data: TableLike | Mapping | None,
+    need_data: bool = True,
 ) -> tuple[dict, dict, dict, int | None, dict]:
     """What the generated code needs for one run.
 
     Returns ``(values, dynamic, lookups, size, varied)``: constant values by name,
     time-varying inputs as functions of time, lookup tables, the ensemble size (None
-    for a single run) and the constants given as arrays.
+    for a single run) and the constants given as arrays. A constant with dimensions
+    takes a number, or values by element as a dictionary, a pandas Series or an array
+    (see :func:`moniac.core.dims.as_values`; elements left out keep their value); the
+    key ``"mortality[0-14]"`` changes one element, and takes an array to vary it over
+    the runs of an ensemble. ``need_data=False`` leaves data variables without a
+    series out instead of raising.
     """
     comp = model.compiled
-    values: dict[str, object] = {}
-    for n, e in model.elements.items():
-        if e.kind == "const" and e.value is not None:
-            values[n] = np.float64(e.value)
+    inputs = _Inputs(model, comp)
+    values, sizes, varied = inputs.values, inputs.sizes, inputs.varied
     dynamic: dict[str, Callable] = {}
     lookups = dict(comp.lookups)
-    sizes: dict[str, int] = {}
-    varied: dict[str, np.ndarray] = {}
     for raw_name, val in (params or {}).items():
-        val = to_pandas(val)
+        part = inputs.element_key(as_name(raw_name)) if comp.space else None
+        if part is not None:
+            inputs.set_part(as_name(raw_name), part[0], part[1], val)
+            continue
+        val = to_pandas(val) if not inputs.dims_of_key(raw_name) else val
         name = normalize_name(as_name(raw_name))
         e = model.elements.get(name)
         if e is None or e.kind not in ("const", "lookup", "data"):
@@ -833,6 +1159,8 @@ def prepare_inputs(
             )
         elif e.kind == "data":
             dynamic[name] = time_function(val, name)
+        elif inputs.dims(name):
+            inputs.set_all(name, val)
         elif isinstance(val, pd.Series) or (callable(val) and not isinstance(val, np.ndarray)):
             dynamic[name] = time_function(val, name)
         elif isinstance(val, (list, tuple, np.ndarray)):
@@ -853,7 +1181,7 @@ def prepare_inputs(
             dynamic[n] = time_function(frame[n], n)
         elif e.series is not None:
             dynamic[n] = time_function(e.series, n)
-        else:
+        elif need_data:
             raise SimulationError(msg("missing_data", name=n))
     size = None
     if sizes:
@@ -861,4 +1189,9 @@ def prepare_inputs(
         if len(distinct) != 1:
             raise ModelError(msg("ensemble_size", sizes=sizes))
         size = distinct.pop()
+    if size is not None and comp.space:
+        for n, v in values.items():  # every run gets the values that were not varied
+            rank = len(inputs.dims(n))
+            if rank and np.ndim(v) == rank + 1 and len(v) != size:
+                raise ModelError(msg("ensemble_size", sizes=sizes))
     return values, dynamic, lookups, size, varied

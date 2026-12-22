@@ -1,0 +1,649 @@
+"""Named dimensions: one definition for a family of variables.
+
+A :class:`Dim` is a name with elements (``region`` with ``seoul``, ``busan``, ``rest``). A
+variable with dimensions holds one value for every combination of their elements, and
+equations combine such variables by the names of their dimensions, as xarray does::
+
+    region = mn.Dim("region", ["seoul", "busan", "rest"])
+    age = mn.Dim("age", ["0-14", "15-64", "65+"])
+    pop = m.stock("population", 100, dims=(region, age))
+    m.flow("deaths", pop * mortality, source=pop)       # mortality may have age alone
+    m.aux("national", pop.sum(("region", "age")))
+
+This module holds the class, the reading of values given by element (a pandas Series or
+DataFrame, a dictionary, an array) and :class:`Space`, which works out the dimensions of
+every expression of a model's IR and reports the ones that do not fit
+(:class:`~moniac.DimensionError`). The compiler runs :func:`check_dims` on every model
+that has dimensions; the code generator and the expansion of stateful functions use the
+same :class:`Space`.
+"""
+
+from __future__ import annotations
+
+import difflib
+import itertools
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from .. import ir
+from ..errors import DimensionError
+from ..i18n import msg
+from ..ir.model import subscript_text
+from . import functions as F
+from .elements import normalize_name
+from .expr import reserved_kind
+
+#: The functions that remove the dimensions marked with ``!`` in their argument.
+REDUCERS = ("SUM", "PROD", "VMIN", "VMAX")
+
+_LABEL_RE = re.compile(r"[^\s,\[\]!\"'#;:=](?:[^,\[\]!\"'#;:=\n]*[^\s,\[\]!\"'#;:=])?")
+
+
+def clean_label(label: Any, dim: str = "?") -> str:
+    """The name of an element of a dimension, as text without blanks at its ends.
+
+    A number becomes its text (``0`` is ``"0"``). Raises :class:`~moniac.DimensionError`
+    for text with a comma, a bracket, a quote or one of ``! # ; : =``, which a model
+    file could not write.
+    """
+    if isinstance(label, (bool, np.bool_)) or not isinstance(label, (str, int, np.integer)):
+        if not isinstance(label, (float, np.floating)) or float(label) != int(label):
+            raise DimensionError(msg("dim_bad_label", label=label, dim=dim))
+        label = int(label)
+    text = str(label).strip()
+    if not _LABEL_RE.fullmatch(text):
+        raise DimensionError(msg("dim_bad_label", label=text, dim=dim))
+    return text
+
+
+class Dim:
+    """A named dimension: ``mn.Dim("region", ["seoul", "busan", "rest"])``.
+
+    Pass it as ``dims=`` to :meth:`Model.stock <moniac.Model.stock>` and the other
+    builder methods; the model remembers it (:attr:`Model.dims <moniac.Model.dims>`).
+    Two dimensions are equal when they have the same name and the same elements in the
+    same order.
+
+    Attributes
+    ----------
+    name:
+        The dimension's name: an identifier, as a variable's name.
+    elements:
+        The names of its elements, in order. Numbers become text (``0`` is ``"0"``).
+    """
+
+    __slots__ = ("elements", "name")
+
+    def __init__(self, name: str, elements: Iterable[Any]):
+        try:
+            self.name = normalize_name(name)
+        except Exception:
+            raise DimensionError(msg("dim_bad_name", name=name)) from None
+        if isinstance(elements, (str, bytes)):
+            raise DimensionError(msg("dim_bad_label", label=elements, dim=self.name))
+        labels = tuple(clean_label(e, self.name) for e in elements)
+        if not labels:
+            raise DimensionError(msg("dim_empty", dim=self.name))
+        twice = next((x for i, x in enumerate(labels) if x in labels[:i]), None)
+        if twice is not None:
+            raise DimensionError(msg("dim_label_twice", dim=self.name, label=twice))
+        self.elements = labels
+
+    def __len__(self) -> int:
+        return len(self.elements)
+
+    def __iter__(self):
+        return iter(self.elements)
+
+    def __contains__(self, label: object) -> bool:
+        return label in self.elements
+
+    def index(self, label: Any) -> int:
+        """The position of the element ``label``."""
+        text = str(label).strip()
+        if text not in self.elements:
+            raise DimensionError(
+                msg("dim_no_label", label=text, dim=self.name, elements=", ".join(self.elements))
+            )
+        return self.elements.index(text)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Dim):
+            return NotImplemented
+        return self.name == other.name and self.elements == other.elements
+
+    def __hash__(self) -> int:
+        return hash((self.name, self.elements))
+
+    def __repr__(self) -> str:
+        shown = (
+            list(self.elements)
+            if len(self) <= 8
+            else [*self.elements[:6], "...", self.elements[-1]]
+        )
+        return f"Dim({self.name!r}, [{', '.join(repr(e) if e != '...' else e for e in shown)}])"
+
+    def to_ir(self) -> ir.Dimension:
+        """The dimension as the model IR holds it."""
+        return ir.Dimension(self.name, self.elements)
+
+
+def dim_name(value: Any) -> str:
+    """The name of a dimension given as a :class:`Dim` or as its name."""
+    if isinstance(value, Dim):
+        return value.name
+    if isinstance(value, str):
+        return str(value).strip()
+    raise TypeError(msg("dim_type", what=type(value).__name__))
+
+
+def dim_names(value: Any) -> tuple[str, ...]:
+    """The names of the dimensions in ``dims=``: one dimension or several."""
+    if value is None:
+        return ()
+    if isinstance(value, (Dim, str)):
+        return (dim_name(value),)
+    return tuple(dim_name(v) for v in value)
+
+
+def did_you_mean(name: str, pool: Iterable[str]) -> str:
+    """A "did you mean ...?" hint with up to three close matches of ``name`` in ``pool``.
+
+    Empty when nothing is close. Error messages about unknown names end with it.
+    """
+    pool = list(pool)
+    options = difflib.get_close_matches(name, pool, n=3, cutoff=0.6)
+    if not options:
+        options = [p for p in pool if p.lower() == name.lower()][:3]
+    if not options:
+        return ""
+    return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
+
+
+# --------------------------------------------------------------------------
+# values by element
+# --------------------------------------------------------------------------
+
+
+def _shape(dims: Sequence[Dim]) -> tuple[int, ...]:
+    return tuple(len(d) for d in dims)
+
+
+def _dims_text(dims: Sequence[Dim]) -> str:
+    return subscript_text([d.name for d in dims])
+
+
+def key_subs(key: Any, dims: Sequence[Dim], owner: str) -> tuple[str, ...]:
+    """A key of a mapping by element as one subscript for each dimension of ``dims``.
+
+    The key is an element or a tuple of elements, each of one dimension, in any order;
+    a dimension without an element in the key stands for all of its elements and is
+    written as its own name.
+    """
+    parts = key if isinstance(key, tuple) else (key,)
+    subs = [d.name for d in dims]
+    for part in parts:
+        label = str(part).strip()
+        found = [i for i, d in enumerate(dims) if label in d.elements and subs[i] == d.name]
+        if len(found) != 1:
+            names = ", ".join(d.name for d in dims)
+            if any(label in d.elements for d in dims):
+                raise DimensionError(
+                    msg(
+                        "sub_ambiguous",
+                        sub=label,
+                        text=repr(key),
+                        owner=owner,
+                        var=owner,
+                        dims=names,
+                    ),
+                    name=owner,
+                )
+            hint = did_you_mean(label, [x for d in dims for x in d.elements])
+            raise DimensionError(
+                msg("key_unknown", sub=label, owner=owner, dims=names, hint=hint), name=owner
+            )
+        subs[found[0]] = label
+    return tuple(subs)
+
+
+def _index(subs: Sequence[str], dims: Sequence[Dim]) -> tuple:
+    return tuple(slice(None) if s == d.name else d.elements.index(s) for s, d in zip(subs, dims))
+
+
+def _combo_text(position: Sequence[int], dims: Sequence[Dim]) -> str:
+    return subscript_text([d.elements[i] for i, d in zip(position, dims)])
+
+
+def _fill_from_mapping(
+    out: np.ndarray, seen: np.ndarray, items: Mapping, dims: Sequence[Dim], owner: str
+) -> None:
+    for key, value in items.items():
+        index = _index(key_subs(key, dims, owner), dims)
+        if isinstance(value, (bool, np.bool_)) or np.ndim(value) != 0:
+            raise DimensionError(msg("values_number", owner=owner, value=repr(value)), name=owner)
+        out[index] = float(value)
+        seen[index] += 1
+
+
+def _series_mapping(series: pd.Series, dims: Sequence[Dim], owner: str) -> dict:
+    index = series.index
+    names = [d.name for d in dims]
+    if index.nlevels != len(dims):
+        raise DimensionError(
+            msg("values_levels", owner=owner, got=index.nlevels, dims=_dims_text(dims)), name=owner
+        )
+    if index.nlevels > 1 and set(index.names) == set(names) and index.names != names:
+        series = series.reorder_levels(names)
+    out = {}
+    for key, value in series.items():
+        if pd.isna(value):
+            continue
+        out[key if isinstance(key, tuple) else (key,)] = value
+    return out
+
+
+def _table_series(table: pd.DataFrame, dims: Sequence[Dim]) -> pd.Series:
+    """A DataFrame as a Series over its row and column levels, rows first."""
+    names = [d.name for d in dims]
+    row_names, col_names = list(table.index.names), list(table.columns.names)
+    if set(row_names + col_names) != set(names) and len(dims) == 2:
+        # no names on the axes: rows are the first dimension unless the labels say otherwise
+        rows = {str(x).strip() for x in table.index}
+        if rows <= set(dims[1].elements) and not rows <= set(dims[0].elements):
+            table = table.T
+        table = table.rename_axis(index=names[0], columns=names[1])
+    series = table.T.unstack()  # index levels first, then the column levels
+    return series
+
+
+def as_values(value: Any, dims: Sequence[Dim], owner: str, base: np.ndarray | None = None) -> Any:
+    """The value of a constant, or the initial value of a stock, with dimensions.
+
+    ``value`` is a number (returned as a float: it holds for every element), a pandas
+    Series or DataFrame whose index levels carry the dimension names (without names,
+    the levels are taken in the order of ``dims``), a dictionary from element (or tuple
+    of elements) to number, or an array or nested list in the order of ``dims``. Returns
+    an array of the shape of ``dims``. Every element must get a value, unless ``base``
+    gives the values of the others (as for an override in :meth:`Model.run`).
+    """
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
+        return float(value)
+    shape = _shape(dims)
+    if isinstance(value, pd.DataFrame):
+        value = _table_series(value, dims)
+    if isinstance(value, pd.Series):
+        value = _series_mapping(value, dims, owner)
+    if isinstance(value, Mapping):
+        out = np.full(shape, np.nan) if base is None else np.array(base, dtype=float)
+        seen = np.zeros(shape, dtype=int)
+        _fill_from_mapping(out, seen, value, dims, owner)
+        if base is None and not seen.all():
+            missing = np.argwhere(seen == 0)[0]
+            raise DimensionError(
+                msg("values_missing", owner=owner, text=_combo_text(missing, dims)), name=owner
+            )
+        return out
+    try:
+        arr = np.array(value, dtype=float)
+    except (TypeError, ValueError):
+        raise DimensionError(
+            msg("values_number", owner=owner, value=repr(value)), name=owner
+        ) from None
+    if arr.shape != shape:
+        raise DimensionError(
+            msg("values_shape", owner=owner, got=arr.shape, dims=_dims_text(dims), expected=shape),
+            name=owner,
+        )
+    return arr
+
+
+# --------------------------------------------------------------------------
+# the dimensions of expressions
+# --------------------------------------------------------------------------
+
+
+def union(*groups: Sequence[str]) -> tuple[str, ...]:
+    """The dimensions of several operands together, each once, in the order met."""
+    out: dict[str, None] = {}
+    for group in groups:
+        for d in group:
+            out.setdefault(d)
+    return tuple(out)
+
+
+class Space:
+    """The dimensions of a model and of each of its elements.
+
+    Attributes
+    ----------
+    labels:
+        The elements of every dimension, by the dimension's name.
+    of:
+        The dimensions of every element, by the element's name. The expansion of
+        stateful functions adds its hidden elements.
+    lookups:
+        The names of the model's lookups, whose calls are not built-in functions.
+    """
+
+    def __init__(
+        self,
+        dims: Iterable[ir.Dimension],
+        of: Mapping[str, tuple[str, ...]],
+        lookups: Iterable[str] = (),
+    ):
+        self.labels: dict[str, tuple[str, ...]] = {d.name: tuple(d.elements) for d in dims}
+        self.of: dict[str, tuple[str, ...]] = dict(of)
+        self.lookups = set(lookups)
+
+    @classmethod
+    def of_model(cls, model: ir.Model) -> Space:
+        """The space of an IR: its dimensions and the declared dimensions of its elements."""
+        lookups = [e.name for e in model.elements if e.kind == "lookup"]
+        return cls(model.dims, {e.name: e.dims for e in model.elements}, lookups)
+
+    def __bool__(self) -> bool:
+        return bool(self.labels)
+
+    def shape(self, dims: Sequence[str]) -> tuple[int, ...]:
+        """The number of elements of each of ``dims``."""
+        return tuple(len(self.labels[d]) for d in dims)
+
+    def size(self, dims: Sequence[str]) -> int:
+        """The number of values of a variable with ``dims``."""
+        return int(np.prod(self.shape(dims), dtype=int)) if dims else 1
+
+    def elements(self, dims: Sequence[str]) -> list[tuple[str, ...]]:
+        """The elements of each of ``dims``."""
+        return [self.labels[d] for d in dims]
+
+    def columns(self, name: str) -> list[str]:
+        """The names of the values of ``name`` in a result table."""
+        return ir.column_names(name, self.elements(self.of.get(name, ())))
+
+    # ------------------------------------------------------------------
+    def resolve(
+        self, node: ir.Subscript, owner: str
+    ) -> tuple[tuple[int | None, ...], tuple[str, ...], tuple[str, ...]]:
+        """What the subscripts of ``node`` select from its variable.
+
+        Returns ``(index, dims, marked)``: for each dimension of the variable the
+        position of the selected element or None when the dimension stays, the
+        dimensions that stay, and those marked with ``!``.
+        """
+        var = node.value.id
+        have = self.of.get(var, ())
+        text = str(node)
+        if not have:
+            raise DimensionError(msg("sub_no_dims", var=var, owner=owner, text=text), name=owner)
+        index: dict[str, int | None] = dict.fromkeys(have)
+        named: set[str] = set()
+        for sub in node.subs:
+            if sub in index:
+                if sub in named or index[sub] is not None:
+                    raise DimensionError(
+                        msg("sub_twice", text=text, owner=owner, dim=sub), name=owner
+                    )
+                named.add(sub)
+                continue
+            found = [d for d in have if sub in self.labels[d]]
+            if sub in node.reduce and found:
+                raise DimensionError(
+                    msg("sub_mark_element", text=text, owner=owner, sub=sub), name=owner
+                )
+            if not found:
+                pool = [*have, *(x for d in have for x in self.labels[d])]
+                raise DimensionError(
+                    msg(
+                        "sub_unknown",
+                        sub=sub,
+                        text=text,
+                        owner=owner,
+                        var=var,
+                        dims=", ".join(have),
+                        hint=did_you_mean(sub, pool),
+                    ),
+                    name=owner,
+                )
+            if len(found) > 1:
+                raise DimensionError(
+                    msg(
+                        "sub_ambiguous",
+                        sub=sub,
+                        text=text,
+                        owner=owner,
+                        var=var,
+                        dims=", ".join(found),
+                    ),
+                    name=owner,
+                )
+            d = found[0]
+            if d in named or index[d] is not None:
+                raise DimensionError(msg("sub_twice", text=text, owner=owner, dim=d), name=owner)
+            index[d] = self.labels[d].index(sub)
+        stay = tuple(d for d in have if index[d] is None)
+        return tuple(index[d] for d in have), stay, tuple(node.reduce)
+
+    def infer(self, expr: ir.Expr, owner: str, context: Sequence[str] = ()) -> tuple[str, ...]:
+        """The dimensions of ``expr``, in the order its operands bring them.
+
+        ``context`` are the dimensions of the element whose equation ``expr`` is: a
+        random function written there draws for each of their elements. Raises
+        :class:`~moniac.DimensionError` for a subscript that does not fit its variable,
+        a ``!`` outside ``SUM``, ``PROD``, ``VMIN`` and ``VMAX``, and one of these
+        functions without a ``!``.
+        """
+        return self._infer(expr, owner, None, tuple(context))
+
+    def _infer(
+        self, expr: ir.Expr, owner: str, marks: set[str] | None, context: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        if isinstance(expr, ir.Name):
+            if expr.id in self.labels and expr.id not in self.of and not reserved_kind(expr.id):
+                raise DimensionError(msg("dim_as_value", name=expr.id, owner=owner), name=owner)
+            return self.of.get(expr.id, ())
+        if isinstance(expr, ir.Subscript):
+            if expr.value.id not in self.of:
+                return ()  # an undefined name: the name check reports it
+            _, stay, marked = self.resolve(expr, owner)
+            if marked and marks is None:
+                raise DimensionError(
+                    msg("mark_outside", dim=marked[0], owner=owner, text=str(expr)), name=owner
+                )
+            if marks is not None:
+                marks.update(marked)
+            return stay
+        if isinstance(expr, ir.Call):
+            return self._call(expr, owner, marks, context)
+        if isinstance(expr, (ir.Number, ir.Points)):
+            return ()
+        return union(*(self._infer(c, owner, marks, context) for c in expr.children()))
+
+    def _call(
+        self, call: ir.Call, owner: str, marks: set[str] | None, context: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        up = None if call.func in self.lookups else F.canonical(call.func)
+        if up in REDUCERS:
+            inner: set[str] = set()
+            dims = union(*(self._infer(a, owner, inner, ()) for a in call.args))
+            if not inner:
+                raise DimensionError(msg("reduce_no_mark", func=up, owner=owner), name=owner)
+            return tuple(d for d in dims if d not in inner)
+        if up == "ELMCOUNT":
+            arg = call.args[0] if len(call.args) == 1 else None
+            if not isinstance(arg, ir.Name) or arg.id not in self.labels:
+                raise DimensionError(msg("elmcount_arg", owner=owner), name=owner)
+            return ()
+        kind = F.BUILTINS[up].kind if up is not None else "pure"
+        if kind in ("stateful", "special"):
+            marks = None  # a function with memory is computed apart: no ! reaches through it
+        dims = union(*(self._infer(a, owner, marks, context) for a in call.args))
+        if kind == "random" or up == "PINK_NOISE":
+            dims = union(context, dims)
+        return dims
+
+    # ------------------------------------------------------------------
+    def case_index(self, name: str, subs: Sequence[str]) -> tuple:
+        """The part of ``name`` that the subscripts of a case select, as an array index."""
+        dims = self.of[name]
+        if len(subs) != len(dims):
+            raise DimensionError(
+                msg("case_count", owner=name, text=subscript_text(subs), dims=subscript_text(dims)),
+                name=name,
+            )
+        out: list[Any] = []
+        for sub, d in zip(subs, dims):
+            if sub == d:
+                out.append(slice(None))
+            elif sub in self.labels[d]:
+                out.append(self.labels[d].index(sub))
+            else:
+                hint = did_you_mean(sub, [d, *self.labels[d]])
+                raise DimensionError(
+                    msg("case_unknown", sub=sub, dim=d, owner=name, hint=hint), name=name
+                )
+        return tuple(out)
+
+    def case_dims(self, name: str, subs: Sequence[str]) -> tuple[str, ...]:
+        """The dimensions that stay in a case of ``name``."""
+        return tuple(d for sub, d in zip(subs, self.of[name]) if sub == d)
+
+
+def _names_text(dims: Iterable[str]) -> str:
+    return ", ".join(f"'{d}'" for d in dims)
+
+
+def _check_registry(model: ir.Model) -> None:
+    elements = {e.name for e in model.elements}
+    seen: dict[str, ir.Dimension] = {}
+    for d in model.dims:
+        Dim(d.name, d.elements)  # the name and the elements are well formed
+        if d.name in seen:
+            raise DimensionError(msg("dim_redefined", dim=d.name))
+        if d.name in elements:
+            raise DimensionError(msg("dim_name_clash", name=d.name))
+        seen[d.name] = d
+    for d in model.dims:
+        for label in d.elements:
+            if label in seen:
+                raise DimensionError(msg("dim_label_clash", label=label, dim=d.name))
+
+
+def _check_declared(e: ir.Element, space: Space) -> None:
+    for i, d in enumerate(e.dims):
+        if d not in space.labels:
+            hint = did_you_mean(d, space.labels)
+            raise DimensionError(msg("dim_unknown", owner=e.name, dim=d, hint=hint), name=e.name)
+        if d in e.dims[:i]:
+            raise DimensionError(msg("dim_twice", owner=e.name, dim=d), name=e.name)
+    if e.dims and e.kind in ("lookup", "data"):
+        raise DimensionError(msg("dim_not_allowed", owner=e.name, kind=e.kind), name=e.name)
+    if (e.values or e.cases) and not e.dims:
+        raise DimensionError(msg("dims_needed", owner=e.name), name=e.name)
+    if e.values and len(e.values) != space.size(e.dims):
+        raise DimensionError(
+            msg(
+                "values_count",
+                owner=e.name,
+                expected=space.size(e.dims),
+                dims=subscript_text(e.dims),
+                got=len(e.values),
+            ),
+            name=e.name,
+        )
+
+
+def _fits(
+    expr: ir.Expr, owner: str, have: Sequence[str], space: Space, full: Sequence[str]
+) -> None:
+    got = space.infer(expr, owner, full)
+    extra = [d for d in got if d not in have]
+    if extra:
+        raise DimensionError(
+            msg(
+                "dim_mismatch",
+                owner=owner,
+                extra=_names_text(extra),
+                have=subscript_text(have) or msg("dim_none"),
+            ),
+            name=owner,
+        )
+
+
+def _check_cases(e: ir.Element, space: Space) -> None:
+    count = np.zeros(space.shape(e.dims), dtype=int)
+    for case in e.cases:
+        count[space.case_index(e.name, case.subs)] += 1
+        _fits(case.equation, e.name, space.case_dims(e.name, case.subs), space, e.dims)
+    for bad, key in ((count == 0, "cases_missing"), (count > 1, "cases_twice")):
+        if bad.any():
+            position = np.argwhere(bad)[0]
+            labels = [space.labels[d][i] for d, i in zip(e.dims, position)]
+            raise DimensionError(
+                msg(key, owner=e.name, text=e.name + subscript_text(labels)), name=e.name
+            )
+
+
+def check_dims(model: ir.Model, space: Space | None = None) -> Space:
+    """Check the dimensions of ``model`` and return its :class:`Space`.
+
+    Raises :class:`~moniac.DimensionError`, which names the element, for an unknown
+    dimension or element, an equation with a dimension its variable does not have, a
+    flow with a dimension its stock does not have, values or cases that do not cover
+    the elements exactly once, and a lookup or data variable with dimensions.
+    """
+    space = space or Space.of_model(model)
+    if not model.dims:
+        for e in model.elements:
+            if e.dims:
+                _check_declared(e, space)
+            if e.values or e.cases:
+                raise DimensionError(msg("dims_needed", owner=e.name), name=e.name)
+        if not any(
+            isinstance(n, ir.Subscript)
+            for e in model.elements
+            for t in e.equations()
+            for n in ir.walk(t)
+        ):
+            return space
+    _check_registry(model)
+    by_name = {e.name: e for e in model.elements}
+    for e in model.elements:
+        _check_declared(e, space)
+    for e in model.elements:
+        if e.cases:
+            _check_cases(e, space)
+        if e.equation is not None:
+            _fits(e.equation, e.name, e.dims, space, e.dims)
+        if e.rate is not None:
+            _fits(e.rate, e.name, e.dims, space, e.dims)
+        if e.kind == "flow":
+            for end in (e.source, e.target):
+                stock = by_name.get(end) if end else None
+                _flow_fits(e, stock)
+        if e.kind == "stock":
+            for f in (*e.inflows, *e.outflows):
+                _flow_fits(by_name.get(f), e)
+    return space
+
+
+def _flow_fits(flow: ir.Element | None, stock: ir.Element | None) -> None:
+    if flow is None or stock is None:
+        return
+    extra = [d for d in flow.dims if d not in stock.dims]
+    if extra:
+        raise DimensionError(
+            msg("flow_dims", flow=flow.name, stock=stock.name, extra=_names_text(extra)),
+            name=flow.name,
+        )
+
+
+def combinations(space: Space, dims: Sequence[str]) -> Iterable[tuple[str, ...]]:
+    """Every combination of the elements of ``dims``, the last dimension changing fastest."""
+    return itertools.product(*space.elements(dims))

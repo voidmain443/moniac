@@ -104,8 +104,24 @@ def reserved_kind(name: str) -> str | None:
     return _RESERVED.get(name.lower())
 
 
+#: An element in a subscript, in quotes: any text without the quote, a bracket, a comma
+#: or ``!`` (the token ``STRING`` of the grammar).
+STRING = r"\"[^\"\[\],!\n]*\"|'[^'\[\],!\n]*'"
+_STRING_SPLIT_RE = re.compile(f"({STRING})")
+_IDENT = r"[^\W\d]\w*"
+# name! in a subscript marks a dimension that a function removes; Python reads *name
+_BANG_RE = re.compile(rf"({_IDENT})[ \t]*!(?=[ \t]*[,\]])")
+_STAR_RE = re.compile(r"[\[,][ \t]*\*")  # Python's own *name, which the grammar does not have
+_SUB = rf"(?:{_IDENT}[ \t]*!?|{STRING})"
+# The inside of a subscript (the rule ``subscript`` of the grammar), after ! became *
+_SUBS_RE = re.compile(
+    rf"[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB})(?:[ \t]*,[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB}))*[ \t]*,?[ \t]*"
+)
+
 _ALLOWED_NODES = (
     ast.Expression,
+    ast.Subscript,
+    ast.Starred,
     ast.BinOp,
     ast.UnaryOp,
     ast.BoolOp,
@@ -194,7 +210,20 @@ def preprocess(text: str, owner: str = "?") -> str:
     Numbers must be written as the grammar writes them (LANG-LEX-6): ``0x10`` or ``1__0``
     raise an :class:`EquationError` that names ``owner``, and ``007`` becomes ``7``.
     """
-    s = _NUMBERISH_RE.sub(lambda m: _python_number(m.group(), owner), text.strip())
+    text = text.strip()
+    if '"' not in text and "'" not in text:
+        return _preprocess(text, text, owner)
+    # an element in quotes ("0-14") is kept as written; the text around it is rewritten
+    parts = _STRING_SPLIT_RE.split(text)
+    for i in range(0, len(parts), 2):
+        lead = " " if parts[i][:1].isspace() else ""
+        tail = " " if parts[i][-1:].isspace() else ""
+        parts[i] = lead + _preprocess(parts[i], text, owner) + tail if parts[i].strip() else ""
+    return "".join(parts).strip()
+
+
+def _preprocess(s: str, text: str, owner: str) -> str:
+    s = _NUMBERISH_RE.sub(lambda m: _python_number(m.group(), owner), s)
     _check_with_lookup(s, owner)
     s = s.translate(_CHAR_MAP)
     s = s.replace("≤", "<=").replace("≥", ">=").replace("≠", "!=")
@@ -206,6 +235,10 @@ def preprocess(text: str, owner: str = "?") -> str:
     s = re.sub(r":NOT:", " not ", s, flags=re.IGNORECASE)
     s = s.replace("<>", "!=")
     s = s.replace("^", "**")
+    if _STAR_RE.search(s):
+        raise EquationError(msg("equation_syntax", owner=owner, text=f"{text!s} (*)"))
+    if "!" in s:
+        s = _BANG_RE.sub(r"*\1", s)
     # a lone "=" is a comparison (Vensim style)
     s = re.sub(r"(?<![<>=!])=(?!=)", "==", s)
     return s.strip()  # ":NOT: a" became " not a" (LANG-EXPR-2)
@@ -222,9 +255,12 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
         raise EquationError(
             msg("equation_syntax", owner=owner, text=f"{text!s} ({exc.msg})")
         ) from None
-    _read_tables(tree, source, owner)
+    inside = _check_subscripts(tree, source, owner)
+    _read_tables(tree, source, owner, inside)
     for node in ast.walk(tree):
-        if not isinstance(node, _ALLOWED_NODES):
+        if id(node) in inside:
+            continue
+        if not isinstance(node, _ALLOWED_NODES) or isinstance(node, ast.Starred):
             raise EquationError(msg("equation_unsupported", owner=owner, what=type(node).__name__))
         if isinstance(node, ast.Call):
             if not isinstance(node.func, ast.Name):
@@ -257,13 +293,62 @@ def call_name(node: ast.Call) -> str:
     return cast(ast.Name, node.func).id
 
 
+def _check_subscripts(tree: ast.AST, source: str, owner: str) -> set[int]:
+    """Check every subscript against the grammar and return the ids of the nodes inside
+    the brackets, which the whitelist does not see.
+
+    A subscript follows a name without a blank and holds names, names with ``!`` and
+    elements in quotes, separated by commas (the rule ``subscript`` of the grammar).
+    """
+    inside: set[int] = set()
+    lines: list[str] | None = None
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Subscript):
+            continue
+        if lines is None:
+            lines = source.splitlines(keepends=True)
+        value = node.value
+        ok = isinstance(value, ast.Name)
+        if ok:
+            assert value.end_lineno is not None and value.end_col_offset is not None
+            assert node.end_lineno is not None and node.end_col_offset is not None
+            start = _offset(lines, value.end_lineno, value.end_col_offset)
+            end = _offset(lines, node.end_lineno, node.end_col_offset)
+            ok = source[start : start + 1] == "[" and bool(
+                _SUBS_RE.fullmatch(source[start + 1 : end - 1])
+            )
+        if not ok:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
+        inside.update(id(n) for n in ast.walk(node.slice))
+    return inside
+
+
+def _outside_subscripts(tree: ast.AST):
+    """The nodes of ``tree`` without what is inside the brackets of a subscript."""
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, ast.Subscript):
+            stack.append(node.value)
+        else:
+            stack.extend(ast.iter_child_nodes(node))
+
+
 def names_and_calls(tree: ast.AST) -> tuple[list[str], list[ast.Call]]:
-    """Variable names (in order, unique) and call nodes used in an expression."""
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    """Variable names (in order, unique) and call nodes used in an expression.
+
+    The dimensions and elements inside a subscript are not variable names.
+    """
+    nodes = list(ast.walk(tree))
+    if any(isinstance(n, ast.Subscript) for n in nodes):
+        keep = {id(n) for n in _outside_subscripts(tree)}
+        nodes = [n for n in nodes if id(n) in keep]
+    calls = [n for n in nodes if isinstance(n, ast.Call)]
     func_ids = {id(c.func) for c in calls}
     names: list[str] = []
     seen: set[str] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Name) and id(node) not in func_ids and node.id not in seen:
             seen.add(node.id)
             names.append(node.id)
@@ -297,7 +382,8 @@ def literal_points(node: ast.AST, owner: str = "?") -> list[tuple[float, float]]
 
 
 def unparse(node: ast.AST) -> str:
-    return ast.unparse(node)
+    """The text of a checked syntax tree in the moniac language (``region!`` and all)."""
+    return ir.unparse(node)
 
 
 # --------------------------------------------------------------------------
@@ -484,7 +570,12 @@ def _table_text(source: str, call: ast.Call) -> str | None:
     return source[start:end]
 
 
-def _read_tables(tree: ast.Expression, source: str, owner: str) -> None:
+def _read_tables(
+    tree: ast.Expression,
+    source: str,
+    owner: str,
+    inside: set[int] = frozenset(),  # type: ignore[assignment]
+) -> None:
     """Replace the table of every ``WITH_LOOKUP(x, table)`` with a tuple of number pairs,
     read from its text; refuse a tuple or list anywhere else (LANG-EXPR-8)."""
     tables: set[int] = set()
@@ -508,5 +599,5 @@ def _read_tables(tree: ast.Expression, source: str, owner: str) -> None:
         tables.add(id(node.args[1]))
         tables.update(id(p) for p in pairs)
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Tuple, ast.List)) and id(node) not in tables:
+        if isinstance(node, (ast.Tuple, ast.List)) and id(node) not in tables | inside:
             raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))

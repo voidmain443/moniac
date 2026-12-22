@@ -27,6 +27,8 @@ METHODS = FIXED_STEP + tuple(ADAPTIVE)
 
 
 def _state(values, shape) -> np.ndarray:
+    if isinstance(values, np.ndarray) and values.shape == shape:
+        return values  # a model with dimensions packs its values itself
     if len(shape) == 1:
         return np.array(values, dtype=float).reshape(shape)
     arr = np.empty(shape)
@@ -122,7 +124,7 @@ def integrate(init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler"):
             except Exception as exc:
                 raise SimulationError(f"t={stepper.time:g}: {exc}") from exc
             if n == next_save:
-                if size is None:
+                if size is None or isinstance(rec, np.ndarray):
                     out[pos] = rec
                 else:
                     row = out[pos]
@@ -176,7 +178,7 @@ def integrate_adaptive(
 
         def fun(t, y):
             k, _ = ev(np.float64(t), y.reshape(shape))
-            return _state(k, shape).ravel()
+            return np.array(_state(k, shape)).ravel()
 
         try:
             sol = solve_ivp(
@@ -193,7 +195,7 @@ def integrate_adaptive(
         out = np.full((len(t_eval), n_rec) if size is None else (len(t_eval), n_rec, size), np.nan)
         for i, t in enumerate(sol.t):
             _, rec = ev(np.float64(t), sol.y[:, i].reshape(shape))
-            if size is None:
+            if size is None or isinstance(rec, np.ndarray):
                 out[i] = rec
             else:
                 row = out[i]

@@ -1,9 +1,9 @@
 """Expression nodes of the model IR.
 
-An equation is a tree of eight node types and no others: :class:`Number`,
-:class:`Name`, :class:`Call`, :class:`Unary`, :class:`Binary`, :class:`Compare`,
-:class:`Conditional` and :class:`Points`. The set is closed: a program that handles these
-eight handles every equation moniac can read. Nodes are frozen dataclasses, so two trees
+An equation is a tree of nine node types and no others: :class:`Number`,
+:class:`Name`, :class:`Subscript`, :class:`Call`, :class:`Unary`, :class:`Binary`,
+:class:`Compare`, :class:`Conditional` and :class:`Points`. The set is closed: a program
+that handles these nine handles every equation moniac can read. Nodes are frozen dataclasses, so two trees
 are equal when they have the same structure, and a tree can be shared between elements.
 
 ``str(node)`` gives the equation in the moniac language (``population * birth_rate``),
@@ -13,7 +13,9 @@ which reads back to the same tree.
 from __future__ import annotations
 
 import ast
+import keyword
 import math
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import ClassVar
@@ -41,7 +43,7 @@ class Expr:
         return ()
 
     def __str__(self) -> str:
-        return ast.unparse(to_ast(self))
+        return unparse(to_ast(self))
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +74,34 @@ class Name(Expr):
 
     id: str
     type: ClassVar[str] = "name"
+
+
+@dataclass(frozen=True, slots=True)
+class Subscript(Expr):
+    """A variable with subscripts: ``population[seoul, age]`` or ``population[region!]``.
+
+    Each subscript is the name of one of the variable's dimensions, which stays, or an
+    element of one of them, which selects that element and removes the dimension. A
+    dimension not named stays as well. A dimension marked with ``!`` is the one that the
+    enclosing ``SUM``, ``PROD``, ``VMIN`` or ``VMAX`` removes.
+
+    Attributes
+    ----------
+    value:
+        The variable.
+    subs:
+        The subscripts as written: dimension names and elements.
+    reduce:
+        The dimension names among ``subs`` that are marked with ``!``.
+    """
+
+    value: Name
+    subs: tuple[str, ...]
+    reduce: tuple[str, ...] = ()
+    type: ClassVar[str] = "subscript"
+
+    def children(self) -> tuple[Expr, ...]:
+        return (self.value,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +237,8 @@ class Points(Expr):
 
 #: Every node type, by its JSON name.
 NODE_TYPES: dict[str, type[Expr]] = {
-    cls.type: cls for cls in (Number, Name, Call, Unary, Binary, Compare, Conditional, Points)
+    cls.type: cls
+    for cls in (Number, Name, Subscript, Call, Unary, Binary, Compare, Conditional, Points)
 }
 
 
@@ -264,6 +295,10 @@ def transform(expr: Expr, fn: Callable[[Expr], Expr]) -> Expr:
     """
     if isinstance(expr, Call):
         new: Expr = Call(expr.func, tuple(transform(a, fn) for a in expr.args), expr.site)
+    elif isinstance(expr, Subscript):
+        value = transform(expr.value, fn)
+        # a subscripted name stays one; anything else has lost its subscripts' meaning
+        new = Subscript(value, expr.subs, expr.reduce) if isinstance(value, Name) else value
     elif isinstance(expr, Unary):
         new = Unary(expr.op, transform(expr.operand, fn))
     elif isinstance(expr, Binary):
@@ -326,6 +361,36 @@ def number_ast(value: float) -> ast.expr:
     return ast.Constant(value)
 
 
+def is_plain_label(text: str) -> bool:
+    """True when a dimension name or an element can stand in a subscript without quotes:
+    it is an identifier and not a Python keyword."""
+    return text.isidentifier() and not keyword.iskeyword(text)
+
+
+_STAR_RE = re.compile(r"(?:(?<=\[)|(?<=, ))\*([^\W\d]\w*)")
+_QUOTED_RE = re.compile(r"'([^'\n]*)'")
+
+
+def unparse(node: ast.AST) -> str:
+    """The text of a Python syntax tree in the moniac language.
+
+    As ``ast.unparse``, except within subscripts: a dimension that a function removes is
+    written ``region!`` (the tree holds it as a starred name) and an element in quotes
+    is written with double quotes, ``"0-14"``.
+    """
+    text = ast.unparse(node)
+    if "[" not in text:
+        return text
+    return _QUOTED_RE.sub(r'"\1"', _STAR_RE.sub(r"\1!", text)).replace("!,]", "!]")
+
+
+def _sub_ast(sub: str, marked: bool) -> ast.expr:
+    if not is_plain_label(sub):
+        return ast.Constant(sub)
+    name = ast.Name(id=sub, ctx=ast.Load())
+    return ast.Starred(value=name, ctx=ast.Load()) if marked else name
+
+
 def chain(op: str, expr: Expr) -> list[Expr]:
     """The operands of a left-nested chain of ``op`` (``a and b and c`` gives three)."""
     out: list[Expr] = []
@@ -346,6 +411,12 @@ def to_ast(expr: Expr) -> ast.expr:
         return number_ast(expr.value)
     if isinstance(expr, Name):
         return ast.Name(id=expr.id, ctx=ast.Load())
+    if isinstance(expr, Subscript):
+        subs: list[ast.expr] = [_sub_ast(s, s in expr.reduce) for s in expr.subs]
+        index = subs[0] if len(subs) == 1 else ast.Tuple(elts=subs, ctx=ast.Load())
+        if isinstance(index, ast.Starred):  # a[*b] is a tuple of one in Python's syntax
+            index = ast.Tuple(elts=[index], ctx=ast.Load())
+        return ast.Subscript(value=to_ast(expr.value), slice=index, ctx=ast.Load())
     if isinstance(expr, Call):
         return ast.Call(
             func=ast.Name(id=expr.func, ctx=ast.Load()),
@@ -393,11 +464,32 @@ def _points(node: ast.Tuple | ast.List, owner: str) -> Points:
     return Points(tuple(points))
 
 
+def _subscript(node: ast.Subscript, owner: str) -> Subscript:
+    if not isinstance(node.value, ast.Name):
+        raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
+    items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+    subs: list[str] = []
+    marked: list[str] = []
+    for item in items:
+        if isinstance(item, ast.Starred) and isinstance(item.value, ast.Name):
+            subs.append(item.value.id)
+            marked.append(item.value.id)
+        elif isinstance(item, ast.Name):
+            subs.append(item.id)
+        elif isinstance(item, ast.Constant) and isinstance(item.value, str) and item.value.strip():
+            subs.append(item.value.strip())
+        else:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
+    if not subs or len(set(subs)) != len(subs):
+        raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
+    return Subscript(Name(node.value.id), tuple(subs), tuple(marked))
+
+
 def from_ast(node: ast.AST, owner: str = "?") -> Expr:
     """The IR of a checked Python syntax tree (see :func:`moniac.core.expr.parse_expr`).
 
     ``owner`` names the element in error messages. A tuple of ``(x, y)`` pairs becomes
-    :class:`Points`; any other construct outside the eight node types is an error.
+    :class:`Points`; any other construct outside the nine node types is an error.
     """
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
         if isinstance(node.value, bool):
@@ -405,6 +497,8 @@ def from_ast(node: ast.AST, owner: str = "?") -> Expr:
         return Number(node.value)
     if isinstance(node, ast.Name):
         return Name(node.id)
+    if isinstance(node, ast.Subscript):
+        return _subscript(node, owner)
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
         return Call(node.func.id, tuple(from_ast(a, owner) for a in node.args))
     if isinstance(node, ast.UnaryOp):

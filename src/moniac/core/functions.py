@@ -7,6 +7,8 @@ calibration populations) in one pass.
 Kinds of built-ins:
 
 ``pure``      ordinary math (``MIN``, ``EXP``, ``IF_THEN_ELSE`` ...)
+``array``     over the elements of dimensions (``SUM``, ``PROD``, ``VMIN``, ``VMAX``,
+              ``ELMCOUNT``)
 ``time``      depend on the simulation clock (``STEP``, ``PULSE``, ``RAMP``)
 ``random``    draw a new number once per time step (``RANDOM_NORMAL``)
 ``stateful``  keep their own hidden stocks (``SMOOTH``, ``DELAY3``, ``TREND``);
@@ -115,6 +117,133 @@ def POWER(a, b):
     # float_power: whole-number literals such as POWER(2, -1) are not integer powers
     return np.float_power(a, b)
 
+
+# --------------------------------------------------------------------------
+# functions over dimensions: called as f(x, axes), the axes counted from the end
+# --------------------------------------------------------------------------
+
+
+def SUM(x, axes):
+    """The sum over the dimensions at ``axes``."""
+    return np.sum(x, axis=axes)
+
+
+def PROD(x, axes):
+    """The product over the dimensions at ``axes``."""
+    return np.prod(x, axis=axes)
+
+
+def VMIN(x, axes):
+    """The smallest value over the dimensions at ``axes``."""
+    return np.min(x, axis=axes)
+
+
+def VMAX(x, axes):
+    """The largest value over the dimensions at ``axes``."""
+    return np.max(x, axis=axes)
+
+
+def ELMCOUNT(n):
+    """The number of elements of a dimension (the compiler puts the number in)."""
+    return n
+
+
+_ARRAY = {
+    "SUM": (SUM, 1, 1),
+    "PROD": (PROD, 1, 1),
+    "VMIN": (VMIN, 1, 1),
+    "VMAX": (VMAX, 1, 1),
+    "ELMCOUNT": (ELMCOUNT, 1, 1),
+}
+
+
+@functools.lru_cache(maxsize=None)
+def _align_plan(spec: tuple[int, ...]):
+    source = [s for s in spec if s >= 0]
+    perm = None if source == sorted(source) else tuple(source)
+    index = (Ellipsis, *(slice(None) if s >= 0 else None for s in spec))
+    return len(source), perm, index
+
+
+def _AL(x, spec):
+    """``x`` with its dimensions laid out as an operation needs them.
+
+    ``spec`` has one entry for each dimension of the result: the position of that
+    dimension among those of ``x``, or -1 for a dimension ``x`` does not have, which
+    becomes an axis of length 1. Axes in front of the dimensions (the runs of an
+    ensemble) stay where they are; a plain number is returned as it is.
+    """
+    if not isinstance(x, _ARR) or x.ndim == 0:
+        return x
+    rank, perm, index = _align_plan(spec)
+    if perm is not None:
+        lead = x.ndim - rank
+        x = x.transpose(*range(lead), *(lead + p for p in perm))
+    return x[index]
+
+
+def _FILL(x, shape):
+    """``x`` with one value for every element: an array of ``shape``, after the axis of
+    the runs if ``x`` has one."""
+    if isinstance(x, _ARR):
+        extra = x.ndim - len(shape)
+        if extra > 0:
+            target = (*x.shape[:extra], *shape)
+            return x if x.shape == target else np.broadcast_to(x, target)
+        if x.shape == shape:
+            return x
+    return np.broadcast_to(np.asarray(x, dtype=float), shape)
+
+
+def _UNPACK(state, start, stop, shape):
+    """The values of one stock with dimensions from the state: ``shape``, after the axis
+    of the runs in an ensemble (the state then has one column for each run)."""
+    part = state[start:stop]
+    if part.ndim == 1:
+        return part.reshape(shape)
+    return part.T.reshape(-1, *shape)
+
+
+def _PACK(ctx, layout, values):
+    """One array for the values of several variables: a row for every element of every
+    variable, and in an ensemble a column for every run.
+
+    ``layout`` gives ``(start, stop, shape)`` for each of ``values``.
+    """
+    size = ctx.size
+    n = layout[-1][1] if layout else 0
+    out = np.empty(n if size is None else (n, size))
+    for (start, stop, shape), v in zip(layout, values):
+        if not shape:
+            out[start] = v
+        elif size is None:
+            out[start:stop] = np.broadcast_to(v, shape).reshape(-1)
+        elif np.ndim(v) > len(shape):
+            out[start:stop] = np.broadcast_to(v, (size, *shape)).reshape(size, -1).T
+        else:
+            out[start:stop] = np.broadcast_to(v, shape).reshape(-1)[:, None]
+    return out
+
+
+def _CASES(shape, parts):
+    """The value of a variable defined part by part.
+
+    ``parts`` gives ``(index, value, shape of the part)`` for each part, the index with
+    None for a dimension that the part keeps; the values
+    have one number for every element of their part, after the axis of the runs if any.
+    """
+    lead: tuple[int, ...] = ()
+    for _, value, part in parts:
+        if np.ndim(value) > len(part):
+            lead = np.shape(value)[: np.ndim(value) - len(part)]
+            break
+    out = np.empty((*lead, *shape))
+    for index, value, _ in parts:
+        out[(Ellipsis, *(slice(None) if i is None else i for i in index))] = value
+    return out
+
+
+_HELPERS = {"_AL": _AL, "_FILL": _FILL, "_UNPACK": _UNPACK, "_PACK": _PACK, "_CASES": _CASES}
 
 _PURE = {
     "IF_THEN_ELSE": (IF_THEN_ELSE, 3, 3),
@@ -255,7 +384,7 @@ class Builtin:
 
 
 BUILTINS: dict[str, Builtin] = {}
-for _table, _kind in ((_PURE, "pure"), (_TIME, "time"), (_RANDOM, "random")):
+for _table, _kind in ((_PURE, "pure"), (_ARRAY, "array"), (_TIME, "time"), (_RANDOM, "random")):
     for _name, (_fn, _lo, _hi) in _table.items():
         BUILTINS[_name] = Builtin(_name, _fn, _kind, _lo, _hi)
 for _name, (_lo, _hi) in STATEFUL.items():
@@ -285,6 +414,8 @@ def namespace() -> dict:
     for b in BUILTINS.values():
         if b.fn is not None:
             ns["_F_" + b.name] = b.fn
+    for name, fn in _HELPERS.items():
+        ns["_F_" + name] = fn
     return ns
 
 
@@ -372,7 +503,16 @@ class RunContext:
         self._held: dict[int, list[tuple[int, object]]] = {}
 
     # random numbers -------------------------------------------------------
-    def draw(self, site: int, seed, sampler):
+    def draw(self, site, seed, sampler):
+        """One draw per step at ``site``: a number, or an array with a value for every run.
+
+        For a call in an equation with dimensions, ``site`` is ``(number, shape)`` and
+        the draw has a value for every element as well.
+        """
+        size = self.size
+        if type(site) is tuple:
+            site, shape = site
+            size = shape if size is None else (size, *shape)
         cached = self._draws.get(site)
         if cached is not None and cached[0] == self.step_index:
             return cached[1]
@@ -381,7 +521,7 @@ class RunContext:
             s = 0 if (seed is None or _isarr(seed)) else int(seed)
             rng = np.random.default_rng([abs(self.seed), site, abs(s)])
             self._rngs[site] = rng
-        value = sampler(rng, self.size)
+        value = sampler(rng, size)
         self._draws[site] = (self.step_index, value)
         return value
 
@@ -391,6 +531,8 @@ class RunContext:
         if not vals:
             return init
         pos = (t - delay - self.t0) / self.dt
+        if isinstance(pos, _ARR) and (pos.ndim > 1 or np.ndim(vals[-1]) > 1):
+            return self._df_get_array(vals, pos, init)
         if isinstance(pos, _ARR):
             hist = np.asarray(vals, dtype=float)
             n = hist.shape[0]
@@ -415,6 +557,22 @@ class RunContext:
         if frac < 1e-9:
             return vals[i]
         return vals[i] * (1.0 - frac) + vals[i + 1] * frac
+
+    @staticmethod
+    def _df_get_array(vals, pos, init):
+        """:meth:`df_get` for values with dimensions and a delay that differs by element
+        or by run: the same interpolation, element by element."""
+        hist = np.asarray(vals, dtype=float)
+        n = hist.shape[0]
+        shape = np.broadcast_shapes(hist.shape[1:], pos.shape)
+        hist = np.broadcast_to(hist, (n, *shape))
+        pos = np.broadcast_to(pos, shape)
+        i = np.floor(pos + 1e-9).astype(int)
+        frac = np.clip(pos - i, 0.0, 1.0)
+        a = np.take_along_axis(hist, np.clip(i, 0, n - 1)[None], axis=0)[0]
+        b = np.take_along_axis(hist, np.clip(i + 1, 0, n - 1)[None], axis=0)[0]
+        out = np.where(i >= n - 1, hist[-1], a * (1.0 - frac) + b * frac)
+        return np.where(pos < -1e-9, init, out)
 
     def df_put(self, site: int, value) -> None:
         hist = self._hist.setdefault(site, [])

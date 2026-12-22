@@ -22,7 +22,6 @@ The code generator reads the expanded IR and the order.
 
 from __future__ import annotations
 
-import difflib
 import heapq
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
@@ -30,9 +29,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import ir
-from ..errors import AlgebraicLoopError, EquationError, ModelError, UndefinedNameError
+from ..errors import (
+    AlgebraicLoopError,
+    DimensionError,
+    EquationError,
+    ModelError,
+    UndefinedNameError,
+)
 from ..i18n import msg
 from . import functions as F
+from .dims import did_you_mean
 from .expr import reserved_kind
 
 #: Node kinds whose value is computed from an expression at every step.
@@ -56,20 +62,6 @@ PARAMETERS: dict[str, tuple[tuple[str, str], ...]] = {
     "FORECAST": (_TIME, ("time", "horizon")),
     "NPV": (("rate", "rate"), _INIT, ("factor", "factor")),
 }
-
-
-def did_you_mean(name: str, pool: Iterable[str]) -> str:
-    """A "did you mean ...?" hint with up to three close matches of ``name`` in ``pool``.
-
-    Empty when nothing is close. Error messages about unknown names end with it.
-    """
-    pool = list(pool)
-    options = difflib.get_close_matches(name, pool, n=3, cutoff=0.6)
-    if not options:
-        options = [p for p in pool if p.lower() == name.lower()][:3]
-    if not options:
-        return ""
-    return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
 
 
 def check_arity(b: F.Builtin, call: ir.Call, owner: str) -> None:
@@ -202,14 +194,33 @@ class _Scope:
     lookups: set[str]
     functions: Mapping[str, Any]
     visible: list[str]
+    dims: frozenset[str] = frozenset()
+
+
+def _counted(tree: ir.Expr, scope: _Scope) -> set[str]:
+    """The dimensions that ``ELMCOUNT`` counts in ``tree``: names, but not variables."""
+    if not scope.dims:
+        return set()
+    return {
+        call.args[0].id
+        for call in ir.calls(tree)
+        if F.canonical(call.func) == "ELMCOUNT"
+        and call.func not in scope.lookups
+        and len(call.args) == 1
+        and isinstance(call.args[0], ir.Name)
+        and call.args[0].id in scope.dims
+    }
 
 
 def _check_names(tree: ir.Expr, owner: str, scope: _Scope) -> None:
+    counted = _counted(tree, scope)
     for nm in ir.names(tree):
-        if reserved_kind(nm):
+        if reserved_kind(nm) or nm in counted:
             continue
         if nm in scope.lookups:
             raise ModelError(msg("lookup_as_value", name=nm, owner=owner))
+        if nm in scope.dims and nm not in scope.elements:
+            raise DimensionError(msg("dim_as_value", name=nm, owner=owner), name=owner)
         if nm not in scope.elements:
             hint = did_you_mean(nm, scope.visible)
             raise UndefinedNameError(msg("undefined_name", name=nm, owner=owner, hint=hint))
@@ -251,16 +262,16 @@ def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) ->
             raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
 
 
-def _check_constant(e: ir.Element, scope: _Scope) -> None:
-    assert e.equation is not None  # a computed constant always has its expression
-    for call in ir.calls(e.equation):
+def _check_constant(e: ir.Element, tree: ir.Expr, scope: _Scope) -> None:
+    for call in ir.calls(tree):
         up = None if call.func in scope.lookups else F.canonical(call.func)
         if up is not None and F.BUILTINS[up].kind == "time":
             # a time function changes with the time, which a constant does not see (FN-CALL-3)
             raise EquationError(msg("time_function_const", name=up, owner=e.name))
-    for nm in ir.names(e.equation):
+    counted = _counted(tree, scope)
+    for nm in ir.names(tree):
         rk = reserved_kind(nm)
-        if rk in CONST_RESERVED:
+        if rk in CONST_RESERVED or nm in counted:
             continue
         if rk == "time" or scope.elements[nm].kind != "const":
             raise ModelError(msg("const_depends", name=e.name, dep=nm))
@@ -279,20 +290,29 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
     functions = functions or {}
     elements = {e.name: e for e in model.elements if e.kind != "lookup"}
     lookups = {e.name for e in model.elements if e.kind == "lookup"}
-    computed = [e for e in model.elements if e.kind == "const" and e.value is None]
+    computed = [e for e in model.elements if e.kind == "const" and e.value is None and not e.values]
     equations = [e for e in model.elements if e.kind in ("aux", "flow")]
     stocks = [e for e in model.elements if e.kind == "stock"]
+
+    def written(e: ir.Element) -> list[ir.Expr]:
+        """The equation of ``e``, or the equations of its parts."""
+        if e.cases:
+            return [c.equation for c in e.cases]
+        if e.equation is None:
+            if e.kind == "stock":
+                return []
+            raise EquationError(msg("equation_syntax", owner=e.name, text="(empty)"))
+        return [e.equation]
+
     for e in computed:
-        if e.equation is None:
-            raise EquationError(msg("equation_syntax", owner=e.name, text="(empty)"))
-        _no_stateful(e.equation, e.name, lookups)
+        for tree in written(e):
+            _no_stateful(tree, e.name, lookups)
     for e in equations:
-        if e.equation is None:
-            raise EquationError(msg("equation_syntax", owner=e.name, text="(empty)"))
-        _shape(e.equation, e.name, lookups)
+        for tree in written(e):
+            _shape(tree, e.name, lookups)
     for e in stocks:
-        if e.equation is not None:
-            _no_stateful(e.equation, e.name, lookups)
+        for tree in written(e):
+            _no_stateful(tree, e.name, lookups)
     wiring(model)
     for e in stocks:
         if e.rate is not None:
@@ -303,21 +323,23 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
     visible = [e.name for e in model.elements if e.kind in ("const", "data")]
     visible += [e.name for e in equations] + [e.name for e in stocks]
     visible += [e.name for e in model.elements if e.kind == "lookup"]
-    scope = _Scope(elements, lookups, functions, visible)
+    scope = _Scope(elements, lookups, functions, visible, frozenset(d.name for d in model.dims))
     for e in computed:
-        assert e.equation is not None
-        _check_names(e.equation, e.name, scope)
-        _check_calls(e.equation, e.name, scope, equation=False)
-        _check_constant(e, scope)
+        for tree in written(e):
+            _check_names(tree, e.name, scope)
+            _check_calls(tree, e.name, scope, equation=False)
+            _check_constant(e, tree, scope)
     for e in equations:
-        assert e.equation is not None
-        _check_names(e.equation, e.name, scope)
-        _check_calls(e.equation, e.name, scope, equation=True)
+        for tree in written(e):
+            _check_names(tree, e.name, scope)
+            _check_calls(tree, e.name, scope, equation=True)
     for e in stocks:
-        for tree, equation in ((e.equation, False), (e.rate, True)):
-            if tree is not None:
-                _check_names(tree, e.name, scope)
-                _check_calls(tree, e.name, scope, equation=equation)
+        for tree in written(e):
+            _check_names(tree, e.name, scope)
+            _check_calls(tree, e.name, scope, equation=False)
+        if e.rate is not None:
+            _check_names(e.rate, e.name, scope)
+            _check_calls(e.rate, e.name, scope, equation=True)
 
 
 # --------------------------------------------------------------------------
@@ -355,7 +377,7 @@ def node_kind(e: ir.Element) -> str | None:
     if e.kind == "lookup":
         return None
     if e.kind == "const":
-        return "const" if e.value is not None else "cexpr"
+        return "const" if e.value is not None or e.values else "cexpr"
     if e.owner is not None:
         if e.kind == "stock":
             return "hstock"
@@ -372,15 +394,18 @@ def trees(e: ir.Element, *, init: bool = False, step: bool = False) -> list[ir.E
     if kind == "dfixed":
         assert isinstance(e.equation, ir.Call)
         return [e.equation.args[1], e.equation.args[2]]
+    written = [c.equation for c in e.cases] if e.cases else []
+    if e.equation is not None:
+        written.append(e.equation)
     if kind in STOCK_KINDS:
         if init:
-            return [e.equation] if e.equation is not None else []
+            return written
         if step:
             return []
-        return [t for t in (e.equation, e.rate) if t is not None]
+        return written + ([e.rate] if e.rate is not None else [])
     if kind in ("data", "const"):
         return []
-    return [e.equation] if e.equation is not None else []
+    return written
 
 
 @dataclass(frozen=True)

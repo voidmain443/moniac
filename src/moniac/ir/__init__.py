@@ -10,9 +10,11 @@ into a plan that an engine runs::
     m2 = mn.from_ir(mn.ir.Model.from_json(text))
 
 An IR is a :class:`Model` with :class:`Settings` and a tuple of :class:`Element`;
-equations are trees of eight node types (:class:`Number`, :class:`Name`, :class:`Call`,
-:class:`Unary`, :class:`Binary`, :class:`Compare`, :class:`Conditional`,
-:class:`Points`). All are frozen dataclasses. The compiler expands stateful functions
+equations are trees of nine node types (:class:`Number`, :class:`Name`,
+:class:`Subscript`, :class:`Call`, :class:`Unary`, :class:`Binary`, :class:`Compare`,
+:class:`Conditional`, :class:`Points`). A model with named dimensions lists them as
+:class:`Dimension`, and an element defined element by element holds a :class:`Case` for
+each part. All are frozen dataclasses. The compiler expands stateful functions
 into hidden elements (``m.explain(stage="expanded")`` shows them); only the expanded IR
 uses the fields ``Element.owner`` and ``Call.site``. :data:`SCHEMA_PATH` is the JSON
 Schema of the JSON form.
@@ -21,7 +23,18 @@ Schema of the JSON form.
 from importlib import resources
 
 from .diff import diff
-from .model import IR_VERSION, KINDS, DataRef, Element, Model, Settings, Text
+from .model import (
+    IR_VERSION,
+    KINDS,
+    Case,
+    DataRef,
+    Dimension,
+    Element,
+    Model,
+    Settings,
+    Text,
+    column_names,
+)
 from .nodes import (
     BINARY_OPS,
     COMPARE_OPS,
@@ -35,6 +48,7 @@ from .nodes import (
     Name,
     Number,
     Points,
+    Subscript,
     Unary,
     calls,
     from_ast,
@@ -42,6 +56,7 @@ from .nodes import (
     names,
     to_ast,
     transform,
+    unparse,
     walk,
 )
 
@@ -66,9 +81,11 @@ __all__ = [
     "UNARY_OPS",
     "Binary",
     "Call",
+    "Case",
     "Compare",
     "Conditional",
     "DataRef",
+    "Dimension",
     "Element",
     "Expr",
     "Model",
@@ -76,9 +93,11 @@ __all__ = [
     "Number",
     "Points",
     "Settings",
+    "Subscript",
     "Text",
     "Unary",
     "calls",
+    "column_names",
     "diff",
     "from_ast",
     "literal_number",
@@ -86,5 +105,6 @@ __all__ = [
     "schema",
     "to_ast",
     "transform",
+    "unparse",
     "walk",
 ]

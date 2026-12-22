@@ -5,9 +5,13 @@ from __future__ import annotations
 import keyword
 import unicodedata
 from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
 
 from ..errors import ModelError
 from ..i18n import msg
+from ..ir.model import subscript_text
 from .expr import reserved_kind
 
 KINDS = ("stock", "flow", "aux", "const", "lookup", "data")
@@ -31,6 +35,13 @@ class Element:
 
     ``equation`` holds the equation for aux and flow, the initial value for a
     stock, and the expression for a computed constant.
+
+    An element with named dimensions lists them in ``dims`` (None when the element was
+    built without ``dims=``: its dimensions are then those of its equation). In place
+    of ``equation`` it may hold ``cases``, an equation for each part, keyed by one
+    subscript for each dimension (an element, or the dimension's name for all of
+    them); a constant or a stock may hold an array in ``value``, its value or initial
+    value for every element.
     """
 
     name: str
@@ -45,8 +56,8 @@ class Element:
     # flow
     source: str | None = None
     target: str | None = None
-    # const
-    value: float | None = None
+    # const (and, as an array, the initial value of a stock with dimensions)
+    value: Any = None
     # lookup
     points: tuple[tuple[float, float], ...] | None = None
     extrapolate: bool = False
@@ -55,9 +66,25 @@ class Element:
     # bookkeeping
     line: int | None = None
     label: str | dict | None = None
+    # named dimensions
+    dims: tuple[str, ...] | None = None
+    cases: dict[tuple[str, ...], str] | None = None
+
+    @property
+    def is_array(self) -> bool:
+        """True when ``value`` holds one number for every element of the dimensions."""
+        return isinstance(self.value, np.ndarray)
 
     def describe(self) -> str:
         """Equation text as it would appear in the model language."""
+        if self.cases:
+            return "; ".join(
+                f"{subscript_text(subs)} = {text}" for subs, text in self.cases.items()
+            )
+        if self.is_array:
+            flat = self.value.reshape(-1)
+            shown = ", ".join(f"{v:g}" for v in flat[:6])
+            return shown + (", ..." if flat.size > 6 else "")
         if self.kind == "const":
             return repr(self.value) if self.value is not None else (self.equation or "")
         if self.kind == "lookup":
