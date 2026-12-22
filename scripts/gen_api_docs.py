@@ -571,6 +571,46 @@ SECTIONS = [
         ],
     ),
     (
+        "patterns",
+        {"en": "Structure catalog", "ko": "구조 카탈로그"},
+        {
+            "en": "`pt` stands for `from moniac import patterns as pt`. Each function adds a "
+            "structure to a model as a module (`mn.Module`) and returns it; the "
+            "[structure catalog](patterns/index.md) has a page for each, with its diagrams, "
+            "its behaviour and a thought experiment.",
+            "ko": "`pt`는 `from moniac import patterns as pt`를 뜻한다. 함수마다 구조 하나를 "
+            "모듈(`mn.Module`)로 모형에 더하고 그 모듈을 돌려준다. 구조마다 구조도와 행태, "
+            "사고실험을 실은 페이지가 [구조 카탈로그](patterns/index.md)에 있다.",
+        },
+        [
+            ("pt.catalog", "moniac.patterns.catalog"),
+            ("pt.names", "moniac.patterns.names"),
+            ("pt.exponential_growth", "moniac.patterns.exponential_growth"),
+            ("pt.exponential_decay", "moniac.patterns.exponential_decay"),
+            ("pt.goal_seeking", "moniac.patterns.goal_seeking"),
+            ("pt.logistic_growth", "moniac.patterns.logistic_growth"),
+            ("pt.overshoot_and_collapse", "moniac.patterns.overshoot_and_collapse"),
+            ("pt.material_delay", "moniac.patterns.material_delay"),
+            ("pt.information_delay", "moniac.patterns.information_delay"),
+            ("pt.adaptive_expectations", "moniac.patterns.adaptive_expectations"),
+            ("pt.trend_extrapolation", "moniac.patterns.trend_extrapolation"),
+            ("pt.aging_chain", "moniac.patterns.aging_chain"),
+            ("pt.coflow", "moniac.patterns.coflow"),
+            ("pt.stock_management", "moniac.patterns.stock_management"),
+            ("pt.capacity_expansion", "moniac.patterns.capacity_expansion"),
+            ("pt.bass_diffusion", "moniac.patterns.bass_diffusion"),
+            ("pt.sir", "moniac.patterns.sir"),
+            ("pt.learning_curve", "moniac.patterns.learning_curve"),
+            ("pt.market_share", "moniac.patterns.market_share"),
+            ("pt.capital_accumulation", "moniac.patterns.capital_accumulation"),
+            ("pt.debt_dynamics", "moniac.patterns.debt_dynamics"),
+            ("pt.Pattern", "moniac.patterns.Pattern"),
+            ("Pattern.param", "moniac.patterns.Pattern.param"),
+            ("Pattern.port", "moniac.patterns.Pattern.port"),
+            ("Pattern.named", "moniac.patterns.Pattern.named"),
+        ],
+    ),
+    (
         "llm",
         {"en": "Drafting models with Claude", "ko": "Claude로 모형 초안 만들기"},
         {

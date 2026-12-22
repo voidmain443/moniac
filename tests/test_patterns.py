@@ -372,28 +372,29 @@ def test_overshoot_and_collapse_has_the_steady_state_of_brander_and_taylor():
     # proposition 2): dS/dt = r S (1 - S/K) - a L S and dL/dt = L (b - d + f a S)
     # rest at S* = (d - b) / (f a) and L* = r (1 - S*/K) / a. The structure writes
     # a = harvest_per_person / K, f a = birth_rate / K and d - b = 1 / lifetime.
-    b, life, K, r, c = 0.08, 25.0, 12000.0, 0.04, 0.5
+    b, life, K, r, c = 0.1, 25.0, 12000.0, 0.01, 1.0
     resource = (1 / life) / (b / K)
     people = r * (1 - resource / K) / (c / K)
-    assert (resource, people) == (6000, 480)
+    assert (resource, people) == (pytest.approx(4800), pytest.approx(72))
     m = model(stop=200, dt=0.25)
     s = pt.overshoot_and_collapse(m, "s", initial=people, initial_resource=resource)
     table = m.run()
     close(table[s.population], people, rel=1e-9)
     close(table[s.resource], resource, rel=1e-9)
-    # from a small population the path overshoots the steady state and comes back
-    m = model(stop=600, dt=0.25)
+    # from a small population the path overshoots the steady state, and collapses below it
+    m = model(stop=300, dt=0.25)
     s = pt.overshoot_and_collapse(m, "s")
     table = m.run()
-    assert table[s.population].max() > 1.25 * people
-    assert table[s.population].iloc[-1] == pytest.approx(people, rel=0.02)
-    assert table[s.resource].iloc[-1] == pytest.approx(resource, rel=0.02)
+    peak = table[s.population].idxmax()
+    assert table[s.population].max() > 4 * people
+    assert table[s.resource].loc[peak] == pytest.approx(resource, rel=0.01)  # births = deaths
+    assert table[s.population].loc[peak:].min() < people / 4
 
 
 def test_overshoot_and_collapse_without_regrowth_keeps_its_invariant():
     # With regeneration_rate = 0 the two equations are those of Kermack and McKendrick
     # (1927): dP/dR = -b/c + d K / (c R), so P + (b/c) R - (d K / c) ln R is constant.
-    b, life, K, c = 0.08, 25.0, 12000.0, 0.5
+    b, life, K, c = 0.1, 25.0, 12000.0, 1.0
     m = model(stop=400, dt=0.125)
     s = pt.overshoot_and_collapse(m, "s", regeneration_rate=0)
     table = m.run()

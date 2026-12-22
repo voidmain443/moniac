@@ -54,7 +54,7 @@ Windows as well as Linux and macOS.
 | `lite/` | What the JupyterLite site needs besides the notebooks: its settings, the page it opens with, and the Korean font (Nanum Gothic, SIL Open Font License 1.1, in `lite/fonts/` with its licence) that `scripts/build_docs.py` puts into the site's wheel |
 | `examples/household_debt.md` | A model file in both languages, used in the READMEs with `moniac studio` |
 | `docs/` | Documentation source, the development blueprint and task specifications |
-| `scripts/` | `make_notebooks.py` (practice notebooks), `make_gallery.py` (gallery pages and images), `make_studio_screenshot.py` (studio pictures, needs Chrome), `gen_library_docs.py` (library pages) and `gen_api_docs.py` (API reference) |
+| `scripts/` | `make_notebooks.py` (practice notebooks), `make_gallery.py` (gallery pages and images), `make_studio_screenshot.py` (studio pictures, needs Chrome), `gen_library_docs.py` (library pages), `make_catalog.py` with `catalog_pages.py` (the pages and figures of the structure catalog) and `gen_api_docs.py` (API reference) |
 
 ## Package layers
 

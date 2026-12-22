@@ -101,6 +101,47 @@ def test_gallery_pages_are_up_to_date():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_structure_catalog_is_up_to_date():
+    import subprocess
+    import sys
+
+    script = ROOT / "scripts" / "make_catalog.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--check"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_structure_catalog_check_fails_on_a_stale_page_and_a_stale_diagram(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    script = ROOT / "scripts" / "make_catalog.py"
+    page = ROOT / "docs" / "ko" / "patterns" / "goal_seeking.md"
+    diagram = ROOT / "docs" / "en" / "assets" / "patterns" / "goal_seeking_sfd.svg"
+    for target in (page, diagram):
+        kept = tmp_path / target.name
+        shutil.copy(target, kept)
+        try:
+            target.write_text(target.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(script), "--check"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        finally:
+            shutil.copy(kept, target)
+        assert result.returncode == 1
+        assert target.relative_to(ROOT).as_posix() in result.stdout.replace("\\", "/")
+
+
 def test_example_model_file():
     import moniac as mn
 

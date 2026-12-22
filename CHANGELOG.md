@@ -8,6 +8,22 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The structure catalog, `moniac.patterns` (`from moniac import patterns as pt`): nineteen
+  structures that recur in system dynamics, each a function that adds a module and
+  returns it with its ports as attributes. Growth and adjustment: `exponential_growth`,
+  `exponential_decay`, `goal_seeking`, `logistic_growth`, `overshoot_and_collapse`.
+  Delays and expectations: `material_delay` and `information_delay` of any order,
+  `adaptive_expectations`, `trend_extrapolation`. Chains: `aging_chain` with the cohorts
+  the caller names, `coflow`. Decisions: `stock_management` with a supply line,
+  `capacity_expansion`. Diffusion: `bass_diffusion`, `sir`. Competition and learning:
+  `learning_curve`, `market_share`. Economy: `capital_accumulation`, `debt_dynamics`. A
+  parameter given as a number is a constant of the module (`retailer.delay`) that a run
+  can change, every member has a unit so that `m.check()` stays empty, and Korean labels
+  come with it. `pt.catalog()` lists the structures, and the documentation has a page for
+  each with its causal loop diagram, stock-and-flow diagram, behaviour, equations, a
+  thought experiment and sources, written by `scripts/make_catalog.py`; a test fails when
+  a page or a diagram is stale. Four `pt.stock_management` stages chained through
+  `orders` are the beer game and equal the same model written by hand, number for number.
 - Modules and macros. `mn.Module` describes a part of a model with input and output ports
   once (`class StockManagement(mn.Module)`), and each use adds it under a name, so its
   variables are `retailer.orders`, also inside another module (`plant.line1.buffer`).
