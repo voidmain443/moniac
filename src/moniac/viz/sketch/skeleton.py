@@ -69,6 +69,12 @@ class Skeleton:
 
     def _chain(self, group, flows, s2s) -> dict:
         """Lay out one set of stocks joined by flows along a horizontal line at y = 0."""
+        seq = self._chain_order(group, s2s)
+        sides = self._chain_flows(seq, flows)
+        return self._chain_positions(seq, *sides)
+
+    def _chain_order(self, group, s2s) -> list[str]:
+        """The stocks of ``group`` from left to right, each after the stocks that feed it."""
         m = self.model
         succ = {s: [] for s in group}
         indeg = {s: 0 for s in group}
@@ -87,6 +93,13 @@ class Skeleton:
                 continue
             seq.append(s)
             queue.extend(t for t in succ[s] if t not in seq)
+        return seq
+
+    def _chain_flows(self, seq, flows) -> tuple:
+        """Where each flow of the chain goes: between two neighbours (``chain``), below the
+        line (``routed``), or to a cloud at the left, right, top or bottom of its stock.
+        A stock grows wide enough for the flows above and below it."""
+        m = self.model
         at = {s: i for i, s in enumerate(seq)}
         chain: dict[int, str] = {}
         routed: list[str] = []
@@ -120,6 +133,11 @@ class Skeleton:
             )
             n = self.nodes[s]
             n.w = max(n.w, need)
+        return chain, routed, left, right, top, bottom
+
+    def _chain_positions(self, seq, chain, routed, left, right, top, bottom) -> dict:
+        """Positions of the stocks and valves of one chain, and the room the chain takes."""
+        m = self.model
         pos: dict[str, tuple[float, float, str]] = {}
         x = 0.0
         for i, s in enumerate(seq):

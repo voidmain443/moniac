@@ -4,7 +4,8 @@
   ``core`` imports an outer package;
 * no module imports a ``_``-prefixed name from another module;
 * the methods in the ``_facade`` modules do one lazy import and one call;
-* text files are read and written with a named encoding.
+* text files are read and written with a named encoding;
+* the diagram package ``viz/sketch`` keeps its functions and modules short.
 """
 
 from __future__ import annotations
@@ -199,3 +200,21 @@ def test_the_encoding_check_finds_calls():
         "subprocess.run(a, text=True, encoding='utf-8')\n"
     )
     assert _unnamed_encodings(source) == ["1: read_text", "2: write_text", "3: run"]
+
+
+def test_diagram_package_stays_in_small_units():
+    """No function of ``viz/sketch`` is longer than 80 lines and no module longer than 600."""
+    modules = sorted((PACKAGE / "viz" / "sketch").glob("*.py"))
+    assert len(modules) > 8
+    long = []
+    for path in modules:
+        text = path.read_text(encoding="utf-8")
+        lines = len(text.splitlines())
+        if lines > 600:
+            long.append(f"{path.name}: {lines} lines")
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                length = (node.end_lineno or node.lineno) - node.lineno + 1
+                if length > 80:
+                    long.append(f"{path.name}:{node.lineno} {node.name}: {length} lines")
+    assert long == []

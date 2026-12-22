@@ -42,91 +42,107 @@ class Routing:
             link = Link(
                 s, t, row.get("polarity"), bool(row.get("delayed")), row.get("kind", "info")
             )
-            A, B = boxes[s], boxes[t]
-            ac = ((A[0] + A[2]) / 2, (A[1] + A[3]) / 2)
-            bc = ((B[0] + B[2]) / 2, (B[1] + B[3]) / 2)
-            dx, dy = bc[0] - ac[0], bc[1] - ac[1]
-            L = math.hypot(dx, dy)
-            if L < 1:
-                continue
-            nx, ny = -dy / L, dx / L
             others = np.array(
                 [b for k, b in full.items() if k not in (s, t)] + pipe_rects or np.zeros((0, 4))
             )
-            best = None
-            reciprocal = (t, s) in pairs
-            fracs = (0.14, 0.22, 0.4, 0.62, 0.85)
-            options = [(sg, f) for f in fracs for sg in ((1.0,) if reciprocal else (1.0, -1.0))]
-            n_samples = max(13, int(L / 8))
-            tt = np.linspace(0.08, 0.92, n_samples)
             drawn = np.array(drawn_segs) if drawn_segs else np.zeros((0, 4))
-            for sign, frac in options:
-                bend = sign * min(frac * L, 40.0 + 100.0 * frac)
-                c = ((ac[0] + bc[0]) / 2 + nx * bend, (ac[1] + bc[1]) / 2 + ny * bend)
-                p0, p2 = (
-                    _exit(self._end_rect(s, c, A), c),
-                    _exit(self._end_rect(t, c, B), c, pad=4.0),
-                )
-                # bend against the line that is drawn, not the one between the centres:
-                # a short link between nearby boxes would otherwise turn into a hook
-                vx, vy = p2[0] - p0[0], p2[1] - p0[1]
-                vl = math.hypot(vx, vy)
-                if 1.0 < vl < 0.8 * L:
-                    vnx, vny = -vy / vl, vx / vl
-                    if vnx * nx + vny * ny < 0:
-                        vnx, vny = -vnx, -vny
-                    vb = sign * min(frac * vl, 40.0 + 100.0 * frac)
-                    c = ((p0[0] + p2[0]) / 2 + vnx * vb, (p0[1] + p2[1]) / 2 + vny * vb)
-                    p0 = _exit(self._end_rect(s, c, A), c)
-                    p2 = _exit(self._end_rect(t, c, B), c, pad=4.0)
-                xs = (1 - tt) ** 2 * p0[0] + 2 * (1 - tt) * tt * c[0] + tt**2 * p2[0]
-                ys = (1 - tt) ** 2 * p0[1] + 2 * (1 - tt) * tt * c[1] + tt**2 * p2[1]
-                if len(others):
-                    inside = (
-                        (others[:, 0][None, :] < xs[:, None] + 2)
-                        & (others[:, 2][None, :] > xs[:, None] - 2)
-                        & (others[:, 1][None, :] < ys[:, None] + 2)
-                        & (others[:, 3][None, :] > ys[:, None] - 2)
-                    )
-                    hits = float(inside.any(axis=1).sum()) * 13.0 / n_samples
-                else:
-                    hits = 0.0
-                crossings = _crossings(xs, ys, drawn)
-                hits += 0.35 * crossings
-                hits += (
-                    0.15 * (frac > 0.2)
-                    + 0.45 * (frac > 0.3)
-                    + 0.6 * (frac > 0.5)
-                    + 0.8 * (frac > 0.7)
-                )
-                if self.center is not None:
-                    mid = ((ac[0] + bc[0]) / 2, (ac[1] + bc[1]) / 2)
-                    inward = math.dist(c, self.center) < math.dist(mid, self.center)
-                    score = hits * 10 + (1 if inward else 0)
-                else:
-                    score = hits * 10 + (0 if sign > 0 else 1)
-                if best is None or score < best[0]:
-                    best = (score, p0, c, p2, sign, xs, ys)
+            best = self._best_curve(s, t, boxes[s], boxes[t], (t, s) in pairs, others, drawn)
+            if best is None:
+                continue
             _, p0, c, p2, sign, xs, ys = best
             drawn_segs.extend(zip(xs[:-1], ys[:-1], xs[1:], ys[1:]))
             self._n_segs.append(len(xs) - 1)
-            link.d = f"M{_f(p0[0])},{_f(p0[1])} Q{_f(c[0])},{_f(c[1])} {_f(p2[0])},{_f(p2[1])}"
-            link.curve = (p0, c, p2)
-            ux, uy = _dir(c, p2)
-            px, py = -uy, ux
-            tip = p2
-            b1 = (tip[0] - ux * 8 + px * 3.6, tip[1] - uy * 8 + py * 3.6)
-            b2 = (tip[0] - ux * 8 - px * 3.6, tip[1] - uy * 8 - py * 3.6)
-            link.head = (
-                f"M{_f(tip[0])},{_f(tip[1])} L{_f(b1[0])},{_f(b1[1])} L{_f(b2[0])},{_f(b2[1])} Z"
-            )
-            mx = 0.25 * p0[0] + 0.5 * c[0] + 0.25 * p2[0]
-            my = 0.25 * p0[1] + 0.5 * c[1] + 0.25 * p2[1]
-            tx, ty = _dir(p0, p2)
-            link.mid = (mx, my, tx, ty)
+            self._set_curve(link, p0, c, p2)
             self.links.append(link)
-        # each sign sits beside its line near the arrowhead, clear of boxes, pipes, other
-        # signs and, where it can, other links
+        self._place_signs(drawn_segs, full, pipe_rects)
+
+    def _best_curve(self, s, t, A, B, reciprocal, others, drawn):
+        """The curve from ``s`` to ``t`` that cuts through the fewest boxes and drawn links:
+        ``(score, start, control, end, sign, xs, ys)``, or None when the two coincide."""
+        ac = ((A[0] + A[2]) / 2, (A[1] + A[3]) / 2)
+        bc = ((B[0] + B[2]) / 2, (B[1] + B[3]) / 2)
+        dx, dy = bc[0] - ac[0], bc[1] - ac[1]
+        L = math.hypot(dx, dy)
+        if L < 1:
+            return None
+        nx, ny = -dy / L, dx / L
+        best = None
+        fracs = (0.14, 0.22, 0.4, 0.62, 0.85)
+        options = [(sg, f) for f in fracs for sg in ((1.0,) if reciprocal else (1.0, -1.0))]
+        n_samples = max(13, int(L / 8))
+        tt = np.linspace(0.08, 0.92, n_samples)
+        for sign, frac in options:
+            p0, c, p2 = self._bend(s, t, A, B, ac, bc, (nx, ny), L, sign, frac)
+            xs = (1 - tt) ** 2 * p0[0] + 2 * (1 - tt) * tt * c[0] + tt**2 * p2[0]
+            ys = (1 - tt) ** 2 * p0[1] + 2 * (1 - tt) * tt * c[1] + tt**2 * p2[1]
+            if len(others):
+                inside = (
+                    (others[:, 0][None, :] < xs[:, None] + 2)
+                    & (others[:, 2][None, :] > xs[:, None] - 2)
+                    & (others[:, 1][None, :] < ys[:, None] + 2)
+                    & (others[:, 3][None, :] > ys[:, None] - 2)
+                )
+                hits = float(inside.any(axis=1).sum()) * 13.0 / n_samples
+            else:
+                hits = 0.0
+            crossings = _crossings(xs, ys, drawn)
+            hits += 0.35 * crossings
+            hits += (
+                0.15 * (frac > 0.2) + 0.45 * (frac > 0.3) + 0.6 * (frac > 0.5) + 0.8 * (frac > 0.7)
+            )
+            if self.center is not None:
+                mid = ((ac[0] + bc[0]) / 2, (ac[1] + bc[1]) / 2)
+                inward = math.dist(c, self.center) < math.dist(mid, self.center)
+                score = hits * 10 + (1 if inward else 0)
+            else:
+                score = hits * 10 + (0 if sign > 0 else 1)
+            if best is None or score < best[0]:
+                best = (score, p0, c, p2, sign, xs, ys)
+        return best
+
+    def _bend(self, s, t, A, B, ac, bc, normal, L, sign, frac):
+        """Start, control point and end of the curve bent to one side by ``frac``."""
+        nx, ny = normal
+        bend = sign * min(frac * L, 40.0 + 100.0 * frac)
+        c = ((ac[0] + bc[0]) / 2 + nx * bend, (ac[1] + bc[1]) / 2 + ny * bend)
+        p0, p2 = (
+            _exit(self._end_rect(s, c, A), c),
+            _exit(self._end_rect(t, c, B), c, pad=4.0),
+        )
+        # bend against the line that is drawn, not the one between the centres:
+        # a short link between nearby boxes would otherwise turn into a hook
+        vx, vy = p2[0] - p0[0], p2[1] - p0[1]
+        vl = math.hypot(vx, vy)
+        if 1.0 < vl < 0.8 * L:
+            vnx, vny = -vy / vl, vx / vl
+            if vnx * nx + vny * ny < 0:
+                vnx, vny = -vnx, -vny
+            vb = sign * min(frac * vl, 40.0 + 100.0 * frac)
+            c = ((p0[0] + p2[0]) / 2 + vnx * vb, (p0[1] + p2[1]) / 2 + vny * vb)
+            p0 = _exit(self._end_rect(s, c, A), c)
+            p2 = _exit(self._end_rect(t, c, B), c, pad=4.0)
+        return p0, c, p2
+
+    def _set_curve(self, link: Link, p0, c, p2) -> None:
+        """Store a chosen curve in ``link``: its path, its arrowhead and its middle."""
+        link.d = f"M{_f(p0[0])},{_f(p0[1])} Q{_f(c[0])},{_f(c[1])} {_f(p2[0])},{_f(p2[1])}"
+        link.curve = (p0, c, p2)
+        ux, uy = _dir(c, p2)
+        px, py = -uy, ux
+        tip = p2
+        b1 = (tip[0] - ux * 8 + px * 3.6, tip[1] - uy * 8 + py * 3.6)
+        b2 = (tip[0] - ux * 8 - px * 3.6, tip[1] - uy * 8 - py * 3.6)
+        link.head = (
+            f"M{_f(tip[0])},{_f(tip[1])} L{_f(b1[0])},{_f(b1[1])} L{_f(b2[0])},{_f(b2[1])} Z"
+        )
+        mx = 0.25 * p0[0] + 0.5 * c[0] + 0.25 * p2[0]
+        my = 0.25 * p0[1] + 0.5 * c[1] + 0.25 * p2[1]
+        tx, ty = _dir(p0, p2)
+        link.mid = (mx, my, tx, ty)
+
+    def _place_signs(self, drawn_segs, full, pipe_rects) -> None:
+        """Put each sign beside its line near the arrowhead, clear of boxes, pipes, other
+        signs and, where it can, other links."""
         segs = np.array(drawn_segs) if drawn_segs else np.zeros((0, 4))
         line_boxes = (
             np.stack(
