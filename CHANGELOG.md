@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-17
+## [0.2.0] - 2026-12-22
 
 The foundation for 1.0: a public model representation, a first specification of what a
 model means, tests for every built-in function, polars and xarray output, `rng`
