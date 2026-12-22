@@ -1152,16 +1152,28 @@ def prepare_inputs(
     series out instead of raising.
     """
     comp = model.compiled
-    inputs = _Inputs(model, comp)
-    values, sizes, varied = inputs.values, inputs.sizes, inputs.varied
+    inputs = _Inputs(model, comp) if comp.space else None
+    if inputs is not None:
+        values, sizes, varied = inputs.values, inputs.sizes, inputs.varied
+    else:  # no dimensions: every constant is a number
+        values = {
+            n: np.float64(e.value)
+            for n, e in model.elements.items()
+            if e.kind == "const" and e.value is not None
+        }
+        sizes, varied = {}, {}
     dynamic: dict[str, Callable] = {}
     lookups = dict(comp.lookups)
     for raw_name, val in (params or {}).items():
-        part = inputs.element_key(as_name(raw_name)) if comp.space else None
-        if part is not None:
-            inputs.set_part(as_name(raw_name), part[0], part[1], val)
-            continue
-        val = to_pandas(val) if not inputs.dims_of_key(raw_name) else val
+        if inputs is None:
+            val = to_pandas(val)
+        else:
+            part = inputs.element_key(as_name(raw_name))
+            if part is not None:
+                inputs.set_part(as_name(raw_name), part[0], part[1], val)
+                continue
+            if not inputs.dims_of_key(raw_name):
+                val = to_pandas(val)
         name = normalize_name(as_name(raw_name))
         e = model.elements.get(name)
         if e is None or e.kind not in ("const", "lookup", "data"):
@@ -1176,7 +1188,7 @@ def prepare_inputs(
             )
         elif e.kind == "data":
             dynamic[name] = time_function(val, name)
-        elif inputs.dims(name):
+        elif inputs is not None and inputs.dims(name):
             inputs.set_all(name, val)
         elif isinstance(val, pd.Series) or (callable(val) and not isinstance(val, np.ndarray)):
             dynamic[name] = time_function(val, name)
@@ -1206,7 +1218,7 @@ def prepare_inputs(
         if len(distinct) != 1:
             raise ModelError(msg("ensemble_size", sizes=sizes))
         size = distinct.pop()
-    if size is not None and comp.space:
+    if size is not None and inputs is not None:
         for n, v in values.items():  # every run gets the values that were not varied
             rank = len(inputs.dims(n))
             if rank and np.ndim(v) == rank + 1 and len(v) != size:
