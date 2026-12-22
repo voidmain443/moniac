@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import ir
-from ..core.dims import shown_text
+from ..core.dims import shown_names, shown_text
 from ..core.lowering import from_ir
 from ..core.model import Model
 from ..errors import ModelError, MoniacError
@@ -114,10 +114,10 @@ def xmile_for_pysd(model: Model) -> str:
     names = [n for d in tree.dims for n in (d.name, *d.elements)]
     unsafe = sorted({shown_text(n) for n in names if not _SAFE_NAME.fullmatch(n)})
     if unsafe:
-        raise ModelError(msg("pysd_names", names=", ".join(repr(n) for n in unsafe)))
+        raise ModelError(msg("pysd_names", names=shown_names([repr(n) for n in unsafe])))
     unsafe = sorted(d.name for d in tree.dims if not _SAFE_DIMENSION.fullmatch(d.name))
     if unsafe:
-        raise ModelError(msg("pysd_dimensions", names=", ".join(repr(n) for n in unsafe)))
+        raise ModelError(msg("pysd_dimensions", names=shown_names([repr(n) for n in unsafe])))
     taken = {e.name.lower() for e in tree.elements} | {d.name.lower() for d in tree.dims}
     elements: list[ir.Element] = []
     for e in tree.elements:

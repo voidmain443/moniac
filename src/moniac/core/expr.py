@@ -26,7 +26,7 @@ import re
 from typing import cast
 
 from .. import ir
-from ..errors import EquationError
+from ..errors import SHOWN, EquationError, shown_text
 from ..i18n import msg
 from ..ir.nodes import LABEL, dotted_name, number_ast
 
@@ -215,7 +215,7 @@ def _python_number(text: str, owner: str) -> str:
     accepts; it accepts ``0x10``, ``0b11`` and ``1j``, which the grammar refuses.
     """
     if not re.fullmatch(NUMBER, text):
-        raise EquationError(msg("equation_number", owner=owner, text=text))
+        raise EquationError(msg("equation_number", owner=owner, text=shown_text(text)))
     if any(c in text for c in ".eE"):
         return text  # Python's floats allow leading zeros and the same underscores
     digits = text.replace("_", "").lstrip("0") or "0"
@@ -257,15 +257,17 @@ def _preprocess(s: str, text: str, owner: str) -> str:
     s = s.translate(_CHAR_MAP)
     s = s.replace("≤", "<=").replace("≥", ">=").replace("≠", "!=")
     if bad := _MULTIWORD_NOT_CALLED_RE.search(s):
-        raise EquationError(msg("equation_syntax", owner=owner, text=f"{text!s} ({bad.group()})"))
+        shown = _piece(s, bad.start(), text)
+        raise EquationError(msg("equation_syntax", owner=owner, text=f"{shown} ({bad.group()})"))
     s = join_multiword(s)
     s = re.sub(r":AND:", " and ", s, flags=re.IGNORECASE)
     s = re.sub(r":OR:", " or ", s, flags=re.IGNORECASE)
     s = re.sub(r":NOT:", " not ", s, flags=re.IGNORECASE)
     s = s.replace("<>", "!=")
     s = s.replace("^", "**")
-    if _STAR_RE.search(s):
-        raise EquationError(msg("equation_syntax", owner=owner, text=f"{text!s} (*)"))
+    if star := _STAR_RE.search(s):
+        shown = _piece(s, star.start(), text)
+        raise EquationError(msg("equation_syntax", owner=owner, text=f"{shown} (*)"))
     if "!" in s:
         s = _BANG_RE.sub(r"*\1", s)
     # a lone "=" is a comparison (Vensim style)
@@ -273,19 +275,50 @@ def _preprocess(s: str, text: str, owner: str) -> str:
     return s.strip()  # ":NOT: a" became " not a" (LANG-EXPR-2)
 
 
+def _piece(source: str, place: int, text: str) -> str:
+    """``text``, an equation, as an error shows it: whole when it is short, else a piece
+    of ``source``, which is the equation as Python reads it, around ``place``. A message
+    is short whatever the equation holds. No name is cut that ends near the piece."""
+    if len(text) <= SHOWN:
+        return text
+    room = SHOWN - 6  # for the dots at both ends
+    start = max(0, min(place - room // 2, len(source) - room))
+    end = min(len(source), start + room)
+    # a word that the cut goes through is left out, unless it is long or holds the place
+    first, last = start, end
+    while 0 < first < len(source) and _in_word(source, first) and first < start + 20:
+        first += 1
+    while last < len(source) and _in_word(source, last) and last > end - 20:
+        last -= 1
+    start = first if first <= place and not _in_word(source, first) else start
+    end = last if last > place and not _in_word(source, last) else end
+    shown = shown_text(source[start:end])
+    return ("..." if start else "") + shown + ("..." if end < len(source) else "")
+
+
+def _in_word(text: str, place: int) -> bool:
+    """Whether a word of ``text`` goes on from the character before ``place``."""
+    return 0 < place < len(text) and all(
+        c == "_" or c.isalnum() for c in text[place - 1 : place + 1]
+    )
+
+
 def parse_expr(text: str, owner: str = "?") -> ast.AST:
     """Parse one equation and return the checked expression node."""
+    owner = shown_text(owner)
     if text is None or not str(text).strip():
         raise EquationError(msg("equation_syntax", owner=owner, text="(empty)"))
     source = preprocess(str(text), owner)
     try:
         tree = ast.parse(source, mode="eval")
     except SyntaxError as exc:
+        shown = _piece(source, (exc.offset or 1) - 1, str(text))
         raise EquationError(
-            msg("equation_syntax", owner=owner, text=f"{text!s} ({exc.msg})")
+            msg("equation_syntax", owner=owner, text=f"{shown} ({exc.msg})")
         ) from None
     except ValueError as exc:  # text Python cannot encode: half of a surrogate pair
-        shown = str(text).encode("utf-8", "replace").decode("utf-8")
+        whole = source.encode("utf-8", "replace").decode("utf-8")
+        shown = _piece(whole, whole.find("?"), str(text).encode("utf-8", "replace").decode("utf-8"))
         raise EquationError(msg("equation_syntax", owner=owner, text=f"{shown} ({exc})")) from None
     except (RecursionError, MemoryError):
         # the parser of Python 3.11 and 3.12 stops here, at a sum of some hundreds of terms
@@ -319,7 +352,9 @@ def _checked_tree(tree: ast.Expression, source: str, text: str, owner: str) -> a
                 )
         elif isinstance(node, ast.Constant):
             if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
-                raise EquationError(msg("equation_unsupported", owner=owner, what=repr(node.value)))
+                raise EquationError(
+                    msg("equation_unsupported", owner=owner, what=shown_text(repr(node.value)))
+                )
     return tree.body
 
 

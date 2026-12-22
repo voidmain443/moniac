@@ -291,7 +291,9 @@ is a variable of the copied module, and at most 2.4 times the text elsewhere.
 What a document at a limit costs on the maintainer's computer, without tracing of
 memory (with it, three to four times the seconds): 100,000 elements and modules, 1.3 s
 and 76 MB; 300,000 nodes in 42,000 small equations, 2.2 s and 110 MB; 300,000 nodes in
-62 long equations, 1.0 s and 29 MB; macro calls of 300,000 nodes, 0.8 s and 65 MB.
+62 long equations, 1.0 s and 29 MB; macro calls of 300,000 nodes, 0.8 s and 65 MB. That
+last pair of numbers is the compiling alone, without the first run and as `tracemalloc`
+sees it; the peak of the process is in M05 below.
 
 Left as it is, and for the maintainer to confirm:
 
@@ -351,51 +353,106 @@ One case of an older test had a file with a macro as a thing that the reader can
 An independent reviewer read item 5 (`4692fc2`) on 23 December 2026 and confirmed
 seventeen findings, each with a reproduction. It found no code execution and no file or
 pattern made from text. M04, M05, M14, M17 and a part of M12 are older than item 5. The
-list says what was found; what happens now is added to each entry when it is fixed.
+list says what was found and, after "Now:", what happens since the follow-up.
 
 - M01. A macro named `GAME` was never called: the reader took `GAME(x)` away before it
   looked for the macro, so `y = GAME(1)` was 1 without a word.
+  Now: `GAME(x)` is `x` only in a file that has no macro and no table named `GAME`. The
+  identifier of such a macro or table is never `GAME`, so the two cannot meet later
+  either.
 - M02. A table of a macro with the name of another macro was read, and a call of that
   name was the macro, where the guide says that such a pair is a `ParseError`.
+  Now: Such a pair is a `ParseError` with the line of the table. The guide has a table of
+  every pair of names that can meet in a macro and what a call then means, and
+  `test_what_a_name_means_in_a_macro_where_two_things_have_it` holds each row.
 - M03. The reader writes the call of an output as a name in quotes that starts with
   U+0000. A file could write that form where a lookup range with one quote moves the pairs
   of quotes: `IndexError`, `ValueError`, or a call that the file does not have.
+  Now: The character U+0000 anywhere in a file is a `ParseError` with its line, before
+  anything is read. The place that uses the number of an output checks it as well.
 - M04. `check_macros` hashed a called macro whole, once for every call, so n macros with
   999 calls each of a macro of 500·n equations took the square of the file: 12 s for
   224 KB. SD-Markdown has the same check.
+  Now: The names of the called macros are made unique before the macros are looked up, in
+  the core, so SD-Markdown has it too. The reader keeps its own count beside the core's:
+  it names lines of the file, and one check for both would change what an error says.
 - M05. At the limits of SEM-MACRO-3 a file of 2.4 KB takes 2 s and 490 MB at its first
   run, where this file and the guide said 0.8 s and 65 MB. The limits are the
   maintainer's to change.
+  Now: The limits are as they were. Of 550 MB that the process of the example grew by, 400
+  MB are Python's `compile()` of 6 MB of generated source, which is freed after it, and 80
+  MB the 58,254 hidden elements with their order, 1.4 KB each. Nothing in them is held per
+  element that could be held once, so no code changed. The guide has the cost of a file at
+  each limit: the largest are 5.0 s (long equations) and 910 MB (100,000 copied
+  variables).
 - M06. The macros made for outputs repeat the inputs, the descriptions and the units of
   the macro, and no limit counted these: a file of 100 KB saved as 20 MB.
+  Now: Everything in the macro for an output is counted before it is made, against the one
+  budget of 5,000,000 characters that T10 has for a file: units and descriptions whole,
+  names and numbers after their first 32 characters. `MAX_MACRO_TEXT` is gone. The
+  arguments that calls repeat or get count among the 300,000 nodes too, because 5,000,000
+  characters of short terms would take half a minute. A file of 100 KB with a description
+  of 100,000 characters and 99 outputs is refused in 0.01 s and no memory; one of 21.8 KB
+  is still saved as 4.2 MB (a description) or 2.2 MB (a unit), which the maintainer's
+  coordinator accepted.
 - M07. The patterns for headers, quoted names and words kept memory for every repetition,
   as in G3 of T10: 120 to 300 MB for a run of 600 KB. An equation of the model cost more
   because the file had a macro.
+  Now: The repetitions are possessive, a list of names is cut at its separators and
+  counted before it is built, and an equation without a call of a macro is returned as it
+  stands. A run of 600 KB takes at most 45 MB, and that for 300,000 separate words.
 - M08. An input named like the reader's form of M03 took the call of an output, so the
   number was wrong.
+  Now: As M03: no file has such a name.
 - M09. A table with subscripts, a variable given by element and `ELMCOUNT` of a range in a
   macro were a `ParseError` that pointed away from the cause, where the guide promises
   the entry `macro_subscript`.
+  Now: All three, an element or range of the model named in an equation, and `name$` for
+  an element leave the macro out with an entry, before a name is looked up.
 - M10. After a comment that holds a mark of a macro over line breaks, the lines of errors
   and entries were too small.
+  Now: The line breaks of a mark in a comment are counted.
 - M11. The list of outputs of a call dropped `:EXCEPT:` and a quote that closes nothing
   without a word, read `:"p[1]"` and not `: "p[1]"`, and took an output named
   `FINAL TIME`, which then stood beside the setting.
+  Now: `:EXCEPT:`, a quote that closes nothing, and an output named like the time or a
+  setting of the time are a `ParseError` with the line; blanks around an output mean
+  nothing.
 - M12. The message for a syntax error held the whole equation, and the message for a
   macro that grows too large held the names of the macros whole: 20,000 to 200,000
   characters. The message for an equation of the model is older and did the same.
+  Now: A syntax error shows some 60 characters around its place, and a name or a chain of
+  macros is shown shortened, in the core as well.
 - M13. Four tests passed without what they guard: the numbers of the guide were looked
   for as parts of other numbers, the time test had no large macro called often, the
   memory test had runs too short to tell, and the counts left M06 out on both sides. The
   limits of nodes and of characters were not tested at their numbers.
+  Now: The tests look for a limit as a whole cell of the guide's table, have the shape of
+  M04, measure the peak of a process of its own for runs of 600 KB, count what the saved
+  model holds, and ask 300,000 nodes and 4,950,000 characters at the number and one step
+  above.
 - M14. The reader took text that is no text of Vensim: `#` started a comment, so
   `y = 5 # + Time` was 5; Python's conditional, `**`, `==` and the like were read; a table
   named `game` lost its calls. An element `sou(th` was read, and the Markdown of the
   model did not read back.
+  Now: `#`, the operators, words, numbers and commas of Python are a `ParseError` with the
+  line and what Vensim writes. A table named `game` is called. The reader still reads
+  `sou(th`, and the writer of SD-Markdown refuses the dimension with an error that says to
+  save JSON (LANG-LIMIT-1). Left open: `dt` in an equation of the model is moniac's time
+  step; the functions that only moniac has are read under moniac's names; the typographic
+  operators that the parser takes (`×`, `÷`, `≤`) are read; and the hint for `0x1F` shows
+  `1_000` as a number, which is moniac's spelling.
 - M15. An input of a macro with the name of another macro took the call, and an output of
   the same call was the macro's: a number that no reading of the file gives.
+  Now: A `ParseError` with the line of the macro's header that names the input and the
+  macro. An input that nothing calls may have the name of a macro.
 - M16. The reader looked a call up again by its identifier, and an input, an added
   parameter or a table of the calling macro could have the identifier of a macro:
   `KeyError`, or the tests for a call of a macro applied to the call of an input.
+  Now: What a call means is decided where its name is read and kept with the equation's
+  macro; nothing asks for it again by identifier. The names of a macro's own things are
+  chosen apart from the identifiers of all macros of the model.
 - M17. The error of `to_xmile()` named every macro and module of the model whole: 31,000
   characters for 200 macros.
+  Now: The first five names, each shortened, and the number of the rest. The same for the
+  lists of a dimension's elements and for the names that `to_pysd()` refuses.

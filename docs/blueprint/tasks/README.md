@@ -283,9 +283,10 @@ Open, each for a branch of its own before 0.3:
   of the document when a large macro is called often, a document at the limits of
   SEM-MACRO-3 takes 2 s and 490 MB at its first run, a `#` in an equation of a Vensim
   file starts a comment, and two messages hold as much text as the document has. A
-  follow-up on the branch, in progress since 23 December 2026, merged the second
-  follow-up of T10 into it and fixes the findings before the branch is merged; its task
-  file has the list.
+  follow-up of 23 December 2026 on the branch merged the second follow-up of T10 into it
+  and answers the findings; the branch waits to be merged. The task file has the list with
+  what happens now. The limits of SEM-MACRO-3, and so the cost of a first run at them,
+  are as they were.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.
 - The studio draws no chart and no slider for a variable with dimensions, and it draws

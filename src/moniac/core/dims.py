@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from .. import ir
-from ..errors import DimensionError
+from ..errors import DimensionError, shown_text
 from ..i18n import msg
 from ..ir.model import subscript_text
 from ..ir.nodes import is_label, label_text
@@ -164,11 +164,13 @@ def clean_label(label: Any, dim: str = "?") -> str:
     return text
 
 
-def shown_text(text: object) -> str:
-    """``text`` as a message shows it: on one line, at most 60 characters."""
-    text = str(text)
-    plain = "".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in text)
-    return plain if len(plain) <= 60 else plain[:57] + "..."
+def shown_names(names: Iterable[str], most: int = 5) -> str:
+    """The first ``most`` of ``names`` as a message lists them, each by
+    :func:`shown_text`, and the number of the rest: a model can have thousands."""
+    names = list(names)
+    shown = ", ".join(map(shown_text, names[:most]))
+    more = len(names) - most
+    return shown if more <= 0 else msg("names_more", names=shown, count=more)
 
 
 class Dim:
@@ -224,7 +226,7 @@ class Dim:
                     "dim_no_label",
                     label=shown_text(text),
                     dim=self.name,
-                    elements=", ".join(self.elements),
+                    elements=shown_names(self.elements),
                 )
             )
         return self.elements.index(text)
@@ -280,7 +282,7 @@ def did_you_mean(name: str, pool: Iterable[str]) -> str:
         options = [p for p in pool if p.lower() == name.lower()][:3]
     if not options:
         return ""
-    return msg("did_you_mean", options=", ".join(f"'{o}'" for o in options))
+    return msg("did_you_mean", options=", ".join(f"'{shown_text(o)}'" for o in options))
 
 
 # --------------------------------------------------------------------------

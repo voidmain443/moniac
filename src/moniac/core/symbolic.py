@@ -37,6 +37,7 @@ from ..i18n import msg
 from ..ir.nodes import label_text, unparse
 from . import exprdims
 from . import functions as F
+from .dims import shown_names
 
 _NOFUNCS: dict = {}
 
@@ -351,7 +352,7 @@ class Expr:
             labels = registry[name].elements
             if not -len(labels) <= int(position) < len(labels):
                 raise IndexError(
-                    msg("dim_no_label", label=position, dim=name, elements=", ".join(labels))
+                    msg("dim_no_label", label=position, dim=name, elements=shown_names(labels))
                 )
             picks[name] = labels[int(position)]
         return self._with(exprdims.select(self._model, self._node, picks))

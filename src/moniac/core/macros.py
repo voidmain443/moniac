@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .. import ir
-from ..errors import EquationError, ModelError, MoniacError, UndefinedNameError
+from ..errors import EquationError, ModelError, MoniacError, UndefinedNameError, shown_text
 from ..i18n import msg
 from . import functions as F
 from .elements import normalize_name
@@ -69,9 +69,9 @@ def _check_name(macro: ir.Macro, elements: set[str]) -> None:
     except ModelError:
         ok = False
     if not ok:
-        raise ModelError(msg("macro_bad_name", name=name))
+        raise ModelError(msg("macro_bad_name", name=shown_text(name)))
     if F.canonical(name) is not None or name in elements:
-        raise ModelError(msg("macro_name_taken", name=name))
+        raise ModelError(msg("macro_name_taken", name=shown_text(name)))
 
 
 def _check_body(
@@ -83,6 +83,7 @@ def _check_body(
     """The names and equations of one macro, as a small model of its own in which the
     parameters are inputs."""
     kinds = all_kinds[macro.name]
+    shown = shown_text(macro.name)
     seen: set[str] = set()
     for name in (*macro.params, *(e.name for e in macro.elements)):
         try:
@@ -90,21 +91,23 @@ def _check_body(
         except ModelError:
             ok = False
         if not ok or name in seen:
-            raise ModelError(msg("macro_bad_local", macro=macro.name, name=name))
+            raise ModelError(msg("macro_bad_local", macro=shown, name=shown_text(name)))
         seen.add(name)
     if macro.result is None:
-        raise ModelError(msg("macro_no_result", macro=macro.name))
+        raise ModelError(msg("macro_no_result", macro=shown))
     for e in macro.elements:
         if e.kind not in KINDS or e.dims or e.cases or e.values or e.owner is not None:
-            raise ModelError(msg("macro_bad_element", macro=macro.name, name=e.name, kind=e.kind))
+            raise ModelError(
+                msg("macro_bad_element", macro=shown, name=shown_text(e.name), kind=e.kind)
+            )
     trees = [t for e in macro.elements for t in e.equations()] + [macro.result]
     if any(isinstance(n, ir.Subscript) for t in trees for n in ir.walk(t)):
-        raise ModelError(msg("macro_subscript", macro=macro.name))
+        raise ModelError(msg("macro_subscript", macro=shown))
     for call in (c for t in trees for c in ir.calls(t)):
         # a macro uses nothing of the model (LANG-MACRO-1): a lookup of the model with
         # the name of a function it calls would take the call (FN-CALL-1)
         if call.func in lookups and call.func not in macro.params:
-            raise ModelError(msg("macro_lookup", macro=macro.name, name=call.func))
+            raise ModelError(msg("macro_lookup", macro=shown, name=shown_text(call.func)))
     written = (
         *((e.name, t) for e in macro.elements for t in e.equations()),
         ("return", macro.result),
@@ -112,8 +115,8 @@ def _check_body(
     for owner, tree in written:
         if any(isinstance(n, ir.Name) and n.id == _RESULT for n in ir.walk(tree)):
             # the element that stands for "return" below is no name of the macro
-            error = msg("undefined_name", name=_RESULT, owner=owner, hint="")
-            raise UndefinedNameError(msg("macro_error", macro=macro.name, error=error))
+            error = msg("undefined_name", name=_RESULT, owner=shown_text(owner), hint="")
+            raise UndefinedNameError(msg("macro_error", macro=shown, error=error))
     body = ir.Model(
         macro.name,
         elements=(
@@ -128,13 +131,14 @@ def _check_body(
             ir.Element(_RESULT, "aux", equation=macro.result),
         ),
         # the macros it calls: the others have no part in its names
-        macros=tuple(dict.fromkeys(macros[c] for c in macro_calls(macro, macros))),
+        # made unique by name: the hash of a macro is that of all its trees
+        macros=tuple(macros[c] for c in dict.fromkeys(macro_calls(macro, macros))),
     )
     try:
         resolve_names(body, kinds=all_kinds)
     except MoniacError as exc:
         text = str(exc).replace(f"'{_RESULT}'", "'return'")
-        raise type(exc)(msg("macro_error", macro=macro.name, error=text)) from None
+        raise type(exc)(msg("macro_error", macro=shown, error=text)) from None
 
 
 @dataclass
@@ -210,6 +214,15 @@ def _cost(macro: ir.Macro, costs: Mapping[str, Cost]) -> Cost:
     return cost
 
 
+def _shown_path(path: list[str]) -> str:
+    """A chain of macros as a message shows it: each name short, and of a long chain
+    the first names and the last ones."""
+    names = [shown_text(name) for name in path]
+    if len(names) > 10:
+        names[5:-3] = ["…"]
+    return " → ".join(names)
+
+
 def _check_growth(macros: Mapping[str, ir.Macro], checked: list[str]) -> dict[str, Cost]:
     """No macro calls itself, and none grows past the limits (SEM-MACRO-3). Gives what
     one call of each macro copies, the macros it calls included.
@@ -227,7 +240,7 @@ def _check_growth(macros: Mapping[str, ir.Macro], checked: list[str]) -> dict[st
         path = [name]
         while path[-1] in widest:
             path.append(widest[path[-1]])
-        return " → ".join(path)
+        return _shown_path(path)
 
     for start in macros:
         if start in bodies:
@@ -243,7 +256,7 @@ def _check_growth(macros: Mapping[str, ir.Macro], checked: list[str]) -> dict[st
                     continue
                 if name in path:
                     cycle = [*path[path.index(name) :], name]
-                    raise ModelError(msg("macro_cycle", path=" → ".join(cycle)))
+                    raise ModelError(msg("macro_cycle", path=_shown_path(cycle)))
                 path.append(name)
                 stack.append((name, 1))
                 called = dict.fromkeys(macro_calls(macros[name], macros))
@@ -260,7 +273,7 @@ def _check_growth(macros: Mapping[str, ir.Macro], checked: list[str]) -> dict[st
                 raise ModelError(
                     msg(
                         "macro_growth",
-                        macro=name,
+                        macro=shown_text(name),
                         path=chain(name),
                         bodies=MAX_BODIES,
                         depth=MAX_DEPTH,
@@ -289,7 +302,7 @@ def check_macros(model: ir.Model, checked: list[str] | None = None) -> dict[str,
         checked[:] = [macro.name]
         _check_name(macro, elements)
         if macro.name in macros:
-            raise ModelError(msg("macro_twice", name=macro.name))
+            raise ModelError(msg("macro_twice", name=shown_text(macro.name)))
         macros[macro.name] = macro
     if not macros:
         return macros
@@ -316,7 +329,7 @@ def check_macros(model: ir.Model, checked: list[str] | None = None) -> dict[str,
     for k, key in enumerate(("macro_total", "macro_nodes", "macro_chars")):
         if (owner := first[k]) is not None:
             checked[:] = [owner]
-            raise ModelError(msg(key, limit=limits[k], asked=asked[k], owner=owner))
+            raise ModelError(msg(key, limit=limits[k], asked=asked[k], owner=shown_text(owner)))
     return macros
 
 
@@ -371,5 +384,11 @@ def arity_error(macro: ir.Macro, call: ir.Call, owner: str) -> EquationError | N
     if len(call.args) == len(macro.params):
         return None
     return EquationError(
-        msg("arity", name=macro.name, expected=len(macro.params), got=len(call.args), owner=owner)
+        msg(
+            "arity",
+            name=shown_text(macro.name),
+            expected=len(macro.params),
+            got=len(call.args),
+            owner=shown_text(owner),
+        )
     )

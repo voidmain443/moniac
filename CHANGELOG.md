@@ -38,7 +38,8 @@ All notable changes are listed here. The format follows
   the reserved names of moniac; another `name$` and a table function of the macro become
   parameters that every call fills. A macro with subscripts, a call in the initial value of
   a stock and random numbers in a macro with outputs are left out with entries in the
-  import report, and so is what calls them. A file may define 1000 macros with 100
+  import report, and so is what calls them. A name that two things in a macro have means
+  one of them by a rule of the guide, or is a `ParseError`. A file may define 1000 macros with 100
   parameters each, nested 20 deep, and what the reader writes for outputs and parameters
   is counted before it is written.
 - A name from a Vensim or XMILE file is never the path of a variable of a module: a name
@@ -290,6 +291,20 @@ All notable changes are listed here. The format follows
   has, a number such as `1_0`, and `<ypts sep="">` are errors. The attributes
   `moniac:part` are used only where each element's own equation says the same. The data
   section of an XMILE file is in the report. `TIME STEP = 0` is no longer read as 1.
+- `mn.read_vensim` refuses text that means nothing in Vensim, where moniac's own parser of
+  equations took it without a word: `#` outside quotes started a comment, so
+  `y = 5 # + Time` was 5, and `1 if x else 2`, `MAX(1, 2,)`, `**`, `//`, `%`, `==`, `!=`,
+  `1_000`, `and`, `or` and `not` were read as Python reads them. The `ParseError` names
+  the line and what Vensim writes. A table named `GAME` keeps its calls, `:OR:` is the
+  operator also where a variable is named `or`, and a line number after a comment with a
+  macro's mark in it is right.
+- `to_markdown()`, `to_text()` and `save()` to a `.md` file raise `ModelError` for a
+  dimension whose line does not read back: an element such as `sou(th` made a document
+  that `mn.parse` refused (LANG-LIMIT-1).
+- Checking the macros of a model takes time with its size, where every call of a macro
+  read the called macro whole: 12 s for a file of 224 KB. Messages show a piece of what a
+  file holds: a syntax error the text around it instead of the whole equation, a list of
+  names the first five and the number of the rest.
 - XMILE is decoded by moniac, from UTF-8, UTF-16 or UTF-32 with or without a byte-order
   mark, and the parser gets that text. A document type in UTF-32 passed the check and its
   entities were expanded; it is refused in every encoding, and by the parser itself. A

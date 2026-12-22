@@ -48,7 +48,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import ir
 from .._version import __version__
-from ..core.dims import check_dims, not_too_deep, shown_text
+from ..core.dims import check_dims, not_too_deep, shown_names, shown_text
 from ..core.expr import reserved_kind
 from ..core.integrator import ADAPTIVE
 from ..core.model import Model
@@ -397,9 +397,9 @@ def document(model: Model, mark: str = "*", reserved: dict[str, str] | None = No
     function runs over is written: ``*`` in XMILE; ``{dim}!``, the name of the dimension
     with ``!``, is the form that PySD reads."""
     if model.functions:
-        raise ModelError(msg("function_save", names=", ".join(sorted(model.functions))))
+        raise ModelError(msg("function_save", names=shown_names(sorted(model.functions))))
     if model.module_records or model.macro_records:  # modules and macros are not written yet
-        names = ", ".join([*model.module_records, *model.macro_records])
+        names = shown_names([*model.module_records, *model.macro_records])
         raise ModelError(msg("xmile_modules", names=names))
     return _Document(model, mark, reserved).text()
 

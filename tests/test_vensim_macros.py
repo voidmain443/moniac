@@ -183,6 +183,8 @@ def test_a_lookup_in_a_macro_from_the_model_or_as_an_argument():
         ("DELAYN", "DELAYN(1)", "DELAY N(4, 2, 4, 1)"),
         ("IF THEN ELSE", "if then_else(1)", "MAX(4, 2)"),
         ('"MAX"', '"MAX"(1)', "MIN(4, 7)"),
+        ("GAME", "game(1)", "MAX(4, 2)"),
+        ('"game"', "GAME (1)", "MAX(4, 2)"),
     ],
 )
 def test_a_macro_takes_the_calls_of_its_name_before_a_function(name, call, function):
@@ -271,6 +273,12 @@ def test_a_mark_in_a_description_or_a_comment_is_text():
     )
     assert m.run()["y"].iloc[0] == 2
     assert m["y"].doc == "see :MACRO: M"
+    # the lines after a mark that goes over line breaks (M10)
+    for comment in ("{ :\n\n\nMACRO: }\n", "{ :END\n\nOF\nMACRO: }\n", "{a\n:MACRO: b\n}\n"):
+        line = comment.count("\n") + 2
+        with pytest.raises(mn.ParseError, match=f"^line {line}: 'k' is defined twice") as caught:
+            mn.read_vensim(text=comment + "k = 1 ~~|\nk = 2 ~~|\n" + END)
+        assert caught.value.line == line
 
 
 @pytest.mark.parametrize(
@@ -319,3 +327,274 @@ def test_a_macro_that_the_file_writes_wrongly_is_an_error_with_its_line(text, li
     mn.set_lang("ko")
     with pytest.raises(mn.ParseError, match=f"^{line}번째 줄: "):
         mn.read_vensim(text=text + "\n" + END)
+
+
+# --------------------------------------------------------------------------
+# what the review of the macros found (docs/blueprint/tasks/T11-modules-macros.md)
+# --------------------------------------------------------------------------
+
+
+def macro(header: str, *equations: str) -> str:
+    return f":MACRO: {header}\n" + "".join(f"{e} ~~|\n" for e in equations) + ":END OF MACRO:\n"
+
+
+def refused(text: str, line: int, *words: str) -> str:
+    """The message, in English, of the error with ``line`` that ``text`` ends in; both
+    languages have the words between quotes."""
+    said = {}
+    for lang, start in (("ko", f"{line}번째 줄: "), ("en", f"line {line}: ")):
+        mn.set_lang(lang)
+        try:
+            with pytest.raises(mn.ParseError) as caught:
+                mn.read_vensim(text=text + END)
+        finally:
+            mn.set_lang("en")
+        said[lang] = str(caught.value)
+        assert caught.value.line == line, said[lang]
+        assert said[lang].startswith(start), said[lang]
+    for word in words:
+        assert word in said["en"], said["en"]
+    return said["en"]
+
+
+TAB = "tab((0,0),(1,5)) ~~|\nk = 50 ~~|\n"
+Q = macro("Q(x)", "Q = x + 1000")
+
+
+def test_a_macro_named_game_inside_a_macro_and_a_table_named_game():
+    """M01, M14: ``GAME(x)`` is ``x`` only where no macro and no table has the name."""
+    m = read(macro("GAME(x)", "GAME = x + 100") + macro("W(x)", "W = GAME(x) * 2") + "y=W(1) ~~|")
+    assert m.run()["y"].iloc[0] == 202
+    m = read("game((0,0),(1,5)) ~~|\ny = GAME(1) ~~|")
+    assert m.run()["y"].iloc[0] == 5
+    m = read(macro("M(a)", "M = GAME(a)", "Game((0,0),(1,7))") + "y = M(1) + GAME(3) ~~|")
+    assert m.run()["y"].iloc[0] == 10
+    m = read(macro("M(a)", "M = GAME(a + 1) * 2") + "y = M(1) ~~|")
+    assert m.run()["y"].iloc[0] == 4
+
+
+@pytest.mark.parametrize(
+    "text, meant",
+    [
+        # the name of a macro of the file and ...
+        (Q + macro("M(a)", "M = Q(a)", "Q((0,0),(1,5))"), (6, "'Q' is defined twice")),  # a table
+        (Q + macro("M(a, Q)", "M = Q(a) + Q"), (4, "'Q'", "'M'", "input", "macro of the file")),
+        (Q + macro("M(a, Q)", "M = a + Q"), 3),  # an input that nothing calls is an input
+        (Q + macro("M(a)", "M = Q(a) + Q", "Q = 3"), 1004),  # a variable cannot be called
+        (Q + macro("M(a : Q)", "M = Q(a) + Q", "Q = 3"), 1004),  # nor can an output
+        (macro("MAX(x)", "MAX = x + 1000") + macro("M(a)", "M = MAX(a)"), 1001),  # a function
+        # the name of a function and ...
+        (macro("M(a)", "M = MAX(a)", "max((0,0),(1,5))"), 5),  # a table of the macro
+        (macro("M(a)", "M = MAX(a, 0) + MAX", "max = 3"), 4),  # a variable
+        (macro("M(a : max)", "M = MAX(a, 0) + MAX", "max = 3"), 4),  # an output
+        (macro("M(a, max)", "M = MAX(a, 0) + max"), "macro_parameter_function"),  # an input
+        (macro("M(a, max)", "M = a + max"), 3),
+        # two names of one macro
+        (macro("M(a, t)", "M = t(a)", "t((0,0),(1,5))"), (3, "'t' is defined twice")),
+        (macro("M(a, t)", "M = a", "t = 1"), (3, "'t' is defined twice")),
+        (macro("M(a)", "M = a", "t = 1", "t((0,0),(1,5))"), (4, "'t' is defined twice")),
+        (macro("M(a : a)", "M = a"), (1, "twice")),
+        # the name of a table of the model
+        (TAB + macro("M(a, tab)", "M = a + tab"), 3),
+        (TAB + macro("M(a)", "M = tab$(a)", "tab = 3"), 5),
+        (TAB + macro("M(a)", "M = tab(a)"), (4, "'tab' is no variable of the macro")),
+    ],
+)  # fmt: skip
+def test_what_a_name_means_in_a_macro_where_two_things_have_it(text, meant):
+    """M02, M15 and the table of the guide: a number, an error or an entry, and never
+    another meaning without a word."""
+    header = text[text.index(":MACRO: M(") :].split("\n")[0]
+    given = "1, 2" if "," in header else "1"
+    call = f"y = M({given}{' : p' if ' : ' in header else ''}) ~~|"
+    if isinstance(meant, tuple):
+        refused(text + call, *meant)
+    elif isinstance(meant, str):
+        assert entries(read(text + call + "\nz = 1 ~~|"), "skipped")[0][0] == meant
+    else:
+        assert read(text + call).run()["y"].iloc[0] == meant
+
+
+def test_an_input_that_is_a_macro_of_the_file_is_not_called_with_outputs_either():
+    """M15: the value came from the input and the output from the macro."""
+    q = macro("Q(x : o)", "Q = x + 1000", "o = x * 100")
+    said = refused(
+        TAB + q + macro("M(a, Q)", "M = Q(a : loc) + loc") + "y = M(1, tab) ~~|", 7, "'Q'", "'M'"
+    )
+    assert "Give the input another name" in said
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        macro("M(a)", "M = a") + 'y = [(")-(1)] 5 + "\0009"(1) + 1 [(")-(1)] ~~|',
+        macro("M(a)", "M = a") + 'y = [(")-(1)] 5 + "\000x"(1) + 1 [(")-(1)] ~~|',
+        macro("M(a)", "M = a") + macro("W(a)", 'W = [(")-(1)] 5 + "\0009"(a) + 1 [(")-(1)]'),
+        macro("M(a : o)", "M = a", "o = a")
+        + 'z=M(1 : p) ~~|\ny = [(")-(1)] "\0000"(7) [(")-(1)] ~~|',
+        macro("M(a : o)", "M = a", "o = a") + macro('W(x, "\0000")', "W = M(x : loc) + loc"),
+        "y = 1 ~ ~ a note\000 |",
+        "{\n\000}y = 1 ~~|",
+    ],
+)
+def test_the_character_that_the_reader_keeps_for_itself_is_in_no_file(text):
+    """M03, M08: the form in which the reader writes the call of an output."""
+    refused(text, text[: text.index("\0")].count("\n") + 1, "U+0000")
+
+
+@pytest.mark.parametrize("key", ["9", "x", "", "-1", "\u0661", "9" * 5000])
+def test_a_number_of_no_output_is_an_error_where_it_is_used_too(key):
+    from moniac.io.report import ImportReport
+    from moniac.io.vensim import Reader
+
+    reader = Reader(
+        macro("M(a : o)", "M = a", "o = a") + "y = M(1 : p) ~~|" + END, ImportReport("vensim")
+    )
+    reader.read()
+    with pytest.raises(mn.ParseError, match="^line 7: "):
+        reader.macros.target(f'"\0{key}"', 7)
+
+
+@pytest.mark.parametrize(
+    "text, value",
+    [
+        # Q got one more parameter, so a call of it gets one more argument; the input does not
+        ("k = 50 ~~|\n" + macro("Q 2(x)", "Q 2 = x + k$") + macro("M(a, Q_2)", "M = a + Q 2"), 3),
+        (TAB + macro("OUT(v : o)", "OUT = v + k$", "o = v * 100")
+         + macro("M(x, OUT o)", "M = OUT o(x)") + "y = M(1, tab) ~~|\nz = OUT(1 : p) ~~|", 5),
+        (TAB + macro("tab 2(x)", "tab 2 = x + 1000 + k$")
+         + macro("M(a, tab)", "M = tab(a) + tab$(a)") + "y = M(1, tab) ~~|", 10),
+        ("k = 50 ~~|\n" + macro("Q(x)", "Q = x + k$") + macro("M(a, Q)", "M = Q(a)"), (5, "'Q'")),
+        (macro("Q(x)", "Q = t(x)", "t((0,0),(1,9))") + macro("M(a, Q)", "M = Q(a)"), (5, "'Q'")),
+        (TAB + macro("Q(x, M)", "Q = M(x)") + macro("M(a, Q)", "M = Q(a)"), (3, "'M'", "'Q'")),
+        # the tests for a call of a macro are asked of calls of a macro only: a random
+        # number, the initial value of a stock, a sum over a subscript
+        (TAB + macro("OUT(v : o)", "OUT = v", "o = v * 100")
+         + macro("DRAW(v)", "DRAW = v + RANDOM UNIFORM(0, 1, 1)")
+         + macro("M(x, DRAW 2 : u)", "M = DRAW 2(x)", "u = x") + "y = M(1, tab : q) ~~|", 5),
+        (TAB + macro("OUT(v : o)", "OUT = v + k$", "o = v * 100")
+         + macro("M(x, OUT o)", "M = INTEG(0, OUT o(x))") + "y = M(1, tab) ~~|", 5),
+        (TAB + macro("DRAW(v)", "DRAW = v + RANDOM UNIFORM(0, 1, 1)")
+         + macro("M(x : u)", "M = tab$(x)", "u = DRAW table(x)", "DRAW table((0,0),(1,8))")
+         + "y = M(1 : q) + q ~~|", 13),
+    ],
+)  # fmt: skip
+def test_a_call_means_what_its_name_meant_when_it_was_read(text, value):
+    """M16: the reader asked for the macro again by the identifier of the call, which an
+    input, an added parameter or a table of the macro could have as well."""
+    if isinstance(value, tuple):
+        refused(text, *value)
+        return
+    if "\ny = " not in text:
+        text += "y = M(1, 2) ~~|"
+    m = read(text)
+    assert not entries(m, "skipped") and m.run()["y"].iloc[0] == value
+    names = {name.lower() for name in m.macros}
+    for record in m.macro_records.values():
+        assert not names & {n.lower() for n in (*record.params, *(e.name for e in record.elements))}
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        macro("M(a)", "M = a", "tab[r]((0,0),(1,1))"),
+        macro("M(a)", "M = a", "w[a] = 1", "w[b] = 2"),
+        macro("M(q)", "M = q + ELMCOUNT(r)"),
+        macro("M(q)", "M = q + a"),
+        macro("M(q)", "M = q", "w[r] = other", "z = nothing here"),
+    ],
+)
+def test_subscripts_in_a_macro_leave_it_out(block):
+    """M09: these were an error about a name that is defined twice or not at all."""
+    m = read("r: a, b ~~|\nx[r] = 3, 5 ~~|\n" + block + "y = M(1) ~~|\nk = 1 ~~|")
+    assert [e[0] for e in entries(m, "skipped")] == [
+        "macro_subscript",
+        "macro_left_out",
+        "macro_call",
+    ]
+    assert list(m.elements) == ["x", "k"]
+
+
+def test_an_element_of_the_model_with_a_dollar_leaves_the_macro_out():
+    m = read(
+        "r: a, b ~~|\nx[r] = 3, 5 ~~|\n" + macro("M(q)", "M = q + a$") + "y = M(1) ~~|\nk=1 ~~|"
+    )
+    assert entries(m, "skipped")[0][0] == "macro_outside"
+
+
+OUT = macro("OUT(v : o)", "OUT = v + 1", "o = v * 100")
+
+
+def test_the_outputs_that_a_call_names():
+    """M11."""
+    ranges = "r: a, b ~~|\nx[r] = 3, 5 ~~|\n"
+    for spaced in (
+        'y = OUT(1 : "p[1]") ~~|',
+        'y = OUT(1 :"p[1]") ~~|',
+        'y = OUT(1 :\n "p[1]" ) ~~|',
+    ):
+        assert read(OUT + spaced + "\nz = 1 ~~|").run()["p_1"].iloc[0] == 100
+    refused(ranges + OUT + "y[r] = OUT(x[r] : p[r] :EXCEPT: [a]) ~~|", 7, "cannot read")
+    refused(OUT + 'y = OUT(1 : p") ~~|', 5, "cannot read")
+    refused(OUT + 'y = OUT(1 : "p" q) ~~|', 5, "cannot read")
+    for name in ("FINAL TIME", "initial_time", '"TIME STEP"', "Saveper", "Time", '"time"'):
+        refused(OUT + f"y = OUT(1 : {name}) ~~|", 5, name.strip('"'), "setting of the time")
+
+
+@pytest.mark.parametrize(
+    "body, instead",
+    [
+        ("5 # + Time", "outside quotes"),
+        ("1 if x > 1 else 2", "IF THEN ELSE(c, a, b)"),
+        ("(1) if (x) else (2)", "IF THEN ELSE(c, a, b)"),
+        ("MAX(1, 2,)", "a comma with nothing after it"),
+        ("MAX(1, 2 , )", "a comma with nothing after it"),
+        ("x ** 2", "'**', which is no text of Vensim. Vensim writes ^"),
+        ("7 // 2", "INTEGER(a / b)"),
+        ("7 % 2", "MODULO(a, b)"),
+        ("IF THEN ELSE(x == 1, 2, 3)", "Vensim writes ="),
+        ("IF THEN ELSE(x != 1, 2, 3)", "Vensim writes <>"),
+        ("1_000", "Vensim writes 1000"),
+        ("x + 1_0.5", "Vensim writes 10.5"),
+        ("not (x)", ":NOT:"),
+        ("(x) and (1)", ":AND:"),
+        ("(x) or (1)", ":OR:"),
+    ],
+)
+def test_text_that_only_python_reads_is_no_vensim(body, instead):
+    """M14: the parser of moniac's equations takes these, and Vensim does not."""
+    refused(f"x = 2 ~~|\ny = {body} ~~|", 2, "'y'", instead)
+    refused(macro("M(x)", f"M = {body}") + "y = M(2) ~~|", 2, "'M'", instead)
+
+
+def test_vensim_text_that_looks_like_that_is_read():
+    for body, value in (
+        ("if then else(x > 1 :and: :not: (x > 5), 5, 2)", 5),
+        ("IF THEN ELSE(x<>1 :AND: x>=2 :Or: x<=0, 5, 2)", 5),
+        ('"a # b" + "x ** 2" + or + "if"', 10),
+        ("x_1 + x 1", 14),
+        ("MODULO(7, 2) + 2^3 {a # b, }", 9),
+    ):
+        names = '"a # b" = 1 ~~|\n"x ** 2" = 2 ~~|\nor = 3 ~~|\n"if" = 4 ~~|\nx_1 = 7 ~~|\n'
+        m = read(names + f"x = 2 ~ percent % ~ no # note, not and 1_000 |\ny = {body} ~~|")
+        assert m.run()["y"].iloc[0] == value, body
+    for text in ("t((0,0),(1_0,1)) ~~|", "r: a, b ~~|\nx[r] = 1_0, 2 ~~|"):
+        with pytest.raises(mn.ParseError, match="line"):
+            mn.read_vensim(text=text + END)
+
+
+def test_the_entry_for_the_variables_that_a_macro_reads_names_all_of_them():
+    m = read("k = 1 ~~|\nj = 2 ~~|\n" + macro("M()", "M = k$ + j$") + "y = M() ~~|")
+    (entry,) = [e for e in m.meta["import"]["entries"] if e["what"] == "macro_parameter"]
+    assert "k, j" in entry["message"]["en"] and "k, j" in entry["message"]["ko"]
+
+
+def test_an_error_in_a_made_variable_of_the_model_has_its_line():
+    """The lines of every element go to the check of the macros, not of the first only."""
+    text = macro("M(a)", "M = " + " + ".join(["a"] * 60)) + "s = INTEG(M(1), 0) ~~|\n"
+    import moniac.core.macros as core
+
+    old, core.MAX_ELEMENTS = core.MAX_ELEMENTS, 0
+    try:
+        refused(text, 4)
+    finally:
+        core.MAX_ELEMENTS = old
