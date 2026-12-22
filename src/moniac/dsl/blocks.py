@@ -437,7 +437,7 @@ class Reader:
                         None,
                         [n[len(source) + 1 :] for n in under[source]],
                         [n[len(source) + 1 :] for n in inner[source]],
-                        size=(*sizes[source],),
+                        size=(sizes[source][0], sizes[source][1], sizes[source][2]),
                     )
                     longer = max(0, len(item.path) - len(source))
                 else:
