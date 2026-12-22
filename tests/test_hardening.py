@@ -4332,3 +4332,263 @@ def _read_bytes(raw: bytes) -> mn.Model:
         path = Path(folder) / "model.xmile"
         path.write_bytes(raw)
         return mn.read_xmile(path)
+
+
+# ---- more findings of the second review (G1 to G5) ---------------------------------
+
+
+def test_the_limit_of_long_names_is_the_number_of_the_guide():
+    from moniac.io import arrays
+
+    assert (arrays.MAX_WRITTEN_TEXT, arrays.NAME_FREE) == (5_000_000, 32)
+    for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        assert "| 5,000,000 |" in text and "32" in text, page
+
+
+def _summed(count: int, length: int, more: str = "") -> str:
+    """A sum over a subrange of ``count`` elements: the reader writes it out, with the
+    name of ``length`` characters once for each element."""
+    long = "v" * length
+    return (
+        f"r: (e1-e{count + 1}) ~~|\nsub: (e1-e{count}) ~~|\none: (e1-e1) ~~|\n"
+        f"{long}[r] = 1 ~~|\nz = SUM({long}[sub!]) ~~|\n{more}" + VENSIM_END
+    )
+
+
+def test_long_names_that_a_reader_writes_out_are_counted_before_they_are_written():
+    """G2: a sum over a subrange is written out by element, and the budget counted its
+    terms. A name may be as long as the file: 2000 elements and a name of 5000 characters,
+    a file of 10 KB, were an equation of 10 million characters."""
+    from moniac.io import arrays
+
+    # in proportion to the file: twice the elements, twice the text
+    sizes = []
+    for count in (100, 200):
+        m = _in_time(2, lambda count=count: mn.read_vensim(_summed(count, 300)))
+        assert _last(m)["z"] == count
+        sizes.append(len(str(m["z"].equation)))
+    assert 1.9 < sizes[1] / sizes[0] < 2.1 and sizes[1] < 200 * 320
+    # at the number and one above it: 1000 times the 5000 characters after the first 32
+    at = _summed(1000, 5032)
+    assert len(at) < 12_000
+    assert _in_time(3, lambda: mn.read_vensim(at)).dims["r"].elements[0] == "e1"
+    one = "n" * 33
+    above = _summed(1000, 5032, f"{one}[r] = 2 ~~|\nw = SUM({one}[one!]) ~~|\n")
+    for text, line in ((above, 7), (_summed(1000, 5033), 5), (_summed(2000, 5000), 5)):
+        _refuses(
+            lambda text=text: mn.read_vensim(text), 2, 10, rf"line {line}: .*5000000 characters"
+        )
+    # a scalar with a long name inside the sum, and an equation for each part
+    long = "v" * 6000
+    inside = f"r: (e1-e1001) ~~|\nsub: (e1-e1000) ~~|\nw[r] = 1 ~~|\n{long} = 2 ~~|\n"
+    _refuses(
+        lambda: mn.read_vensim(inside + f"z = SUM(w[sub!] * {long}) ~~|\n" + VENSIM_END),
+        2,
+        10,
+        "line 5: .*names of more than 32 characters",
+    )
+    _refuses(
+        lambda: mn.read_vensim(inside + f"z[sub] = w[sub] * {long} ~~|\n" + VENSIM_END),
+        2,
+        10,
+        "line 5: .*names of more than 32 characters",
+    )
+    budget = arrays.Budget()
+    budget.write_text(5_000_000, "here")  # at the number, and one above it
+    with pytest.raises(mn.ParseError, match="here: .*5000000"):
+        budget.write_text(1, "here")
+    # the names of an ordinary file cost nothing: 32 characters are free
+    m = mn.read_vensim(_summed(1000, 32))
+    assert _last(m)["z"] == 1000
+
+
+def test_a_long_name_that_an_xmile_function_writes_twice_is_counted():
+    """G2 in the XMILE reader: DELAY(x, t) holds x twice, and each level doubles the
+    name. Six levels around a name of 100,000 characters were 6.4 million characters."""
+
+    def nested(levels: int, length: int) -> str:
+        long = "v" * length
+        call = long
+        for _ in range(levels):
+            call = f"DELAY({call}, 1)"
+        return _xmile(f'<aux name="{long}"><eqn>1</eqn></aux><aux name="y"><eqn>{call}</eqn></aux>')
+
+    for levels in (1, 5):  # 1 and 31 more times, each 99,968 characters
+        m = _in_time(2, lambda levels=levels: mn.read_xmile(nested(levels, 100_000)))
+        assert "y" in m.elements
+    for levels, length in ((6, 100_000), (11, 4_000)):
+        _refuses(
+            lambda levels=levels, length=length: mn.read_xmile(nested(levels, length)),
+            2,
+            10,
+            r"aux\[@name='y'\]: .*more than 5000000 characters",
+        )
+    assert _last(mn.read_xmile(nested(8, 32)))["y"] == 1  # a short name is free
+
+
+LONG_RUNS = r"""
+import resource, sys, warnings
+import moniac as mn
+
+warnings.simplefilter("ignore")
+N = 600_000
+END = "INITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\nTIME STEP = 1 ~~|\nSAVEPER = TIME STEP ~~|\n"
+X = (
+    '<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+    "<sim_specs><start>0</start><stop>2</stop><dt>1</dt></sim_specs>"
+    "<model><variables>{}</variables></model></xmile>"
+)
+CASES = {
+    "vensim: a name in quotes": (mn.read_vensim, '"' + "a" * N + '" = 1 ~~|\ny = 1 ~~|\n' + END),
+    "vensim: a quoted name in an equation": (mn.read_vensim, 'x = 1 ~~|\ny = x + "' + "a" * N + '" ~~|\n' + END),
+    "vensim: a name of many words": (mn.read_vensim, "a " * (N // 2) + "= 1 ~~|\ny = 1 ~~|\n" + END),
+    "vensim: a number of many digits": (mn.read_vensim, "y = " + "1" * N + " ~~|\n" + END),
+    "vensim: a lookup of one long point": (mn.read_vensim, "t((0,0),(1," + "1" * N + ")) ~~|\ny = t(1) ~~|\n" + END),
+    "vensim: many subscripts": (mn.read_vensim, "r: a, b ~~|\nx[r] = 1 ~~|\ny = x[" + "a," * (N // 2) + "a] ~~|\n" + END),
+    "markdown: a number of many digits": (mn.parse, "aux y = " + "1" * N + "\n"),
+    "markdown: digits and underscores": (mn.parse, "aux y = " + "1_" * (N // 2) + "1\n"),
+    "markdown: a path of many names": (mn.parse, "stock s = 1\nflow f: " + "a." * (N // 2) + "a -> s = 1\n"),
+    "markdown: output of many names": (mn.parse, "aux y = 1\n\n```sd\noutput " + "a," * (N // 2) + "a\n```\n"),
+    "xmile: a name in quotes in an equation": (mn.read_xmile, X.format('<aux name="y"><eqn>"' + "a" * N + '"</eqn></aux>')),
+    "xmile: a name of many parts": (mn.read_xmile, X.format('<aux name="y"><eqn>' + "a." * (N // 2) + "a</eqn></aux>")),
+}
+mn.parse("aux warm = 1\n").run()  # what every reader loads anyway
+mn.read_vensim("warm = 1 ~~|\n" + END)
+mn.read_xmile(X.format('<aux name="w"><eqn>1</eqn></aux>'))
+for label, (read, text) in CASES.items():
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    try:
+        read(text)
+        how = "read"
+    except mn.MoniacError as exc:
+        how = type(exc).__name__
+    more = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before
+    print(f"{label}|{how}|{more // (2**20 if sys.platform == 'darwin' else 2**10)}", flush=True)
+"""
+
+
+def test_a_long_run_of_characters_costs_no_memory_for_each_of_them():
+    """G3: Python's ``re`` keeps memory for every repetition of a group, 120 to 600
+    bytes each, and ``tracemalloc`` does not see it. A name of 600 KB in quotes took
+    350 MB, a number of 600,000 digits 140 MB. The repetitions are possessive now. The
+    peak resident size is that of a process of its own, which reads one case after the
+    other: a case that takes more than those before it shows as a rise."""
+    pytest.importorskip("resource")  # not on Windows
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-c", LONG_RUNS],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120 * _pace(),
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    rows = [line.split("|") for line in done.stdout.splitlines()]
+    assert len(rows) == 12, done.stdout
+    ended = {label: how for label, how, _ in rows}
+    assert ended["vensim: a name in quotes"] == "read"
+    assert ended["vensim: many subscripts"] == "ParseError"  # more than 16 of them
+    assert set(ended.values()) <= {"read", "ParseError", "EquationError"}, ended
+    # the least that a case took before was 48 MB; a name of 300,000 words takes 35 MB
+    # for the words themselves
+    for label, _, megabytes in rows:
+        assert int(megabytes) < 45, (label, megabytes)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "texts"),
+    [
+        (
+            "number",
+            ["1", "1_0", "1__0", "1_", "_1", "1.", ".5", "1.5e3", "1e", "1e+", "1_0.0_1e1_0", ""],
+        ),
+        (
+            "quoted",
+            ['"a"', '"a\\"b"', '"a\\\\"', '"a', '"a\\', '""', 'x"a"y', '"a\nb"', '"a\\\nb"'],
+        ),
+        ("words", ["a b", "a  b", "a\tb c", "a b ", " a", "a$ b'", "a\nb", "1 2"]),
+    ],
+)
+def test_the_possessive_patterns_match_what_the_plain_ones_matched(pattern, texts):
+    """G3: a possessive repetition gives nothing back, so it could refuse what the plain
+    one took. Each pattern is compared with the form it had, on texts at its edges."""
+    import re
+
+    from moniac.core import expr
+    from moniac.io import vensim
+
+    digits = r"[0-9](?:_?[0-9])*"
+    now, before = {
+        "number": (
+            re.compile(expr.NUMBER),
+            re.compile(rf"(?:{digits}(?:\.(?:{digits})?)?|\.{digits})(?:[eE][+-]?{digits})?"),
+        ),
+        "quoted": (vensim._QUOTED, re.compile(r'"(?:\\.|[^"\\])*"')),
+        "words": (vensim._WORDS, re.compile(r"[\w$']+(?:[ \t]+[\w$']+)*")),
+    }[pattern]
+    for text in texts:
+        for find in ("match", "fullmatch", "search"):
+            new, old = getattr(now, find)(text), getattr(before, find)(text)
+            assert (new and new.span()) == (old and old.span()), (text, find)
+        assert now.findall(text) == before.findall(text), text
+
+
+def test_more_subscripts_than_a_variable_has_dimensions_are_refused_before_they_are_built():
+    """300,000 subscripts on one variable took 370 MB and 9 s before the error."""
+    head = "r: a, b ~~|\nx[r] = 1 ~~|\n"
+    for count in (17, 20_000, 40_000):
+        subs = ", ".join(["a"] * count)
+        message = _refuses(
+            lambda subs=subs: mn.read_vensim(head + f"y = x[{subs}] ~~|\n" + VENSIM_END),
+            1,
+            5,
+            f"line 3: 'x' has {count} subscripts.*at most 16",
+        )
+        assert len(message) < 200
+    grid = "".join(f"r{i}: a{i}, b{i} ~~|\n" for i in range(16))
+    names = ", ".join(f"r{i}" for i in range(16))
+    picked = ", ".join(f"a{i}" for i in range(16))
+    m = mn.read_vensim(grid + f"x[{names}] = 1 ~~|\ny = x[{picked}] + Time ~~|\n" + VENSIM_END)
+    assert m.run()["y"].iloc[-1] == 3  # 16, the most dimensions of a variable, are read
+
+
+@pytest.mark.parametrize("body", ["1 +", "(1", "1 2", "a b c +* 2", "1 ? 2", "* 3"])
+def test_an_equation_of_a_vensim_file_that_is_no_equation_names_its_line(body):
+    """G4: the error was an EquationError without a line."""
+    with pytest.raises(mn.ParseError, match=r"^line 3: .*'y'") as caught:
+        mn.read_vensim(f"x = 1 ~~|\n\ny = {body} ~~|\n" + VENSIM_END)
+    assert caught.value.line == 3 and "syntax" in str(caught.value)
+    mn.set_lang("ko")
+    try:
+        with pytest.raises(mn.ParseError, match="^3번째 줄: .*'y'"):
+            mn.read_vensim(f"x = 1 ~~|\n\ny = {body} ~~|\n" + VENSIM_END)
+    finally:
+        mn.set_lang("en")
+
+
+# characters that the pattern of a word takes and a Python name does not: the Tamil
+# number ten, a superscript, a circled digit, a vulgar fraction
+NO_LETTERS = ["\u0bf0", "\u00b2", "\u2460", "\u00bd", "\u0f33", "\u2189", "\u3007\u0bf0"]
+
+
+@pytest.mark.parametrize("ch", NO_LETTERS, ids=[ascii(c) for c in NO_LETTERS])
+def test_a_name_with_a_character_that_is_no_letter_gets_an_identifier(ch):
+    """G4: ``a௰`` became the identifier ``a௰_``, which is no name of Python either, and
+    the file ended in an EquationError that showed a name it does not have."""
+    from moniac.io.naming import identifier
+
+    for name in (f"a{ch}", f'"{ch}"', f'"{ch} b"'):
+        m = mn.read_vensim(f"{name} = 3 ~~|\ny = {name} + Time ~~|\n" + VENSIM_END)
+        assert _last(m)["y"] == 5, name
+        assert all(n.isidentifier() for n in m.elements), list(m.elements)
+        assert ("changed", "name", name.strip('"')) in _entries(m)
+    m = mn.read_xmile(
+        _xmile(f'<aux name="a{ch}"><eqn>3</eqn></aux><aux name="y"><eqn>"a{ch}" + 1</eqn></aux>')
+    )
+    assert _last(m)["y"] == 4 and all(n.isidentifier() for n in m.elements)
+    used: set[str] = set()
+    assert identifier(ch, used).isidentifier() and identifier(f"a{ch}b", used).isidentifier()

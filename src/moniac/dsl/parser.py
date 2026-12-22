@@ -88,7 +88,7 @@ KIND_WORDS = {
 
 _IDENT = r"[^\W\d]\w*"
 # the stock at an end of a flow may be one of a module (LANG-MOD-4)
-_PATH = rf"{_IDENT}(?:\s*\.\s*{_IDENT})*"
+_PATH = rf"{_IDENT}(?:\s*\.\s*{_IDENT})*+"  # possessive: no memory for each name
 _KIND_ALT = "|".join(sorted(map(re.escape, KIND_WORDS), key=len, reverse=True))
 DEF_RE = re.compile(
     rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"

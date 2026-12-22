@@ -35,6 +35,15 @@ MAX_FILE_ELEMENTS = 200_000
 #: they write for single elements, and the numbers that they give a variable for each of
 #: its elements where the file has fewer.
 MAX_WRITTEN = 2_000_000
+#: The characters of a name that cost nothing where long names are counted: a term is
+#: counted by :data:`MAX_WRITTEN` and :data:`MAX_AGAIN`, and what it writes beyond a
+#: name of this length by :data:`MAX_WRITTEN_TEXT`.
+NAME_FREE = 32
+#: The most characters of long names that the readers write beyond what the file holds:
+#: the characters of a name after its first 32, each time that the name is written for
+#: one more element or a second time. A name may be as long as the file, so the terms
+#: alone do not bound the text that a few lines ask for.
+MAX_WRITTEN_TEXT = 5_000_000
 #: The most digits of a number in a numbered range, ``(a1-a99999999999)``.
 MAX_RANGE_DIGITS = 11
 #: The most ranges that may stand inside each other.
@@ -64,6 +73,7 @@ __all__ = [
     "MAX_RANGE_DEPTH",
     "MAX_RANGE_DIGITS",
     "MAX_WRITTEN",
+    "MAX_WRITTEN_TEXT",
     "Budget",
     "check_count",
     "element_label",
@@ -85,6 +95,7 @@ class Budget:
         self.pending = 0  # of the dimensions that are being read around this one
         self.parts = 0  # of the variable being read
         self.written = 0  # for all variables
+        self.text = 0  # the characters of the long names in what is written out
         self.again = 0  # terms written a second time, for all variables
 
     def dimension(self, count: int, where: str) -> None:
@@ -122,6 +133,13 @@ class Budget:
             raise ParseError(msg("import_too_much_written", where=where, limit=MAX_WRITTEN))
         self.written += count
 
+    def write_text(self, count: int, where: str) -> None:
+        """``count`` more characters of long names written out for the file
+        (:func:`name_size`): a term costs its names as well."""
+        if self.text + count > MAX_WRITTEN_TEXT:
+            raise ParseError(msg("import_too_much_text", where=where, limit=MAX_WRITTEN_TEXT))
+        self.text += count
+
     def repeat(self, count: int, where: str) -> None:
         """``count`` more terms that a reader writes a second time."""
         if self.again + count > MAX_AGAIN:
@@ -148,16 +166,35 @@ def _cost(node: ir.Expr) -> int:
 _OVER_DIMENSION = frozenset(MARKED)
 
 
-def measure(expr: ir.Expr) -> tuple[int, int, int, int]:
+def _long(node: ir.Expr) -> int:
+    """The characters of the names of one node beyond the first :data:`NAME_FREE` of
+    each: of a variable, of a function, of each subscript."""
+    if isinstance(node, ir.Name):
+        return max(0, len(node.id) - NAME_FREE)
+    if isinstance(node, ir.Call):
+        return max(0, len(node.func) - NAME_FREE)
+    if isinstance(node, ir.Subscript):
+        return sum(max(0, len(s) - NAME_FREE) for s in node.subs)
+    return 0
+
+
+def name_size(expr: ir.Expr) -> int:
+    """What the long names of ``expr`` cost each time that ``expr`` is written."""
+    return sum(_long(node) for node in ir.walk(expr))
+
+
+def measure(expr: ir.Expr) -> tuple[int, int, int, int, int]:
     """The size of ``expr`` written out, the number of its nodes, the levels that it is
-    nested and the length of its longest way from the top to a name or a number.
+    nested, the length of its longest way from the top to a name or a number, and the
+    characters of long names that it writes a second time (:func:`name_size`).
 
     A reader may put one tree into an equation at two places. Such a tree is one object
     here and is looked at once, so the time is that of the nodes and not that of the
     text they would write; the size counts it at every place. Nothing here calls
     itself, so the depth of the tree is never the depth of Python's own stack.
     """
-    seen: dict[int, tuple[int, int, int]] = {}
+    seen: dict[int, tuple[int, int, int, int]] = {}
+    once = 0  # the long names of every node, each counted once
     stack = [expr]
     while stack:
         node = stack[-1]
@@ -170,30 +207,34 @@ def measure(expr: ir.Expr) -> tuple[int, int, int, int]:
             stack.extend(waiting)
             continue
         stack.pop()
-        size, nested, longest = 1, 1, 0
+        size, nested, longest, text = 1, 1, 0, _long(node)
+        once += text
         for place, child in enumerate(children):
-            child_size, child_nested, child_longest = seen[id(child)]
+            child_size, child_nested, child_longest, child_text = seen[id(child)]
             # a + b + c is one row: the sum on the left of a sum is no level deeper
             same = place == 0 and isinstance(node, ir.Binary) and isinstance(child, ir.Binary)
             size += child_size
+            text += child_text
             nested = max(nested, child_nested + (0 if same else 1))
             longest = max(longest, child_longest)
-        seen[id(node)] = (size, nested, longest + _cost(node))
-    size, nested, longest = seen[id(expr)]
-    return size, len(seen), nested, longest
+        seen[id(node)] = (size, nested, longest + _cost(node), text)
+    size, nested, longest, text = seen[id(expr)]
+    return size, len(seen), nested, longest, text - once
 
 
 def check_depth(expr: ir.Expr, where: str, name: str, budget: Budget | None = None) -> None:
     """Refuse an equation that is nested deeper, or has a longer row of terms, than the
     engine compiles from a caller that is deep itself; the error names the variable.
     With ``budget``, what the equation writes a second time is counted for the file."""
-    size, nodes, nested, longest = measure(expr)
+    size, nodes, nested, longest, text = measure(expr)
     if nested > MAX_NESTED or longest > MAX_ROW:
         raise ParseError(
             msg("import_equation_deep", where=where, name=name, nested=MAX_NESTED, row=MAX_ROW)
         )
     if budget is not None and size - nodes > Sizes.FREE:  # a short argument is free
         budget.repeat(size - nodes - Sizes.FREE, where)
+    if budget is not None and text:
+        budget.write_text(text, where)
 
 
 class Sizes:
@@ -208,9 +249,10 @@ class Sizes:
 
     def __init__(self, budget: Budget):
         self.budget = budget
-        self.sizes: dict[int, tuple[ir.Expr, int]] = {}  # the node keeps its id alive
+        # the nodes and the characters of long names; the node keeps its id alive
+        self.sizes: dict[int, tuple[ir.Expr, int, int]] = {}
 
-    def size(self, expr: ir.Expr) -> int:
+    def size(self, expr: ir.Expr) -> tuple[int, int]:
         stack = [expr]
         while stack:
             node = stack[-1]
@@ -222,14 +264,24 @@ class Sizes:
                 stack.extend(waiting)
                 continue
             stack.pop()
-            self.sizes[id(node)] = (node, 1 + sum(self.sizes[id(c)][1] for c in node.children()))
-        return self.sizes[id(expr)][1]
+            inside = [self.sizes[id(c)] for c in node.children()]
+            self.sizes[id(node)] = (
+                node,
+                1 + sum(size for _, size, _ in inside),
+                _long(node) + sum(text for _, _, text in inside),
+            )
+        return self.sizes[id(expr)][1:]
 
     def charge(self, built: ir.Expr, args: Sequence[ir.Expr], where: str) -> None:
         """Count what ``built`` holds beyond its arguments ``args``, each once."""
-        extra = self.size(built) - sum(self.size(a) for a in args) - self.FREE
+        size, text = self.size(built)
+        given = [self.size(a) for a in args]
+        extra = size - sum(s for s, _ in given) - self.FREE
         if extra > 0:
             self.budget.repeat(extra, where)
+        again = text - sum(t for _, t in given)
+        if again > 0:
+            self.budget.write_text(again, where)
 
     def clear(self) -> None:
         self.sizes.clear()

@@ -53,12 +53,14 @@ class Scope(Protocol):
         ...
 
 
+# The repetitions of a group are possessive: Python's ``re`` keeps memory for each one
+# otherwise, and a name may be as long as the file
 _TOKEN = re.compile(
     r"""
     (?P<space>\s+|\{[^{}]*\})
   | (?P<number>(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)
-  | (?P<quoted>"(?:\\.|[^"\\])*")
-  | (?P<ident>\.?[^\W\d][\w$]*(?:\.[^\W\d][\w$]*)*)
+  | (?P<quoted>"[^"\\]*+(?:\\.[^"\\]*+)*+")
+  | (?P<ident>\.?[^\W\d][\w$]*+(?:\.[^\W\d][\w$]*+)*+)
   | (?P<op><=|>=|<>|!=|==|&&|\|\||[-+*/^(),<>=\[\]!&|])
     """,
     re.VERBOSE,

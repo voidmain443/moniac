@@ -35,7 +35,7 @@ from ..core.model import Model
 from ..dsl.parser import split_top_level
 from ..errors import MoniacError, ParseError
 from ..i18n import msg
-from .arrays import check_depth
+from .arrays import check_depth, name_size
 from .naming import Used, canonical, dotted, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
@@ -45,19 +45,25 @@ from .vensim_functions import vensim_call
 # The line that starts the sketch: three backslashes, or two in files that passed through
 # a tool that read the backslash as an escape
 _SKETCH = re.compile(r"\\{2,3}---///")
-_LOOKUP_DEF = re.compile(r"^(?P<name>[^=()]+?|\"(?:\\.|[^\"\\])*\")\s*\((?P<body>.*)\)\s*$", re.S)
+# A group that is repeated costs Python's ``re`` memory for every repetition unless the
+# repetition is possessive (``*+``, ``++``): it then keeps nothing to come back to. The
+# patterns that run over the text of a file are written so; each matches what the plain
+# form matches, because no shorter match of a repetition could let the rest go on.
+_LOOKUP_DEF = re.compile(
+    r"^(?P<name>[^=()]+?|\"[^\"\\]*+(?:\\.[^\"\\]*+)*+\")\s*\((?P<body>.*)\)\s*$", re.S
+)
 _CONTROL = {"initial time": "start", "final time": "stop", "time step": "dt", "saveper": "saveper"}
 # The range [(x0,y0)-(x1,y1)] in front of a lookup's points, with the reference points that
 # Vensim's graph editor may keep inside its brackets after it, [(0,0)-(2,10),(-1,10),...];
 # neither changes the table, so both go, with the comma after the brackets
 _POINT = r"\(\s*[^()\[\]]*?\s*\)"
-_RANGE = re.compile(rf"\[\s*{_POINT}\s*-\s*{_POINT}(?:\s*,\s*{_POINT})*\s*\]\s*,?")
+_RANGE = re.compile(rf"\[\s*{_POINT}\s*-\s*{_POINT}(?:\s*,\s*{_POINT})*+\s*\]\s*,?")
 # A name that Vensim reads without quotes: words of letters, digits, $ and ', the first
 # of them not a number, with one blank between them (in the form of canonical())
-_PLAIN_NAME = re.compile(r"[^\W\d][\w$']*(?: [\w$']+)*")
+_PLAIN_NAME = re.compile(r"[^\W\d][\w$']*+(?: [\w$']++)*+")
 # A run of words in an equation: in Vensim one name, whatever blanks and underscores
 # stand between its words
-_WORDS = re.compile(r"[\w$']+(?:[ \t]+[\w$']+)*")
+_WORDS = re.compile(r"[\w$']++(?:[ \t]++[\w$']++)*+")
 
 
 # The characters at which the text of a file is cut into equations and fields
@@ -79,7 +85,7 @@ def _without_range(unit: str) -> str | None:
     return text[:start].strip()
 
 
-_QUOTED = re.compile(r'"(?:\\.|[^"\\])*"')
+_QUOTED = re.compile(r'"[^"\\]*+(?:\\.[^"\\]*+)*+"')
 # Vensim writes these two with a blank before the N; moniac's names are DELAYN and SMOOTHN
 _ORDER_N = re.compile(r"(?<![\w\"])(DELAY|SMOOTH)[ \t]+N(?=[ \t]*\()", re.IGNORECASE)
 
@@ -287,6 +293,11 @@ class _Reader:
                 table = frozenset() if d.kind == "lookup" else None
                 self.idents[key] = identifier(d.name, used, table)
         self.arrays.variables = set(self.idents.values())
+        # what a call may name in place of a function: the tables of the file. Another
+        # variable with the name of a function leaves the function its meaning
+        self.arrays.tables = {
+            self.idents[canonical(d.name)] for d in self.defs if d.kind == "lookup"
+        }
         labels = set(self.arrays.labels.values())
         for r in self.arrays.ranges.values():
             r.ident = identifier(r.name, used)
@@ -453,6 +464,9 @@ class _Reader:
             parts = a.parts(ident, subs, d.excepts, bound, d.line, name)
             size = sum(1 for tree in trees for _ in ir.walk(tree))
             a.budget.write(len(parts) * size, f"line {d.line}")
+            if len(parts) > 1:
+                names = sum(name_size(tree) for tree in trees)
+                a.budget.write_text(len(parts) * names, f"line {d.line}")
             for case, binding in parts:
                 a.left = {s for s in case if s in a.by_ident}
                 cases.append(ir.Case(case, a.written(trees[0], binding, d.line, name)))
@@ -482,9 +496,12 @@ class _Reader:
     def expression(self, text: str, ident: str, d: _Definition) -> ir.Expr:
         try:
             tree = parse_ir(text, ident)
-        except MoniacError as exc:  # show the subscripts as the file has them
+        except ParseError as exc:  # show the subscripts as the file has them
             exc.args = (self.arrays.shown(str(exc)), *exc.args[1:])
             raise
+        except MoniacError as exc:  # an equation that is no equation: with its line
+            error = self.arrays.shown(str(exc))
+            raise ParseError(msg("line_error", line=d.line, error=error), d.line) from None
         check_depth(tree, f"line {d.line}", _plain(d.name))
         if any(isinstance(node, ir.Compare) and len(node.ops) > 1 for node in ir.walk(tree)):
             # Vensim's documentation gives the comparisons one level and does not say
@@ -495,7 +512,7 @@ class _Reader:
             if isinstance(node, ir.Call) and node.func.upper() == "GAME" and len(node.args) == 1:
                 self.report.changed("game", f"line {d.line}", d.name)
                 return node.args[0]
-            if isinstance(node, ir.Call) and node.func not in self.arrays.variables:
+            if isinstance(node, ir.Call) and node.func not in self.arrays.tables:
                 return vensim_call(node)  # Vensim's meaning of the name, or a Skip
             return node
 

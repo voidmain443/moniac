@@ -450,13 +450,13 @@ def number_ast(value: float) -> ast.expr:
     return ast.Constant(value)
 
 
-_WORD = r"[^\s,\[\]!\"'#;:=\\\x00-\x1f\x7f-\x9f]+"
+_WORD = r"[^\s,\[\]!\"'#;:=\\\x00-\x1f\x7f-\x9f]++"
 #: The name of an element of a dimension as the grammar reads it (the token ``STRING``,
 #: without its quotes): words with one blank between them, without a comma, a square
 #: bracket, a quote, a backslash, one of ``! # ; : =`` or a control character. It stays
 #: on its line and reads the same in a file as in an equation. :func:`is_label` holds
 #: the whole rule.
-LABEL = rf"{_WORD}(?: {_WORD})*"
+LABEL = rf"{_WORD}(?: {_WORD})*+"  # possessive: no memory for each word of a long text
 _LABEL_RE = re.compile(LABEL)
 
 

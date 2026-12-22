@@ -1275,6 +1275,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: the file asks moniac to write more than {limit} terms a second time, inside functions that moniac writes with their argument twice; give the argument a variable of its own",
         "ko": "{where}: 이 파일을 읽으려면 인수를 두 번 적어야 하는 함수 안에서 항을 {limit}개 넘게 다시 써야 합니다. 그 인수를 별도 변수로 만들어 주십시오",
     },
+    "import_too_much_text": {
+        "en": "{where}: the file asks moniac to write names of more than 32 characters so often that what they add is more than {limit} characters; give the long name a shorter one",
+        "ko": "{where}: 이 파일을 읽으려면 32자를 넘는 이름을 여러 번 써야 하고, 그렇게 늘어나는 글자가 {limit}자를 넘습니다. 긴 이름을 짧게 바꿔 주십시오",
+    },
     "import_too_much_written": {
         "en": "{where}: the file asks moniac to write out more than {limit} terms and numbers for single elements; moniac reads no file that takes more",
         "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 항과 숫자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",

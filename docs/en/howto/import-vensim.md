@@ -93,7 +93,13 @@ A name in quotes is that name only where an equation writes it in quotes: with a
 that Vensim does not read as part of a name has to stand in quotes where it is defined;
 without them the import stops with a `ParseError` that shows the name. A table function
 never gets the name of a function: a table `"ABS+"` becomes `ABS_`, with an entry in the
-report, and `ABS(x)` stays the function.
+report, and `ABS(x)` stays the function. Another variable may have the name of a function,
+and a call of that name is still the function.
+
+A character that an identifier cannot hold becomes an underscore, a character that only
+looks like a letter or a digit as well (the Tamil number `௰`, a superscript `²`). An
+equation that is no equation, such as `y = 1 +`, stops the import with a `ParseError`
+that names its line.
 
 `DELAY N` and `SMOOTH N` are read as `DELAYN` and `SMOOTHN`. `GAME(x)` is read as `x`,
 because moniac has no gaming mode.
@@ -126,7 +132,9 @@ only where the two mean the same:
   from the distribution cut off at the bounds.
 
 A call with another number of arguments than Vensim's function takes is left out as well.
-Each of these is an entry in the import report.
+Each of these is an entry in the import report. A variable of the file that has the name
+of one of these functions changes nothing of this: only a table function of the file is
+called in place of a function, and a table never gets a function's name.
 
 Macros, data equations and time settings that are not constants stop the import with a
 `ParseError` that names the line. An unknown function passes the import and stops the
@@ -375,8 +383,9 @@ file that asks for more than one of them is refused before anything of that size
 | 200,000 | The elements of all dimensions of one file together |
 | 100,000 | The parts of one variable, over all its definitions: its equations for single elements, the numbers of its list, and each term of a function that the reader writes out over a subrange |
 | 1,000,000 | The elements of one variable over all its dimensions |
-| 16 | The dimensions of one variable |
+| 16 | The dimensions of one variable, and the subscripts that an equation writes on one variable |
 | 2,000,000 | The terms and numbers that the reader writes out for single elements, over the whole file |
+| 5,000,000 | The characters of long names that the reader writes beyond what the file holds, over the whole file: the characters of a name after its first 32, each time that the reader writes the name for one more element or a second time (the last row). A name of up to 32 characters costs nothing here. Give a longer name a shorter one |
 | 11 | The digits of a number in a numbered range, `(a1-a99999999999)` |
 | 100 | Ranges inside one another. A range inside itself is an error as well |
 | 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. The levels and the terms on the way from the whole equation to any one name or number are together no more than 250, where a level inside a function counts as two terms and one inside a function over a dimension (`SUM`, `VECTOR SELECT`) as five. Split a longer equation into several variables |

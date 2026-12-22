@@ -53,16 +53,18 @@ from .arrays import (
     check_count,
     check_depth,
     element_label,
+    name_size,
     numbered,
 )
 from .naming import canonical
 from .report import ImportReport
 
-_QUOTED = r'"(?:\\.|[^"\\])*"'
+# possessive, as in vensim.py: no memory for each character of a long name
+_QUOTED = r'"[^"\\]*+(?:\\.[^"\\]*+)*+"'
 # A name in quotes, or the subscripts of a variable: text in quotes or anything but a
 # bracket, up to the closing bracket
-_GROUP = re.compile(rf'{_QUOTED}|\s*\[((?:{_QUOTED}|[^\[\]"])*)\]')
-_ITEM = re.compile(rf'(?:{_QUOTED}|[^,"])+')
+_GROUP = re.compile(rf'{_QUOTED}|\s*\[((?:{_QUOTED}|[^\[\]"]++)*+)\]')
+_ITEM = re.compile(rf'(?:{_QUOTED}|[^,"]++)++')
 _OPERATOR = re.compile(r":\s*[A-Za-z ]+\s*:")  # :EXCEPT:, :AND:, :NA: and the like
 _EXCEPT = re.compile(r":\s*EXCEPT\s*:", re.IGNORECASE)
 _SEPARATOR = re.compile(r"[,;]")
@@ -268,6 +270,7 @@ class Arrays:
         self.table: list[tuple[str, str]] = []  # the subscripts met in equations
         self.by_ident: dict[str, Range] = {}
         self.variables: set[str] = set()  # the identifiers of the model's variables
+        self.tables: set[str] = set()  # those of its tables, which a call may name
         self.places: dict[str, dict[str, int]] = {}  # range -> element -> its number
         self.numbers: dict[str, int] = {}  # element -> its number as a value
         self.sets: dict[str, frozenset[str]] = {}  # range -> its elements
@@ -478,6 +481,19 @@ class Arrays:
                 continue  # a quoted name: part of the text around it
             out.append(rename(text[pos : m.start()]))
             codes = []
+            count = m.group(1).count(",") + 1
+            if count > MAX_DIMS:  # before anything is built for each subscript
+                name = text[pos : m.start()].split()[-1:] or [""]
+                raise ParseError(
+                    msg(
+                        "import_too_many_dims",
+                        where=f"line {line}",
+                        name=shown_text(name[0]),
+                        count=count,
+                        limit=MAX_DIMS,
+                    ),
+                    line,
+                )
             items = _ITEM.findall(m.group(1))
             if m.group(1).count(",") + 1 != len(items):  # nothing between two commas
                 raise ParseError(msg("vensim_equation", line=line, text=text[:80]), line)
@@ -626,7 +642,7 @@ class Arrays:
                 r = self.by_ident[arg.id]
                 return node if r.used else ir.Number(len(r.elements or ()))
         if isinstance(node, ir.Call) and node.func.upper() in ALONG and node.args:
-            if node.func not in self.variables:  # Vensim works along the last subscript
+            if node.func not in self.tables:  # Vensim works along the last subscript
                 first, rest = node.args[0], node.args[1:]
                 if not isinstance(first, ir.Subscript):
                     raise Skip("vector_along", text=node.func.upper().replace("_", " "))
@@ -646,6 +662,7 @@ class Arrays:
             count = math.prod(len(x) for x in lists)
             self.budget.part(count, f"line {line}")
             self.budget.write(count * sum(1 for _ in ir.walk(node.args[0])), f"line {line}")
+            self.budget.write_text(count * name_size(node.args[0]), f"line {line}")
             terms = [
                 self.write(node.args[0], {**binding, **dict(zip(loose, combo))}, line, name)
                 for combo in itertools.product(*lists)
