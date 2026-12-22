@@ -853,8 +853,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "파일에 moniac이 읽을 수 없는 부분이 {count}곳 있습니다(strict=True): {details}",
     },
     "import_array": {
-        "en": "'{name}' is an array; arrays are not read yet, so the variable was left out",
-        "ko": "'{name}'은(는) 배열입니다. 배열은 아직 읽지 못하므로 이 변수를 뺐습니다",
+        "en": "'{name}' is an array that moniac cannot read (a table function with dimensions, or a subscript that is not a name), so the variable was left out",
+        "ko": "'{name}'은(는) moniac이 읽지 못하는 배열입니다(차원이 있는 표 함수이거나 이름이 아닌 첨자). 이 변수를 뺐습니다",
     },
     "import_bad_element": {
         "en": "{where}: '{text}' cannot name an element of a dimension: an element is words of visible characters with one blank between them, without a comma, a bracket, a quote, a backslash or one of ! # ; : =",
@@ -1023,6 +1023,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_gf": {
         "en": "{where}: cannot read the graphical function ({detail})",
         "ko": "{where}: 표 함수를 읽을 수 없습니다({detail})",
+    },
+    "xmile_dim": {
+        "en": "{where}: cannot read this dimension or subscript ({detail})",
+        "ko": "{where}: 차원이나 첨자를 읽을 수 없습니다({detail})",
     },
     "xmile_dims": {
         "en": 'moniac does not write dimensions to XMILE yet, and this model has {dims}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',

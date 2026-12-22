@@ -23,7 +23,8 @@ class XmileSyntaxError(ValueError):
 
 
 class ArrayError(XmileSyntaxError):
-    """An equation that uses an array (a subscript in square brackets)."""
+    """An equation that uses an array in a way moniac does not read: a subscript that
+    is an expression, or a subscript on a variable that is no array."""
 
 
 class ModuleError(XmileSyntaxError):
@@ -39,6 +40,12 @@ class Scope(Protocol):
 
     def call(self, text: str, args: tuple[ir.Expr, ...]) -> ir.Expr:
         """The expression for a call of ``text`` with ``args``."""
+        ...
+
+    def subscript(self, text: str, items: list[tuple[str, str]]) -> ir.Expr:
+        """The expression for ``text[...]``. Each item is ``(text, kind)``: ``"name"`` for
+        the name of a dimension or an element, ``"mark"`` for a name with ``!`` after
+        it, and ``("*", "all")`` for every element of the dimension at that place."""
         ...
 
 
@@ -165,7 +172,7 @@ class _Parser:
         if kind in ("ident", "quoted"):
             self.i += 1
             if self.peek() == ("op", "["):
-                raise ArrayError(value)
+                return self.scope.subscript(value, self.subscripts(value))
             if kind == "ident" and self.take("op", "("):
                 args: list[ir.Expr] = []
                 if not self.take("op", ")"):
@@ -176,6 +183,45 @@ class _Parser:
                 return self.scope.call(value, tuple(args))
             return self.scope.name(value, kind == "quoted")
         raise XmileSyntaxError(f"unexpected {value!r}" if value else "the equation ends early")
+
+    def subscripts(self, owner: str) -> list[tuple[str, str]]:
+        """The items between ``[`` and ``]`` after the name ``owner``."""
+        self.expect("op", "[")
+        items: list[tuple[str, str]] = []
+        while True:
+            kind, value = self.peek()
+            if (kind, value) == ("op", "*"):
+                self.i += 1
+                items.append(("*", "all"))
+            elif kind in ("ident", "quoted", "number"):
+                self.i += 1
+                items.append((value, "mark" if self.take("kw", "not") else "name"))
+            else:
+                raise ArrayError(owner)
+            if self.take("op", "]"):
+                return items
+            if not self.take("op", ","):
+                raise ArrayError(owner)  # an expression as a subscript
+
+
+def map_references(expr: ir.Expr, fn: Callable[[ir.Expr], ir.Expr]) -> ir.Expr:
+    """Rebuild ``expr`` with ``fn`` applied to every reference of a variable: a name, or
+    a name with subscripts as one node (:func:`moniac.ir.transform` visits the name
+    inside a subscript on its own)."""
+    hidden: list[ir.Expr] = []
+
+    def hide(node: ir.Expr) -> ir.Expr:
+        if isinstance(node, ir.Subscript):
+            hidden.append(node)
+            return ir.Name(f"\x00{len(hidden) - 1}")
+        return node
+
+    def show(node: ir.Expr) -> ir.Expr:
+        if isinstance(node, ir.Name):
+            return fn(hidden[int(node.id[1:])] if node.id.startswith("\x00") else node)
+        return node
+
+    return ir.transform(ir.transform(expr, hide), show)
 
 
 def parse(text: str, scope: Scope) -> ir.Expr:
@@ -223,18 +269,21 @@ def number_text(value: float) -> str:
 class Writer:
     """Prints expressions of the IR as XMILE text.
 
-    ``name`` gives the text of a name, and ``call`` the text of a call: it gets the call
-    and a function that writes an argument (the function table of the XMILE writer
-    decides which arguments to write). Operators are written here.
+    ``name`` gives the text of a name, ``call`` the text of a call and ``subscript`` the
+    text of a variable with subscripts: ``call`` gets the call and a function that writes
+    an argument (the function table of the XMILE writer decides which arguments to
+    write). Operators are written here.
     """
 
     def __init__(
         self,
         name: Callable[[str], str],
         call: Callable[[ir.Call, Callable[[ir.Expr], str]], str],
+        subscript: Callable[[ir.Subscript], str] | None = None,
     ):
         self.name = name
         self.call = call
+        self.subscript = subscript
 
     def text(self, expr: ir.Expr) -> str:
         """``expr`` as XMILE text."""
@@ -250,6 +299,8 @@ class Writer:
             return number_text(expr.value), _PRECEDENCE["unary"] if signed else _ATOM
         if isinstance(expr, ir.Name):
             return self.name(expr.id), _ATOM
+        if isinstance(expr, ir.Subscript) and self.subscript is not None:
+            return self.subscript(expr), _ATOM
         if isinstance(expr, ir.Call):
             return self.call(expr, self.text), _ATOM
         if isinstance(expr, ir.Unary):
