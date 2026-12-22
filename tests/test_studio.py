@@ -141,17 +141,20 @@ def test_static_files_ship_with_the_package():
     for name in ("index.html", "studio.css", "package.json", *SCRIPTS):
         assert (STATIC / name).is_file()
     assert sorted(p.name for p in STATIC.glob("*.js")) == sorted(SCRIPTS)
-    # the page loads main.js, and every other module is reached from it by an import
-    imported = {
-        name
-        for script in SCRIPTS
-        for name in re.findall(
+    # the page loads main.js, every other module is reached from it, and a module imports
+    # only modules listed before it in SCRIPTS: no module depends on one that depends on it
+    imports = {
+        name: re.findall(
             r"^import \{[^}]*\} from '\./([\w.]+)';$",
-            (STATIC / script).read_text(encoding="utf-8"),
+            (STATIC / name).read_text(encoding="utf-8"),
             flags=re.M,
         )
+        for name in SCRIPTS
     }
-    assert imported == set(SCRIPTS) - {"main.js"}
+    assert SCRIPTS[0] == "main.js" and set(imports["main.js"]) <= set(SCRIPTS[1:])
+    assert {name for names in imports.values() for name in names} == set(SCRIPTS[1:])
+    for i, name in enumerate(SCRIPTS[1:]):
+        assert set(imports[name]) <= set(SCRIPTS[1 : i + 1]), name
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
