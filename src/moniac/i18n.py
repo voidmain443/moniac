@@ -1091,6 +1091,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the module '{name}' was left out; modules are not read yet",
         "ko": "모듈 '{name}'을(를) 뺐습니다. 모듈은 아직 읽지 못합니다",
     },
+    "import_dotted_name": {
+        "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and a file of another tool has none, so the variable was left out",
+        "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 다른 도구의 파일에는 모듈이 없으므로 이 변수를 뺐습니다",
+    },
     "import_module_reference": {
         "en": "'{name}' uses '{ref}', a variable of a module; the variable was left out",
         "ko": "'{name}'이(가) 모듈의 변수 '{ref}'을(를) 씁니다. 이 변수를 뺐습니다",

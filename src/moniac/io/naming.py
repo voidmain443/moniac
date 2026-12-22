@@ -11,6 +11,7 @@ import keyword
 import re
 import unicodedata
 
+from .. import ir
 from ..core.expr import reserved_kind
 
 
@@ -47,3 +48,24 @@ def identifier(name: str, used: set[str]) -> str:
         ident, i = f"{base}_{i}", i + 1
     used.add(ident.lower())
     return ident
+
+
+def dotted(element: ir.Element) -> str | None:
+    """A name with a dot in the equations of ``element``, or None.
+
+    In moniac a dot in a name is the path of a variable of a module
+    (``retailer.orders``). A file of another tool has no modules of moniac, so a reader
+    never gives a model such a name: the names of a file become identifiers
+    (:func:`identifier`), and an equation that still holds a name or a function with a
+    dot is left out with an entry in the report.
+    """
+    trees = [element.equation, element.rate, *(case.equation for case in element.cases)]
+    for tree in trees:
+        if tree is None:
+            continue
+        for node in ir.walk(tree):
+            if isinstance(node, ir.Name) and "." in node.id:
+                return node.id
+            if isinstance(node, ir.Call) and "." in node.func:
+                return node.func
+    return None

@@ -4,6 +4,7 @@ classes, the public names and the version number in every place that carries it.
 import json
 import re
 import time
+import unicodedata
 import urllib.error
 from dataclasses import replace
 from pathlib import Path
@@ -894,3 +895,115 @@ def test_the_site_of_a_call_in_an_ir_document_is_a_whole_number():
             list(numbered(hostile))[i]["site"] = bad
             with pytest.raises(mn.ModelError, match="site"):
                 mn.ir.Model.from_json(json.dumps(hostile))
+
+
+# Since T11 a dot in a name is the path of a member of a module (retailer.orders). A file
+# of another tool has no modules of moniac, so no name of a file is such a path.
+FULL_STOPS = [c for c in map(chr, range(0x110000)) if "." in unicodedata.normalize("NFKC", c)]
+
+
+def _paths(model: mn.Model) -> list[str]:
+    """Every name with a dot that the model holds: variables, dimensions, references."""
+    tree = model.to_ir()
+    names = [e.name for e in tree.elements] + [d.name for d in tree.dims]
+    for e in tree.elements:
+        for expr in (e.equation, e.rate, *(c.equation for c in e.cases)):
+            for node in mn.ir.walk(expr) if expr is not None else ():
+                if isinstance(node, mn.ir.Name):
+                    names.append(node.id)
+                elif isinstance(node, mn.ir.Call):
+                    names.append(node.func)
+    return [n for n in names if "." in unicodedata.normalize("NFKC", n)]
+
+
+def _read_or_refuse(reader, text: str) -> mn.Model | None:
+    try:
+        model = reader(text)
+    except (mn.ParseError, mn.EquationError):
+        return None
+    assert _paths(model) == [], ascii(text)
+    assert not model.modules and not model.to_ir().modules
+    return model
+
+
+def test_the_characters_that_become_a_full_stop_are_known():
+    assert {".", "\uff0e", "\u2024", "\ufe52"} <= set(FULL_STOPS) and len(FULL_STOPS) == 32
+
+
+@pytest.mark.parametrize("dot", FULL_STOPS, ids=[f"U+{ord(c):04X}" for c in FULL_STOPS])
+def test_a_name_from_a_vensim_file_is_never_the_path_of_a_module(dot):
+    end = "\n" + VENSIM_END
+    # a variable, with and without quotes: an identifier, and the report says so
+    for name in (f"a{dot}b", f'"a{dot}b"'):
+        m = _read_or_refuse(mn.read_vensim, f"{name} = 1 ~~|\ny = {name} * 2 ~~|{end}")
+        if m is not None:
+            assert list(m.elements) == ["y"] or "y" in m.elements
+            assert all("." not in n for n in m.elements)
+            assert m.run()["y"].iloc[-1] == 2
+    # a name that the file does not define, and a function: the variable is left out
+    for equation in (f"x + retailer{dot}orders", f"retailer{dot}orders(x)", f"x{dot}real"):
+        m = _read_or_refuse(mn.read_vensim, f"x = 1 ~~|\ny = {equation} ~~|{end}")
+        if m is not None:
+            assert "y" not in m.elements
+            entry = m.meta["import"]["entries"][-1]
+            assert (entry["action"], entry["what"]) == ("skipped", "dotted_name")
+            assert "'y'" in entry["message"]["en"] and "'y'" in entry["message"]["ko"]
+    # a dimension and an element
+    m = _read_or_refuse(
+        mn.read_vensim,
+        f"re{dot}gion: n, s ~~|\nx[re{dot}gion] = 1 ~~|\ny = SUM(x[re{dot}gion!]) ~~|{end}",
+    )
+    if m is not None:
+        assert all("." not in d for d in m.dims) and m.run()["y"].iloc[-1] == 2
+    for label in (f"n{dot}e", f'"n{dot}e"'):
+        text = f"region: {label}, s ~~|\nx[region] = 1, 2 ~~|\ny = x[{label}] ~~|{end}"
+        m = _read_or_refuse(mn.read_vensim, text)
+        if m is not None:  # an element is a label, never a name: it stays text in brackets
+            back = mn.parse(m.to_markdown())
+            assert not back.modules and back.to_ir().elements == m.to_ir().elements
+            assert m.run()["y"].iloc[-1] == 1
+
+
+@pytest.mark.parametrize("dot", FULL_STOPS, ids=[f"U+{ord(c):04X}" for c in FULL_STOPS])
+def test_a_name_from_an_xmile_file_is_never_the_path_of_a_module(dot):
+    def document(dims: str, variables: str) -> str:
+        return XMILE_DIMS.replace("%s", dims).replace(
+            '<aux name="x"><dimensions><dim name="region"/></dimensions><eqn>1</eqn></aux>',
+            variables,
+        )
+
+    for use in (f'"a{dot}b" * 2', f"a{dot}b * 2", f"retailer{dot}orders + 1", f"f{dot}g(1)"):
+        variables = f'<aux name="a{dot}b"><eqn>1</eqn></aux><aux name="y"><eqn>{use}</eqn></aux>'
+        m = _read_or_refuse(mn.read_xmile, document("", variables))
+        if m is not None:
+            assert all("." not in n for n in m.elements)
+            if "y" not in m.elements:
+                assert [e["action"] for e in m.meta["import"]["entries"]][-1] == "skipped"
+    dims = f'<dim name="re{dot}gion"><elem name="n{dot}e"/><elem name="s"/></dim>'
+    variables = (
+        f'<aux name="x"><dimensions><dim name="re{dot}gion"/></dimensions><eqn>1</eqn></aux>'
+        f'<aux name="y"><eqn>SUM(x[*]) + x["n{dot}e"]</eqn></aux>'
+    )
+    m = _read_or_refuse(mn.read_xmile, document(dims, variables))
+    if m is not None:
+        assert all("." not in d for d in m.dims)
+        back = mn.read_xmile(m.to_xmile())
+        assert not back.modules and _paths(back) == []
+
+
+def test_xmile_and_pysd_get_no_model_with_modules_with_or_without_dimensions():
+    from moniac.io.pysd import xmile_for_pysd
+
+    plain = mn.load("solow_population")
+    arrayed = mn.parse(
+        "dim region: north, south\n"
+        "const growth = 0.1\n"
+        "module one:\n  input rate = growth\n  stock level[region] = 1\n"
+        "  flow change[region]: -> level = level * rate\n  output level\nend\n"
+        "aux total = SUM(one.level[region!])\n"
+    )
+    assert arrayed.dims and arrayed.modules and arrayed.run()["total"].iloc[-1] > 2
+    for m in (plain, arrayed):
+        for write in (m.to_xmile, lambda m=m: xmile_for_pysd(m), m.to_pysd):
+            with pytest.raises(mn.ModelError, match="modules and macros to XMILE yet"):
+                write()

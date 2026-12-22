@@ -40,7 +40,7 @@ from ..core.model import Model
 from ..errors import ParseError
 from ..i18n import msg
 from .arrays import MAX_CELLS, MAX_ELEMENTS, MAX_PARTS, check_count, element_label
-from .naming import canonical, identifier
+from .naming import canonical, dotted, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
 from .xmile_expr import ArrayError, ModuleError, XmileSyntaxError, map_references, parse
@@ -561,7 +561,10 @@ class _Reader:
         elements: dict[str, ir.Element] = {}
         for var in taken:
             element = self.element(var)
-            if element is not None:
+            path = dotted(element) if element is not None else None
+            if path is not None:  # a dot is the path of a member of a module, never a name
+                self.report.skipped("dotted_name", var.where, var.node.get("name"), text=path)
+            elif element is not None:
                 elements[var.ident] = element
         self.attach(taken, elements)
         return ir.Model("xmile_model", self.sim, tuple(elements.values()), dims=dims)

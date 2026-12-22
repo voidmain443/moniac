@@ -172,6 +172,8 @@ class _Document:
         return map_references(expr, one)
 
     def plain(self, name: str) -> str:
+        if "." in name:  # the path of a member of a module: XMILE gets no such name
+            raise ModelError(msg("xmile_modules", names=name))
         if name not in self.names:
             kind = reserved_kind(name)
             if kind is not None:

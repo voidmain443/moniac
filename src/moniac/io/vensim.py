@@ -34,7 +34,7 @@ from ..core.model import Model
 from ..dsl.parser import split_top_level
 from ..errors import MoniacError, ParseError
 from ..i18n import msg
-from .naming import canonical, identifier
+from .naming import canonical, dotted, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
 from .vensim_arrays import Arrays, Skip, check_names, range_head, read_numbers, split_name
@@ -442,6 +442,11 @@ class _Reader:
                 self.report.skipped(
                     skip.what, f"line {first.line}", _plain(first.name), **skip.params
                 )
+                continue
+            path = next((d for d in map(dotted, new) if d), None)
+            if path is not None:  # a dot is the path of a member of a module, never a name
+                where = f"line {first.line}"
+                self.report.skipped("dotted_name", where, _plain(first.name), text=path)
                 continue
             elements.update({e.name: e for e in new})
             if ident != first.name.strip():
