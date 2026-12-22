@@ -473,31 +473,41 @@ class Model(ModelFacade):
         """Change the default value of constants: ``m.set(birth_rate=0.04)``.
 
         A number replaces the value; an expression of other constants makes the
-        constant a computed one. Keys of ``values`` may be variables. ``set`` changes
+        constant a computed one. Keys of ``values`` may be variables. A constant with
+        dimensions also takes values by element (a dictionary, a pandas Series or an
+        array), and ``m.set({"mortality[65+]": 0.1})`` changes one element. ``set`` changes
         this model and returns it; :meth:`with_params` changes a copy instead and
         leaves this model as it is.
         """
         for raw, value in {**dict(values or {}), **kwargs}.items():
+            part = _ELEMENT_KEY.fullmatch(as_name(raw)) if self._dims else None
+            if part is not None:  # one element of a constant with dimensions
+                labels = tuple(x.strip().strip("\"'") for x in part.group(2).split(","))
+                value = {labels if len(labels) > 1 else labels[0]: value}
+                raw = part.group(1)
             name = _name(raw)
             e = self._elements.get(name)
             if e is None or e.kind != "const":
                 raise ModelError(msg("unknown_param", name=name, hint=""))
             self._functions.update(functions_used([value]))
-            if e.dims and (isinstance(value, Mapping) or _is_array_value(value)):
-                space = [self._dims[d] for d in e.dims]
-                base = (
-                    np.broadcast_to(e.value, [len(d) for d in space])
-                    if e.value is not None
-                    else None
-                )
+            dims = self.dims_of(name)
+            if dims and (isinstance(value, Mapping) or _is_array_value(value)):
+                space = [self._dims[d] for d in dims]
+                base = None
+                if e.value is not None:
+                    base = np.broadcast_to(e.value, [len(d) for d in space])
+                elif isinstance(value, (Mapping, pd.Series, pd.DataFrame)):
+                    base = self.element_values(name).to_numpy().reshape([len(d) for d in space])
                 array = as_values(value, space, name, base=base)
                 if np.isnan(array).any():
                     raise ModelError(msg("const_nan", name=name))
-                e.value, e.equation, e.cases = array, None, None
+                e.value, e.equation, e.cases, e.dims = array, None, None, dims
                 self.invalidate()
                 continue
             _refuse_nan(name, value)
             text = _equation_text(value)
+            if dims and e.dims is None:
+                e.dims = dims  # the constant keeps the dimensions its equation gave it
             if not is_number(text):
                 e.value, e.equation, e.cases = None, text, None
                 self.invalidate()

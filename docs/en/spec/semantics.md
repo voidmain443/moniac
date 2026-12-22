@@ -164,7 +164,8 @@ has the same value for all of its elements.
 **SEM-DIM-2**{ #SEM-DIM-2 } A model with dimensions gives exactly the numbers of the model
 in which every element of every variable is written out as a variable of its own, with
 every method of integration. Only the random functions differ
-([FN-DIM-4](functions.md#FN-DIM-4)).
+([FN-DIM-4](functions.md#FN-DIM-4)), and a sum or product over many elements may differ in
+its last digits, because the order in which the elements are added is not fixed.
 
 **SEM-DIM-3**{ #SEM-DIM-3 } An equation may have only dimensions that its variable has,
 and a flow only dimensions that the stocks it fills and drains have; anything else is an
@@ -187,7 +188,7 @@ name of its column, `"mortality[65+]"`. Elements that are not named keep their v
 Such a constant cannot vary in time.
 
 **SEM-DIM-6**{ #SEM-DIM-6 } An ensemble runs a model with dimensions as it runs any other
-([SEM-RUN-5](#SEM-RUN-5)): every run gives the numbers of the same run made alone. A
+([SEM-RUN-3](#SEM-RUN-3)): every run gives the numbers of the same run made alone. A
 constant with dimensions varies over the runs through an array with the runs as its first
 axis, or one element at a time through an array under the name of its column.
 `Ensemble.to_xarray()` has the dimensions `time`, then `run` or the swept parameters, then
