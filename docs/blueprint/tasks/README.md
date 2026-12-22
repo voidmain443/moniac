@@ -167,7 +167,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
 | [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 before its merge | T14, T15 | L |
-| [T11](T11-modules-macros.md) | Modules and macros | 2, done except item 5 | T10 | L |
+| [T11](T11-modules-macros.md) | Modules and macros | 2, merged; fixes of its review and item 5 open | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, started | T11 | L |
 | [T18](T18-builtins.md) | More built-in functions | 2, done | T13, T10 | L |
@@ -232,6 +232,8 @@ Open, each for a branch of its own before 0.3:
   are read from files; and `to_pysd()` names the functions that PySD's XMILE reader
   cannot run (`LOG10`, `MODULO`, `PULSE` and four random functions end in PySD's own
   errors today).
+- T11: the ten problems that the security review of the merge found, which the task
+  file lists with the decisions for their fixes. The fixes are a follow-up of the task.
 - T11, item 5: the import of Vensim's `:MACRO:`, after the rest of T10 is merged.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.
