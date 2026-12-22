@@ -526,3 +526,21 @@ and not added:
 - A reader that raises `EquationError` and not `ParseError` for an equation it cannot
   compile (an unknown function, a number with other digits): both are errors of
   moniac's, and the kind is as it was before the review.
+
+## After the merge of the second follow-up
+
+The branch was merged into the working branch on 23 December 2026. Every check passed on
+it before the merge, under Python 3.11 to 3.14 and with the lowest versions of the
+dependencies: 3879 or 3880 tests, 198 rules with 369 tests that name them, the 216 tests
+of the PySD bridge with PySD installed, and the conformance numbers as before (175
+passed, 15 differs, 85 not supported). The reproductions of the second review and of G1
+to G5 were run against the merged source.
+
+The read of the merge found one thing more. The fix of F10 made a set of every range on
+the left side of a definition for its exceptions, also where the definition has none: an
+equation over a range of 100,000 elements took 2 ms more for that, and a file may have
+one on every line (400 of them took 1.1 s where they take 0.2 s). A definition without
+exceptions looks at no element now, and the set of a range is made once
+(`test_a_definition_without_exceptions_looks_at_no_element_of_its_range`). The guide
+named a superscript two as a character that becomes an underscore; NFKC makes it the
+digit 2, so that example is gone.
