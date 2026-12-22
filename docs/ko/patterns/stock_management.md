@@ -18,7 +18,7 @@ stages = []
 for name in ["retailer", "wholesaler", "distributor", "factory"]:
     s = pt.stock_management(m, name, demand=incoming, delay=2, adjustment_time=4)
     stages.append(s)
-    incoming = s.orders              # the next stage takes these orders as its demand
+    incoming = s.orders              # 다음 단계는 이 단계의 주문을 수요로 받는다
 m.run()[[stage.inventory for stage in stages]].sd.plot()
 ```
 
@@ -48,7 +48,7 @@ pt.stock_management(
 
 ![재고 관리: 인과지도](../assets/patterns/stock_management_cld.svg)
 
-`retailer`의 변수 사이의 인과 연결과 `m.loops()`가 찾은 피드백 루프다. 상수는 그리지 않는다.
+`retailer`의 변수에서 시작하거나 끝나는 인과 연결과, 이 연결이 이루는 피드백 루프를 그렸다. 상수는 그리지 않는다. 이 연결로 이어진 `retailer` 밖의 변수(`customer_demand`, `wholesaler.demand`)도 함께 그렸다.
 
 ### 저량-유량도
 

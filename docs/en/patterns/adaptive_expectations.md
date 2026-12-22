@@ -41,7 +41,7 @@ pt.adaptive_expectations(
 
 ![Adaptive expectations: Causal loop diagram](../assets/patterns/adaptive_expectations_cld.svg)
 
-The causal links between the variables of `public`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `public`, and the feedback loops that these links close. Constants are left out. The diagram also shows the variables of the model that these links join to `public`: `inflation`.
 
 ### Stock-and-flow diagram
 

@@ -43,7 +43,7 @@ pt.aging_chain(
 
 ![Aging chain: Causal loop diagram](../assets/patterns/aging_chain_cld.svg)
 
-The causal links between the variables of `people`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `people`, and the feedback loops that these links close. Constants are left out. The diagram also shows the variables of the model that these links join to `people`: `births`.
 
 ### Stock-and-flow diagram
 

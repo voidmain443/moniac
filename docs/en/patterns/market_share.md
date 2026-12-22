@@ -42,7 +42,7 @@ pt.market_share(
 
 ![Attractiveness and market share: Causal loop diagram](../assets/patterns/market_share_cld.svg)
 
-The causal links between the variables of `product`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `product`, and the feedback loops that these links close. Constants are left out. The diagram also shows the variables of the model that these links join to `product`: `our_attractiveness`.
 
 ### Stock-and-flow diagram
 

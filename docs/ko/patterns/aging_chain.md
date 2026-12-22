@@ -43,7 +43,7 @@ pt.aging_chain(
 
 ![노화 사슬: 인과지도](../assets/patterns/aging_chain_cld.svg)
 
-`people`의 변수 사이의 인과 연결과 `m.loops()`가 찾은 피드백 루프다. 상수는 그리지 않는다.
+`people`의 변수에서 시작하거나 끝나는 인과 연결과, 이 연결이 이루는 피드백 루프를 그렸다. 상수는 그리지 않는다. 이 연결로 이어진 `people` 밖의 변수(`births`)도 함께 그렸다.
 
 ### 저량-유량도
 
@@ -68,15 +68,15 @@ pt.aging_chain(
 | 변수 | 종류 | 식 | 단위 | 이름표 |
 |---|---|---|---|---|
 | `inflow` | 입력 | `births` | `people/year` | 유입량 |
-| `residence_time_young` | 상수 | `15` | `year` | young 체류 시간 |
-| `young` | 저량 | `INTEG(entering - aging_young, inflow * residence_time_young)` | `people` | young |
-| `residence_time_adult` | 상수 | `50` | `year` | adult 체류 시간 |
-| `adult` | 저량 | `INTEG(aging_young - aging_adult, young / residence_time_young * residence_time_adult)` | `people` | adult |
-| `residence_time_old` | 상수 | `15` | `year` | old 체류 시간 |
-| `old` | 저량 | `INTEG(aging_adult - outflow, adult / residence_time_adult * residence_time_old)` | `people` | old |
+| `residence_time_young` | 상수 | `15` | `year` | 청년층 체류 시간 |
+| `young` | 저량 | `INTEG(entering - aging_young, inflow * residence_time_young)` | `people` | 청년층 |
+| `residence_time_adult` | 상수 | `50` | `year` | 장년층 체류 시간 |
+| `adult` | 저량 | `INTEG(aging_young - aging_adult, young / residence_time_young * residence_time_adult)` | `people` | 장년층 |
+| `residence_time_old` | 상수 | `15` | `year` | 노년층 체류 시간 |
+| `old` | 저량 | `INTEG(aging_adult - outflow, adult / residence_time_adult * residence_time_old)` | `people` | 노년층 |
 | `entering` | 유량 | `inflow` | `people/year` | 진입량 |
-| `aging_young` | 유량 | `young / residence_time_young` | `people/year` | young 이동량 |
-| `aging_adult` | 유량 | `adult / residence_time_adult` | `people/year` | adult 이동량 |
+| `aging_young` | 유량 | `young / residence_time_young` | `people/year` | 청년층 이동량 |
+| `aging_adult` | 유량 | `adult / residence_time_adult` | `people/year` | 장년층 이동량 |
 | `outflow` | 유량 | `old / residence_time_old` | `people/year` | 유출량 |
 | `total` | 보조변수 | `young + adult + old` | `people` | 합계 |
 

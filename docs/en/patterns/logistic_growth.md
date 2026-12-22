@@ -37,7 +37,7 @@ pt.logistic_growth(
 
 ![Logistic growth: Causal loop diagram](../assets/patterns/logistic_growth_cld.svg)
 
-The causal links between the variables of `fish`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `fish`, and the feedback loops that these links close. Constants are left out.
 
 ### Stock-and-flow diagram
 

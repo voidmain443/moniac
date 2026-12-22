@@ -44,7 +44,7 @@ pt.overshoot_and_collapse(
 
 ![과잉 성장과 붕괴: 인과지도](../assets/patterns/overshoot_and_collapse_cld.svg)
 
-`island`의 변수 사이의 인과 연결과 `m.loops()`가 찾은 피드백 루프다. 상수는 그리지 않는다.
+`island`의 변수에서 시작하거나 끝나는 인과 연결과, 이 연결이 이루는 피드백 루프를 그렸다. 상수는 그리지 않는다.
 
 ### 저량-유량도
 

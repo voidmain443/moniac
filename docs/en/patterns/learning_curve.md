@@ -43,7 +43,7 @@ pt.learning_curve(
 
 ![Learning curve: Causal loop diagram](../assets/patterns/learning_curve_cld.svg)
 
-The causal links between the variables of `line`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `line`, and the feedback loops that these links close. Constants are left out. The diagram also shows the variables of the model that these links join to `line`: `output`.
 
 ### Stock-and-flow diagram
 

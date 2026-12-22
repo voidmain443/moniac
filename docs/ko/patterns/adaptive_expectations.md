@@ -41,7 +41,7 @@ pt.adaptive_expectations(
 
 ![적응적 기대: 인과지도](../assets/patterns/adaptive_expectations_cld.svg)
 
-`public`의 변수 사이의 인과 연결과 `m.loops()`가 찾은 피드백 루프다. 상수는 그리지 않는다.
+`public`의 변수에서 시작하거나 끝나는 인과 연결과, 이 연결이 이루는 피드백 루프를 그렸다. 상수는 그리지 않는다. 이 연결로 이어진 `public` 밖의 변수(`inflation`)도 함께 그렸다.
 
 ### 저량-유량도
 

@@ -33,6 +33,41 @@ def settled(series, band: float = 0.02) -> float:
     return float(outside.index[-1]) if len(outside) else float(series.index[0])
 
 
+#: Korean labels of the variables that an example defines outside its structure. The
+#: figures of the Korean pages show them; the code that a page prints stays the same in
+#: both languages, without label arguments.
+LABELS = {
+    "material_delay": {"orders": "주문"},
+    "information_delay": {"price": "가격"},
+    "adaptive_expectations": {"rise": "연간 상승폭", "inflation": "인플레이션"},
+    "aging_chain": {"births": "출생"},
+    "coflow": {
+        "staff": "직원",
+        "tenure": "근속 기간",
+        "hiring": "채용",
+        "leaving": "퇴사",
+        "rookie_skill": "신입 처리량",
+    },
+    "stock_management": {"customer_demand": "고객 수요"},
+    "capacity_expansion": {"demand": "수요"},
+    "learning_curve": {"output": "생산량"},
+    "market_share": {
+        "our_attractiveness": "우리 제품 매력도",
+        "other_products": "다른 제품 매력도",
+    },
+}
+
+#: Korean words for the names that an example gives to parts of its structure (the
+#: cohorts of the aging chain). They replace the name in the Korean labels of the members.
+WORDS_KO = {
+    "aging_chain": {"young": "청년층", "adult": "장년층", "old": "노년층"},
+}
+
+#: The comments in the example code, in Korean for the Korean pages.
+COMMENTS = {
+    "# the next stage takes these orders as its demand": "# 다음 단계는 이 단계의 주문을 수요로 받는다",
+}
+
 #: Where the first paragraph of a page ends: the words that open its second paragraph.
 BREAKS = {
     "overshoot_and_collapse": {"en": "In logistic growth", "ko": "로지스틱 성장에서는"},
@@ -540,8 +575,8 @@ m.run()[[s.trend]].sd.plot()""",
             "나오고, 인지한 추세는 `trend_time`에 걸쳐 이를 따라간다. 예측값은 인지한 현재 "
             "값을 이 추세로 늘린 값이다. 변수가 일정한 비율로 성장하면 추세는 정확히 그 "
             "성장률에 자리 잡는다. 반면 성장 속도가 바뀌면 추세가 뒤처지므로, 이 추세로 만든 "
-            "예측은 전환점을 지나쳐 버린다. 내장 함수 `mn.trend`와 `mn.forecast`는 같은 생각을 "
-            "짧게 쓴 것이다.",
+            "예측은 전환점을 지나쳐 버린다. 내장 함수 `mn.trend`와 `mn.forecast`로 같은 계산을 "
+            "한 줄에 쓸 수 있다.",
         },
         "behaviour": {
             "en": "Sales grow by 5% a year, and the planner starts with no trend in "
@@ -670,7 +705,7 @@ m.run()[[staff, s.average]].sd.plot()""",
             "ko": "저량은 사람, 기계, 대출의 수를 센다. 모형에는 그 구성원의 평균 숙련도, 평균 "
             "나이, 평균 금리 같은 속성도 필요할 때가 많다. 공동 흐름은 이 속성의 총량을 원래 "
             "저량 옆의 두 번째 저량에 담는다. 저량에 들어오는 양은 자신의 속성을 총량에 더하고, "
-            "나가는 양은 그때의 평균을 가지고 나간다. 평균은 총량을 저량으로 나눈 값이다. 평균은 "
+            "나가는 양은 그때의 평균만큼 총량에서 덜어 낸다. 평균은 총량을 저량으로 나눈 값이다. 평균은 "
             "저량이 교체되는 속도로 유입분의 속성에 다가간다. 그래서 천천히 교체되는 저량은 "
             "예전 구성을 오래 유지한다. 저량과 그 유량은 사용자의 모형에 그대로 있고, 이 구조는 "
             "입력 포트로 그 값을 읽는다.",
@@ -799,9 +834,9 @@ m.run()[[s.capacity, s.utilisation]].sd.plot()""",
             "its target utilisation until the new capacity is finished, and a firm "
             "that forgets what it has under construction builds too much.",
             "ko": "생산 능력은 바꾸는 데 돈이 많이 들고 짓는 데 오래 걸리는 저량이다. 기업은 "
-            "기대 수요를 목표 가동률로 감당할 만큼의 능력을 갖추려 한다. 착공은 세 가지를 위해 "
-            "한다. 낡아서 폐기되는 능력을 대체하고, 목표 생산 능력과 실제 능력의 차이를 "
-            "메우고, 건설 중인 물량을 알맞게 유지하는 것이다. 재고 관리 구조에서 재고 자리에 "
+            "기대 수요를 목표 가동률로 감당할 만큼의 능력을 갖추려 한다. 착공에는 세 가지 "
+            "목적이 있다. 낡아서 폐기되는 능력을 대체하고, 목표 생산 능력과 실제 능력의 차이를 "
+            "메우고, 건설 중인 물량을 알맞게 유지한다. 재고 관리 구조에서 재고 자리에 "
             "생산 능력이, 조달 지연 자리에 건설 기간이 들어간 구조이며 행태도 닮았다. 수요가 "
             "늘면 새 능력이 완공될 때까지 공장이 목표 가동률보다 높게 돌아가고, 건설 중인 "
             "물량을 잊은 기업은 필요보다 많이 짓는다.",
@@ -867,7 +902,7 @@ m.run()[[s.adopters, s.adoption]].sd.plot()""",
             "고객은 성장을 끝내는 균형 루프다. 따라 할 채택자가 아직 없을 때 확산을 시작하게 "
             "하는 것은 광고인데, 로지스틱 성장에는 이런 시작점이 없다. 한 번만 사는 제품이라면 "
             "채택이 곧 판매량이고, 판매량은 정점까지 올랐다가 내려온다. 채택자 수는 S자 곡선을 "
-            "그린다. 라이브러리 모형 `bass_diffusion`은 같은 식을 파일로 쓴 것이다.",
+            "그린다. 라이브러리 모형 `bass_diffusion`은 같은 식을 파일로 쓴 모형이다.",
         },
         "behaviour": {
             "en": "In a market of 1,000 people adoption peaks in year {peak_year:.1f} "
@@ -1113,7 +1148,7 @@ m.run()[[s.capital, s.output]].sd.plot()""",
             "있으면(`capital_share`가 1보다 작으면) 자본을 늘릴수록 산출이 덜 늘어나 투자가 "
             "감가상각보다 느리게 커지고, 자본은 둘이 같아지는 정상 상태로 다가간다. 노동력이 "
             "일정한 솔로 성장 모형의 핵심 구조이며, 라이브러리 모형 `solow_growth`는 여기에 "
-            "인구 증가와 기술 진보를 더한 것이다. 산출은 기준점에 대한 비율로 `productivity * "
+            "인구 증가와 기술 진보를 더한 모형이다. 산출은 기준점에 대한 비율로 `productivity * "
             "(capital / reference_capital) ** capital_share`라고 쓴다. 모든 값의 단위를 검사할 "
             "수 있게 하기 위해서다.",
         },

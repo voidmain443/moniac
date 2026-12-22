@@ -18,6 +18,7 @@ computer write the same files.
 from __future__ import annotations
 
 import argparse
+import ast
 import inspect
 import os
 import re
@@ -35,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from catalog_pages import BREAKS, ENTRIES, TOPICS  # noqa: E402
+from catalog_pages import BREAKS, COMMENTS, ENTRIES, LABELS, TOPICS, WORDS_KO  # noqa: E402
 from make_gallery import figure_of, run_code  # noqa: E402
 
 import moniac as mn  # noqa: E402
@@ -55,8 +56,10 @@ WORDS = {
         "structure": "Structure",
         "cld": "Causal loop diagram",
         "sfd": "Stock-and-flow diagram",
-        "cld_note": "The causal links between the variables of `{path}`, with the feedback "
-        "loops that `m.loops()` finds. Constants are left out.",
+        "cld_note": "The causal links that start or end at a variable of `{path}`, and the "
+        "feedback loops that these links close. Constants are left out.",
+        "cld_outside": "The diagram also shows the variables of the model that these links "
+        "join to `{path}`: {names}.",
         "sfd_note": '`m.diagram(expand="{path}")` opens the module; without `expand` a '
         "module is one box with its ports.",
         "ports": "Ports",
@@ -101,8 +104,9 @@ WORDS = {
         "structure": "구조",
         "cld": "인과지도",
         "sfd": "저량-유량도",
-        "cld_note": "`{path}`의 변수 사이의 인과 연결과 `m.loops()`가 찾은 피드백 루프다. "
-        "상수는 그리지 않는다.",
+        "cld_note": "`{path}`의 변수에서 시작하거나 끝나는 인과 연결과, 이 연결이 이루는 피드백 "
+        "루프를 그렸다. 상수는 그리지 않는다.",
+        "cld_outside": "이 연결로 이어진 `{path}` 밖의 변수({names})도 함께 그렸다.",
         "sfd_note": '`m.diagram(expand="{path}")`로 모듈 안을 펼친 그림이다. `expand`를 주지 '
         "않으면 모듈은 포트가 달린 상자 하나로 그려진다.",
         "ports": "포트",
@@ -275,9 +279,9 @@ the sources of its structure.
 n차 물질 지연과 노화 사슬은 저량이 줄지어 이어진 구조다. 두 구조 모두 차원이 있는 저량 하나로
 만들지 않고, 이름이 따로 있는 저량 여러 개(`stage_1`, `stage_2`, `young`, `adult`, `old`)로
 만들었다. 지연의 단계는 수가 적고 모듈 밖의 식에 쓰이지 않는다. 노화 사슬의 코호트는 체류 시간과
-유출 비율이 서로 다르고, 모형은 보통 그 가운데 하나(`people.adult`)를 이름으로 가리킨다. 차원은
-모형 전체에 선언되므로 구조가 차원을 더하면 모형의 차원과 이름이 겹칠 수 있고, 저량-유량도에서
-사슬이 보이지 않게 된다. 코호트가 수십 개인 모형이라면 이 구조 옆에 차원을 직접 선언해 쓰면 된다.
+유출 비율이 서로 다르고, 모형을 쓰는 사람은 보통 그 가운데 하나를 `people.adult`처럼 이름으로
+식에 쓴다. 차원은 모형 전체에 선언되므로 구조가 차원을 더하면 모형의 차원과 이름이 겹칠 수 있고,
+저량-유량도에서 사슬이 보이지 않는다. 코호트가 수십 개인 모형이라면 이 구조 옆에 차원을 직접 선언해 쓰면 된다.
 
 ## 출처
 
@@ -373,6 +377,65 @@ def table(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join(out)
 
 
+def run_example(code: str, ns: dict, labels: dict[str, str], words: dict[str, str]):
+    """Run the example and return its chart, drawn with the Korean ``labels`` in place.
+
+    The labels belong to the variables that the example defines outside its structure.
+    They are set between the model and its chart, so the code a page prints needs no
+    label arguments.
+    """
+    tree = ast.parse(code)
+    last = tree.body.pop()
+    assert isinstance(last, ast.Expr), "an example ends with the expression that draws its chart"
+    exec(compile(tree, "<catalog>", "exec"), ns)  # noqa: S102 - our own example code
+    model: mn.Model = ns["m"]
+    outside = {name for name in model.elements if "." not in name}
+    assert outside == set(labels), f"catalog_pages.LABELS: {sorted(outside ^ set(labels))}"
+    if labels:
+        model.meta["labels"] = {"ko": dict(labels)}
+    for element in model.elements.values():  # names the example chose, inside Korean labels
+        korean = element.label.get("ko") if isinstance(element.label, dict) else None
+        for english, word in words.items():
+            if korean:
+                korean = re.sub(rf"(?<![A-Za-z_]){english}(?![A-Za-z_])", word, korean)
+        if korean:
+            element.label = {**element.label, "ko": korean}
+    return eval(compile(ast.Expression(last.value), "<catalog>", "eval"), ns)  # noqa: S307
+
+
+def module_cld(model: mn.Model, module: mn.Module) -> mn.CLD:
+    """The causal loop diagram of one module: the links that start or end at a member.
+
+    The members of the module are all there, and what feeds the module and what it feeds
+    stand around it as single variables.
+    """
+    diagram = mn.CLD.from_model(model)
+    members = set(module.members)
+    diagram.links = [
+        link for link in diagram.links if link["source"] in members or link["target"] in members
+    ]
+    return diagram
+
+
+def cld_note(model: mn.Model, module: mn.Module, cld: mn.CLD, words: dict) -> str:
+    """What the causal loop diagram of a page shows, with the variables around the module."""
+    note = words["cld_note"].format(path=module.path)
+    outside = [name for name in cld.variables if name not in set(module.members)]
+    if not outside:
+        return note
+    names = ", ".join(f"`{name}`" for name in outside)
+    return note + " " + words["cld_outside"].format(path=module.path, names=names)
+
+
+def shown(code: str, lang: str) -> str:
+    """The example code as a page prints it: the comments in the language of the page."""
+    if lang == "ko":
+        for english, korean in COMMENTS.items():
+            code = code.replace(english, korean)
+        assert not re.search(r"#\s*[A-Za-z]", code), code
+    return code
+
+
 def page(entry: dict, lang: str, folder: Path, write: bool) -> str:
     """Run the example of ``entry`` in ``lang``, save its figures and return its page."""
     words = WORDS[lang]
@@ -380,12 +443,15 @@ def page(entry: dict, lang: str, folder: Path, write: bool) -> str:
     title = cls.title[lang]
     ns: dict = {}
     run_code(SETUP, ns)
-    chart = run_code(entry["code"], ns)
+    chart = run_example(
+        entry["code"], ns, LABELS.get(entry["id"], {}), WORDS_KO.get(entry["id"], {})
+    )
     model: mn.Model = ns["m"]
     module: mn.Module = ns["stages"][0] if "stages" in ns else ns["s"]
     name = entry["id"]
     save_png(chart, folder / f"{name}_run.png", write)
-    save_svg(model.diagram("cld", expand=module.path), folder / f"{name}_cld.svg", write)
+    cld = module_cld(model, module)
+    save_svg(cld.diagram(lang=lang), folder / f"{name}_cld.svg", write)
     save_svg(model.diagram(expand=module.path), folder / f"{name}_sfd.svg", write)
     code = experiment_code(entry["experiment"])
     save_png(run_code(code, ns), folder / f"{name}_experiment.png", write)
@@ -403,14 +469,14 @@ def page(entry: dict, lang: str, folder: Path, write: bool) -> str:
         f"{words['function']}: `pt.{name}` · {words['group']}: {group}",
         about,
         f"## {words['add']}",
-        f"```python\n{SETUP}\n\n{entry['code']}\n```",
+        f"```python\n{SETUP}\n\n{shown(entry['code'], lang)}\n```",
         f"![{words['alt_run'].format(title=title)}](../assets/patterns/{name}_run.png)",
         entry["behaviour"][lang].format(**values),
         f"{words['signature']}\n\n```text\n{signature(name)}\n```",
         f"## {words['structure']}",
         f"### {words['cld']}",
         f"![{title}: {words['cld']}](../assets/patterns/{name}_cld.svg)",
-        words["cld_note"].format(path=module.path),
+        cld_note(model, module, cld, words),
         f"### {words['sfd']}",
         f"![{title}: {words['sfd']}](../assets/patterns/{name}_sfd.svg)",
         words["sfd_note"].format(path=module.path),

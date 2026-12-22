@@ -42,7 +42,7 @@ pt.debt_dynamics(
 
 ![Debt dynamics: Causal loop diagram](../assets/patterns/debt_dynamics_cld.svg)
 
-The causal links between the variables of `state`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `state`, and the feedback loops that these links close. Constants are left out. The diagram also shows the variables of the model that these links join to `state`: `gdp.quantity`.
 
 ### Stock-and-flow diagram
 

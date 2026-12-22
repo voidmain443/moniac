@@ -12,9 +12,10 @@ from .result import Sketch
 class _CLDModel:
     """Just enough of a model for :class:`Layout`: every variable is an auxiliary."""
 
-    def __init__(self, names):
+    def __init__(self, names, label=None):
         from ...core.elements import Element
 
+        self._label = label
         self._els = [Element(n, "aux") for n in names]
         self.elements = {e.name: e for e in self._els}
         self.stocks, self.flows = [], []
@@ -23,11 +24,14 @@ class _CLDModel:
         return iter(self._els)
 
     def label(self, name, lang=None):
-        return name
+        return name if self._label is None else self._label(name, lang)
 
 
-def cld_sketch(cld, *, positions=None) -> Sketch:
-    """Causal loop diagram: variables on a circle, loops kept together, curved signed links."""
+def cld_sketch(cld, *, positions=None, lang: str | None = None) -> Sketch:
+    """Causal loop diagram: variables on a circle, loops kept together, curved signed links.
+
+    A diagram made from a model shows the labels of its variables in ``lang``.
+    """
     names = cld.variables
     loops = cld.loops()
     order: list[str] = []
@@ -57,5 +61,12 @@ def cld_sketch(cld, *, positions=None) -> Sketch:
         {"id": idx, "length": int(r["length"]), "variables": list(r["variables"])}
         for idx, r in loops.iterrows()
     ]
-    lay = Layout(_CLDModel(order), positions=auto, links=links, loops=loop_rows, center=(0.0, 0.0))
+    lay = Layout(
+        _CLDModel(order, getattr(cld, "label", None)),
+        positions=auto,
+        links=links,
+        loops=loop_rows,
+        center=(0.0, 0.0),
+        lang=lang,
+    )
     return Sketch(render(lay, title=cld.title), cld.title, lay.positions(), kind="cld")

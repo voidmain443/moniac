@@ -42,7 +42,7 @@ pt.capital_accumulation(
 
 ![Capital accumulation: Causal loop diagram](../assets/patterns/capital_accumulation_cld.svg)
 
-The causal links between the variables of `economy`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `economy`, and the feedback loops that these links close. Constants are left out.
 
 ### Stock-and-flow diagram
 

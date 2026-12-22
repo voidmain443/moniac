@@ -37,7 +37,7 @@ pt.logistic_growth(
 
 ![로지스틱 성장: 인과지도](../assets/patterns/logistic_growth_cld.svg)
 
-`fish`의 변수 사이의 인과 연결과 `m.loops()`가 찾은 피드백 루프다. 상수는 그리지 않는다.
+`fish`의 변수에서 시작하거나 끝나는 인과 연결과, 이 연결이 이루는 피드백 루프를 그렸다. 상수는 그리지 않는다.
 
 ### 저량-유량도
 

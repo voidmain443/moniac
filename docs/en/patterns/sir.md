@@ -41,7 +41,7 @@ pt.sir(
 
 ![SIR epidemic: Causal loop diagram](../assets/patterns/sir_cld.svg)
 
-The causal links between the variables of `flu`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `flu`, and the feedback loops that these links close. Constants are left out.
 
 ### Stock-and-flow diagram
 

@@ -37,7 +37,7 @@ pt.goal_seeking(
 
 ![Goal seeking: Causal loop diagram](../assets/patterns/goal_seeking_cld.svg)
 
-The causal links between the variables of `room`, with the feedback loops that `m.loops()` finds. Constants are left out.
+The causal links that start or end at a variable of `room`, and the feedback loops that these links close. Constants are left out.
 
 ### Stock-and-flow diagram
 
