@@ -69,6 +69,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the time setting {setting} in the front matter is '{text}', which is not a number",
         "ko": "머리말의 시간 설정 {setting}에 적힌 '{text}'은(는) 숫자가 아닙니다",
     },
+    "vensim_comparison_row": {
+        "en": "line {line}: the equation of '{name}' has comparisons in a row, as in a > b > c, and Vensim's documentation does not say how they are grouped: write the parentheses, (a > b) > c",
+        "ko": "{line}번째 줄: '{name}'의 방정식에 a > b > c처럼 비교가 이어져 있는데, Vensim 문서에는 이를 어떻게 묶는지가 없습니다. (a > b) > c처럼 괄호를 적어 주십시오",
+    },
     "vensim_range_number": {
         "en": "line {line}: the numbered range {text} writes a number with digits other than 0 to 9",
         "ko": "{line}번째 줄: 번호 범위 {text}의 숫자에 0부터 9까지가 아닌 글자가 있습니다",
@@ -678,6 +682,18 @@ MESSAGES: dict[str, dict[str, str]] = {
     "module_nested_source": {
         "en": "the model '{source}' cannot become the module '{module}': {reason}",
         "ko": "모형 '{source}'을(를) 모듈 '{module}'(으)로 넣을 수 없습니다: {reason}",
+    },
+    "write_flow_stocks": {
+        "en": "cannot write the model as SD-Markdown: the stocks '{first}' and '{second}' both name the flow '{flow}' among their {side}, and the language writes one stock at each end of a flow. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. 저량 '{first}'와(과) '{second}'이(가) 모두 유량 '{flow}'을(를) {side}에 넣었는데, 이 언어에서는 유량의 한쪽 끝에 저량을 하나만 적습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
+    "write_extrapolate": {
+        "en": "cannot write the model as SD-Markdown: the lookup '{name}' extends its end segments (extrapolate), which the language has no way to write. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. 표 함수 '{name}'은(는) 양 끝 구간을 연장하는데(extrapolate), 이 언어에는 이를 적는 방법이 없습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
+    "write_shared_element": {
+        "en": "cannot write the model as SD-Markdown: '{name}' is defined for the element '{element}', which more than one dimension holds ({dims}), and the language has no subranges, so the text would not read back. Save the model as the IR's JSON, which keeps this: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. '{name}'은(는) 원소 '{element}'에 대해 정의되었는데 이 원소가 여러 차원({dims})에 속합니다. 이 언어에는 부분 범위가 없어서 적은 글을 다시 읽을 수 없습니다. 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
     },
     "write_bad_name": {
         "en": "cannot write the model as text: '{name}' stands where a name belongs and is no name",
@@ -1362,6 +1378,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "import_gf_called": {
         "en": "the graphical function of '{name}' is called by an equation: its points are the lookup '{ident}', which the calls name",
         "ko": "방정식이 '{name}'에 딸린 표를 호출합니다. 그 점들을 표 함수 '{ident}'(으)로 만들었고 호출은 이 이름을 씁니다",
+    },
+    "import_comparison_row": {
+        "en": "the equation of '{name}' compares a comparison without parentheses, as in a > b > c: it was read as XMILE groups its operators, (a > b) > c, and not as a chain",
+        "ko": "'{name}'의 방정식에 a > b > c처럼 괄호 없이 비교가 이어져 있습니다. 연쇄 비교가 아니라 XMILE이 연산자를 묶는 대로 (a > b) > c로 읽었습니다",
     },
     "import_game": {
         "en": "GAME in the equation of '{name}' was read as its argument; moniac has no gaming mode",

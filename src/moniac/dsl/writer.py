@@ -15,6 +15,7 @@ model, and the text would read back with definitions that the model never had.
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 
@@ -171,6 +172,39 @@ def dimension_line(dim) -> str:
     return f"dim {dim.name}: " + elements[1:-1]
 
 
+def flow_ends(elements) -> dict[str, tuple[str | None, str | None]]:
+    """``(source, target)`` of every flow of ``elements``, whichever side named the link:
+    the flow (``source``, ``target``) or the stock (``outflows``, ``inflows``).
+
+    SD-Markdown writes a link as an end of the flow, and a flow has one stock at each
+    end. A flow that two stocks name on the same side has no form and is refused,
+    because the model that read back would compute other numbers.
+    """
+    elements = list(elements)
+    ends = {e.name: [e.source or None, e.target or None] for e in elements if e.kind == "flow"}
+    for e in elements:
+        if e.kind != "stock":
+            continue
+        for place, listed in ((1, e.inflows), (0, e.outflows)):
+            for flow in listed:
+                if flow not in ends:
+                    continue  # the compiler names a listed flow that is no flow
+                if ends[flow][place] not in (None, e.name):
+                    side = "inflows" if place else "outflows"
+                    stocks = (ends[flow][place], e.name)
+                    raise ModelError(
+                        msg(
+                            "write_flow_stocks",
+                            flow=flow,
+                            first=stocks[0],
+                            second=stocks[1],
+                            side=side,
+                        )
+                    )
+                ends[flow][place] = e.name
+    return {name: (source, target) for name, (source, target) in ends.items()}
+
+
 def _one_name(text) -> str:
     """A name as it stands in the head of a block or at an end of a flow. Text that is
     no name would be read as something else, so it is refused."""
@@ -187,6 +221,9 @@ def macro_lines(macro) -> list[str]:
     doc = _one_line(pick(macro.doc) or "")
     params = ", ".join(_one_name(p) for p in macro.params)
     out = [f"macro {_one_name(macro.name)}({params}):" + (f"  # {doc}" if doc else "")]
+    for e in macro.elements:
+        if e.kind == "lookup" and e.extrapolate:
+            raise ModelError(msg("write_extrapolate", name=f"{macro.name}.{e.name}"))
     out += ["  " + definition_line(element_from_ir(e)) for e in macro.elements]
     out += [f"  return {_equation(macro.result)}", "end"]
     return out
@@ -208,6 +245,15 @@ class _Blocks:
         self.open: list[str] = []  # the paths of the blocks that are open
         self.written: set[str] = set()  # the modules whose head and ports are written
         self.previous: str | None = None
+        self.ends = flow_ends(model.elements.values())
+        # the elements that more than one dimension holds: no head can name one
+        seen: dict[str, str] = {}
+        self.shared: dict[str, list[str]] = {}
+        for dim in model.dims.values():
+            for label in dim.elements:
+                if label in seen:
+                    self.shared.setdefault(label, [seen[label]]).append(dim.name)
+                seen.setdefault(label, dim.name)
 
     def pad(self) -> str:
         return "  " * len(self.open)
@@ -274,10 +320,31 @@ class _Blocks:
                         setattr(written, end, self.short(getattr(e, end), module, e.name))
         else:
             written = e
+        self.check(e, dims)
+        if e.kind == "flow" and self.ends[e.name] != (e.source or None, e.target or None):
+            # a stock names this flow from its side: written as the ends of the flow
+            written = copy.copy(written)
+            for end, stock in zip(("source", "target"), self.ends[e.name]):
+                if stock is not None and not getattr(e, end):
+                    setattr(written, end, self.short(stock, module, e.name) if module else stock)
         lines = definition_lines(written, dims)
         if is_input:
             lines = ["input" + line[len("aux") :] for line in lines]
         self.emit(lines, kind)
+
+    def check(self, e, dims) -> None:
+        """Refuse what the language has no form for and what changes the numbers of the
+        model when it is left out (LANG-LIMIT-1)."""
+        if e.kind == "lookup" and e.extrapolate:
+            raise ModelError(msg("write_extrapolate", name=e.name))
+        own = tuple(e.dims if e.dims is not None else (dims or ()))
+        for subs in e.cases or ():
+            for i, label in enumerate(subs):
+                if label in self.shared and (i >= len(own) or label != own[i]):
+                    held = ", ".join(self.shared[label])
+                    raise ModelError(
+                        msg("write_shared_element", name=e.name, element=label, dims=held)
+                    )
 
     def finish(self) -> None:
         self.goto("")

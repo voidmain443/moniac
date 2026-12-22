@@ -264,6 +264,8 @@ class _Reader:
         self.used = Used()
         self.budget = Budget()
         self.sizes = Sizes(self.budget)
+        self.chains: set[str] = set()  # the equations that compare a comparison
+        self.owner: str | None = None
         self.macros: set[str] = set()
         self.current = ""  # the element being read, for error messages
         self.where = ""
@@ -631,12 +633,19 @@ class _Reader:
             self.report.changed("gf_called", var.where, var.node.get("name"), ident=var.table)
         return ir.Call(var.table, args)
 
+    def compared_in_a_row(self) -> None:
+        """The equation being read compares a comparison, ``a > b > c``."""
+        if self.where not in self.chains:
+            self.chains.add(self.where)
+            self.report.changed("comparison_row", self.where, self.owner)
+
     def equation(self, var: _Variable, text: str | None) -> ir.Expr | None:
         """The IR of an equation of ``var``; None when the variable has to be skipped."""
         if text is None:
             self.report.skipped("no_equation", var.where, var.node.get("name"))
             return None
         self.where = var.where
+        self.owner = var.node.get("name")
         self.sizes.clear()
         full, text = text, text if len(text) <= 120 else text[:117] + "..."
         try:

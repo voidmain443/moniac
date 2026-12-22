@@ -107,6 +107,8 @@ class _Parser:
         self.scope = scope
         self.i = 0
         self.depth = 0
+        self.bare: ir.Expr | None = None  # what the last row of operators built
+        self.chained = False  # a comparison of a comparison, without parentheses
 
     def deeper(self) -> None:
         self.depth += 1
@@ -155,19 +157,26 @@ class _Parser:
         """Operators of ``level`` and above, each joining to the left. One call reads a
         whole row of operators, so a sum of many terms is no deeper than a sum of two."""
         left = self.unary()
+        built = False
         while True:
             kind, op = self.peek()
             found = self.PRECEDENCE.get(op, 0) if kind in ("kw", "op") else 0
             if found < level:
+                self.bare = left if built else None
                 return left
             self.i += 1
             right = self.binary(found + 1)
             if op in _COMPARE:
+                # a > b > c is (a > b) > c: operators of one level join to the left
+                # (XMILE 1.0, section 3.3.1), where the same text in moniac is a chain
+                for side, is_bare in ((left, built), (right, self.bare is right)):
+                    self.chained |= is_bare and isinstance(side, ir.Compare)
                 left = ir.Compare((_COMPARE[op],), (left, right))
             elif op == "mod":
                 left = ir.Call("MODULO", (left, right))
             else:
                 left = ir.Binary(op, left, right)
+            built = True
 
     def unary(self) -> ir.Expr:
         # the operators in front of a value are read in a row and applied from the last
@@ -278,6 +287,10 @@ def parse(text: str, scope: Scope) -> ir.Expr:
         raise XmileSyntaxError(f"nested more than {MAX_NESTING} levels deep") from None
     if parser.i != len(parser.tokens):
         raise XmileSyntaxError(f"unexpected {parser.peek()[1]!r}")
+    if parser.chained:
+        note = getattr(scope, "compared_in_a_row", None)
+        if note is not None:
+            note()
     return expr
 
 

@@ -486,6 +486,10 @@ class _Reader:
             exc.args = (self.arrays.shown(str(exc)), *exc.args[1:])
             raise
         check_depth(tree, f"line {d.line}", _plain(d.name))
+        if any(isinstance(node, ir.Compare) and len(node.ops) > 1 for node in ir.walk(tree)):
+            # Vensim's documentation gives the comparisons one level and does not say
+            # how a row of them is grouped: no silent choice
+            raise ParseError(msg("vensim_comparison_row", line=d.line, name=_plain(d.name)), d.line)
 
         def game(node: ir.Expr) -> ir.Expr:
             if isinstance(node, ir.Call) and node.func.upper() == "GAME" and len(node.args) == 1:
