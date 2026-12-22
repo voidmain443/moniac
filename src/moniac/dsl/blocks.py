@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from .. import ir
 from ..core.dims import Dim
 from ..core.elements import Element, normalize_name
-from ..core.expr import parse_ir
+from ..core.expr import element_ir, parse_ir
 from ..core.lowering import element_to_ir
 from ..core.model import Model
 from ..core.modules import (
@@ -71,6 +71,9 @@ MAX_COPIED = 100_000
 #: The most characters that the paths of what the ``from`` lines add may have together
 #: (LANG-MOD-8).
 MAX_COPIED_CHARS = 5_000_000
+#: The most nodes that the equations of what the ``from`` lines add may have together,
+#: the points of lookups and the values of arrays counted (LANG-MOD-8).
+MAX_COPIED_NODES = 300_000
 
 # the library models that are being read as modules, to find two that include each other
 _including: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
@@ -376,11 +379,25 @@ class Reader:
         libraries: dict[str, _Plan] = {}
         copied = 0
         letters = 0
+        nodes = 0
+        # module -> the size of the equations in it, at any depth: nodes, names, and the
+        # characters of the names. Counted only where a "from" line may copy them
+        sizes: dict[str, list[int]] = {}
+        copies = any(isinstance(item, _From) for item in self.order)
+
+        def add_size(path: str, size: tuple[int, int, int]) -> None:
+            for outer in scopes(path)[:-1]:
+                if outer in sizes:
+                    total = sizes[outer]
+                    total[0] += size[0]
+                    total[1] += size[1]
+                    total[2] += size[2]
 
         def add_module(path: str) -> None:
             modules.add(path)
             under.setdefault(path, [])
             inner.setdefault(path, [])
+            sizes.setdefault(path, [0, 0, 0])
             for outer in scopes(path)[1:-1]:
                 inner[outer].append(path)
 
@@ -408,6 +425,8 @@ class Reader:
                 if code_name(item.name) in came:
                     raise twice(item.name, self.lines_of[item.name])
                 add_name(item.name)
+                if copies and item.module:
+                    add_size(item.module, self._size(item))
                 continue
             source = resolve(item.source, item.scope, modules)
             try:
@@ -418,10 +437,13 @@ class Reader:
                         None,
                         [n[len(source) + 1 :] for n in under[source]],
                         [n[len(source) + 1 :] for n in inner[source]],
+                        size=(*sizes[source],),
                     )
+                    longer = max(0, len(item.path) - len(source))
                 else:
                     plan = libraries.get(item.source) or _library_plan(item, modules)
                     libraries[item.source] = plan
+                    longer = len(item.path) + 1
             except ParseError:
                 raise
             except ModelError as exc:
@@ -434,10 +456,20 @@ class Reader:
                     msg("module_copies", line=item.line, limit=MAX_COPIED, asked=copied),
                     line=item.line,
                 )
+            # the equations that come with them: each copy holds its own, with the
+            # paths of the copy in the names
+            size = (plan.size[0], plan.size[1], plan.size[2] + plan.size[1] * longer)
+            nodes += size[0]
+            if nodes > MAX_COPIED_NODES:
+                raise ParseError(
+                    msg("module_copy_nodes", line=item.line, limit=MAX_COPIED_NODES, asked=nodes),
+                    line=item.line,
+                )
             # their paths: a long name of the new module, or of a module around it, is
-            # written once in the document and stands in every path under it
+            # written once in the document and stands in every path under it and in
+            # every name that an equation of the copy writes
             brought = len(plan.names) + len(plan.modules)
-            letters += len(item.path) * (1 + brought) + brought + plan.letters
+            letters += len(item.path) * (1 + brought) + brought + plan.letters + size[2]
             if letters > MAX_COPIED_CHARS:
                 raise ParseError(
                     msg(
@@ -450,6 +482,7 @@ class Reader:
                 )
             plans[item.path] = plan
             add_module(item.path)
+            add_size(item.path, size)
             came[code_name(item.path)] = item.line
             for local in plan.modules:
                 _check_path(item.path, local, item.line)
@@ -459,6 +492,30 @@ class Reader:
                 add_name(f"{item.path}.{local}")
                 came[code_name(f"{item.path}.{local}")] = item.line
         return names | modules, plans, reopened
+
+    def _size(self, member: _Member) -> tuple[int, int, int]:
+        """The size of the equations of a member of a module (:func:`moniac.ir.measure`),
+        with the points of a lookup and the values of an array among the nodes."""
+        item = member.item
+        e = item.element if isinstance(item, Parts) else item
+        nodes, named, letters = len(e.points or ()), 0, 0
+        if e.is_array:
+            nodes += int(e.value.size)
+        try:
+            trees = [element_ir(e, t) for t in (e.equation, e.net, *(e.cases or {}).values()) if t]
+            if isinstance(item, Parts):
+                for _, part, _ in item.parts:
+                    if isinstance(part, str):
+                        trees.append(parse_ir(part, e.name))
+                    else:
+                        nodes += len(part)
+        except EquationError as exc:
+            line = self.lines_of.get(member.name, 0)
+            raise EquationError(msg("line_error", line=line, error=exc), line=line) from None
+        for tree in trees:
+            a, b, c = ir.measure(tree)
+            nodes, named, letters = nodes + a, named + b, letters + c
+        return nodes, named, letters
 
     def _element(self, member: _Member, known: set[str]) -> Element:
         item = member.item
@@ -483,7 +540,14 @@ class Reader:
         }
         try:
             if plan.library is None:
-                copy_module(model, plan.source, item.path, arguments)
+                copy_module(
+                    model,
+                    plan.source,
+                    item.path,
+                    arguments,
+                    names=plan.names,
+                    modules=plan.modules,
+                )
             else:
                 include_model(model, item.path, plan.library, arguments)
         except ParseError:
@@ -528,6 +592,9 @@ class _Plan:
     names: list[str]
     modules: list[str]
     functions: frozenset[str] = frozenset()
+    #: the size of the equations it brings (:func:`moniac.ir.measure`), as the source
+    #: writes them
+    size: tuple[int, int, int] = (0, 0, 0)
 
     def __post_init__(self) -> None:
         #: the characters of the names it brings, without the path of the new module
@@ -536,15 +603,16 @@ class _Plan:
 
 def _library_plan(item: _From, modules: set[str]) -> _Plan:
     lib = library_model(item, modules)
-    functions = {
-        call.func for e in lib.to_ir().elements for tree in e.equations() for call in ir.calls(tree)
-    }
+    elements = lib.to_ir().elements
+    functions = {call.func for e in elements for tree in e.equations() for call in ir.calls(tree)}
+    sizes = [e.measure() for e in elements]
     return _Plan(
         item.source,
         lib,
         list(lib.elements),
         list(lib.module_records),
         frozenset(functions - set(lib.elements)),
+        (sum(s[0] for s in sizes), sum(s[1] for s in sizes), sum(s[2] for s in sizes)),
     )
 
 

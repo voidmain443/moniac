@@ -357,6 +357,31 @@ def parse_ir(text: str, owner: str = "?") -> ir.Expr:
         raise EquationError(msg("equation_deep", owner=owner)) from None
 
 
+def element_ir(e, text: str) -> ir.Expr:
+    """The tree of ``text``, an equation of the element ``e``, read once.
+
+    The element remembers the tree under the text. What it remembers is the result of
+    :func:`parse_ir` for that text, or a tree that was made from such a result by giving
+    its names other names and whose text this is (a copy of a module): the whitelist has
+    seen every tree, and an equation that is changed is another text and is read anew.
+    """
+    known = e.__dict__.get("_trees")
+    if known is None:
+        known = e.__dict__["_trees"] = {}
+    tree = known.get(text)
+    if tree is None:
+        tree = parse_ir(text, e.name)
+        if len(known) > 4 + len(e.cases or ()):  # texts that the element had before
+            known.clear()
+        known[text] = tree
+    return tree
+
+
+def remember_ir(e, trees: dict[str, ir.Expr]) -> None:
+    """Let ``e`` know the trees of its equations, by their text (:func:`element_ir`)."""
+    e.__dict__["_trees"] = dict(trees)
+
+
 def call_name(node: ast.Call) -> str:
     """The name of the function a checked call node calls.
 

@@ -15,7 +15,7 @@ from typing import Any
 
 from ..errors import ModelError
 from ..i18n import msg
-from .nodes import Expr, code_name, is_plain_label
+from .nodes import Expr, code_name, is_plain_label, measure
 
 #: The most modules that a module may stand in, itself counted (LANG-MOD-8).
 MAX_NESTING = 20
@@ -317,6 +317,16 @@ class Element:
         if self.rate is not None:
             out.append(self.rate)
         return out
+
+    def measure(self) -> tuple[int, int, int]:
+        """The size of what defines the element: the nodes of its equations with the
+        points of a lookup and the values of an array, the names in the equations, and
+        the characters of those names (:func:`moniac.ir.measure`)."""
+        nodes, named, letters = len(self.points) + len(self.values), 0, 0
+        for tree in self.equations():
+            a, b, c = measure(tree)
+            nodes, named, letters = nodes + a, named + b, letters + c
+        return nodes, named, letters
 
     def _values_text(self) -> str:
         return ", ".join(repr(v) for v in self.values)

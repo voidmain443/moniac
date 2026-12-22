@@ -26,7 +26,7 @@ from ..ir.nodes import label_text
 from . import functions as F
 from .dims import Space
 from .elements import Element
-from .expr import parse_ir
+from .expr import element_ir, parse_ir
 from .timeutil import time_function
 
 if TYPE_CHECKING:
@@ -98,7 +98,7 @@ def data_ref(series: Any, name: str) -> ir.DataRef | None:
 
 def _cases(e: Element) -> tuple[ir.Case, ...]:
     return tuple(
-        ir.Case(tuple(subs), parse_ir(text, e.name)) for subs, text in (e.cases or {}).items()
+        ir.Case(tuple(subs), element_ir(e, text)) for subs, text in (e.cases or {}).items()
     )
 
 
@@ -111,7 +111,7 @@ def infer_element_dims(model: Model, e: Element) -> tuple[str, ...]:
     a stock, of its initial value), in the order the equation brings them."""
     if e.equation in (None, "") or e.kind not in ("aux", "flow", "const", "stock"):
         return ()
-    tree = parse_ir(e.equation, e.name)
+    tree = element_ir(e, e.equation)
     of = {n: model.dims_of(n) for n in ir.names(tree) if n in model.elements}
     if not any(of.values()):
         return ()
@@ -136,7 +136,7 @@ def element_to_ir(
         return ir.Element(
             e.name,
             e.kind,
-            equation=None if e.cases else parse_ir(e.equation or "", e.name),
+            equation=None if e.cases else element_ir(e, e.equation or ""),
             cases=_cases(e),
             source=e.source,
             target=e.target,
@@ -148,10 +148,10 @@ def element_to_ir(
         return ir.Element(
             e.name,
             "stock",
-            equation=None if given else parse_ir(init, e.name),
+            equation=None if given else element_ir(e, init),
             values=_values(e) if e.is_array else (),
             cases=_cases(e),
-            rate=None if e.net is None else parse_ir(e.net, e.name),
+            rate=None if e.net is None else element_ir(e, e.net),
             inflows=tuple(e.inflows),
             outflows=tuple(e.outflows),
             **common,
@@ -163,7 +163,7 @@ def element_to_ir(
             return ir.Element(e.name, "const", value=float(e.value), **common)
         if e.cases:
             return ir.Element(e.name, "const", cases=_cases(e), **common)
-        return ir.Element(e.name, "const", equation=parse_ir(e.equation or "", e.name), **common)
+        return ir.Element(e.name, "const", equation=element_ir(e, e.equation or ""), **common)
     if e.kind == "lookup":
         points = tuple((float(x), float(y)) for x, y in (e.points or ()))
         return ir.Element(
