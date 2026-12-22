@@ -79,7 +79,7 @@ df = m.run()
 | 표 함수. 따로 정의한 것과 `WITH LOOKUP`, 범위가 있든 없든 | 첨자가 있는 표 함수 |
 | [첨자](#subscripts): 첨자 범위, 첨자가 있는 상수와 방정식, `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | moniac 모형에 담을 수 없는 첨자 용법. 보고서에 적는다 |
 | [파이썬 가이드](../python.md)의 함수 표에 있는 함수, Vensim 이름 그대로 | 자료 방정식(`:=`, `GET XLS DATA` 같은 `GET` 함수) |
-| 공백이나 따옴표가 든 이름, 한글 이름 | moniac에 없는 함수. `ACTIVE INITIAL`, `ALLOCATE BY PRIORITY` 등 |
+| 공백이나 따옴표가 든 이름, 한글 이름 | moniac에 없는 함수(`ALLOCATE AVAILABLE`, `VECTOR REORDER` 등)와 [Vensim에서 뜻이 다른 함수](#vensim-functions) |
 | 단위, 그리고 설명으로 쓰이는 주석 | 그림 정보: 위치, 화면, 색 |
 | `INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`. 값이 숫자이거나 모형의 상수일 때 | 방정식으로 계산하는 시간 설정, Vensim 대화 상자에서 고른 적분 방법과 그 밖의 설정 |
 
@@ -89,6 +89,23 @@ df = m.run()
 
 `DELAY N`과 `SMOOTH N`은 `DELAYN`과 `SMOOTHN`으로 읽는다. moniac에는 게임 모드가 없으므로 `GAME(x)`는
 `x`로 읽는다.
+
+### Vensim과 이름이 같은 함수 { #vensim-functions }
+
+moniac에는 Vensim과 이름이 같은 함수가 있다. 리더는 두 함수의 뜻이 같을 때만 호출을 moniac의 함수로
+읽는다.
+
+- `VECTOR SORT ORDER`, `VECTOR RANK`, `ALLOCATE BY PRIORITY`는 Vensim에서처럼 첫 인수의 마지막 첨자를
+  따라 계산한다. 첫 인수는 변수여야 하고, 그 마지막 첨자는 좌변에도 있는 범위 전체여야 한다.
+- `VECTOR SELECT`는 동작을 호출에 숫자로 썼을 때 읽는다. Vensim의 동작 0~4는 선택된 값마다 선택 값을
+  곱하므로 `VECTOR SELECT(s[r!], x[r!], m, 0, 0)`은 `VECTOR_SELECT(s[r!], s[r!] * x[r!], m, 0)`이 된다.
+  동작 6~10은 같은 다섯 가지를 곱하지 않고 계산하는 것이어서 moniac의 0~4가 된다. 동작이 5이거나 계산으로
+  정해지는 변수, 오류 동작이 0이 아닌 변수는 뺀다.
+- `DELAY CONVEYOR`와 `QUEUE FIFO`는 뺀다. Vensim에서 이 이름의 함수는 컨베이어 변수와 대기열 변수에 딸린
+  것이고 인수가 [moniac의 함수](../spec/differences.md)와 다르다.
+- 난수 함수는 뽑은 값을 한계 안으로 잘라 넣는다. Vensim은 한계에서 잘린 분포에서 값을 뽑는다.
+
+인수의 개수가 Vensim의 함수와 다른 호출도 뺀다. 뺀 것은 모두 가져오기 보고서에 적는다.
 
 매크로, 자료 방정식, 상수가 아닌 시간 설정을 만나면 가져오기가 멈추고 해당 줄을 밝힌 `ParseError`가
 난다. 모르는 함수는 가져오기를 통과하지만, 첫 실행에서 함수와 변수를 밝힌 오류가 난다. 이런 기능이 필요한

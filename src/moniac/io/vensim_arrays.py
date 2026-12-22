@@ -38,6 +38,7 @@ from dataclasses import dataclass, field, replace
 from .. import ir
 from ..core.dims import REDUCERS, shown_text
 from ..core.expr import is_number, number_value
+from ..core.functions import ALONG
 from ..dsl.parser import split_top_level
 from ..errors import ParseError
 from ..i18n import msg
@@ -478,6 +479,14 @@ class Arrays:
             if isinstance(arg, ir.Name) and arg.id in self.by_ident:
                 r = self.by_ident[arg.id]
                 return node if r.used else ir.Number(len(r.elements or ()))
+        if isinstance(node, ir.Call) and node.func.upper() in ALONG and node.args:
+            if node.func not in self.variables:  # Vensim works along the last subscript
+                first, rest = node.args[0], node.args[1:]
+                if not isinstance(first, ir.Subscript):
+                    raise Skip("vector_along", text=node.func.upper().replace("_", " "))
+                along = self._subscript(first, binding, line, name, node.func)
+                others = tuple(self.write(arg, binding, line, name) for arg in rest)
+                return ir.Call(node.func, (along, *others), node.site)
         if _is_reducer(node):
             assert isinstance(node, ir.Call)
             loose: list[str] = []
@@ -499,12 +508,26 @@ class Arrays:
         return _children(node, lambda child: self.write(child, binding, line, name))
 
     def _subscript(
-        self, node: ir.Subscript, binding: dict[str, str], line: int, name: str
+        self,
+        node: ir.Subscript,
+        binding: dict[str, str],
+        line: int,
+        name: str,
+        along: str | None = None,
     ) -> ir.Expr:
+        """``node`` for moniac. ``along`` names a function that works along one
+        dimension: Vensim takes the last subscript, which is then a whole range of the
+        variable that the left side has too, and gets the mark."""
         subs: list[str] = []
         marks: list[str] = []
         picked: list[tuple[str, Range]] = []
         items = self._items(node, line, name)
+        if along is not None:
+            key, _, _, own = items[-1]
+            whole = key == own.key and key not in binding and own.ident in self.left
+            if not whole or any(marked for _, _, marked, _ in items):
+                raise Skip("vector_along", text=along.upper().replace("_", " "))
+            items[-1] = (key, items[-1][1], True, own)
         for key, text, marked, own in items:
             if key in binding:
                 subs.append(binding[key])

@@ -79,7 +79,7 @@ be in UTF-8 or in CP949, the encoding that Korean Windows uses.
 | Table functions, on their own or as `WITH LOOKUP`, with or without a range | Table functions with subscripts |
 | [Subscripts](#subscripts): ranges, subscripted constants and equations, `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | Subscripts that a model of moniac cannot hold; the report lists them |
 | The functions in the [function table](../python.md#equations-are-expressions), with their Vensim names | Data equations (`:=`, `GET XLS DATA` and the other `GET` functions) |
-| Names with spaces or quotes, and Korean names | Functions moniac does not have, such as `ACTIVE INITIAL` or `ALLOCATE BY PRIORITY` |
+| Names with spaces or quotes, and Korean names | Functions moniac does not have, such as `ALLOCATE AVAILABLE` or `VECTOR REORDER`, and [functions that mean something else in Vensim](#vensim-functions) |
 | Units, and comments as descriptions | The sketch: positions, views and colours |
 | `INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`, as numbers or as constants of the model | Time settings that an equation computes; the integration method and other settings chosen in Vensim's dialogs |
 
@@ -90,6 +90,29 @@ dropped. The model runs with Euler, Vensim's default.
 
 `DELAY N` and `SMOOTH N` are read as `DELAYN` and `SMOOTHN`. `GAME(x)` is read as `x`,
 because moniac has no gaming mode.
+
+### Functions with Vensim's names { #vensim-functions }
+
+moniac has functions with Vensim's names, and the reader takes a call as moniac's function
+only where the two mean the same:
+
+- `VECTOR SORT ORDER`, `VECTOR RANK` and `ALLOCATE BY PRIORITY` work along the last
+  subscript of their first argument, as in Vensim. That argument is a variable, and its
+  last subscript a whole range that the left side has too.
+- `VECTOR SELECT` is read where its action is a number written in the call. Vensim's
+  actions 0 to 4 multiply every selected value by its selection, so
+  `VECTOR SELECT(s[r!], x[r!], m, 0, 0)` becomes `VECTOR_SELECT(s[r!], s[r!] * x[r!], m, 0)`.
+  Its actions 6 to 10 are the same five without the weights: moniac's 0 to 4. A variable
+  with action 5, with an action that is computed, or with an error action other than 0 is
+  left out.
+- `DELAY CONVEYOR` and `QUEUE FIFO` are left out. Vensim's functions of these names belong
+  to its conveyor and queue variables and take other arguments than
+  [moniac's functions](../spec/differences.md).
+- The random functions hold a draw inside its bounds by clipping it, where Vensim draws
+  from the distribution cut off at the bounds.
+
+A call with another number of arguments than Vensim's function takes is left out as well.
+Each of these is an entry in the import report.
 
 Macros, data equations and time settings that are not constants stop the import with a
 `ParseError` that names the line. An unknown function passes the import and stops the

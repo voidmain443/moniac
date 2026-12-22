@@ -38,6 +38,7 @@ from .naming import canonical, dotted, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
 from .vensim_arrays import Arrays, Skip, check_names, range_head, read_numbers, split_name
+from .vensim_functions import vensim_call
 
 # The line that starts the sketch: three backslashes, or two in files that passed through
 # a tool that read the backslash as an escape
@@ -421,6 +422,8 @@ class _Reader:
             if isinstance(node, ir.Call) and node.func.upper() == "GAME" and len(node.args) == 1:
                 self.report.changed("game", f"line {d.line}", d.name)
                 return node.args[0]
+            if isinstance(node, ir.Call) and node.func not in self.arrays.variables:
+                return vensim_call(node)  # Vensim's meaning of the name, or a Skip
             return node
 
         return ir.transform(tree, game)

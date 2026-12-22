@@ -1091,6 +1091,26 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the module '{name}' was left out; modules are not read yet",
         "ko": "모듈 '{name}'을(를) 뺐습니다. 모듈은 아직 읽지 못합니다",
     },
+    "import_function_other": {
+        "en": "'{name}' calls {text}. Vensim's function of this name belongs to its conveyor and queue variables and takes other arguments than moniac's, so the variable was left out",
+        "ko": "'{name}'이(가) {text}을(를) 호출합니다. Vensim에서 이 이름의 함수는 컨베이어·대기열 변수에 딸린 것이고 인수가 moniac의 함수와 달라 이 변수를 뺐습니다",
+    },
+    "import_function_arguments": {
+        "en": "'{name}' calls {text} with {count} arguments, and Vensim's function takes {expected}; the variable was left out",
+        "ko": "'{name}'이(가) {text}을(를) 인수 {count}개로 호출하는데 Vensim의 함수는 인수가 {expected}개입니다. 이 변수를 뺐습니다",
+    },
+    "import_vector_select_action": {
+        "en": "'{name}' calls VECTOR SELECT with an action that moniac does not read: it reads the numbers 0 to 4 and 6 to 10 written in the call, not action 5 and not an action that is computed. The variable was left out",
+        "ko": "'{name}'이(가) moniac이 읽지 않는 동작으로 VECTOR SELECT를 호출합니다. 호출에 숫자로 쓴 0~4와 6~10만 읽고, 동작 5와 계산해서 정하는 동작은 읽지 않습니다. 이 변수를 뺐습니다",
+    },
+    "import_vector_select_error": {
+        "en": "'{name}' calls VECTOR SELECT with an error action other than a written 0. Vensim then stops the run when none or several values are selected, which moniac does not do, so the variable was left out",
+        "ko": "'{name}'이(가) 오류 동작을 0이 아닌 값으로 두고 VECTOR SELECT를 호출합니다. 이 경우 Vensim은 선택된 값이 없거나 여럿이면 실행을 멈추는데 moniac은 그렇게 하지 않으므로 이 변수를 뺐습니다",
+    },
+    "import_vector_along": {
+        "en": "'{name}' calls {text}, which works along the last subscript of its first argument in Vensim. moniac reads the call where that argument is a variable whose last subscript is a whole range that the left side has too; the variable was left out",
+        "ko": "'{name}'이(가) {text}을(를) 호출합니다. Vensim에서 이 함수는 첫 인수의 마지막 첨자를 따라 계산합니다. moniac은 첫 인수가 변수이고 그 마지막 첨자가 좌변에도 있는 범위 전체일 때만 이 호출을 읽으므로 이 변수를 뺐습니다",
+    },
     "import_dotted_name": {
         "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and a file of another tool has none, so the variable was left out",
         "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 다른 도구의 파일에는 모듈이 없으므로 이 변수를 뺐습니다",
