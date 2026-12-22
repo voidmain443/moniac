@@ -400,6 +400,13 @@ def _bound(module: str, bindings: Mapping[str, Any] | None, kind_of: Callable) -
     return bound
 
 
+def not_inside(source: str, path: str) -> None:
+    """Raise :class:`ModelError` when the module ``path`` would stand inside the module
+    ``source`` of which it is a copy: a module cannot hold a copy of itself (LANG-MOD-8)."""
+    if path == source or path.startswith(source + "."):
+        raise ModelError(msg("module_holds_itself", module=path, source=source))
+
+
 def copy_module(
     model: Model, source: str, path: str, bindings: Mapping[str, Any] | None = None
 ) -> Module:
@@ -412,6 +419,7 @@ def copy_module(
     """
     parent, local = split_path(path)
     path = f"{parent}.{_local_name(local)}" if parent else _local_name(local)
+    not_inside(source, path)
     prefix = source + "."
 
     def moved(name: str) -> str:

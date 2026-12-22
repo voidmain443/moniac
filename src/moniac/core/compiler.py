@@ -32,7 +32,7 @@ import numpy as np
 from .. import ir
 from ..errors import DimensionError, EquationError, UndefinedNameError
 from ..i18n import msg
-from ..ir.nodes import binary_op, chain, code_name, compare_op, number_ast
+from ..ir.nodes import binary_op, chain, checked_name, code_name, compare_op, number_ast
 from . import functions as F
 from .dims import REDUCERS, Space, check_dims, union
 from .expr import reserved_kind
@@ -453,9 +453,14 @@ class CompiledModel:
         key = frozenset(dynamic)
         fn = self._factories.get(key)
         if fn is None:
-            src = self.source(key)
             namespace = self.namespace()
-            exec(compile(src, f"<moniac model {self.model.name!r}>", "exec"), namespace)  # noqa: S102
+            try:
+                src = self.source(key)
+                code = compile(src, f"<moniac model {self.model.name!r}>", "exec")
+            except (RecursionError, SyntaxError, MemoryError):
+                # a sum of hundreds of terms, or calls hundreds of levels deep
+                raise EquationError(msg("model_deep")) from None
+            exec(code, namespace)  # noqa: S102
             fn = _quiet(namespace["__factory"])
             self._factories[key] = fn
             self.sources[key] = src
@@ -594,14 +599,14 @@ class _CodeGen:
             return number_ast(value)
         if isinstance(expr, ir.Name):
             rk = reserved_kind(expr.id)
-            return _name(_RESERVED_CODE[rk] if rk else "v_" + code_name(expr.id))
+            return _name(_RESERVED_CODE[rk] if rk else "v_" + code_name(checked_name(expr.id)))
         if isinstance(expr, ir.Call):
             return self.call(expr)
         if isinstance(expr, ir.Unary):
             if expr.op == "not":
                 return _as_double(self.truth(expr))
-            op = ast.USub() if expr.op == "-" else ast.UAdd()
-            return ast.UnaryOp(op=op, operand=self.visit(expr.operand))
+            # an operator outside the list is an error, never another operator
+            return ast.UnaryOp(op=ir.nodes.unary_op(expr.op), operand=self.visit(expr.operand))
         if isinstance(expr, ir.Binary):
             if expr.op in ("and", "or"):
                 return _as_double(self.logical(expr))
@@ -620,6 +625,7 @@ class _CodeGen:
 
     def compare(self, expr: ir.Compare) -> ast.expr:
         # a < b < c becomes AND(a < b, b < c); each operand's code appears where it is used
+        ir.nodes.check_compare(expr)
         parts: list[ast.expr] = [
             ast.Compare(left=self.visit(a), ops=[compare_op(op)], comparators=[self.visit(b)])
             for a, op, b in zip(expr.operands, expr.ops, expr.operands[1:])

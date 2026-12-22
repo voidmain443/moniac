@@ -18,7 +18,13 @@ import numpy as np
 import pandas as pd
 
 from .. import ir
-from ..errors import DimensionError, ModelError, SimulationError, SimulationWarning
+from ..errors import (
+    DimensionError,
+    EquationError,
+    ModelError,
+    SimulationError,
+    SimulationWarning,
+)
 from ..i18n import get_lang, label, msg, pick
 from ..ir.model import subscript_text
 from ..ir.nodes import code_name
@@ -158,6 +164,8 @@ class Model(ModelFacade):
         if description is not None:
             self.meta["description"] = description
         self._elements: dict[str, Element] = {}
+        #: the name of each element as generated code writes it (LANG-MOD-5), to its name
+        self._flat: dict[str, str] = {}
         self._functions: dict = {}
         self._compiled: CompiledModel | None = None
         self._dims: dict[str, Dim] = {}
@@ -174,12 +182,13 @@ class Model(ModelFacade):
             raise DimensionError(msg("dim_name_clash", name=element.name))
         if element.name in self._modules:
             raise ModelError(msg("module_name_taken", name=element.name))
-        if "." in element.name or "__" in element.name:
-            # one name in the model's code for two variables (LANG-MOD-5)
-            flat = code_name(element.name)
-            for other in self._elements:
-                if other != element.name and code_name(other) == flat:
-                    raise ModelError(msg("name_clash", first=other, second=element.name))
+        # one name in the model's code for two variables (LANG-MOD-5): the table of the
+        # flat names makes the check one lookup, however many variables there are
+        flat = code_name(element.name)
+        other = self._flat.get(flat)
+        if other is not None and other != element.name and other in self._elements:
+            raise ModelError(msg("name_clash", first=other, second=element.name))
+        self._flat[flat] = element.name
         self._functions.update(functions_used(values))
         self._elements[element.name] = element
         self.invalidate()
@@ -601,7 +610,10 @@ class Model(ModelFacade):
 
     def remove(self, name: str | Variable) -> Model:
         """Delete a variable."""
-        del self._elements[_name(name)]
+        name = _name(name)
+        del self._elements[name]
+        if self._flat.get(code_name(name)) == name:
+            del self._flat[code_name(name)]
         self.invalidate()
         return self
 
@@ -680,6 +692,7 @@ class Model(ModelFacade):
         """Independent copy of the model (optionally renamed)."""
         new = copy.copy(self)
         new._elements = {k: copy.deepcopy(v) for k, v in self._elements.items()}
+        new._flat = dict(self._flat)
         new._functions = dict(self._functions)
         new._dims = dict(self._dims)
         new._modules = dict(self._modules)
@@ -885,7 +898,10 @@ class Model(ModelFacade):
     def compiled(self) -> CompiledModel:
         """The compiled form the integrators run (built on first use)."""
         if self._compiled is None:
-            self._compiled = CompiledModel(self)
+            try:
+                self._compiled = CompiledModel(self)
+            except RecursionError:  # a sum of hundreds of terms, or calls as deep
+                raise EquationError(msg("model_deep")) from None
         return self._compiled
 
     def source(self) -> str:

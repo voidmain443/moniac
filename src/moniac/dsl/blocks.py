@@ -29,7 +29,7 @@ from __future__ import annotations
 import contextvars
 import difflib
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from .. import ir
@@ -38,8 +38,16 @@ from ..core.elements import Element, normalize_name
 from ..core.expr import parse_ir
 from ..core.lowering import element_to_ir
 from ..core.model import Model
-from ..core.modules import copy_module, include_model, rename, rename_element, resolve
-from ..errors import EquationError, ModelError, ParseError
+from ..core.modules import (
+    copy_module,
+    include_model,
+    not_inside,
+    rename,
+    rename_element,
+    resolve,
+    scopes,
+)
+from ..errors import DimensionError, EquationError, ModelError, ParseError
 from ..i18n import msg
 from ..ir.nodes import code_name
 from .subscripts import Parts
@@ -56,6 +64,9 @@ OUTPUT_RE = re.compile(rf"^(?:output|출력)\s+(?P<names>{_IDENT}(?:\s*,\s*{_IDE
 RETURN_RE = re.compile(r"^(?:return|반환)\s+(?P<expr>\S.*)$")
 END_RE = re.compile(r"^(?:end|끝)$")
 _BLOCK_WORD_RE = re.compile(rf"^(?:module|모듈|macro|매크로|input|입력|output|출력)\s+{_IDENT}")
+
+#: The most elements that the ``from`` lines of one document may add together (LANG-MOD-8).
+MAX_COPIED = 100_000
 
 # the library models that are being read as modules, to find two that include each other
 _including: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
@@ -305,21 +316,124 @@ class Reader:
 
     def build(self, model: Model) -> None:
         """Add the modules, elements and macros of the document to ``model``."""
-        known = {*self.members, *self.modules}
+        known, plans, brought = self._plan()
         for macro in self.macros.values():
             elements = tuple(element_to_ir(e) for e in macro.elements)
             assert macro.result is not None
             model.add_macro(ir.Macro(macro.name, macro.params, elements, macro.result, macro.doc))
         for item in self.order:
             if isinstance(item, str):
+                if item in brought:  # a later block of a module that a copy brought
+                    continue
                 info = self.modules[item]
                 model.add_module(
                     item, inputs=info["inputs"], outputs=info["outputs"], doc=info["doc"]
                 )
             elif isinstance(item, _From):
-                self._include(model, item, known)
+                self._include(model, item, known, plans[item.path])
             else:
                 model.add(self._element(item, known))
+        for path in (*plans, *brought):
+            # the ports that later blocks of a module made with "from" declare
+            info, record = self.modules.get(path), model.module_records[path]
+            if info is None or not (info["inputs"] or info["outputs"]):
+                continue
+            model.add_module(
+                path,
+                inputs=dict.fromkeys((*record.inputs, *info["inputs"])),
+                outputs=dict.fromkeys((*record.outputs, *info["outputs"])),
+                replace=True,
+            )
+        for item in self.order:
+            if isinstance(item, _From):
+                self._check_functions(model, item, plans[item.path])
+
+    def _plan(self) -> tuple[set[str], dict[str, _Plan], set[str]]:
+        """What every ``from`` line will bring, found before anything is copied.
+
+        Gives the names of all the elements and modules that the model will have, by
+        which names are resolved (LANG-MOD-3: a later block of a module made with
+        ``from`` sees the members that the copy brought); the source of each ``from``
+        line; and the modules that copies brought and later blocks go on with. Raises
+        the errors of LANG-MOD-6 and LANG-MOD-8: a module that would hold a copy of
+        itself, a name that a copy brought and a later line defines again, and copies
+        that add more than :data:`MAX_COPIED` elements, before any of them is made.
+        """
+        under: dict[str, list[str]] = {}  # module -> the names of the elements in it, at any depth
+        inner: dict[str, list[str]] = {}  # module -> the modules in it, at any depth
+        modules: set[str] = set()
+        names: set[str] = set()
+        came: dict[str, int] = {}  # code name of what a copy brought -> line of the "from"
+        plans: dict[str, _Plan] = {}
+        reopened: set[str] = set()
+        libraries: dict[str, _Plan] = {}
+        copied = 0
+
+        def add_module(path: str) -> None:
+            modules.add(path)
+            under.setdefault(path, [])
+            inner.setdefault(path, [])
+            for outer in scopes(path)[1:-1]:
+                inner[outer].append(path)
+
+        def add_name(name: str) -> None:
+            names.add(name)
+            for outer in scopes(name)[1:-1]:
+                under[outer].append(name)
+
+        def twice(name: str, line: int) -> ParseError:
+            first = came[code_name(name)]
+            return ParseError(
+                msg("parse_duplicate", name=name, first=first, second=line), line=line
+            )
+
+        for item in self.order:
+            if isinstance(item, str):
+                if item in modules:
+                    reopened.add(item)
+                elif code_name(item) in came:
+                    raise twice(item, self.seen[code_name(item)][1])
+                else:
+                    add_module(item)
+                continue
+            if isinstance(item, _Member):
+                if code_name(item.name) in came:
+                    raise twice(item.name, self.lines_of[item.name])
+                add_name(item.name)
+                continue
+            source = resolve(item.source, item.scope, modules)
+            try:
+                if source in modules and normalize_name(item.source) == item.source:
+                    not_inside(source, item.path)
+                    plan = _Plan(
+                        source,
+                        None,
+                        [n[len(source) + 1 :] for n in under[source]],
+                        [n[len(source) + 1 :] for n in inner[source]],
+                    )
+                else:
+                    plan = libraries.get(item.source) or _library_plan(item, modules)
+                    libraries[item.source] = plan
+            except ParseError:
+                raise
+            except ModelError as exc:
+                raise _at_line(exc, item.line) from None
+            copied += len(plan.names)
+            if copied > MAX_COPIED:
+                raise ParseError(
+                    msg("module_copies", line=item.line, limit=MAX_COPIED, asked=copied),
+                    line=item.line,
+                )
+            plans[item.path] = plan
+            add_module(item.path)
+            came[code_name(item.path)] = item.line
+            for local in plan.modules:
+                add_module(f"{item.path}.{local}")
+                came[code_name(f"{item.path}.{local}")] = item.line
+            for local in plan.names:
+                add_name(f"{item.path}.{local}")
+                came[code_name(f"{item.path}.{local}")] = item.line
+        return names | modules, plans, reopened
 
     def _element(self, member: _Member, known: set[str]) -> Element:
         item = member.item
@@ -336,26 +450,81 @@ class Reader:
                     setattr(new, end, resolve(value, member.module, known))
         return new
 
-    def _include(self, model: Model, item: _From, known: set[str]) -> None:
+    def _include(self, model: Model, item: _From, known: set[str], plan: _Plan) -> None:
         doc = self.modules[item.path]["doc"]
         arguments = {
             name: str(rename(parse_ir(text, item.path), lambda n: resolve(n, item.scope, known)))
             for name, text in item.arguments.items()
         }
         try:
-            source = resolve(item.source, item.scope, model.module_records)
-            if source in model.module_records and normalize_name(item.source) == item.source:
-                copy_module(model, source, item.path, arguments)
+            if plan.library is None:
+                copy_module(model, plan.source, item.path, arguments)
             else:
-                include_model(model, item.path, library_model(item, model), arguments)
+                include_model(model, item.path, plan.library, arguments)
         except ParseError:
             raise
         except ModelError as exc:
             if getattr(exc, "line", None) is not None:
                 raise
-            raise type(exc)(msg("line_error", line=item.line, error=exc)) from None
+            raise _at_line(exc, item.line) from None
         if doc:
             model.add_module(item.path, doc=doc, replace=True, **_ports(model, item.path))
+
+    def _check_functions(self, model: Model, item: _From, plan: _Plan) -> None:
+        """A function that a library model calls is the function it called in the library
+        (LANG-MOD-6): a lookup of the document that the copy would find under the name
+        of one, in the modules around it or in the model, is an error."""
+        for scope in scopes(item.scope):
+            for func in plan.functions:
+                name = f"{scope}.{func}" if scope else func
+                e = model.elements.get(name)
+                if e is not None and e.kind == "lookup":
+                    raise ParseError(
+                        msg(
+                            "module_lookup",
+                            line=item.line,
+                            module=item.path,
+                            source=item.source,
+                            func=func,
+                            lookup=name,
+                        ),
+                        line=item.line,
+                    )
+
+
+@dataclass
+class _Plan:
+    """What a ``from`` line copies: a module of the document (``source``) or a model of
+    the library, with the names of the elements and modules it brings, as the copy
+    writes them, and the functions that a library model calls."""
+
+    source: str
+    library: Model | None
+    names: list[str]
+    modules: list[str]
+    functions: frozenset[str] = frozenset()
+
+
+def _library_plan(item: _From, modules: set[str]) -> _Plan:
+    lib = library_model(item, modules)
+    functions = {
+        call.func for e in lib.to_ir().elements for tree in e.equations() for call in ir.calls(tree)
+    }
+    return _Plan(
+        item.source,
+        lib,
+        list(lib.elements),
+        list(lib.module_records),
+        frozenset(functions - set(lib.elements)),
+    )
+
+
+def _at_line(exc: ModelError, line: int) -> ModelError:
+    """``exc`` with the line of the ``from`` that raised it, once."""
+    text = msg("line_error", line=line, error=exc)
+    if isinstance(exc, DimensionError):
+        return DimensionError(text, name=exc.name, line=line)
+    return type(exc)(text)
 
 
 def _ports(model: Model, path: str) -> dict:
@@ -409,7 +578,7 @@ def include(model: Model, name: str, source, bindings: Mapping | None = None):
     return include_model(model, name, read(path), bindings)
 
 
-def library_model(item: _From, model: Model) -> Model:
+def library_model(item: _From, modules: Iterable[str]) -> Model:
     """The library model that ``module NAME from "ID"`` names.
 
     The id is one of the names of the library and nothing else (LANG-MOD-6): no file
@@ -420,9 +589,7 @@ def library_model(item: _From, model: Model) -> Model:
 
     names = library.names()
     if item.source not in names:
-        options = difflib.get_close_matches(
-            item.source, [*names, *model.module_records], n=3, cutoff=0.5
-        )
+        options = difflib.get_close_matches(item.source, [*names, *modules], n=3, cutoff=0.5)
         hint = msg("did_you_mean", options=", ".join(map(repr, options))) if options else ""
         shown = item.source[:60].encode("unicode_escape").decode("ascii")
         raise ParseError(

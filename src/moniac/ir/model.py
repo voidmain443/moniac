@@ -152,6 +152,19 @@ def name_clash(names: Sequence[str]) -> tuple[str, str] | None:
     return None
 
 
+def path_clash(modules: Sequence[str], elements: Sequence[str]) -> tuple[str, str] | None:
+    """The path of a module and another name, of a module or of an element, that
+    generated code would write alike (``plant.line1`` and ``plant__line1``), or None.
+    Two that are spelled alike are left to the checks that name what they are."""
+    seen: dict[str, str] = {}
+    for name in (*modules, *elements):
+        key = code_name(unicodedata.normalize("NFKC", str(name).strip()))
+        first = seen.setdefault(key, str(name))
+        if first != str(name) and ("." in first or "." in str(name)):
+            return first, str(name)
+    return None
+
+
 def subscript_text(subs: Sequence[str], marked: Sequence[str] = ()) -> str:
     """Subscripts as SD-Markdown writes them: ``[seoul, "0-14"]`` (empty for none)."""
     if not subs:

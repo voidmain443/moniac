@@ -217,7 +217,9 @@ def check_modules(model: ir.Model) -> None:
     input port that is no auxiliary, and two elements that generated code would give
     one name (``retailer.orders`` and ``retailer__orders``).
     """
-    clash = ir.model.name_clash([e.name for e in model.elements])
+    clash = ir.model.name_clash([e.name for e in model.elements]) or ir.model.path_clash(
+        [m.name for m in model.modules], [e.name for e in model.elements]
+    )
     if clash is not None:
         raise ModelError(msg("name_clash", first=clash[0], second=clash[1]))
     if not model.modules and not any("." in e.name for e in model.elements):
@@ -442,11 +444,16 @@ def _check_constant(e: ir.Element, tree: ir.Expr, scope: _Scope) -> None:
             raise ModelError(msg("const_depends", name=e.name, dep=nm))
 
 
-def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -> None:
+def resolve_names(
+    model: ir.Model,
+    functions: Mapping[str, Any] | None = None,
+    kinds: Mapping[str, tuple[str, ...]] | None = None,
+) -> None:
     """Pass 1: check that every name and call of ``model`` can be resolved.
 
     ``functions`` are the Python functions the equations may call, by name (their
-    ``arity`` is checked). Raises :class:`~moniac.UndefinedNameError` for an unknown
+    ``arity`` is checked); ``kinds`` is the result of :func:`param_kinds` for the
+    macros of the model, where the caller has it already. Raises :class:`~moniac.UndefinedNameError` for an unknown
     name or function (with close matches), :class:`~moniac.EquationError` for a wrong
     number of arguments or a stateful function where none is allowed, and
     :class:`~moniac.ModelError` for flows that do not connect stocks, lookups used as
@@ -497,7 +504,7 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
         visible,
         frozenset(d.name for d in model.dims),
         macros,
-        param_kinds(macros),
+        kinds if kinds is not None else param_kinds(macros),
     )
     for e in computed:
         for tree in written(e):

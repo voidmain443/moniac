@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from .. import ir
-from ..errors import EquationError, ModelError, MoniacError
+from ..errors import EquationError, ModelError, MoniacError, UndefinedNameError
 from ..i18n import msg
 from . import functions as F
 from .elements import normalize_name
@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 MAX_BODIES = 1000
 #: The most levels of macros that call macros (SEM-MACRO-3).
 MAX_DEPTH = 20
+#: The most hidden elements that the macro calls of one model may add together (SEM-MACRO-3).
+MAX_ELEMENTS = 100_000
 #: The kinds of element a macro may hold.
 KINDS = ("stock", "flow", "aux", "const")
 
@@ -64,9 +66,15 @@ def _check_name(macro: ir.Macro, elements: set[str]) -> None:
         raise ModelError(msg("macro_name_taken", name=name))
 
 
-def _check_body(macro: ir.Macro, macros: Mapping[str, ir.Macro], kinds: tuple[str, ...]) -> None:
+def _check_body(
+    macro: ir.Macro,
+    macros: Mapping[str, ir.Macro],
+    all_kinds: Mapping[str, tuple[str, ...]],
+    lookups: frozenset[str] | set[str] = frozenset(),
+) -> None:
     """The names and equations of one macro, as a small model of its own in which the
     parameters are inputs."""
+    kinds = all_kinds[macro.name]
     seen: set[str] = set()
     for name in (*macro.params, *(e.name for e in macro.elements)):
         try:
@@ -84,6 +92,11 @@ def _check_body(macro: ir.Macro, macros: Mapping[str, ir.Macro], kinds: tuple[st
     trees = [t for e in macro.elements for t in e.equations()] + [macro.result]
     if any(isinstance(n, ir.Subscript) for t in trees for n in ir.walk(t)):
         raise ModelError(msg("macro_subscript", macro=macro.name))
+    for call in (c for t in trees for c in ir.calls(t)):
+        # a macro uses nothing of the model (LANG-MACRO-1): a lookup of the model with
+        # the name of a function it calls would take the call (FN-CALL-1)
+        if call.func in lookups and call.func not in macro.params:
+            raise ModelError(msg("macro_lookup", macro=macro.name, name=call.func))
     body = ir.Model(
         macro.name,
         elements=(
@@ -97,23 +110,30 @@ def _check_body(macro: ir.Macro, macros: Mapping[str, ir.Macro], kinds: tuple[st
             *macro.elements,
             ir.Element(_RESULT, "aux", equation=macro.result),
         ),
-        macros=tuple(macros.values()),
+        # the macros it calls: the others have no part in its names
+        macros=tuple(dict.fromkeys(macros[c] for c in macro_calls(macro, macros))),
     )
     try:
-        resolve_names(body)
+        if any(isinstance(n, ir.Name) and n.id == _RESULT for t in trees for n in ir.walk(t)):
+            # the element that stands for "return" here is no name of the macro
+            raise UndefinedNameError(msg("undefined_name", name=_RESULT, owner=_RESULT, hint=""))
+        resolve_names(body, kinds=all_kinds)
     except MoniacError as exc:
         text = str(exc).replace(f"'{_RESULT}'", "'return'")
         raise type(exc)(msg("macro_error", macro=macro.name, error=text)) from None
 
 
-def _check_growth(macros: Mapping[str, ir.Macro]) -> None:
-    """No macro calls itself, and none grows past the limits (SEM-MACRO-3).
+def _check_growth(macros: Mapping[str, ir.Macro]) -> dict[str, int]:
+    """No macro calls itself, and none grows past the limits (SEM-MACRO-3). Gives the
+    number of elements that one call of each macro adds, those of the macros it calls
+    included.
 
     The number of copies that one call makes is 1 and the copies of every call in the
     macro; it is counted once for each macro, so the check takes a time that grows
     with the text of the macros and not with what they would expand to.
     """
     bodies: dict[str, int] = {}
+    added: dict[str, int] = {}
     depth: dict[str, int] = {}
     widest: dict[str, str] = {}
 
@@ -145,6 +165,7 @@ def _check_growth(macros: Mapping[str, ir.Macro]) -> None:
             path.pop()
             called = macro_calls(macros[name], macros)
             bodies[name] = 1 + sum(bodies[c] for c in called)
+            added[name] = len(macros[name].elements) + sum(added[c] for c in called)
             depth[name] = 1 + max((depth[c] for c in called), default=0)
             if called:
                 widest[name] = max(called, key=lambda c: bodies[c])
@@ -158,6 +179,7 @@ def _check_growth(macros: Mapping[str, ir.Macro]) -> None:
                         depth=MAX_DEPTH,
                     )
                 )
+    return added
 
 
 def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
@@ -166,7 +188,10 @@ def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
     Raises :class:`~moniac.ModelError` for a name that is no name, is defined twice or
     belongs to a built-in function or an element; for an element that a macro cannot
     hold; for a macro that calls itself, directly or through others; and for one that
-    grows past the limits. An error in an equation of a macro names the macro.
+    grows past the limits; for a macro that calls a function under whose name the
+    model has a lookup; and for a model whose calls of macros would add more than
+    :data:`MAX_ELEMENTS` hidden elements. An error in an equation of a macro names the
+    macro.
     """
     macros: dict[str, ir.Macro] = {}
     elements = {e.name for e in model.elements}
@@ -177,10 +202,21 @@ def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
         macros[macro.name] = macro
     if not macros:
         return macros
-    _check_growth(macros)
+    added = _check_growth(macros)
     kinds = param_kinds(macros)
+    lookups = {e.name for e in model.elements if e.kind == "lookup"}
     for macro in macros.values():
-        _check_body(macro, macros, kinds[macro.name])
+        _check_body(macro, macros, kinds, lookups)
+    # the hidden elements of all the calls of the model, counted before any is made
+    asked = sum(
+        added[c.func]
+        for e in model.elements
+        for t in e.equations()
+        for c in ir.calls(t)
+        if c.func in added and F.canonical(c.func) is None
+    )
+    if asked > MAX_ELEMENTS:
+        raise ModelError(msg("macro_total", limit=MAX_ELEMENTS, asked=asked))
     return macros
 
 
