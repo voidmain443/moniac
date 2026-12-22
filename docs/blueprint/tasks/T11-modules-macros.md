@@ -133,3 +133,47 @@ Not done:
 - XMILE: `to_xmile()` refuses a model with modules or macros, and the reader reads none.
 - The studio draws the variables of a module one by one, without the module's box.
 - The prompt of `mn.llm` does not mention modules and macros.
+
+## What the security review of the merge found
+
+A review of the merge on 22 December 2026 found no code execution, no file access and no
+HTML injection. It confirmed ten problems, each with a reproduction. They are not fixed
+in this commit: the fixes are a follow-up of this task, started the same day.
+
+1. A module that copies itself, or that holds two copies of the module before it, doubles
+   with every line: thirteen lines give 8192 elements in 4 s. Module copies have no limit.
+2. The limit of a macro counts one call. Ten calls in a 5 KB file expand to 512,011
+   hidden elements, 6 s and 625 MB.
+3. A later block of a module made with `from` does not see the members that came with the
+   copy: a name there reads a variable outside the module, without an error.
+4. A later block of such a module replaces a member that the copy brought, without the
+   error "defined twice".
+5. A lookup with the name of a built-in function takes the calls of that function in a
+   macro and in a module made from a library model.
+6. Checking macros takes time that grows with the square of their number: 4000 macros of
+   five lines take 39 s.
+7. Reading the members of a module takes time that grows with the square of their number:
+   20,000 members take 13 s, and 0.4 s outside a module.
+8. The trees of a macro in an IR document are used unchecked: an unknown operator runs as
+   `+` or raises a raw `KeyError`, and the end of a flow that is no name is written into
+   saved text as an equation.
+9. `__result` in a macro passes the check and fails when the model starts.
+10. An IR document may hold a module `plant.line1` and a variable `plant__line1`.
+
+The decisions for the fixes:
+
+- A module cannot hold a copy of itself, and the `from` lines of one document add at most
+  100,000 elements.
+- The macro calls of one model add at most 100,000 hidden elements.
+- A later block of a module made with `from` knows every member of the copy, and defining
+  one of them again is the error "defined twice".
+- A macro that calls a function whose name is a lookup of the model is an error, and so
+  is a document in which a module made from a library model would find a lookup under
+  the name of a function that the library model calls. FN-CALL-1 stays as it is for the
+  equations that a document writes.
+- An IR document is refused when a tree holds an operator outside the lists of the IR, or
+  a name, a function or an end of a flow that is no name.
+
+Older than T11 and found by the same review: `m.links()` takes 72 s for 5000 variables
+and `m.diagram()` 85 s for 2000, and a unit with an unbalanced parenthesis does not read
+back from saved text.
