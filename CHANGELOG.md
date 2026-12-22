@@ -6,6 +6,15 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The diagram code is the package `moniac.viz.sketch` instead of one module of 1,590
+  lines, and the studio page is nine JavaScript modules instead of one script, still
+  without a build step. The diagrams and the studio are unchanged: the SVG output is the
+  same byte for byte, and `moniac.viz.sketch` exports the same names. The page's pure
+  functions are tested with `node --test`, and a test opens the page in headless Chrome;
+  each is skipped where its program is not installed.
+
 ## [0.2.0] - 2026-12-22
 
 The foundation for 1.0: a public model representation, a first specification of what a

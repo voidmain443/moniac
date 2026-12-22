@@ -1,4 +1,4 @@
-"""Diagrams in system dynamics notation (moniac.viz.sketch)."""
+"""Diagrams in system dynamics notation (the package moniac.viz.sketch)."""
 
 import json
 import xml.etree.ElementTree as ET

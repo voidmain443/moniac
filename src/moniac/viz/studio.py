@@ -13,7 +13,7 @@ From a terminal: ``moniac studio household_debt.md`` or ``moniac studio solow_gr
 
 The server listens on 127.0.0.1 only and answers requests that carry the token it
 put into its own page, so other web pages cannot drive it. Its pages run only the
-studio's own script (a Content-Security-Policy says so), and it saves layouts only to
+studio's own scripts (a Content-Security-Policy says so), and it saves layouts only to
 the place :func:`moniac.viz.sketch.layout_file` names.
 """
 
@@ -49,7 +49,18 @@ CSP = (
     "form-action 'none'"
 )
 PORTS = range(8765, 8776)
-STATIC = ("index.html", "studio.js", "studio.css")
+SCRIPTS = (
+    "main.js",
+    "api.js",
+    "format.js",
+    "page.js",
+    "chart.js",
+    "player.js",
+    "panel.js",
+    "run.js",
+    "canvas.js",
+)  # ES modules: the page loads main.js, which imports the rest
+STATIC = ("index.html", "studio.css", *SCRIPTS)
 TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",

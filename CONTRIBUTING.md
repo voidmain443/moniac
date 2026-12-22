@@ -165,13 +165,28 @@ gallery pages and run the notebooks; the tests fail when the gallery pages are s
 Notebook cells that show sliders or games get the `widget` tag, so their outputs are not
 saved: widgets only work in a live kernel.
 
-Diagrams come from `viz/sketch.py` (layout and SVG) and the studio from `viz/studio.py`
-with its page in `viz/studio_static/` (plain HTML, CSS and JavaScript, no build step and no
-files from the network). The gallery check also compares the diagram SVGs, which do not
-depend on fonts, so a change to the layout means running `make_gallery.py` again. After
-changing the studio page, run `node --check src/moniac/viz/studio_static/studio.js` and
-`python scripts/make_studio_screenshot.py` to refresh the picture and the animation in
-the docs (`studio.png` and `studio.gif`; add `--no-gif` for the picture alone).
+Diagrams come from the package `viz/sketch/`: `text.py` (label widths and SVG text),
+`parts.py` (the drawn variables, pipes and links), `geometry.py`, `graph.py` (the links and
+loops of a model), `skeleton.py` (stocks, flows and pipes), `layout.py` (sizes and free
+places), `routing.py` (links, signs and loop markers), `render.py` (SVG, one function per
+kind of element), `store.py` (saved layouts), `sfd.py` and `cld.py` (the two kinds of
+diagram) and `result.py`. Other modules import from `moniac.viz.sketch`, not from the
+modules inside it. A test keeps every function of the package under 80 lines and every
+module under 600. The gallery check also compares the diagram SVGs, which do not depend
+on fonts, so a change to the layout means running `make_gallery.py` again.
+
+The studio comes from `viz/studio.py` with its page in `viz/studio_static/`: plain HTML,
+CSS and JavaScript modules, with no build step and no files from the network. The page
+loads `main.js`, which starts the others (`api.js`, `format.js`, `page.js`, `chart.js`,
+`player.js`, `panel.js`, `run.js` and `canvas.js`); a module imports only modules that
+come before it in that list, and a new module goes into `SCRIPTS` in `viz/studio.py`. No
+module touches the document while it loads, so Node can import each of them:
+`package.json` there only tells Node that the files are modules. After changing the page,
+run `node --test tests/js/studio.test.mjs` (the pure functions) and
+`pytest tests/test_studio.py`, which also opens the page in headless Chrome when Chrome
+is installed, and then `python scripts/make_studio_screenshot.py` to refresh the picture
+and the animation in the docs (`studio.png` and `studio.gif`; add `--no-gif` for the
+picture alone).
 
 ## Docstrings and the API reference
 
@@ -266,10 +281,12 @@ runs ruff and the link check before every commit.
   국내 시스템 다이내믹스 교재에서 쓰는 용어를 따른다.
 - 그래프나 예제를 바꾸면 `python scripts/make_gallery.py`와 `python scripts/make_notebooks.py`를
   다시 실행한다. 시각화 예제 페이지가 코드와 어긋나면 테스트가 실패한다.
-- 구조도 배치(`viz/sketch.py`)를 바꾸면 시각화 예제의 SVG도 다시 만들어야 한다. 스튜디오 화면
-  (`viz/studio_static/`)을 바꾸면 `python scripts/make_studio_screenshot.py`로 문서의 화면 그림을
-  새로 찍는다. 정지 화면(`studio.png`)과 README의 움직이는 그림(`studio.gif`)을 함께 만들며,
-  Chrome이 필요하다.
+- 구조도 배치(`viz/sketch/` 패키지)를 바꾸면 시각화 예제의 SVG도 다시 만들어야 한다. 이 패키지의
+  함수는 80줄, 모듈은 600줄을 넘지 않아야 하며 테스트가 이를 확인한다. 스튜디오 화면
+  (`viz/studio_static/`)은 빌드 없이 쓰는 자바스크립트 모듈 아홉 개다. 화면을 바꾸면
+  `node --test tests/js/studio.test.mjs`와 `pytest tests/test_studio.py`를 실행하고,
+  `python scripts/make_studio_screenshot.py`로 문서의 화면 그림을 새로 찍는다. 정지
+  화면(`studio.png`)과 README의 움직이는 그림(`studio.gif`)을 함께 만들며, Chrome이 필요하다.
 - 배포할 때는 `_version.py`와 `CITATION.cff`의 버전을 함께 올리고(테스트가 두 값을 비교한다)
   `CHANGELOG.md`에 새 버전 절을 만든다. 그 커밋을 브랜치에 올려 CI를 손으로 한 번 돌린 뒤 `main`에
   올리고, 문서 배포와 CI가 통과하면 `v0.2.0` 같은 태그를 올린다. `main`에 올리면 문서 사이트가, 태그를
