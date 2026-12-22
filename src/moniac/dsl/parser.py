@@ -54,6 +54,7 @@ from ..core.integrator import METHODS
 from ..core.model import Model
 from ..errors import DimensionError, EquationError, ModelError, ParseError
 from ..i18n import msg
+from .blocks import Reader
 from .subscripts import (
     Parts,
     Subscripts,
@@ -85,11 +86,13 @@ KIND_WORDS = {
 }
 
 _IDENT = r"[^\W\d]\w*"
+# the stock at an end of a flow may be one of a module (LANG-MOD-4)
+_PATH = rf"{_IDENT}(?:\s*\.\s*{_IDENT})*"
 _KIND_ALT = "|".join(sorted(map(re.escape, KIND_WORDS), key=len, reverse=True))
 DEF_RE = re.compile(
     rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"
     rf"(?P<name>{_IDENT})"
-    rf"(?P<arrow>\s*:\s*(?P<src>{_IDENT})?\s*(?:->|→)\s*(?P<dst>{_IDENT})?)?"
+    rf"(?P<arrow>\s*:\s*(?P<src>{_PATH})?\s*(?:->|→)\s*(?P<dst>{_PATH})?)?"
     rf"\s*(?:\[(?P<unit1>[^\[\]]*)\])?"
     rf"\s*(?:=\s*(?P<rhs>.*))?$"
 )
@@ -98,7 +101,7 @@ DEF_DIM_RE = re.compile(
     rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"
     rf"(?P<name>{_IDENT})"
     rf"(?:\[(?P<subs>[^\[\]]*)\])?"
-    rf"(?P<arrow>\s*:\s*(?P<src>{_IDENT})?\s*(?:->|→)\s*(?P<dst>{_IDENT})?)?"
+    rf"(?P<arrow>\s*:\s*(?P<src>{_PATH})?\s*(?:->|→)\s*(?P<dst>{_PATH})?)?"
     rf"\s*(?:\[(?P<unit1>[^\[\]]*)\])?"
     rf"\s*(?:=\s*(?P<rhs>.*))?$"
 )
@@ -359,8 +362,8 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
             raise ParseError(msg("parse_line", line=line, text=text), line=line)
         src, dst = m.group("src"), m.group("dst")
         try:
-            src = normalize_name(src) if src else None
-            dst = normalize_name(dst) if dst else None
+            src = normalize_name(re.sub(r"\s+", "", src)) if src else None
+            dst = normalize_name(re.sub(r"\s+", "", dst)) if dst else None
         except ModelError as exc:
             raise ParseError(f"line {line}: {exc}", line=line) from None
         return whole(Element(name, "flow", equation=equation(), source=src, target=dst, **common))
@@ -507,8 +510,7 @@ def parse(text: str, name: str | None = None) -> Model:
                 error = msg("dim_redefined", dim=dim.name)
                 raise DimensionError(msg("line_error", line=line, error=error), line=line)
             dims[dim.name] = dim
-    elements: dict[str, Element | Parts] = {}
-    seen: dict[str, int] = {}
+    reader = Reader(_definition, dims)
     for line, logical, doc in lines:
         d = DIRECTIVE_RE.match(logical)
         if d:
@@ -534,13 +536,8 @@ def parse(text: str, name: str | None = None) -> Model:
             continue
         if dims and parse_dimension(logical, line) is not None:
             continue
-        part = _definition(logical, line, doc, dims)
-        defined = part.element.name if isinstance(part, Parts) else part.name
-        if defined in seen:
-            _add_part(elements[defined], part, defined, seen[defined], line)
-            continue
-        seen[defined] = line
-        elements[defined] = part
+        reader.line(logical, line, doc)
+    reader.finish()
     model_name = name or str(front.get("id") or front.get("name") or "model")
     model = Model(
         model_name,
@@ -552,14 +549,11 @@ def parse(text: str, name: str | None = None) -> Model:
         time_unit=settings.get("time_unit"),
         meta=meta,
     )
-    lines_of: dict[str, int] = {}
+    lines_of = reader.lines_of
     try:
         for dim in dims.values():
             model.dim(dim)
-        for item in elements.values():
-            e = item.finish(dims) if isinstance(item, Parts) else item
-            lines_of[e.name] = e.line or 0
-            model.add(e)
+        reader.build(model)
         if dims:
             check_dims(model.to_ir())
     except DimensionError as exc:
@@ -574,7 +568,7 @@ def parse(text: str, name: str | None = None) -> Model:
     return model
 
 
-def _add_part(first: Element | Parts, new: Element | Parts, name: str, first_line: int, line: int):
+def add_part(first: Element | Parts, new: Element | Parts, name: str, first_line: int, line: int):
     """Add a line that defines another part of ``name`` (LANG-DIM-5), or refuse a name
     that is defined twice."""
     if isinstance(first, Parts) and isinstance(new, Parts):

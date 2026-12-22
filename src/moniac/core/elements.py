@@ -18,14 +18,19 @@ KINDS = ("stock", "flow", "aux", "const", "lookup", "data")
 
 
 def normalize_name(name: str) -> str:
-    """NFKC-normalise and validate a variable name (Korean names are welcome)."""
+    """NFKC-normalise and validate a variable name (Korean names are welcome).
+
+    A member of a module is named by a path, ``retailer.orders``: each of its parts is
+    a name.
+    """
     if not isinstance(name, str):
         raise ModelError(msg("parse_bad_name", name=name))
     norm = unicodedata.normalize("NFKC", name.strip())
-    if not norm.isidentifier() or keyword.iskeyword(norm) or norm.startswith("__"):
-        raise ModelError(msg("parse_bad_name", name=name))
-    if reserved_kind(norm) is not None:
-        raise ModelError(msg("parse_reserved", name=name))
+    for part in norm.split("."):
+        if not part.isidentifier() or keyword.iskeyword(part) or part.startswith("__"):
+            raise ModelError(msg("parse_bad_name", name=name))
+        if reserved_kind(part) is not None:
+            raise ModelError(msg("parse_reserved", name=name))
     return norm
 
 

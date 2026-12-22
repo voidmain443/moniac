@@ -26,6 +26,7 @@ _CLASSES = [
     "classDef const fill:#f9f9f9,stroke:#e7e7e7,color:#666666",
     "classDef data fill:#f9f9f9,stroke:#00b894,color:#191919",
     "classDef cloud fill:#ffffff,stroke:#c2c2c2,stroke-dasharray:3 3,color:#c2c2c2",
+    "classDef module fill:#ffffff,stroke:#191919,stroke-width:2px,color:#191919",
 ]
 _counter = itertools.count(1)
 
@@ -132,12 +133,23 @@ def model_diagram(
     direction: str = "LR",
     constants: bool = True,
     polarity: bool = False,
+    expand=None,
 ) -> Diagram:
-    """Stock-and-flow diagram (``kind="sfd"``) or causal loop diagram (``kind="cld"``)."""
+    """Stock-and-flow diagram (``kind="sfd"``) or causal loop diagram (``kind="cld"``).
+
+    A module is one node with its ports in the label; ``expand`` names the modules to
+    show the inside of.
+    """
     if kind == "cld":
         from ..dsl.cld import CLD
 
         return cld_diagram(CLD.from_model(model), direction=direction)
+    from .modules import collapse
+
+    title = pick(model.meta.get("title")) or model.name
+    view = collapse(model, expand)
+    if view is not None:
+        return _module_diagram(model, view, direction, constants, polarity, title)
     comp = model.compiled
     ids: dict[str, str] = {}
     lines = [f"flowchart {direction}"]
@@ -148,12 +160,44 @@ def model_diagram(
             ids[name] = f"n{len(ids)}"
         return ids[name]
 
+    lines += _nodes_and_pipes(model, ids, node_id, constants, {})
+    sign = {}
+    if polarity:
+        table = model.links()
+        sign = {(r.source, r.target): r.polarity for r in table.itertuples(index=False)}
+    for target, tree in comp.user_trees.items():
+        from ..core.expr import names_and_calls
+
+        names, calls = names_and_calls(tree)
+        sources = list(
+            dict.fromkeys(names + [c.func.id for c in calls if c.func.id in model.elements])
+        )
+        for src in sources:
+            if src not in ids or src == target or target not in ids:
+                continue
+            if model.elements[target].kind == "stock" and model.elements[target].net is None:
+                continue
+            lab = sign.get((src, target))
+            arrow = f"-.->|{_q(lab)}|" if lab else "-.->"
+            lines.append(f"  {ids[src]} {arrow} {ids[target]}")
+    return Diagram("\n".join(lines) + "\n", title=title)
+
+
+def _nodes_and_pipes(model, ids: dict, node_id, constants: bool, boxes: dict) -> list[str]:
+    """The lines of the nodes and of the pipes of the flows; ``boxes`` are the modules
+    drawn as one node, with their ports."""
+    lines = []
     for e in model.elements.values():
         if e.kind == "const" and not constants:
             continue
         nid = node_id(e.name)
         text = _q(model.label(e.name))
-        if e.kind == "stock":
+        if e.name in boxes:
+            inputs, outputs = boxes[e.name]
+            ports = [f"→ {p}" for p in inputs] + [f"{p} →" for p in outputs]
+            text = _q(" · ".join([model.label(e.name), *ports]))
+            lines.append(f"  {nid}[[{text}]]:::module")
+        elif e.kind == "stock":
             lines.append(f"  {nid}[{text}]:::stock")
         elif e.kind == "flow":
             lines.append(f"  {nid}{{{{{text}}}}}:::flow")
@@ -179,26 +223,33 @@ def model_diagram(
         else:
             cid = f"c{next(clouds)}"
             lines.append(f'  {fid} ==> {cid}((" ")):::cloud')
-    sign = {}
-    if polarity:
-        table = model.links()
-        sign = {(r.source, r.target): r.polarity for r in table.itertuples(index=False)}
-    for target, tree in comp.user_trees.items():
-        from ..core.expr import names_and_calls
+    return lines
 
-        names, calls = names_and_calls(tree)
-        sources = list(
-            dict.fromkeys(names + [c.func.id for c in calls if c.func.id in model.elements])
-        )
-        for src in sources:
-            if src not in ids or src == target or target not in ids:
-                continue
-            if model.elements[target].kind == "stock" and model.elements[target].net is None:
-                continue
-            lab = sign.get((src, target))
-            arrow = f"-.->|{_q(lab)}|" if lab else "-.->"
-            lines.append(f"  {ids[src]} {arrow} {ids[target]}")
-    return Diagram("\n".join(lines) + "\n", title=pick(model.meta.get("title")) or model.name)
+
+def _module_diagram(model, view, direction, constants, polarity, title) -> Diagram:
+    """The Mermaid diagram of a model some of whose modules are boxes."""
+    from .modules import crossing_flows
+    from .sketch.graph import model_links
+
+    ids: dict[str, str] = {}
+
+    def node_id(name: str) -> str:
+        if name not in ids:
+            ids[name] = f"n{len(ids)}"
+        return ids[name]
+
+    lines = [f"flowchart {direction}"]
+    lines += ["  " + c for c in _CLASSES]
+    lines += _nodes_and_pipes(view.model, ids, node_id, constants, view.boxes)
+    rows = model_links(model, polarity=polarity)
+    for row in view.links(rows, crossing_flows(model, view)):
+        src, target = row["source"], row["target"]
+        if src not in ids or target not in ids or row.get("kind") == "init":
+            continue
+        lab = row.get("polarity") if polarity else None
+        arrow = f"-.->|{_q(lab)}|" if lab else "-.->"
+        lines.append(f"  {ids[src]} {arrow} {ids[target]}")
+    return Diagram("\n".join(lines) + "\n", title=title)
 
 
 def cld_diagram(cld, *, direction: str = "LR") -> Diagram:

@@ -29,6 +29,16 @@
       "description": "The model's named dimensions, in the order they were defined; left out for a model without dimensions. Names are unique. Since version 0.2.",
       "type": "array",
       "items": {"$ref": "#/$defs/dimension"}
+    },
+    "modules": {
+      "description": "The model's modules, each after the module it is in; left out for a model without modules. Since version 0.2.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/module"}
+    },
+    "macros": {
+      "description": "The macros that the model defines; left out for a model without macros. Names are unique. Since version 0.2.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/macro"}
     }
   },
   "$defs": {
@@ -47,7 +57,7 @@
       ]
     },
     "identifier": {
-      "description": "The name of an element: a Python identifier, NFKC-normalised. Names that start with two underscores belong to hidden elements of the expanded IR.",
+      "description": "The name of an element: a Python identifier, NFKC-normalised. An element of a module is named by a path: the names of its modules, from the outermost, and its own name, with a dot between them ('retailer.orders'). Names that start with two underscores belong to hidden elements of the expanded IR.",
       "type": "string",
       "minLength": 1
     },
@@ -74,6 +84,31 @@
       "properties": {
         "name": {"description": "The dimension's name: an identifier that no element of the model and no element of a dimension has.", "$ref": "#/$defs/identifier"},
         "elements": {"description": "The names of its elements, in order, each once.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/label"}}
+      }
+    },
+    "module": {
+      "description": "A module: a part of the model whose elements are named under its name.",
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"description": "The module's path: its name, after the path of the module it is in and a dot ('plant.line1').", "$ref": "#/$defs/identifier"},
+        "inputs": {"description": "The names, inside the module, of its input ports: auxiliaries of the module.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "outputs": {"description": "The names, inside the module, of its output ports: elements of the module.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "doc": {"description": "A description.", "$ref": "#/$defs/text"}
+      }
+    },
+    "macro": {
+      "description": "A macro: a function that the model defines, with elements of its own. Every call gets its own copy of them.",
+      "type": "object",
+      "required": ["name", "params", "elements", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"description": "The macro's name, which equations call: an identifier that no built-in function has in any case.", "$ref": "#/$defs/identifier"},
+        "params": {"description": "The names of its parameters, in order.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "elements": {"description": "Its own elements: stocks, flows, auxiliaries and constants without dimensions, whose equations use the parameters, each other and the reserved names.", "type": "array", "items": {"$ref": "#/$defs/element"}},
+        "result": {"description": "The expression that a call of the macro stands for.", "$ref": "#/$defs/expression"},
+        "doc": {"description": "A description.", "$ref": "#/$defs/text"}
       }
     },
     "case": {

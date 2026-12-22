@@ -19,7 +19,8 @@ from moniac.io.xmile_functions import BadArguments, UnknownFunction, read_call
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = sorted(p.stem for p in (ROOT / "src" / "moniac" / "library" / "models").glob("*.md"))
 WITH_DIMS = [n for n in MODELS if mn.load(n).dims]  # the arrays of XMILE are not written yet
-LIBRARY = [n for n in MODELS if n not in WITH_DIMS]
+WITH_MODULES = [n for n in MODELS if mn.load(n).modules]  # nor are its modules
+LIBRARY = [n for n in MODELS if n not in WITH_DIMS and n not in WITH_MODULES]
 NS = 'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"'
 
 
@@ -491,6 +492,21 @@ def test_a_model_with_dimensions_is_refused_with_a_way_out():
         xmile_for_pysd(m)  # PySD gets its document from the same writer
     mn.set_lang("ko")
     with pytest.raises(mn.ModelError, match=r"차원은 region입니다.*SD-Markdown"):
+        m.to_xmile()
+
+
+def test_a_model_with_modules_or_macros_is_not_written():
+    assert "solow_population" in WITH_MODULES
+    m = mn.load("solow_population")
+    with pytest.raises(mn.ModelError, match=r"modules and macros to XMILE yet.*labour.*m\.save"):
+        m.to_xmile()
+    with pytest.raises(mn.ModelError, match="labour"):
+        xmile_for_pysd(m)  # PySD gets its document from the same writer
+    macro = mn.parse("macro F(x):\n return x * 2\nend\naux y = F(time)")
+    with pytest.raises(mn.ModelError, match="F"):
+        macro.to_xmile()
+    mn.set_lang("ko")
+    with pytest.raises(mn.ModelError, match=r"labour.*SD-Markdown"):
         m.to_xmile()
 
 

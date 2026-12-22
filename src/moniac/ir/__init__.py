@@ -14,7 +14,9 @@ equations are trees of nine node types (:class:`Number`, :class:`Name`,
 :class:`Subscript`, :class:`Call`, :class:`Unary`, :class:`Binary`, :class:`Compare`,
 :class:`Conditional`, :class:`Points`). A model with named dimensions lists them as
 :class:`Dimension`, and an element defined element by element holds a :class:`Case` for
-each part. All are frozen dataclasses. The compiler expands stateful functions
+each part. A model with modules lists them as :class:`Module`, their elements under
+names with dots (``retailer.orders``), and the macros it defines as :class:`Macro`.
+All are frozen dataclasses. The compiler expands stateful functions
 into hidden elements (``m.explain(stage="expanded")`` shows them); only the expanded IR
 uses the fields ``Element.owner`` and ``Call.site``. :data:`SCHEMA_PATH` is the JSON
 Schema of the JSON form.
@@ -30,7 +32,9 @@ from .model import (
     DataRef,
     Dimension,
     Element,
+    Macro,
     Model,
+    Module,
     Settings,
     Text,
     column_names,
@@ -51,9 +55,12 @@ from .nodes import (
     Subscript,
     Unary,
     calls,
+    code_name,
+    dotted_name,
     from_ast,
     literal_number,
     names,
+    split_path,
     to_ast,
     transform,
     unparse,
@@ -88,7 +95,9 @@ __all__ = [
     "Dimension",
     "Element",
     "Expr",
+    "Macro",
     "Model",
+    "Module",
     "Name",
     "Number",
     "Points",
@@ -97,12 +106,15 @@ __all__ = [
     "Text",
     "Unary",
     "calls",
+    "code_name",
     "column_names",
     "diff",
+    "dotted_name",
     "from_ast",
     "literal_number",
     "names",
     "schema",
+    "split_path",
     "to_ast",
     "transform",
     "unparse",

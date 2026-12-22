@@ -1,0 +1,439 @@
+"""Modules and macros in SD-Markdown: the lines that open and close a block.
+
+A module is a block of definitions whose names live under the module's name::
+
+    module retailer:                       # a stage of the supply chain
+      input demand = customer_demand
+      stock inventory = 12
+      flow shipments: inventory -> = MIN(demand, inventory)
+      output shipments
+    end
+
+    module labour from "population" (birth_rate = fertility * 0.5)
+
+Inside the block a name is looked up in the module first, then in the module around it
+and at last in the model (LANG-MOD-3); the equation of an ``input`` is read outside the
+module. ``module NAME from "ID"`` copies a module that the document defined above, or
+adds a model of the library under the name; the arguments replace constants and
+auxiliaries of the copy. The text in quotes is a name and never a path: a library model
+is one of ``moniac.library.names()`` (LANG-MOD-6).
+
+A macro is a block with parameters, definitions and a ``return`` line (LANG-MACRO-1).
+
+:class:`Reader` collects the lines of a document in order and then adds what they
+define to a model.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import difflib
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+
+from .. import ir
+from ..core.dims import Dim
+from ..core.elements import Element, normalize_name
+from ..core.expr import parse_ir
+from ..core.lowering import element_to_ir
+from ..core.model import Model
+from ..core.modules import copy_module, include_model, rename, rename_element, resolve
+from ..errors import EquationError, ModelError, ParseError
+from ..i18n import msg
+from ..ir.nodes import code_name
+from .subscripts import Parts
+
+_IDENT = r"[^\W\d]\w*"
+MODULE_OPEN_RE = re.compile(rf"^(?:module|모듈)\s+(?P<name>{_IDENT})\s*:$")
+MODULE_FROM_RE = re.compile(
+    rf"^(?:module|모듈)\s+(?P<name>{_IDENT})\s+from\s+"
+    r"(?:\"(?P<id1>[^\"]*)\"|'(?P<id2>[^']*)')\s*(?:\((?P<args>.*)\))?$"
+)
+MACRO_OPEN_RE = re.compile(rf"^(?:macro|매크로)\s+(?P<name>{_IDENT})\s*\((?P<params>[^()]*)\)\s*:$")
+INPUT_RE = re.compile(rf"^(?:input|입력)\s+(?P<rest>{_IDENT}.*)$")
+OUTPUT_RE = re.compile(rf"^(?:output|출력)\s+(?P<names>{_IDENT}(?:\s*,\s*{_IDENT})*)\s*,?$")
+RETURN_RE = re.compile(r"^(?:return|반환)\s+(?P<expr>\S.*)$")
+END_RE = re.compile(r"^(?:end|끝)$")
+_BLOCK_WORD_RE = re.compile(rf"^(?:module|모듈|macro|매크로|input|입력|output|출력)\s+{_IDENT}")
+
+# the library models that are being read as modules, to find two that include each other
+_including: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "moniac_including", default=()
+)
+
+
+def _name(raw: str, line: int) -> str:
+    try:
+        name = normalize_name(raw)
+    except ModelError as exc:
+        raise ParseError(f"line {line}: {exc}", line=line) from None
+    if "__" in name:  # two underscores join the parts of a path in the model's code
+        raise ParseError(f"line {line}: {msg('module_bad_name', name=raw)}", line=line)
+    return name
+
+
+def split_arguments(text: str, line: int) -> dict[str, str]:
+    """``{"birth_rate": "fertility * 0.5"}`` for the arguments of ``module ... from``:
+    ``name = expression``, separated by commas outside brackets."""
+    from .parser import split_top_level
+
+    out: dict[str, str] = {}
+    if not text.strip():
+        return out
+    parts = split_top_level(text)
+    if parts and not parts[-1]:  # a comma at the end
+        parts.pop()
+    for part in parts:
+        m = re.match(rf"^(?P<name>{_IDENT}(?:\s*\.\s*{_IDENT})*)\s*=(?!=)\s*(?P<expr>\S.*)$", part)
+        if not m:
+            raise ParseError(msg("parse_line", line=line, text=part), line=line)
+        try:
+            name = normalize_name(re.sub(r"\s+", "", m.group("name")))
+        except ModelError as exc:
+            raise ParseError(f"line {line}: {exc}", line=line) from None
+        if name in out:
+            raise ParseError(msg("parse_duplicate", name=name, first=line, second=line), line=line)
+        out[name] = m.group("expr").strip()
+    return out
+
+
+@dataclass
+class _Macro:
+    name: str
+    params: tuple[str, ...]
+    line: int
+    doc: str | None
+    elements: list[Element] = field(default_factory=list)
+    result: ir.Expr | None = None
+
+
+@dataclass
+class _From:
+    path: str
+    source: str
+    arguments: dict[str, str]
+    scope: str
+    line: int
+
+
+@dataclass
+class _Member:
+    name: str  # the full name
+    module: str
+    item: Element | Parts
+    input: bool = False
+
+
+class Reader:
+    """Reads the definitions, modules and macros of a document, line by line.
+
+    ``definition`` is the parser's function for one definition line. :meth:`line` takes
+    every logical line that is no directive, setting or dimension; :meth:`build` adds
+    what they defined to a model, in the order of the document.
+    """
+
+    def __init__(self, definition: Callable[..., Element | Parts], dims: Mapping[str, Dim]):
+        self.definition = definition
+        self.dims = dims
+        self.stack: list[tuple[str, int]] = []  # the open modules: path and line
+        self.macro: _Macro | None = None
+        self.order: list[_Member | _From | str] = []  # a str is the path of a module
+        self.members: dict[str, _Member] = {}
+        self.seen: dict[str, tuple[str, int]] = {}  # code name -> name and line
+        self.modules: dict[str, dict] = {}
+        self.macros: dict[str, _Macro] = {}
+        self.lines_of: dict[str, int] = {}
+
+    @property
+    def module(self) -> str:
+        return self.stack[-1][0] if self.stack else ""
+
+    # ------------------------------------------------------------------
+    def line(self, text: str, line: int, doc: str | None) -> None:
+        """Read one logical line."""
+        if self.macro is not None:
+            return self._macro_line(text, line, doc)
+        if END_RE.match(text):
+            if not self.stack:
+                raise ParseError(msg("parse_block_end", line=line), line=line)
+            self.stack.pop()
+            return None
+        if m := MACRO_OPEN_RE.match(text):
+            if self.stack:
+                where = msg("where_in_module")
+                raise ParseError(
+                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                )
+            return self._open_macro(m, line, doc)
+        if m := MODULE_OPEN_RE.match(text):
+            return self._open_module(_name(m.group("name"), line), line, doc)
+        if m := MODULE_FROM_RE.match(text):
+            return self._from(m, line, doc)
+        if m := INPUT_RE.match(text):
+            if not self.stack:
+                where = msg("where_outside_module")
+                raise ParseError(
+                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                )
+            return self._define("aux " + m.group("rest"), line, doc, input_=True)
+        if m := OUTPUT_RE.match(text):
+            if not self.stack:
+                where = msg("where_outside_module")
+                raise ParseError(
+                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                )
+            ports = self.modules[self.module]["outputs"]
+            for raw in re.split(r"\s*,\s*", m.group("names")):
+                port = _name(raw, line)
+                if port not in ports:
+                    ports.append(port)
+            return None
+        if RETURN_RE.match(text) or _BLOCK_WORD_RE.match(text):
+            where = msg("where_outside_macro") if RETURN_RE.match(text) else ""
+            if where:
+                raise ParseError(
+                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                )
+            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+        return self._define(text, line, doc)
+
+    def _open_module(self, name: str, line: int, doc: str | None) -> None:
+        path = f"{self.module}.{name}" if self.module else name
+        if path not in self.modules:
+            self._claim(path, line)
+            self.modules[path] = {"inputs": [], "outputs": [], "doc": doc, "from": False}
+            self.order.append(path)
+        elif doc and not self.modules[path]["doc"]:
+            self.modules[path]["doc"] = doc
+        self.stack.append((path, line))
+
+    def _from(self, m: re.Match, line: int, doc: str | None) -> None:
+        name = _name(m.group("name"), line)
+        path = f"{self.module}.{name}" if self.module else name
+        if path in self.modules:
+            raise ParseError(f"line {line}: {msg('module_twice', name=path)}", line=line)
+        self._claim(path, line)
+        source = m.group("id1") if m.group("id1") is not None else m.group("id2")
+        arguments = split_arguments(m.group("args") or "", line)
+        for expr in arguments.values():
+            _checked(expr, path, line)
+        self.modules[path] = {"inputs": [], "outputs": [], "doc": doc, "from": True}
+        self.order.append(_From(path, source, arguments, self.module, line))
+
+    def _claim(self, name: str, line: int) -> None:
+        """Note that ``name`` is defined at ``line``; a name defined before is an error."""
+        key = code_name(name)
+        if key in self.seen:
+            first = self.seen[key]
+            raise ParseError(
+                msg("parse_duplicate", name=name, first=first[1], second=line), line=line
+            )
+        self.seen[key] = (name, line)
+
+    def _define(self, text: str, line: int, doc: str | None, input_: bool = False) -> None:
+        from .parser import add_part
+
+        part = self.definition(text, line, doc, self.dims)
+        element = part.element if isinstance(part, Parts) else part
+        local = element.name
+        full = f"{self.module}.{local}" if self.module else local
+        known = self.members.get(full)
+        if known is not None:  # another part of a variable, or a name defined twice
+            add_part(known.item, part, full, self.lines_of[full], line)
+            return
+        if input_ and (isinstance(part, Parts) or element.kind != "aux"):
+            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+        self._claim(full, line)
+        self.lines_of[full] = line
+        member = _Member(full, self.module, part, input_)
+        self.members[full] = member
+        self.order.append(member)
+        if input_:
+            self.modules[self.module]["inputs"].append(local)
+
+    # ------------------------------------------------------------------
+    def _open_macro(self, m: re.Match, line: int, doc: str | None) -> None:
+        name = _name(m.group("name"), line)
+        if name in self.macros:
+            raise ParseError(f"line {line}: {msg('macro_twice', name=name)}", line=line)
+        raw = [p.strip() for p in m.group("params").split(",")]
+        if raw and not raw[-1]:
+            raw.pop()
+        params = tuple(_name(p, line) for p in raw)
+        self.macro = _Macro(name, params, line, doc)
+
+    def _macro_line(self, text: str, line: int, doc: str | None) -> None:
+        macro = self.macro
+        assert macro is not None
+        if END_RE.match(text):
+            if macro.result is None:
+                error = msg("macro_no_result", macro=macro.name)
+                raise ParseError(f"line {line}: {error}", line=line)
+            self.macros[macro.name] = macro
+            self.macro = None
+            return
+        if m := RETURN_RE.match(text):
+            if macro.result is not None:
+                where = msg("where_in_macro")
+                raise ParseError(
+                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                )
+            macro.result = _checked(m.group("expr"), macro.name, line)
+            return
+        if _BLOCK_WORD_RE.match(text) or macro.result is not None:
+            where = msg("where_in_macro")
+            raise ParseError(msg("parse_block_line", line=line, where=where, text=text), line=line)
+        part = self.definition(text, line, doc, self.dims)
+        if isinstance(part, Parts) or part.dims:
+            name = part.element.name if isinstance(part, Parts) else part.name
+            error = msg("macro_subscript", macro=macro.name, name=name)
+            raise ParseError(f"line {line}: {error}", line=line)
+        macro.elements.append(part)
+
+    # ------------------------------------------------------------------
+    def finish(self) -> None:
+        """Every block is closed at the end of the document."""
+        if self.macro is not None:
+            raise ParseError(
+                msg("parse_block_open", line=self.macro.line, name=self.macro.name),
+                line=self.macro.line,
+            )
+        if self.stack:
+            path, line = self.stack[-1]
+            raise ParseError(msg("parse_block_open", line=line, name=path), line=line)
+
+    def build(self, model: Model) -> None:
+        """Add the modules, elements and macros of the document to ``model``."""
+        known = {*self.members, *self.modules}
+        for macro in self.macros.values():
+            elements = tuple(element_to_ir(e) for e in macro.elements)
+            assert macro.result is not None
+            model.add_macro(ir.Macro(macro.name, macro.params, elements, macro.result, macro.doc))
+        for item in self.order:
+            if isinstance(item, str):
+                info = self.modules[item]
+                model.add_module(
+                    item, inputs=info["inputs"], outputs=info["outputs"], doc=info["doc"]
+                )
+            elif isinstance(item, _From):
+                self._include(model, item, known)
+            else:
+                model.add(self._element(item, known))
+
+    def _element(self, member: _Member, known: set[str]) -> Element:
+        item = member.item
+        e = item.finish(self.dims) if isinstance(item, Parts) else item
+        if not member.module:
+            return e
+        # the equation of an input is written outside the module (LANG-MOD-2)
+        scope = ir.split_path(member.module)[0] if member.input else member.module
+        new = rename_element(e, member.name, lambda n: resolve(n, scope, known))
+        if not member.input:  # a flow of the module names stocks of the module
+            for end in ("source", "target"):
+                value = getattr(e, end)
+                if value:
+                    setattr(new, end, resolve(value, member.module, known))
+        return new
+
+    def _include(self, model: Model, item: _From, known: set[str]) -> None:
+        doc = self.modules[item.path]["doc"]
+        arguments = {
+            name: str(rename(parse_ir(text, item.path), lambda n: resolve(n, item.scope, known)))
+            for name, text in item.arguments.items()
+        }
+        try:
+            source = resolve(item.source, item.scope, model.module_records)
+            if source in model.module_records and normalize_name(item.source) == item.source:
+                copy_module(model, source, item.path, arguments)
+            else:
+                include_model(model, item.path, library_model(item, model), arguments)
+        except ParseError:
+            raise
+        except ModelError as exc:
+            if getattr(exc, "line", None) is not None:
+                raise
+            raise type(exc)(msg("line_error", line=item.line, error=exc)) from None
+        if doc:
+            model.add_module(item.path, doc=doc, replace=True, **_ports(model, item.path))
+
+
+def _ports(model: Model, path: str) -> dict:
+    record = model.module_records[path]
+    return {"inputs": record.inputs, "outputs": record.outputs}
+
+
+def read_library(name: str) -> Model:
+    """A model of the library, to be added as a module.
+
+    A library model that is being read as a module already, which this one would
+    include again, is an error that names the chain (LANG-MOD-6).
+    """
+    from .. import library
+    from .parser import parse
+
+    chain = _including.get()
+    if name in chain:
+        raise ModelError(msg("module_cycle", path=" → ".join([*chain, name])))
+    token = _including.set((*chain, name))
+    try:
+        return parse(library.read(name), name=name)
+    finally:
+        _including.reset(token)
+
+
+def include(model: Model, name: str, source, bindings: Mapping | None = None):
+    """Add ``source`` to ``model`` as the module ``name`` (:meth:`moniac.Model.module`).
+
+    ``source`` is a model, the id of a library model, or the path of a model file
+    (``.md``, or ``.json`` for a saved IR). A path comes from the program that calls
+    this function, never from the text of a model.
+    """
+    from os import PathLike
+    from pathlib import Path
+
+    from .. import library
+    from ..core.lowering import read_json
+    from .parser import parse_file
+
+    if isinstance(source, Model):
+        return include_model(model, name, source, bindings)
+    if isinstance(source, str) and source in library.names():
+        return include_model(model, name, read_library(source), bindings)
+    if not isinstance(source, (str, PathLike)):
+        raise ModelError(msg("module_source", module=name, source=source))
+    path = Path(source)
+    if not path.is_file():
+        raise ModelError(msg("module_source", module=name, source=str(source)))
+    read = read_json if path.suffix.lower() == ".json" else parse_file
+    return include_model(model, name, read(path), bindings)
+
+
+def library_model(item: _From, model: Model) -> Model:
+    """The library model that ``module NAME from "ID"`` names.
+
+    The id is one of the names of the library and nothing else (LANG-MOD-6): no file
+    is looked for under it. A library model that is being read as a module already,
+    which this one would include again, is an error that names the chain.
+    """
+    from .. import library
+
+    names = library.names()
+    if item.source not in names:
+        options = difflib.get_close_matches(
+            item.source, [*names, *model.module_records], n=3, cutoff=0.5
+        )
+        hint = msg("did_you_mean", options=", ".join(map(repr, options))) if options else ""
+        shown = item.source[:60].encode("unicode_escape").decode("ascii")
+        raise ParseError(
+            msg("module_from_unknown", line=item.line, module=item.path, source=shown, hint=hint),
+            line=item.line,
+        )
+    return read_library(item.source)
+
+
+def _checked(text: str, owner: str, line: int) -> ir.Expr:
+    try:
+        return parse_ir(text, owner)
+    except EquationError as exc:
+        raise EquationError(msg("line_error", line=line, error=exc), line=line) from None

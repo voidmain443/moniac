@@ -25,6 +25,8 @@ moniac's library.
 | `elements` | yes | The elements, in the order they were defined ([Elements](#elements)) |
 | `meta` | no | Further information as JSON values: the front matter of a model file (title, description, labels, references, thought experiments), without `id`, `time` and the keys of the settings |
 | `dims` | no | The model's named dimensions ([Dimensions](#dimensions)); left out for a model without dimensions |
+| `modules` | no | The model's modules ([IR-MOD-1](#IR-MOD-1)); left out for a model without modules |
+| `macros` | no | The model's macros ([IR-MOD-3](#IR-MOD-3)); left out for a model without macros |
 
 **IR-DOC-2**{ #IR-DOC-2 } moniac writes the document in one form, so that the text of a
 model changes only where the model does: keys sorted, two spaces of indentation, each
@@ -177,6 +179,44 @@ combination of elements belongs to exactly one part.
 
 A data element without `data` gets its values when the model runs.
 
+## Modules and macros
+
+**IR-MOD-1**{ #IR-MOD-1 } The document's `modules` lists the model's modules (`module` in
+the schema), in the order they were defined; a model without modules leaves it out. The
+elements of a module are the elements of the model whose names are the module's path, a
+dot and a name, so the list of elements stays one flat list. A module inside a module
+has the path of that module, a dot and its own name, and stands after it in the list.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | The module's path, such as `retailer` or `plant.line1` |
+| `inputs` | no | The names, inside the module, of its input ports: auxiliaries of the module |
+| `outputs` | no | The names, inside the module, of its output ports: elements of the module |
+| `doc` | no | A description (`text`) |
+
+**IR-MOD-2**{ #IR-MOD-2 } A name with dots is the path of an element or of a module
+([LANG-MOD-4](language.md#LANG-MOD-4)); a `name` node holds a path as one name, and no
+node reads an attribute. Two names that are the same when each dot is written as two
+underscores, after NFKC, are one name ([LANG-MOD-5](language.md#LANG-MOD-5)): a document
+in which two elements, two modules, or an element and a module share a name in this way
+is an error, as is a module whose outer module is missing or comes later, a port that
+the module does not have and an input that is not an auxiliary.
+
+**IR-MOD-3**{ #IR-MOD-3 } The document's `macros` lists the model's macros (`macro` in
+the schema); a model without macros leaves it out. The elements of a macro are objects
+of the same form as the model's elements, and its `result` is an expression. A `call`
+node whose `func` is the name of a macro calls it. The rules of
+[LANG-MACRO-1](language.md#LANG-MACRO-1) hold for a macro in a document, and one that
+breaks them is an error.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | The macro's name, as equations call it |
+| `params` | yes | The names of its parameters, in order |
+| `elements` | yes | Its own elements: stocks, flows, auxiliaries and constants without dimensions |
+| `result` | yes | The expression that a call stands for |
+| `doc` | no | A description (`text`) |
+
 ## Expressions
 
 **IR-EXPR-1**{ #IR-EXPR-1 } An equation (`expression` in the schema) is a tree of nine
@@ -206,7 +246,8 @@ each with an `owner`, the element whose equation made it; every call of a random
 and of `DELAY_FIXED` gets a `site`, the number of its random stream or history, counted
 from 1; so does every call of `SAMPLE_IF_TRUE`, for its held value, of `DELAY_CONVEYOR`
 and `QUEUE_FIFO`, for what they hold, and of `ACTIVE_INITIAL`; and every stock gets
-its `rate`. Hidden names start with two underscores. `m.explain(stage="expanded")` shows
+its `rate`. A call of a macro becomes hidden elements in the same way
+([SEM-MACRO-1](semantics.md#SEM-MACRO-1)), and the expanded IR has no macros. Hidden names start with two underscores. `m.explain(stage="expanded")` shows
 the result. An expanded IR describes one compiled
 model; it is not a model to read back, and `mn.from_ir` refuses it.
 
@@ -221,8 +262,9 @@ with an error that names it.
 
 A minor version may add optional fields and node types whose absence keeps the meaning of
 version 0.1; a document that uses none of them reads the same in both versions. Any other
-change makes a new major version. Version 0.2 adds the document's `dims`, the fields
-`values` and `cases` of an element and the `subscript` node.
+change makes a new major version. Version 0.2 adds the document's `dims`, `modules` and
+`macros`, the fields `values` and `cases` of an element, the `subscript` node and names
+with dots.
 
 ## Limits of version 0.2
 

@@ -833,6 +833,34 @@ class vectorize:
         return f"<moniac.vectorize {self.name}>"
 
 
+class MacroFunction:
+    """A macro of a model as a Python function: ``growth(x, 4)`` writes a call of it.
+
+    :meth:`moniac.Model.macro` returns one, and ``m.macros`` lists them.
+
+    Attributes
+    ----------
+    name:
+        The macro's name, which equations call.
+    params:
+        The names of its parameters.
+    """
+
+    def __init__(self, name: str, params: tuple[str, ...]):
+        self.name = name
+        self.params = tuple(params)
+
+    def __call__(self, *args) -> Expr:
+        if len(args) != len(self.params):
+            raise TypeError(
+                msg("arity", name=self.name, expected=len(self.params), got=len(args), owner="?")
+            )
+        return _call(self.name, *args)
+
+    def __repr__(self) -> str:
+        return f"<macro {self.name}({', '.join(self.params)})>"
+
+
 # --------------------------------------------------------------------------
 # functions (NumPy names where NumPy has one, else the Vensim name in lower case)
 # --------------------------------------------------------------------------

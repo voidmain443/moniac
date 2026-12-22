@@ -17,9 +17,11 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pandas as pd
 
+from .. import ir
 from ..errors import DimensionError, ModelError, SimulationError, SimulationWarning
 from ..i18n import get_lang, label, msg, pick
 from ..ir.model import subscript_text
+from ..ir.nodes import code_name
 from . import functions as F
 from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
@@ -29,13 +31,21 @@ from .explain import Explanation, explain
 from .expr import is_number, number_value
 from .frames import output, to_pandas
 from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
+from .modules import Module
 from .results import Ensemble
 from .seeding import UNSET, Unset, resolve_rng
-from .symbolic import Expr, Lookup, Variable, as_name, functions_used, lookup_points
+from .symbolic import (
+    Expr,
+    Lookup,
+    MacroFunction,
+    Variable,
+    as_name,
+    functions_used,
+    lookup_points,
+)
 from .timeutil import time_function
 
 if TYPE_CHECKING:
-    from .. import ir
     from .frames import TableLike
     from .units import Issue
 
@@ -152,6 +162,8 @@ class Model(ModelFacade):
         self._compiled: CompiledModel | None = None
         self._dims: dict[str, Dim] = {}
         self._inferred: dict[str, tuple[str, ...]] = {}
+        self._modules: dict[str, ir.Module] = {}
+        self._macros: dict[str, ir.Macro] = {}
 
     # ------------------------------------------------------------------
     # construction
@@ -160,6 +172,14 @@ class Model(ModelFacade):
         element.name = normalize_name(element.name)
         if element.name in self._dims:
             raise DimensionError(msg("dim_name_clash", name=element.name))
+        if element.name in self._modules:
+            raise ModelError(msg("module_name_taken", name=element.name))
+        if "." in element.name or "__" in element.name:
+            # one name in the model's code for two variables (LANG-MOD-5)
+            flat = code_name(element.name)
+            for other in self._elements:
+                if other != element.name and code_name(other) == flat:
+                    raise ModelError(msg("name_clash", first=other, second=element.name))
         self._functions.update(functions_used(values))
         self._elements[element.name] = element
         self.invalidate()
@@ -467,6 +487,118 @@ class Model(ModelFacade):
         self._put(Element(name, "data", series=to_pandas(series), unit=unit, doc=doc, label=label))
         return Variable(self, normalize_name(name))
 
+    # ------------------------------------------------------------------
+    # modules and macros
+    # ------------------------------------------------------------------
+    def add_module(
+        self,
+        path: str,
+        *,
+        inputs: Iterable[str] = (),
+        outputs: Iterable[str] = (),
+        doc: str | Mapping[str, str] | None = None,
+        replace: bool = False,
+    ) -> Model:
+        """Add the record of a module: its path (``plant.line1``), ports and description.
+
+        :class:`~moniac.Module` and :meth:`module` do this themselves; a program that
+        builds the variables of a module by their full names (``m.aux("plant.x", 1)``)
+        adds the record with it. The module that ``path`` is in must be there already.
+        ``replace=True`` changes the record of a module that exists.
+        """
+        from .lowering import text_value
+
+        norm = normalize_name(path)
+        parent = norm.rpartition(".")[0]
+        if "__" in norm or (parent and parent not in self._modules):
+            raise ModelError(msg("module_bad_name", name=path))
+        if norm in self._modules and not replace:
+            raise ModelError(msg("module_twice", name=norm))
+        if norm in self._elements or norm in self._dims:
+            raise ModelError(msg("module_name_taken", name=norm))
+        old = self._modules.get(norm)
+        self._modules[norm] = ir.Module(
+            norm,
+            tuple(normalize_name(p) for p in inputs),  # a port is a name, as a variable is
+            tuple(normalize_name(p) for p in outputs),
+            text_value(doc) if doc is not None or old is None else old.doc,
+        )
+        self.invalidate()
+        return self
+
+    @property
+    def module_records(self) -> dict[str, ir.Module]:
+        """The records of the modules by path, as the IR holds them."""
+        return self._modules
+
+    @property
+    def modules(self) -> dict[str, Module]:
+        """The model's modules by path, each after the module it is in:
+        ``m.modules["plant.line1"]``."""
+        return {path: Module.of(self, path) for path in self._modules}
+
+    def add_macro(self, macro: ir.Macro) -> MacroFunction:
+        """Add a macro given as the IR holds it (replaces one with the same name)."""
+
+        def plain(text: object) -> bool:
+            try:  # a name as the model holds names, in one part and without "__"
+                return (
+                    isinstance(text, str)
+                    and normalize_name(text) == text
+                    and ("." not in text and "__" not in text)
+                )
+            except ModelError:
+                return False
+
+        if not plain(macro.name):
+            raise ModelError(msg("macro_bad_name", name=str(macro.name)[:60]))
+        for name in (*macro.params, *(e.name for e in macro.elements)):
+            if not plain(name):
+                raise ModelError(msg("macro_bad_local", macro=macro.name, name=str(name)[:60]))
+        self._macros[macro.name] = macro
+        self.invalidate()
+        return MacroFunction(macro.name, macro.params)
+
+    @property
+    def macro_records(self) -> dict[str, ir.Macro]:
+        """The macros by name, as the IR holds them."""
+        return self._macros
+
+    @property
+    def macros(self) -> dict[str, MacroFunction]:
+        """The model's macros by name, each a function that writes a call of it."""
+        return {n: MacroFunction(n, m.params) for n, m in self._macros.items()}
+
+    def macro(
+        self, name: str, build: Callable[..., Any], *, doc: str | None = None
+    ) -> MacroFunction:
+        """Define a macro, a function with stocks of its own, and return it.
+
+        ``build(body, x, tau, ...)`` describes the macro once: ``body`` takes
+        ``stock``, ``flow``, ``aux`` and ``const`` as a model does, the other arguments
+        are the macro's parameters, and the result is the value of a call::
+
+            def smooth_growth(body, x, tau):
+                level = body.stock("level", x)
+                body.flow("adjust", (x - level) / tau, target=level)
+                return level
+
+            growth = m.macro("SMOOTH_GROWTH", smooth_growth)
+            m.aux("expected", growth(demand, 4))
+
+        Every call gets its own copy of the macro's stocks, as a call of
+        :func:`moniac.smooth` does. The model saves the macro with it.
+        """
+        from .lowering import macro_to_ir
+
+        return self.add_macro(macro_to_ir(name, build, doc))
+
+    def absorb_functions(self, other: Model) -> Model:
+        """Take over the Python functions (:class:`~moniac.vectorize`) of ``other``, whose
+        equations this model was given."""
+        self._functions.update(other._functions)
+        return self
+
     def remove(self, name: str | Variable) -> Model:
         """Delete a variable."""
         del self._elements[_name(name)]
@@ -550,6 +682,8 @@ class Model(ModelFacade):
         new._elements = {k: copy.deepcopy(v) for k, v in self._elements.items()}
         new._functions = dict(self._functions)
         new._dims = dict(self._dims)
+        new._modules = dict(self._modules)
+        new._macros = dict(self._macros)
         new.meta = copy.deepcopy(self.meta)
         new.invalidate()
         if name:
@@ -569,6 +703,8 @@ class Model(ModelFacade):
         if isinstance(key, tuple):
             return tuple(self[k] for k in key)
         name = as_name(key)
+        if name in self._modules:
+            return Module.of(self, name)
         if name not in self._elements:
             options = difflib.get_close_matches(name, list(self._elements), n=3, cutoff=0.6)
             hint = msg("did_you_mean", options=", ".join(repr(o) for o in options))
@@ -579,6 +715,8 @@ class Model(ModelFacade):
         # Variables are also attributes (``m.population``), as columns are in pandas.
         # Methods and settings win when a name is both.
         elements = self.__dict__.get("_elements")
+        if not name.startswith("_") and name in self.__dict__.get("_modules", ()):
+            return Module.of(self, name)
         if name.startswith("_") or elements is None or name not in elements:
             raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
         return self._handle(name)
@@ -654,7 +792,7 @@ class Model(ModelFacade):
                 code = comp.code(comp.nodes[name].expr)
                 ns = self._constant_namespace(comp)
                 # doubles, as in a run: 1 / c is an infinity for c = 0 (SEM-VAL-1)
-                ns.update({"v_" + k: np.float64(v) for k, v in env.items()})
+                ns.update({"v_" + code_name(k): np.float64(v) for k, v in env.items()})
                 with np.errstate(all="ignore"):  # IEEE arithmetic (SEM-VAL-1)
                     env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST
                 out[name] = env[name]
@@ -662,7 +800,7 @@ class Model(ModelFacade):
 
     def _constant_namespace(self, comp: CompiledModel) -> dict:
         ns = comp.namespace()
-        ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
+        ns.update({"_lk_" + code_name(k): table for k, table in comp.lookups.items()})
         reserved = (self.dt, self.start, self.stop, math.pi, math.inf, self.saveper or self.dt)
         for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_INF", "_SAVEPER"), reserved):
             ns[key] = np.float64(value)
@@ -681,12 +819,12 @@ class Model(ModelFacade):
         env = dict(values)
         ns = self._constant_namespace(comp)
         # doubles, as in a run: 1 / c is an infinity for c = 0 (SEM-VAL-1)
-        ns.update({"v_" + k: F._as_float(v) for k, v in env.items()})
+        ns.update({"v_" + code_name(k): F._as_float(v) for k, v in env.items()})
         for name in comp.const_order:
             if name not in env:
                 with np.errstate(all="ignore"):
                     env[name] = eval(comp.value_code(name), ns)  # noqa: S307 - generated from a checked AST
-            ns["v_" + name] = F._as_float(env[name])
+            ns["v_" + code_name(name)] = F._as_float(env[name])
         return env
 
     def element_values(self, name: str | Variable) -> pd.Series:

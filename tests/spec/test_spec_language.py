@@ -551,7 +551,9 @@ def test_function_names_with_blanks(written):
     "expr",
     [
         "'text'",
-        "a.b",
+        "(x).real",
+        "x.__class__",
+        "ABS(x).real",
         "x[0]",
         "(lambda: 1)()",
         "[i for i in (1, 2)]",

@@ -32,7 +32,7 @@ import numpy as np
 from .. import ir
 from ..errors import DimensionError, EquationError, UndefinedNameError
 from ..i18n import msg
-from ..ir.nodes import binary_op, chain, compare_op, number_ast
+from ..ir.nodes import binary_op, chain, code_name, compare_op, number_ast
 from . import functions as F
 from .dims import REDUCERS, Space, check_dims, union
 from .expr import reserved_kind
@@ -273,7 +273,7 @@ class CompiledModel:
         or its numbers."""
         node = self.nodes[name]
         if node.values:
-            return f"_V_{name}"
+            return f"_V_{code_name(name)}"
         if node.cases:
             parts = []
             for case in node.cases:
@@ -292,17 +292,18 @@ class CompiledModel:
         value = f"_as_float(_ctx.{method}({node.site}, {codes}))"
         if node.dims:
             value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
-        return f"v_{node.name} = {value}"
+        return f"v_{code_name(node.name)} = {value}"
 
     def _stmt(self, name: str, init: bool = False) -> str:
         """The statement that computes ``name``: at a step, or with ``init`` while the
         initial values are computed."""
         node = self.nodes[name]
+        var = "v_" + code_name(name)
         if node.kind == "ainit":
             assert isinstance(node.expr, ir.Call)
             active, initial = node.expr.args
             tree = initial if init else active
-            return f"v_{name} = {self.value(tree, node.dims, fill=bool(node.dims))}"
+            return f"{var} = {self.value(tree, node.dims, fill=bool(node.dims))}"
         if node.kind == "conveyor":
             assert isinstance(node.expr, ir.Call)
             return self._kept(node, "conveyor_out", list(node.expr.args[1:3]))
@@ -311,25 +312,25 @@ class CompiledModel:
             return self._kept(node, "queue_out", list(node.expr.args))
         if node.kind in STOCK_KINDS:
             if node.dims:
-                return f"v_{name} = {self.value_code(name, node.init)}"
-            return f"v_{name} = _as_float({self.code(node.init)})"
+                return f"{var} = {self.value_code(name, node.init)}"
+            return f"{var} = _as_float({self.code(node.init)})"
         if node.kind == "data":
-            return f"v_{name} = _as_float(_dy_{name}(t))"
+            return f"{var} = _as_float(_dy_{code_name(name)}(t))"
         if node.kind == "dfixed":
             delay = self.code(node.df_delay, node.dims)
             before = self.code(node.df_init, node.dims)
             value = f"_as_float(_ctx.df_get({node.site}, t, {delay}, {before}))"
             if node.dims:
                 value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
-            return f"v_{name} = {value}"
+            return f"{var} = {value}"
         if node.kind == "sample":
             assert isinstance(node.expr, ir.Call)
             args = ", ".join(self.code(a, node.dims) for a in node.expr.args)
             value = f"_as_float(_ctx.sample({node.site}, {args}))"
             if node.dims:
                 value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
-            return f"v_{name} = {value}"
-        return f"v_{name} = {self.value_code(name)}"
+            return f"{var} = {value}"
+        return f"{var} = {self.value_code(name)}"
 
     def _deps(self, name: str) -> list[str]:
         node = self.nodes[name]
@@ -358,26 +359,26 @@ class CompiledModel:
         L.append("    _INF = _np.float64(_np.inf)")
         # lookups first: a computed constant may call one (LANG-DEF-6)
         for lk in self.lookups:
-            L.append(f"    _lk_{lk} = _lk[{lk!r}]")
+            L.append(f"    _lk_{code_name(lk)} = _lk[{lk!r}]")
         # whoever calls hands over the constants and the time: doubles from here on
         for c in consts:
             if c not in dyn:
-                L.append(f"    v_{c} = _as_float(_p[{c!r}])")
+                L.append(f"    v_{code_name(c)} = _as_float(_p[{c!r}])")
         for c in self.const_order:
             if c not in dyn:
                 given = f"_as_float(_p[{c!r}]) if {c!r} in _p"
-                L.append(f"    v_{c} = {given} else ({self.value_code(c)})")
+                L.append(f"    v_{code_name(c)} = {given} else ({self.value_code(c)})")
         for d in dyn_literal + data_vars:
-            L.append(f"    _dy_{d} = _dyn[{d!r}]")
-        per_time = [f"v_{c} = _as_float(_dy_{c}(t))" for c in dyn_literal]
-        per_time += [f"v_{c} = {self.value_code(c)}" for c in dyn_computed]
+            L.append(f"    _dy_{code_name(d)} = _dyn[{d!r}]")
+        per_time = [f"v_{code_name(c)} = _as_float(_dy_{code_name(c)}(t))" for c in dyn_literal]
+        per_time += [f"v_{code_name(c)} = {self.value_code(c)}" for c in dyn_computed]
         packed = bool(self.space)
         state = self.layout(self.stock_names) if packed else ()
         L.append("    def __init(t):")
         L.append("        t = _as_float(t)")
         L.extend("        " + s for s in per_time)
         L.extend("        " + self._stmt(n, init=True) for n in self.init_order)
-        stocks = ", ".join("v_" + s for s in self.stock_names)
+        stocks = ", ".join("v_" + code_name(s) for s in self.stock_names)
         if packed:
             # one array for the state: a row for every element of every stock
             L.append(f"        return _F__PACK(_ctx, {state!r}, ({stocks}{',' if stocks else ''}))")
@@ -388,11 +389,13 @@ class CompiledModel:
         if packed:
             for s, (start, stop, shape) in zip(self.stock_names, state):
                 if shape:
-                    L.append(f"        v_{s} = _F__UNPACK(_s, {start}, {stop}, {shape!r})")
+                    L.append(
+                        f"        v_{code_name(s)} = _F__UNPACK(_s, {start}, {stop}, {shape!r})"
+                    )
                 else:
-                    L.append(f"        v_{s} = _s[{start}]")
+                    L.append(f"        v_{code_name(s)} = _s[{start}]")
         elif self.stock_names:
-            L.append(f"        {', '.join('v_' + s for s in self.stock_names)}, = _s")
+            L.append(f"        {stocks}, = _s")
         L.extend("        " + s for s in per_time)
         L.extend("        " + self._stmt(n) for n in self.eval_order)
         for n in self.dfixed:
@@ -400,7 +403,7 @@ class CompiledModel:
             put = self.code(node.df_input, node.dims, fill=bool(node.dims))
             L.append(f"        if _ctx.primary: _ctx.df_put({node.site}, {put})")
         for n in self.samples:
-            L.append(f"        if _ctx.primary: _ctx.hold({self.nodes[n].site}, v_{n})")
+            L.append(f"        if _ctx.primary: _ctx.hold({self.nodes[n].site}, v_{code_name(n)})")
         for n in self.conveyors + self.queues:
             node = self.nodes[n]
             assert isinstance(node.expr, ir.Call)
@@ -409,11 +412,13 @@ class CompiledModel:
                 taken.append(node.expr.args[3])
             codes = ", ".join(self.code(a, node.dims) for a in taken)
             method = "conveyor_in" if node.kind == "conveyor" else "queue_in"
-            L.append(f"        if _ctx.primary: _ctx.{method}({node.site}, {codes}, v_{n})")
+            L.append(
+                f"        if _ctx.primary: _ctx.{method}({node.site}, {codes}, v_{code_name(n)})"
+            )
         rates = ", ".join(
             self.code(self.nodes[s].rate, self.nodes[s].dims) for s in self.stock_names
         )
-        recs = ", ".join("v_" + r for r in self.record_names)
+        recs = ", ".join("v_" + code_name(r) for r in self.record_names)
         if packed:
             records = self.layout(self.record_names)
             L.append(
@@ -464,7 +469,7 @@ class CompiledModel:
         for name, node in self.nodes.items():
             if node.values and node.kind in STOCK_KINDS:  # initial values given as numbers
                 shape = self.space.shape(node.dims)
-                ns["_V_" + name] = np.array(node.values, dtype=float).reshape(shape)
+                ns["_V_" + code_name(name)] = np.array(node.values, dtype=float).reshape(shape)
         return ns
 
 
@@ -589,7 +594,7 @@ class _CodeGen:
             return number_ast(value)
         if isinstance(expr, ir.Name):
             rk = reserved_kind(expr.id)
-            return _name(_RESERVED_CODE[rk] if rk else "v_" + expr.id)
+            return _name(_RESERVED_CODE[rk] if rk else "v_" + code_name(expr.id))
         if isinstance(expr, ir.Call):
             return self.call(expr)
         if isinstance(expr, ir.Unary):
@@ -627,7 +632,7 @@ class _CodeGen:
         up = F.canonical(fname)
         if fname in self.comp.lookups or (fname in self.comp.functions and up is None):
             prefix = "_lk_" if fname in self.comp.lookups else "_U_"
-            return _as_double(_call(prefix + fname, [self.visit(a) for a in expr.args]))
+            return _as_double(_call(prefix + code_name(fname), [self.visit(a) for a in expr.args]))
         if up is None:  # resolve_names lets only known functions through to the model's code
             raise UndefinedNameError(msg("unknown_function", name=fname, owner="?", hint=""))
         # an argument is visited once: twice would double the work at every level of
@@ -659,7 +664,7 @@ def _table(call: ir.Call) -> ast.expr:
     first = call.args[0]
     assert isinstance(first, ir.Name)  # resolve_names checked it
     kind = F.BUILTINS[call.func.upper()].kind
-    return _name(("_lk_" if kind == "table" else "_dy_") + first.id)
+    return _name(("_lk_" if kind == "table" else "_dy_") + code_name(first.id))
 
 
 def _truth(code: ast.expr, tested: bool) -> ast.expr:
@@ -881,7 +886,7 @@ class _DimCodeGen(_CodeGen):
             dims = union(self.context, dims)
         args = [self.align(c, d, dims, p) for (c, d), p in zip(done, expr.args)]
         if fname in self.comp.lookups:
-            return _as_double(_call("_lk_" + fname, args)), dims
+            return _as_double(_call("_lk_" + code_name(fname), args)), dims
         if up is None:
             if fname not in self.comp.functions:  # as in _CodeGen.call
                 raise UndefinedNameError(msg("unknown_function", name=fname, owner="?", hint=""))

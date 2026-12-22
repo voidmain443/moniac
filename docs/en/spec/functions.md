@@ -8,8 +8,9 @@ with the model's method like any other stock.
 ## Calls
 
 **FN-CALL-1**{ #FN-CALL-1 } A call `f(...)` calls the lookup named `f`, if the model has
-one; otherwise the built-in function whose name is `f` in any case; otherwise a Python
-function that the model was given under the name `f`. Calling anything else is an error:
+one; otherwise the built-in function whose name is `f` in any case; otherwise the macro
+named `f` ([LANG-MACRO-2](language.md#LANG-MACRO-2)); otherwise a Python function that the
+model was given under the name `f`. Calling anything else is an error:
 an unknown name suggests close ones, and calling a variable that is not a lookup says so.
 
 **FN-CALL-2**{ #FN-CALL-2 } Each built-in function takes the number of arguments its entry

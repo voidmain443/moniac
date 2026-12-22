@@ -56,8 +56,9 @@ logical lines are skipped.
 **LANG-LEX-3**{ #LANG-LEX-3 } The first comment within a logical line becomes the
 documentation (`doc`) of the element that the line defines.
 
-**LANG-LEX-4**{ #LANG-LEX-4 } Every logical line is a directive, a control line or a
-definition, as the start symbol `line` of the [grammar](#grammar) reads it. A line that
+**LANG-LEX-4**{ #LANG-LEX-4 } Every logical line is a directive, a control line, the
+definition of a dimension, a line of a block ([LANG-MOD-1](#LANG-MOD-1),
+[LANG-MACRO-1](#LANG-MACRO-1)) or a definition, as the start symbol `line` of the [grammar](#grammar) reads it. A line that
 the grammar does not accept is an error that names the line's number.
 
 **LANG-LEX-5**{ #LANG-LEX-5 } A name is NFKC-normalised and must then be a Python
@@ -216,6 +217,130 @@ expression.
 followed by its definitions, each variable with all its dimensions as subscripts, values
 as lists and parts on their own lines. The text reads back to the same model.
 
+## Modules
+
+A module is a part of a model with a name of its own. Its elements are elements of the
+model, named by a path: the module's name, a dot and the element's name. The same
+structure can stand in a model several times, each time under another name.
+
+```sd
+aux customer_demand = 4 + STEP(4, 5) [cases/week]
+
+module retailer:                                   # one stage of a supply chain
+  input demand = customer_demand [cases/week]
+  stock inventory = 12 [cases]
+  flow arrivals: -> inventory = orders [cases/week]
+  flow shipments: inventory -> = MIN(demand, inventory) [cases/week]
+  aux orders = MAX(0, demand + (12 - inventory) / 4) [cases/week]
+  output orders, inventory
+end
+
+module wholesaler from "retailer" (demand = retailer.orders)
+aux total_inventory = retailer.inventory + wholesaler.inventory [cases]
+```
+
+**LANG-MOD-1**{ #LANG-MOD-1 } `module NAME:` opens a block and `end` closes it; `모듈` may
+be written for `module` and `끝` for `end`. A definition inside the block defines an
+element of the module, whose name in the model is the module's path, a dot and the name
+written: `retailer.inventory`. A block inside a block is a module of the module, with the
+path `plant.line1`. The name of a module is a name ([LANG-LEX-5](#LANG-LEX-5)) without
+two underscores in a row, and it is not the name of an element or a dimension that
+stands where the module stands. A later block with the same name goes on with the
+module. A block without its `end`, and an `end` without a block, are errors that name the
+line. Directives, control lines and `dim` lines mean inside a block what they mean
+outside it.
+
+**LANG-MOD-2**{ #LANG-MOD-2 } Inside a module, `input NAME = expression` defines an
+auxiliary of the module that is an input port (`입력`), and `output NAME, NAME, ...` lists
+its output ports (`출력`), which are elements of the module. The equation of an input is
+read outside the module, where the block stands: it is how the module is given what it
+needs. An input may have a unit and a note as any definition has. Ports say what a
+module is meant to take and to give, and a diagram draws them; every element of a module
+can be read from outside it by its path. Both lines are errors outside a module, as is a
+port that the module does not define, and an input that is not an auxiliary.
+
+**LANG-MOD-3**{ #LANG-MOD-3 } A name in an equation of a module is looked up in the
+module first, then in the module around it, and so on out to the model; the first of them
+that defines it is meant. For a path, the first part is looked up in this way. The same
+holds for the stocks that a flow of the module names. A name that none of them defines
+is read as written, and is an error when the model is compiled.
+
+**LANG-MOD-4**{ #LANG-MOD-4 } In an expression, names with dots between them are the path
+of one variable: `labour.population` is the element `population` of the module
+`labour`, and `plant.line1.buffer` one of a module in a module. A lookup of a module is
+called by its path, and a flow names a stock of a module by its path. Blanks may stand around a dot. A dot after anything but a name, and
+a part that starts with two underscores (`x.__class__`), are errors
+([LANG-EXPR-8](#LANG-EXPR-8)): a path names a variable and reads no attribute of
+anything.
+
+**LANG-MOD-5**{ #LANG-MOD-5 } The code that moniac generates writes a path with two
+underscores for each dot, `retailer__inventory`. A path and a name that are the same
+written in this way are one name, after NFKC ([LANG-LEX-5](#LANG-LEX-5)): defining both
+`retailer.inventory` and `retailer__inventory` is an error that names both lines, as a
+second definition of a name is ([LANG-DEF-1](#LANG-DEF-1)).
+
+**LANG-MOD-6**{ #LANG-MOD-6 } `module NAME from "ID"` adds a module that is defined
+elsewhere. `ID`, looked up as a name is ([LANG-MOD-3](#LANG-MOD-3)), is a module that the
+document defines above the line: the new module is a copy of it, in which the names that
+pointed into the module point into the copy. Otherwise `ID` is the id of a model of
+moniac's library, whose elements, modules, dimensions, macros and labels the new module
+takes; the settings, the title and the thought experiments of that model are not used.
+`ID` is never the path of a file: text that is neither is an error that names the line,
+and so are library models that include each other, with the chain of their names.
+Arguments may follow in parentheses, `(name = expression, ...)`: each names a constant
+or an auxiliary of the new module and replaces it with an auxiliary that has the
+expression, read where the line stands, as its equation, and that is an input of the
+module. An argument that names anything else is an error.
+
+**LANG-MOD-7**{ #LANG-MOD-7 } moniac writes a module as a block, with its inputs as
+`input` lines, its other elements as their definitions and its outputs in one `output`
+line; a module made with `from` is written as a block too, so the text names no model
+and no file. The elements keep their order: a module whose elements are not all together
+is written as several blocks. Names are written as short as [LANG-MOD-3](#LANG-MOD-3)
+reads them back, and the text reads back to the same model. A name that a nearer element
+of the same name hides cannot be written, which is an error that names both.
+
+## Macros
+
+A macro is a function that the model defines. It has elements of its own, and every call
+gets a copy of them, as every call of `SMOOTH` gets a stock of its own
+([SEM-MACRO-1](semantics.md#SEM-MACRO-1)).
+
+```sd
+macro ADJUST(x, tau):                    # a first-order smooth, written out
+  stock level = x
+  flow change: -> level = (x - level) / tau
+  return level
+end
+
+aux demand = 100 + STEP(20, 10)
+aux expected = ADJUST(demand, 4)
+aux slow = ADJUST(demand, 12)
+```
+
+**LANG-MACRO-1**{ #LANG-MACRO-1 } `macro NAME(a, b, ...):` opens the block of a macro and
+`end` closes it; `매크로` may be written for `macro`. The lines of the block define the
+macro's own elements, which are stocks, flows, auxiliaries and constants without
+subscripts, and the last line is `return expression` (`반환`), the value of a call. The
+equations of a macro use its parameters, its own elements, the reserved names, the
+built-in functions and other macros, and nothing else of the model. The names of the
+macro, of its parameters and of its elements are names without two underscores in a row;
+a macro has no two of them alike, and its name is not the name of a built-in function in
+any case, of another macro or of an element. A macro stands outside every module and may
+be defined before or after the lines that call it. A macro without `return`, a line after
+it, a block inside a macro and a subscript in a macro are errors.
+
+**LANG-MACRO-2**{ #LANG-MACRO-2 } A macro is called by its name as written, with as many
+arguments as it has parameters; another number is an error that names the macro and the
+variable. Like a function with memory, a macro is called in the equation of an auxiliary
+or a flow and in the rate of a stock, and not in a constant or an initial value. A
+parameter that the macro calls, or names as the table of a function such as
+`LOOKUP_INVERT` ([FN-CALL-1](functions.md#FN-CALL-1)), stands for a lookup, and one that it
+names as the data of `GET_DATA_AT_TIME` for a data variable: a call gives the name of a
+lookup or of a data variable there, and anything else is the error of that function. moniac
+writes a model's macros before its definitions, each as its block, and the text reads
+back to the same model.
+
 ## Expressions
 
 **LANG-EXPR-1**{ #LANG-EXPR-1 } Expressions use these operators, from the loosest binding to
@@ -273,9 +398,11 @@ with blanks is the same as the name with underscores: `IF THEN ELSE`, `DELAY FIX
 [Function names](#function-names). The names of the built-in functions are listed under
 [Function names](#function-names).
 
-**LANG-EXPR-8**{ #LANG-EXPR-8 } Nothing else is an expression. Strings, attributes, indexing
-other than the subscripts of [LANG-DIM-6](#LANG-DIM-6), named arguments, functions defined in the model text and every other construct of a
-programming language are errors, reported before the model runs.
+**LANG-EXPR-8**{ #LANG-EXPR-8 } Nothing else is an expression. Strings, attributes other
+than the paths of [LANG-MOD-4](#LANG-MOD-4), indexing other than the subscripts of
+[LANG-DIM-6](#LANG-DIM-6), named arguments, functions defined in the model text other
+than macros ([LANG-MACRO-1](#LANG-MACRO-1)) and every other construct of a programming
+language are errors, reported before the model runs.
 
 ## Simulation settings
 
@@ -367,6 +494,8 @@ The words with a meaning in SD-Markdown 0.2, in both languages:
 |---|---|
 | Element kinds ([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
 | Dimensions ([LANG-DIM-1](#LANG-DIM-1)) | `dim` `차원` |
+| Modules ([LANG-MOD-1](#LANG-MOD-1), [LANG-MOD-2](#LANG-MOD-2), [LANG-MOD-6](#LANG-MOD-6)) | `module` `모듈` · `input` `입력` · `output` `출력` · `from` · `end` `끝` |
+| Macros ([LANG-MACRO-1](#LANG-MACRO-1)) | `macro` `매크로` · `return` `반환` · `end` `끝` |
 | Stock form ([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
 | Operators ([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
 | Reserved names ([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` `INF` |
@@ -464,7 +593,33 @@ shown, and every model of the library and of `examples/`.
 line: directive
     | control_line
     | dimension
+    | block_line
     | definition
+
+// ---------------------------------------------------------------------------------
+// Modules and macros (LANG-MOD-1 to LANG-MOD-7, LANG-MACRO-1 and LANG-MACRO-2)
+// ---------------------------------------------------------------------------------
+
+// The lines that open and close a block, and the lines that stand only inside one. The
+// lines between "module NAME:" or "macro NAME(...):" and "end" are lines of this
+// grammar themselves; which of them a block may hold is said by the rules.
+?block_line: module_open
+           | module_from
+           | input
+           | output
+           | macro_open
+           | result
+           | END
+
+module_open: MODULE BLOCK_NAME ":"
+// A copy of a module of the document, or a model of the library, with arguments.
+module_from: MODULE BLOCK_NAME FROM SOURCE ("(" [argument ("," argument)* ","?] ")")?
+argument: member "=" expr
+member: BLOCK_NAME ("." DEF_NAME)*
+input: INPUT DEF_NAME subscripts? _rhs{expr}
+output: OUTPUT BLOCK_NAME ("," BLOCK_NAME)* ","?
+macro_open: MACRO BLOCK_NAME "(" [BLOCK_NAME ("," BLOCK_NAME)* ","?] ")" ":"
+result: RETURN expr
 
 // ---------------------------------------------------------------------------------
 // Dimensions (LANG-DIM-1 to LANG-DIM-6)
@@ -522,7 +677,8 @@ _rhs{body}: UNIT? "=" body
           | "=" body UNIT_AFTER
 
 // A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
-ends: ":" NAME? ARROW NAME?
+ends: ":" end? ARROW end?
+?end: NAME | path
 
 // A stock written in Vensim's style: INTEG(rate, initial value).
 integ: INTEG "(" expr "," expr ")"
@@ -560,9 +716,11 @@ range: "[" point "-" point "]"
      | with_lookup
      | "(" expr ")"
 
-name: NAME | RESERVED_PHRASE
+// A name with dots is the path of a member of a module (LANG-MOD-4).
+name: NAME | path | RESERVED_PHRASE
+path: PATH_PART ("." PATH_PART)+
 subscripted: name marked_subscripts
-call: FUNCTION "(" [expr ("," expr)* ","?] ")"
+call: (FUNCTION | path) "(" [expr ("," expr)* ","?] ")"
 
 // WITH_LOOKUP(x, table) is the only place where a table of points may appear.
 with_lookup: WITH_LOOKUP "(" expr "," table ")"
@@ -612,10 +770,28 @@ LOOKUP: /(?:lookup|table|표)(?=[ \t])/
 DATA: /(?:data|자료)(?=[ \t])/
 DIM: /(?:dim|차원)(?=[ \t])/
 
+// The words of modules and macros, English and Korean. Each is followed by a blank and
+// a name, so a variable may still be called "module" or "input".
+MODULE: /(?:module|모듈)(?=[ \t]+[^\W\d])/
+MACRO: /(?:macro|매크로)(?=[ \t]+[^\W\d])/
+INPUT: /(?:input|입력)(?=[ \t]+[^\W\d])/
+OUTPUT: /(?:output|출력)(?=[ \t]+[^\W\d])/
+RETURN: /(?:return|반환)(?=[ \t]+\S)/
+FROM: /from(?!\w)/
+END: /(?:end|끝)(?!\w)/
+// What "module NAME from" names: a module of the document or a model of the library,
+// in quotes. It is a name and never a path of a file (LANG-MOD-6).
+SOURCE: /"[^"]*"|'[^']*'/
+
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
 NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
+// A part of a path: a name that does not start with two underscores (LANG-MOD-4).
+PATH_PART: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!__)[^\W\d]\w*/
 DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!__)[^\W\d]\w*/
+// The name of a module, a port, a macro or a parameter: a defined name without two
+// underscores in a row, which join the parts of a path in the model's code.
+BLOCK_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!\w*__)[^\W\d]\w*/
 
 // Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
 RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/

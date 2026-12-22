@@ -21,7 +21,8 @@ import re
 import yaml
 
 from ..core.dims import shown_text
-from ..errors import DimensionError
+from ..core.modules import rename_element, resolve, scopes, shorten
+from ..errors import DimensionError, ModelError
 from ..i18n import msg, pick
 from ..ir.model import subscript_text
 from ..ir.nodes import is_label, is_plain_label
@@ -169,11 +170,125 @@ def dimension_line(dim) -> str:
     return f"dim {dim.name}: " + elements[1:-1]
 
 
+def _one_name(text) -> str:
+    """A name as it stands in the head of a block: on its line."""
+    return _one_line(text)
+
+
+def macro_lines(macro) -> list[str]:
+    """The block that defines a macro (LANG-MACRO-1): its head, a line for each of its
+    elements, the ``return`` line and ``end``."""
+    from ..core.lowering import element_from_ir
+
+    doc = _one_line(pick(macro.doc) or "")
+    params = ", ".join(_one_name(p) for p in macro.params)
+    out = [f"macro {_one_name(macro.name)}({params}):" + (f"  # {doc}" if doc else "")]
+    out += ["  " + definition_line(element_from_ir(e)) for e in macro.elements]
+    out += [f"  return {_equation(macro.result)}", "end"]
+    return out
+
+
+class _Blocks:
+    """Writes the elements of a model in order, those of a module inside its block.
+
+    A block is opened where the first element of a module stands and again wherever
+    the module goes on after other elements, so the elements keep their order
+    (LANG-MOD-7). Inside it names are written as short as they read back (LANG-MOD-3).
+    """
+
+    def __init__(self, model):
+        self.model = model
+        self.records = model.module_records
+        self.known = {*model.elements, *self.records}
+        self.out: list[str] = []
+        self.open: list[str] = []  # the paths of the blocks that are open
+        self.written: set[str] = set()  # the modules whose head and ports are written
+        self.previous: str | None = None
+
+    def pad(self) -> str:
+        return "  " * len(self.open)
+
+    def emit(self, lines: list[str], group: str) -> None:
+        """Add ``lines``, after a blank line when their group differs from the last
+        one; the first line of a block follows its head (``previous`` is None there)."""
+        if self.out and self.out[-1] != "" and self.previous is not None and group != self.previous:
+            self.out.append("")
+        self.out.extend(self.pad() + line for line in lines)
+        self.previous = group
+
+    def goto(self, module: str) -> None:
+        """Close and open blocks until the open block is ``module``."""
+        target = scopes(module)[-2::-1] if module else []
+        keep = 0
+        while keep < min(len(self.open), len(target)) and self.open[keep] == target[keep]:
+            keep += 1
+        while len(self.open) > keep:
+            self.close()
+        for path in target[keep:]:
+            record = self.records[path]
+            doc = _one_line(pick(record.doc) or "") if path not in self.written else ""
+            name = _one_name(path.rpartition(".")[2])
+            self.emit([f"module {name}:" + (f"  # {doc}" if doc else "")], "module")
+            self.open.append(path)
+            self.previous = None
+
+    def close(self) -> None:
+        path = self.open[-1]
+        if path not in self.written:
+            self.written.add(path)
+            outputs = self.records[path].outputs
+            if outputs:
+                self.out.append(f"{self.pad()}output {', '.join(map(_one_name, outputs))}")
+        self.open.pop()
+        self.out.append(f"{self.pad()}end")
+        self.previous = "end"
+
+    def short(self, name: str, scope: str, owner: str) -> str:
+        got = shorten(name, scope, self.known)
+        if got is None:
+            module = scope or "?"
+            local = resolve(name.split(".")[-1], scope, self.known)
+            raise ModelError(
+                msg("module_shadow", owner=owner, module=module, name=name, local=local)
+            )
+        return got
+
+    def element(self, e, dims) -> None:
+        module, local = e.name.rpartition(".")[::2]
+        if module not in self.records:
+            module, local = "", e.name  # the compiler reports a module that is missing
+        self.goto(module)
+        is_input = bool(module) and e.kind == "aux" and local in self.records[module].inputs
+        kind = "input" if is_input else e.kind
+        if module:
+            # an input is written in terms of what is outside its module (LANG-MOD-2)
+            scope = module.rpartition(".")[0] if is_input else module
+            written = rename_element(e, local, lambda n: self.short(n, scope, e.name))
+            if not is_input:
+                for end in ("source", "target"):
+                    if getattr(e, end):
+                        setattr(written, end, self.short(getattr(e, end), module, e.name))
+        else:
+            written = e
+        lines = definition_lines(written, dims)
+        if is_input:
+            lines = ["input" + line[len("aux") :] for line in lines]
+        self.emit(lines, kind)
+
+    def finish(self) -> None:
+        self.goto("")
+        for path in self.records:  # a module without elements
+            if path not in self.written:
+                self.goto(path)
+        self.goto("")
+
+
 def to_text(model, settings: bool = True) -> str:
     """Equations of ``model`` as moniac text, in the order they were defined.
 
     A blank line separates definitions of different kinds, so a model defined kind by
-    kind (stocks, flows, auxiliaries, constants) reads in groups.
+    kind (stocks, flows, auxiliaries, constants) reads in groups. The macros come
+    first, and the elements of a module stand in its block.
     """
     out = []
     if settings:
@@ -189,15 +304,18 @@ def to_text(model, settings: bool = True) -> str:
         if out:
             out.append("")
         out.extend(dimension_line(d) for d in registry.values())
-    previous = None
-    for e in model.elements.values():
-        if out and e.kind != previous:
+    for macro in model.macro_records.values():
+        if out:
             out.append("")
-        if registry:
-            out.extend(definition_lines(e, model.dims_of(e.name)))
-        else:
-            out.append(definition_line(e))
-        previous = e.kind
+        out.extend(macro_lines(macro))
+    blocks = _Blocks(model)
+    blocks.out = out
+    blocks.previous = "settings"
+    for e in model.elements.values():
+        blocks.element(e, model.dims_of(e.name) if registry else None)
+    blocks.finish()
+    while out and out[-1] == "":
+        out.pop()
     return "\n".join(out) + "\n"
 
 

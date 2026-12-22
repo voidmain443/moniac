@@ -138,6 +138,56 @@ The results have a column for each element, `population[seoul,65+]`. The
 [specification](spec/language.md#dimensions) has the rules. Lookups and data variables have
 no dimensions, and there are no subranges or mappings between dimensions.
 
+## Modules and macros
+
+A `module` block gives a part of the model a name of its own. Its variables are called by
+the module's name, a dot and their own name. Inside the block a name is looked up in the
+module first and then outside it:
+
+```sd
+aux customer_demand = 4 + STEP(4, 5) [cases/week]
+
+module retailer:                                   # one stage of a supply chain
+  input demand = customer_demand [cases/week]
+  stock inventory = 12 [cases]
+  flow arrivals: -> inventory = orders [cases/week]
+  flow shipments: inventory -> = MIN(demand, inventory) [cases/week]
+  aux orders = MAX(0, demand + (12 - inventory) / 4) [cases/week]
+  output orders, inventory
+end
+
+module wholesaler from "retailer" (demand = retailer.orders)
+module labour from "population" (birth_rate = 0.02)
+aux total_inventory = retailer.inventory + wholesaler.inventory [cases]
+```
+
+`input` defines what the module is given: its equation is read outside the block.
+`output` lists what the module gives; diagrams draw both as ports. `module NAME from "ID"`
+adds a copy of a module defined above, or a model of the [library](library.md) by its id,
+and the arguments in parentheses replace constants or auxiliaries of it. The text in
+quotes is a name and never a file: to add a model from a file, use
+[`Model.module`](python.md#modules-and-macros) in Python. Blocks nest (`plant.line1.buffer`),
+and Korean keywords work too: `모듈`, `입력`, `출력`, `끝`.
+
+A `macro` block defines a function with variables of its own. Every call gets its own
+copy of them:
+
+```sd
+macro ADJUST(x, tau):                    # a first-order smooth, written out
+  stock level = x
+  flow change: -> level = (x - level) / tau
+  return level
+end
+
+aux expected = ADJUST(customer_demand, 4)
+aux slow = ADJUST(customer_demand, 12)
+```
+
+The equations of a macro use its parameters, its own variables, the built-in functions and
+other macros. A macro may not call itself, and one call may expand to at most 1000 copies
+of macros. The rules are in the specification:
+[modules](spec/language.md#modules) and [macros](spec/language.md#macros).
+
 ## Built-in functions
 
 | Function | Result |

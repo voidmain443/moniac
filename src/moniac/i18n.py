@@ -177,12 +177,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "vector_select()에 '{action}'(이)라는 동작은 없습니다. {actions} 가운데 하나를 쓰십시오",
     },
     "table_argument": {
-        "en": "the first argument of {name}() in '{owner}' is the name of a lookup, not '{arg}'",
-        "ko": "'{owner}'에서 {name}()의 첫 인수는 표 함수의 이름이어야 하는데 '{arg}'을(를) 넣었습니다",
+        "en": "argument {place} of {name}() in '{owner}' is the name of a lookup, not '{arg}'",
+        "ko": "'{owner}'에서 {name}()의 {place}번째 인수는 표 함수의 이름이어야 하는데 '{arg}'을(를) 넣었습니다",
     },
     "data_argument": {
-        "en": "the first argument of {name}() in '{owner}' is the name of a data variable, not '{arg}'",
-        "ko": "'{owner}'에서 {name}()의 첫 인수는 자료 변수의 이름이어야 하는데 '{arg}'을(를) 넣었습니다",
+        "en": "argument {place} of {name}() in '{owner}' is the name of a data variable, not '{arg}'",
+        "ko": "'{owner}'에서 {name}()의 {place}번째 인수는 자료 변수의 이름이어야 하는데 '{arg}'을(를) 넣었습니다",
     },
     "select_action": {
         "en": "the fourth argument of VECTOR_SELECT() in '{owner}' is one of the numbers 0 (sum), 1 (product), 2 (smallest), 3 (largest) and 4 (mean), not '{arg}'",
@@ -521,6 +521,139 @@ MESSAGES: dict[str, dict[str, str]] = {
     "function_clash": {
         "en": "the Python function '{name}' has the same name as a variable of the model",
         "ko": "파이썬 함수 '{name}'의 이름이 모형의 변수 이름과 같습니다",
+    },
+    # --- modules and macros ------------------------------------------------
+    "name_clash": {
+        "en": "'{first}' and '{second}' are one name: a member of a module is written with two underscores in the model's code, so no other variable may have that name",
+        "ko": "'{first}'와(과) '{second}'은(는) 같은 이름입니다. 모듈의 변수는 모형 코드에서 밑줄 두 개로 이어 쓰므로 다른 변수가 그 이름을 쓸 수 없습니다",
+    },
+    "module_bad_name": {
+        "en": "'{name}' cannot be the name of a module: a module is named by a name, or by the path of the module it is in, a dot and a name, and that module comes first",
+        "ko": "'{name}'은(는) 모듈 이름으로 쓸 수 없습니다. 모듈 이름은 이름 하나이거나, 그 모듈이 들어 있는 모듈의 경로에 점과 이름을 붙인 것이며, 바깥 모듈을 먼저 정의합니다",
+    },
+    "module_twice": {
+        "en": "the module '{name}' is defined twice",
+        "ko": "모듈 '{name}' 정의가 두 번 나옵니다",
+    },
+    "module_name_taken": {
+        "en": "'{name}' is the name of a module and of a variable; give one of them another name",
+        "ko": "'{name}'은(는) 모듈 이름이면서 변수 이름입니다. 둘 중 하나의 이름을 바꾸십시오",
+    },
+    "module_unknown": {
+        "en": "'{name}' is named as a member of the module '{module}', which the model does not have",
+        "ko": "'{name}'은(는) 모듈 '{module}'의 변수 이름인데 모형에 그 모듈이 없습니다",
+    },
+    "module_unknown_expand": {
+        "en": "expand: this model has no module '{name}'.{hint}",
+        "ko": "expand: 이 모형에는 '{name}' 모듈이 없습니다.{hint}",
+    },
+    "module_port": {
+        "en": "the module '{module}' has no variable '{port}' for its port of that name",
+        "ko": "모듈 '{module}'에 포트 '{port}'에 해당하는 변수가 없습니다",
+    },
+    "module_input_kind": {
+        "en": "the input '{port}' of the module '{module}' is a {kind}; an input is an auxiliary",
+        "ko": "모듈 '{module}'의 입력 '{port}'의 종류가 {kind}입니다. 입력은 보조변수여야 합니다",
+    },
+    "module_port_twice": {
+        "en": "the module '{module}' lists a port twice",
+        "ko": "모듈 '{module}'의 포트 목록에 같은 이름이 두 번 나옵니다",
+    },
+    "module_input_missing": {
+        "en": "the module '{module}' needs a value for its input '{port}'",
+        "ko": "모듈 '{module}'의 입력 '{port}'에 값을 주어야 합니다",
+    },
+    "module_output_missing": {
+        "en": "build() of the module '{module}' made no variable for its output '{port}'",
+        "ko": "모듈 '{module}'의 build()가 출력 '{port}'에 해당하는 변수를 만들지 않았습니다",
+    },
+    "module_no_member": {
+        "en": "the module '{module}' has no variable or module '{name}'.{hint}",
+        "ko": "모듈 '{module}'에 '{name}'(이)라는 변수나 모듈이 없습니다.{hint}",
+    },
+    "module_bind": {
+        "en": "'{name}' of the module '{module}' is a {kind}; an argument replaces a constant or an auxiliary",
+        "ko": "모듈 '{module}'의 '{name}'의 종류가 {kind}입니다. 인수로는 상수나 보조변수만 바꿀 수 있습니다",
+    },
+    "module_source": {
+        "en": "cannot make the module '{module}' from {source!r}: give a model, the id of a library model, or the path of a model file",
+        "ko": "{source!r}(으)로 모듈 '{module}'을(를) 만들 수 없습니다. 모형, 라이브러리 모형의 id, 모형 파일의 경로 가운데 하나를 주십시오",
+    },
+    "module_from_unknown": {
+        "en": "line {line}: module '{module}' from \"{source}\": no module of this document and no library model has that name.{hint}",
+        "ko": "{line}번째 줄: 모듈 '{module}'이(가) 가져오려는 \"{source}\"(이)라는 이름의 모듈이 이 문서에 없고, 그런 라이브러리 모형도 없습니다.{hint}",
+    },
+    "module_cycle": {
+        "en": "modules include each other: {path}",
+        "ko": "모듈이 서로를 포함합니다: {path}",
+    },
+    "module_nested_source": {
+        "en": "the model '{source}' cannot become the module '{module}': {reason}",
+        "ko": "모형 '{source}'을(를) 모듈 '{module}'(으)로 넣을 수 없습니다: {reason}",
+    },
+    "module_shadow": {
+        "en": "cannot write '{owner}' as text: inside the module '{module}', '{name}' reads as '{local}'. Give one of the two another name",
+        "ko": "'{owner}'을(를) 글로 적을 수 없습니다. 모듈 '{module}' 안에서는 '{name}'이(가) '{local}'(으)로 읽힙니다. 둘 중 하나의 이름을 바꾸십시오",
+    },
+    "parse_block_open": {
+        "en": "line {line}: the block '{name}' that starts here has no 'end'",
+        "ko": "{line}번째 줄: 여기서 시작한 블록 '{name}'에 'end'가 없습니다",
+    },
+    "parse_block_end": {
+        "en": "line {line}: 'end' without a module or a macro to end",
+        "ko": "{line}번째 줄: 끝낼 모듈이나 매크로가 없는 'end'입니다",
+    },
+    "parse_block_line": {
+        "en": "line {line}: this line cannot stand {where}: {text}",
+        "ko": "{line}번째 줄: 이 줄은 {where} 쓸 수 없습니다: {text}",
+    },
+    "where_in_macro": {"en": "in a macro", "ko": "매크로 안에"},
+    "where_in_module": {"en": "in a module", "ko": "모듈 안에"},
+    "where_outside_module": {"en": "outside a module", "ko": "모듈 밖에"},
+    "where_outside_macro": {"en": "outside a macro", "ko": "매크로 밖에"},
+    "macro_bad_name": {
+        "en": "'{name}' cannot be the name of a macro",
+        "ko": "'{name}'은(는) 매크로 이름으로 쓸 수 없습니다",
+    },
+    "macro_name_taken": {
+        "en": "the macro '{name}' has the name of a built-in function or of a variable of the model",
+        "ko": "매크로 '{name}'의 이름이 내장 함수나 모형의 변수 이름과 같습니다",
+    },
+    "macro_twice": {
+        "en": "the macro '{name}' is defined twice",
+        "ko": "매크로 '{name}' 정의가 두 번 나옵니다",
+    },
+    "macro_bad_local": {
+        "en": "macro '{macro}': '{name}' cannot be a parameter or a variable of the macro, or is one twice",
+        "ko": "매크로 '{macro}': '{name}'은(는) 매개변수나 매크로의 변수 이름으로 쓸 수 없거나 두 번 나옵니다",
+    },
+    "macro_no_result": {
+        "en": "macro '{macro}' has no 'return' line",
+        "ko": "매크로 '{macro}'에 'return' 줄이 없습니다",
+    },
+    "macro_bad_element": {
+        "en": "macro '{macro}': '{name}' ({kind}) cannot be in a macro, which holds stocks, flows, auxiliaries and constants without dimensions",
+        "ko": "매크로 '{macro}': '{name}'({kind})은(는) 매크로에 넣을 수 없습니다. 매크로에는 차원이 없는 저량, 유량, 보조변수, 상수만 둡니다",
+    },
+    "macro_subscript": {
+        "en": "macro '{macro}': an equation of a macro takes no subscripts; a call gives its variables the dimensions of its arguments",
+        "ko": "매크로 '{macro}': 매크로의 수식에는 첨자를 쓸 수 없습니다. 매크로의 변수는 호출할 때 인수의 차원을 받습니다",
+    },
+    "macro_error": {
+        "en": "macro '{macro}': {error}",
+        "ko": "매크로 '{macro}': {error}",
+    },
+    "macro_cycle": {
+        "en": "a macro calls itself: {path}",
+        "ko": "매크로가 자기 자신을 호출합니다: {path}",
+    },
+    "macro_growth": {
+        "en": "the macro '{macro}' grows too large when it is expanded ({path}): one call may expand to at most {bodies} copies of macros, at most {depth} levels deep",
+        "ko": "매크로 '{macro}'을(를) 전개하면 너무 커집니다 ({path}). 호출 하나는 매크로 사본 {bodies}개, 깊이 {depth}단계까지만 전개할 수 있습니다",
+    },
+    "macro_python": {
+        "en": "the function that builds the macro '{macro}' must return an expression of its parameters and variables",
+        "ko": "매크로 '{macro}'을(를) 만드는 함수는 매개변수와 변수로 된 식을 돌려주어야 합니다",
     },
     "need_polars": {
         "en": 'this needs polars: pip install "moniac[polars]"',
@@ -1033,6 +1166,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_dims": {
         "en": 'moniac does not write dimensions to XMILE yet, and this model has {dims}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
         "ko": '차원이 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형의 차원은 {dims}입니다. 차원을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
+    },
+    "xmile_modules": {
+        "en": 'moniac does not write modules and macros to XMILE yet, and this model has {names}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
+        "ko": '모듈이나 매크로가 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형에는 {names}이(가) 있습니다. 모듈과 매크로를 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
     },
     "xmile_case": {
         "en": "'{first}' and '{second}' differ only in case, and XMILE names ignore case; rename one before writing XMILE",

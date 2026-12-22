@@ -30,6 +30,7 @@ from .core.dims import Dim
 from .core.functions import PUBLIC_FUNCTIONS as functions
 from .core.lowering import from_ir, read_json
 from .core.model import Model
+from .core.modules import Module
 from .core.options import options
 from .core.results import Ensemble
 from .core.symbolic import (
@@ -191,6 +192,7 @@ FUNCTION_GROUPS = {
 __all__ = [
     "__version__",
     "Model",
+    "Module",
     "Variable",
     "Dim",
     "DimensionError",

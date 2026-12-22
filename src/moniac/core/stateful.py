@@ -26,6 +26,7 @@ from ..errors import EquationError
 from ..i18n import msg
 from . import functions as F
 from .dims import Space
+from .macros import arity_error, check_macros, expand_call
 from .passes import check_arity, wiring
 
 
@@ -75,6 +76,7 @@ class _State:
     constants: dict[str, float]
     lookups: set[str]
     space: Space | None = None  # None for a model without dimensions
+    macros: dict[str, ir.Macro] = field(default_factory=dict)
     context: tuple[str, ...] = ()  # the dimensions of the equation being expanded
     k: itertools.count = field(default_factory=lambda: itertools.count(1))
     site: itertools.count = field(default_factory=lambda: itertools.count(1))
@@ -93,6 +95,12 @@ class _State:
         self.context = context
         return ir.transform(tree, lambda node: self._visit(node, owner))
 
+    def expand_inner(self, tree: ir.Expr, owner: str) -> ir.Expr:
+        """``tree`` with its calls replaced, inside the expansion of a call of ``owner``:
+        the equations of a macro, which have the dimensions of the equation being
+        expanded."""
+        return ir.transform(tree, lambda node: self._visit(node, owner))
+
     def dims(self, expr: ir.Expr, owner: str) -> tuple[str, ...]:
         """The dimensions of ``expr`` (none in a model without dimensions)."""
         return () if self.space is None else self.space.infer(expr, owner, self.context)
@@ -108,7 +116,15 @@ class _State:
             return node
         up = F.canonical(node.func)
         if up is None:
-            return node
+            macro = self.macros.get(node.func)
+            if macro is None:
+                return node
+            if (error := arity_error(macro, node, owner)) is not None:
+                raise error
+            ex = Expansion(self, owner, self.dims(node, owner))
+            result = expand_call(ex, macro, list(node.args))
+            self.calls.append(StatefulCall(owner, macro.name, node, tuple(ex.created), result))
+            return result
         b = F.BUILTINS[up]
         check_arity(b, node, owner)
         if b.kind == "stateful":
@@ -421,7 +437,7 @@ def expand_stateful(model: ir.Model, space: Space | None = None) -> Expanded:
         e.name: e.value for e in model.elements if e.kind == "const" and e.value is not None
     }
     lookups = {e.name for e in model.elements if e.kind == "lookup"}
-    state = _State(constants, lookups, space if space else None)
+    state = _State(constants, lookups, space if space else None, check_macros(model))
     out = [e for e in model.elements if e.kind in ("const", "data", "lookup")]
     for e in model.elements:
         if e.kind in ("aux", "flow"):
