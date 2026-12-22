@@ -28,7 +28,7 @@ from ..errors import EquationError, ModelError, MoniacError
 from ..i18n import msg
 from . import functions as F
 from .elements import normalize_name
-from .passes import resolve_names, wiring
+from .passes import param_kinds, resolve_names, wiring
 
 if TYPE_CHECKING:
     from .stateful import Expansion
@@ -64,7 +64,7 @@ def _check_name(macro: ir.Macro, elements: set[str]) -> None:
         raise ModelError(msg("macro_name_taken", name=name))
 
 
-def _check_body(macro: ir.Macro, macros: Mapping[str, ir.Macro]) -> None:
+def _check_body(macro: ir.Macro, macros: Mapping[str, ir.Macro], kinds: tuple[str, ...]) -> None:
     """The names and equations of one macro, as a small model of its own in which the
     parameters are inputs."""
     seen: set[str] = set()
@@ -87,7 +87,13 @@ def _check_body(macro: ir.Macro, macros: Mapping[str, ir.Macro]) -> None:
     body = ir.Model(
         macro.name,
         elements=(
-            *(ir.Element(p, "data") for p in macro.params),
+            # a parameter is an input: a lookup where the macro uses it as one
+            *(
+                ir.Element(p, "lookup", points=((0.0, 0.0), (1.0, 1.0)))
+                if kind == "table"
+                else ir.Element(p, "data")
+                for p, kind in zip(macro.params, kinds)
+            ),
             *macro.elements,
             ir.Element(_RESULT, "aux", equation=macro.result),
         ),
@@ -172,8 +178,9 @@ def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
     if not macros:
         return macros
     _check_growth(macros)
+    kinds = param_kinds(macros)
     for macro in macros.values():
-        _check_body(macro, macros)
+        _check_body(macro, macros, kinds[macro.name])
     return macros
 
 
@@ -181,7 +188,8 @@ def expand_call(ex: Expansion, macro: ir.Macro, args: list[ir.Expr]) -> ir.Expr:
     """The hidden elements of one call of ``macro``, and the expression that replaces it.
 
     A parameter stands for its argument: the argument itself when it is a name or a
-    number, else a hidden auxiliary that holds it. The macro's elements become hidden
+    number, else a hidden auxiliary that holds it. A parameter that the macro uses as a
+    lookup or as data stands for the name it was given. The macro's elements become hidden
     stocks and auxiliaries named after the call (``__3_level``), with the dimensions of
     the call; the calls in their equations are expanded in turn.
     """
@@ -193,7 +201,15 @@ def expand_call(ex: Expansion, macro: ir.Macro, args: list[ir.Expr]) -> ir.Expr:
             state.space.of[f"{base}_{e.name}"] = ex.dims
 
     def copy(tree: ir.Expr) -> ir.Expr:
-        renamed = ir.transform(tree, lambda n: names.get(n.id, n) if isinstance(n, ir.Name) else n)
+        def swap(n: ir.Expr) -> ir.Expr:
+            if isinstance(n, ir.Name):
+                return names.get(n.id, n)
+            given = names.get(n.func) if isinstance(n, ir.Call) else None
+            if isinstance(n, ir.Call) and isinstance(given, ir.Name) and n.func in macro.params:
+                return ir.Call(given.id, n.args, n.site)  # a lookup that the call was given
+            return n
+
+        renamed = ir.transform(tree, swap)
         return state.expand_inner(renamed, ex.owner)
 
     from .stateful import net_flow  # stateful imports this module

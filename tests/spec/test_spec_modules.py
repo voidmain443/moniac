@@ -1167,3 +1167,223 @@ def test_a_model_file_as_a_module_comes_from_a_program_only(tmp_path):
     for binding in ({"s": 1}, {"f": 1}, {"nothing": 1}):
         with pytest.raises(mn.MoniacError):
             mn.Model("w").module("q", part, **binding)
+
+
+# --------------------------------------------------------------------------
+# with the functions that keep a belt, a queue, a table or a series (T18)
+# --------------------------------------------------------------------------
+
+PLANT = """
+@sim stop=10 dt=0.5
+const want = 3
+module plant:
+  lookup curve = (0, 0), (5, 10), (10, 30)
+  data orders_in
+  aux inverse = LOOKUP_INVERT(curve, want * 4)
+  aux area = LOOKUP AREA(curve, 0, time)
+  aux earlier = GET DATA AT TIME(orders_in, time - 2)
+  aux belt = DELAY CONVEYOR(earlier, 2, 0, 1)
+  aux line = QUEUE FIFO(earlier, 3)
+  aux guess = ACTIVE INITIAL(belt + level, 7)
+  stock level = guess
+  flow fill: -> level = belt - line
+end
+aux outside = LOOKUP_INVERT(plant.curve, 5) + GET_DATA_AT_TIME(plant.orders_in, 1) + plant.belt
+"""
+FLAT_PLANT = PLANT.replace("module plant:", "").replace("\nend\n", "\n").replace("plant.", "")
+
+
+def _series():
+    import pandas as pd
+
+    return pd.Series([1.0, 2, 4, 8], index=[0, 2, 5, 10])
+
+
+@pytest.mark.spec("SEM-MOD-1", "LANG-MOD-4", "LANG-MOD-3")
+def test_members_read_as_tables_data_belts_and_queues():
+    import ast
+
+    m, flat = mn.parse(PLANT), mn.parse(FLAT_PLANT)
+    df = m.run(data={"plant.orders_in": _series()})
+    want = flat.run(data={"orders_in": _series()})
+    assert [c.rpartition(".")[2] for c in df.columns] == list(want.columns)
+    assert np.array_equal(df.to_numpy(), want.to_numpy(), equal_nan=True)
+    assert m.elements["plant.inverse"].equation == "LOOKUP_INVERT(plant.curve, want * 4)"
+    source = m.source()
+    for name in ("_lk_plant__curve", "_dy_plant__orders_in", "v_plant__belt", "v_plant__guess"):
+        assert name in source
+    for node in ast.walk(ast.parse(source)):  # a dot in generated code is never a variable's
+        if isinstance(node, ast.Attribute):
+            base = node
+            while isinstance(base, ast.Attribute):
+                base = base.value
+            assert isinstance(base, ast.Name), ast.dump(node)
+            assert not base.id.startswith(("v_", "_lk_", "_dy_", "plant")), ast.dump(node)
+    given = {"run_kwargs": {"data": {"plant.orders_in": _series()}}}
+    flat_given = {"run_kwargs": {"data": {"orders_in": _series()}}}
+    loops, links = m.loops(**given), m.links(**given)
+    assert len(loops) == len(flat.loops(**flat_given))
+    assert {(r.source, r.target) for r in links.itertuples()} == {
+        (
+            f"plant.{r.source}" if r.source != "want" else r.source,
+            r.target if r.target == "outside" else f"plant.{r.target}",
+        )
+        for r in flat.links(**flat_given).itertuples()
+    }
+    for again in (
+        mn.parse(m.to_markdown()),
+        mn.parse(m.to_text()),
+        mn.from_ir(ir.Model.from_json(m.to_ir().to_json())),
+    ):
+        assert again.to_ir().elements == m.to_ir().elements
+        back = again.run(data={"plant.orders_in": _series()})
+        assert np.array_equal(back.to_numpy(), df.to_numpy(), equal_nan=True)
+    assert m.explain(stage="expanded") is not None and m.check() is not None
+
+
+@pytest.mark.spec("LANG-MOD-4", "LANG-EXPR-8")
+@pytest.mark.parametrize(
+    "expr,ok",
+    [
+        ("DELAY CONVEYOR(plant.belt, 2, 0)", True),
+        ("LOOKUP INVERT(plant . curve, 5)", True),
+        ("plant.DELAY CONVEYOR(1, 2, 0)", False),
+        ("plant.LOOKUP INVERT(plant.curve, 5)", False),
+        ("plant.belt.LOOKUP AREA", False),
+        ("DELAY CONVEYOR.x", False),
+        ("LOOKUP INVERT(plant.curve, 5).real", False),
+        ("QUEUE FIFO.__class__", False),
+        ("plant.__class__", False),
+        ("plant.belt.__class__", False),
+        ("GET DATA AT TIME.__globals__", False),
+        ("ACTIVE INITIAL(plant.belt, 1).__class__", False),
+    ],
+)
+def test_names_with_blanks_do_not_reach_into_a_path(expr, ok):
+    text = PLANT + f"aux probe = {expr}\n"
+    if ok:
+        mn.parse(text).run(data={"plant.orders_in": _series()})
+        return
+    with pytest.raises(mn.MoniacError):
+        mn.parse(text).run(data={"plant.orders_in": _series()})
+
+
+@pytest.mark.spec("LANG-MOD-4")
+def test_a_member_called_like_a_function_with_blanks_keeps_its_name():
+    # "queue fifo" is a function only as a whole name; a member is no part of it
+    m = mn.parse(
+        "module delay:\n aux conveyor = 2\n aux fifo = 3\nend\naux y = delay.conveyor + delay . fifo"
+    )
+    assert {n.id for n in ir.walk(element(m, "y").equation) if isinstance(n, ir.Name)} == {
+        "delay.conveyor",
+        "delay.fifo",
+    }
+    assert m.run(stop=1)["y"].iloc[0] == 5
+
+
+@pytest.mark.spec("LANG-MOD-3")
+@pytest.mark.parametrize(
+    "line,words",
+    [
+        (
+            "aux bad = LOOKUP_INVERT(plant.belt, 1)",
+            "LOOKUP_INVERT() in 'bad' is the name of a lookup, not 'plant.belt'",
+        ),
+        ("aux bad = GET_DATA_AT_TIME(plant.curve, 1)", "plant.curve"),
+        (
+            "aux bad = GET_DATA_AT_TIME(plant.belt, 1)",
+            "GET_DATA_AT_TIME() in 'bad' is the name of a data variable, not 'plant.belt'",
+        ),
+        ("aux bad = LOOKUP_AREA(plant.nothing, 0, 1)", "plant.nothing"),
+        ("aux bad = plant.curve + 1", "plant.curve"),
+        ("module other:\n aux bad = LOOKUP_INVERT(curve, 1)\nend", "'curve'"),
+        ("module plant:\n aux bad = LOOKUP_INVERT(belt, 1)\nend", "not 'plant.belt'"),
+    ],
+)
+def test_a_table_or_a_series_is_named_by_its_path(line, words):
+    assert words in error(PLANT + line + "\n")
+
+
+@pytest.mark.spec("SEM-MACRO-3", "SEM-MACRO-1")
+def test_two_expansions_of_a_macro_with_a_belt_are_two_belts():
+    text = """
+    @sim stop=12 dt=0.5
+    macro BELT(x, tau):
+      aux moved = DELAY CONVEYOR(x, tau, 0)
+      aux queued = QUEUE FIFO(moved, 2)
+      return queued + ACTIVE INITIAL(moved, 5) * 0
+    end
+    aux x = 1 + STEP(2, 3)
+    aux a = BELT(x, 2)
+    aux b = BELT(x * 2, 4)
+    aux a_ref = QUEUE FIFO(DELAY CONVEYOR(x, 2, 0), 2)
+    aux b_ref = QUEUE FIFO(DELAY CONVEYOR(x * 2, 4, 0), 2)
+    """
+    m = mn.parse(text)
+    df = m.run()
+    assert np.array_equal(df["a"], df["a_ref"]) and np.array_equal(df["b"], df["b_ref"])
+    assert not np.array_equal(df["a"], df["b"])
+    calls = [c.function for c in m.compiled.expanded.calls]
+    assert calls.count("DELAY_CONVEYOR") == 4 and calls.count("QUEUE_FIFO") == 4
+    assert mn.parse(m.to_text()).to_ir() == m.to_ir()
+    assert m.loops() is not None
+    for line in ("const c = BELT(1, 2)", "stock s = BELT(1, 2)\nflow f: -> s = 0"):
+        assert "BELT" in error(text + line)
+
+
+TABLES = """
+@sim stop=6
+lookup curve = (0, 0), (5, 10), (10, 30)
+data d
+aux x = time
+module part:
+  lookup inner = (0, 0), (1, 5)
+  data series
+end
+macro INV(tbl, y):
+  return LOOKUP_INVERT(tbl, y) + LOOKUP_AREA(tbl, 0, y) + tbl(y)
+end
+macro AT(when, series):
+  return GET_DATA_AT_TIME(series, when)
+end
+macro OUTER(y, t2):
+  return INV(t2, y)
+end
+"""
+
+
+@pytest.mark.spec("LANG-MACRO-2")
+def test_a_parameter_that_stands_for_a_lookup_or_a_data_variable():
+    data = {"d": _series(), "part.series": _series() * 10}
+    text = (
+        TABLES
+        + """
+    aux a = INV(curve, 5)
+    aux a_ref = LOOKUP_INVERT(curve, 5) + LOOKUP_AREA(curve, 0, 5) + curve(5)
+    aux b = AT(time - 1, d)
+    aux b_ref = GET_DATA_AT_TIME(d, time - 1)
+    aux c = OUTER(2, part.inner) + AT(1, part.series)
+    aux c_ref = LOOKUP_INVERT(part.inner, 2) + LOOKUP_AREA(part.inner, 0, 2) + part.inner(2) + GET_DATA_AT_TIME(part.series, 1)
+    """
+    )
+    m = mn.parse(text)
+    df = m.run(data=data)
+    for name in "abc":
+        assert np.array_equal(df[name], df[name + "_ref"]), name
+    assert mn.parse(m.to_markdown()).to_ir() == m.to_ir()
+    assert m.loops(run_kwargs={"data": data}) is not None
+    for line, words in [
+        ("aux bad = INV(x, 5)", "INV() in 'bad' is the name of a lookup, not 'x'"),
+        ("aux bad = INV(curve + 1, 5)", "curve"),
+        ("aux bad = INV(d, 5)", "name of a lookup, not 'd'"),
+        ("aux bad = OUTER(5, x)", "OUTER() in 'bad' is the name of a lookup, not 'x'"),
+        ("aux bad = AT(1, x)", "AT() in 'bad' is the name of a data variable, not 'x'"),
+        ("aux bad = AT(1, x + 1)", "name of a data variable"),
+        ("aux bad = AT(1, curve)", "curve"),
+        ("aux bad = AT(curve, d)", "curve"),
+        ("macro MIX(t, y):\n return LOOKUP_INVERT(t, y) + t\nend\naux bad = MIX(curve, 1)", "MIX"),
+        ("macro MIX(t, y):\n return LOOKUP_INVERT(y + 1, t)\nend\naux bad = MIX(1, 1)", "MIX"),
+    ]:
+        with pytest.raises(mn.MoniacError) as caught:
+            mn.parse(TABLES + line).run(data=data)
+        assert words in str(caught.value), line

@@ -256,6 +256,8 @@ class _Scope:
     visible: list[str]
     dims: frozenset[str] = frozenset()
     macros: Mapping[str, ir.Macro] = field(default_factory=dict)
+    #: what the parameters of each macro stand for (:func:`param_kinds`)
+    kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def _counted(tree: ir.Expr, scope: _Scope) -> set[str]:
@@ -281,6 +283,47 @@ def named_table(call: ir.Call, lookups: Iterable[str]) -> str | None:
     return kind if kind in ("table", "data") else None
 
 
+def param_kinds(macros: Mapping[str, ir.Macro]) -> dict[str, tuple[str, ...]]:
+    """For every macro, what each of its parameters stands for: ``"table"`` when the
+    macro uses it as a lookup (calls it, or names it as the table of ``LOOKUP_INVERT``
+    and the like), ``"data"`` when it names it as the data of ``GET_DATA_AT_TIME``,
+    else ``"value"``.
+
+    A parameter handed on to such a parameter of another macro is one too. A call of
+    the macro takes the name of a lookup or of a data variable there (LANG-MACRO-2).
+    Each macro is read again only when a macro it calls has changed, so the work grows
+    with the text of the macros and not with what they expand to.
+    """
+    kinds = {name: dict.fromkeys(m.params, "value") for name, m in macros.items()}
+    calls: dict[str, list[ir.Call]] = {}
+    callers: dict[str, set[str]] = {name: set() for name in macros}
+    for name, macro in macros.items():
+        trees = [t for e in macro.elements for t in e.equations()]
+        if macro.result is not None:
+            trees.append(macro.result)
+        calls[name] = [c for t in trees for c in ir.calls(t)]
+        for call in calls[name]:
+            if call.func in macros and F.canonical(call.func) is None:
+                callers[call.func].add(name)
+    todo = list(macros)
+    while todo:
+        name = todo.pop()
+        mine, changed = kinds[name], False
+        for call in calls[name]:
+            if call.func in mine and mine[call.func] == "value":
+                mine[call.func], changed = "table", True
+            if call.func in macros and F.canonical(call.func) is None:
+                taken: tuple[str, ...] = tuple(kinds[call.func].values())
+            else:
+                taken = (named_table(call, ()) or "value",)
+            for arg, kind in zip(call.args, taken):
+                if kind != "value" and isinstance(arg, ir.Name) and mine.get(arg.id) == "value":
+                    mine[arg.id], changed = kind, True
+        if changed:
+            todo.extend(callers[name])
+    return {name: tuple(k.values()) for name, k in kinds.items()}
+
+
 def _read_tables(tree: ir.Expr, scope: _Scope) -> set[str]:
     """The lookups that ``tree`` names only as the table of ``LOOKUP_INVERT`` and the
     like, where a lookup stands without an input."""
@@ -289,6 +332,10 @@ def _read_tables(tree: ir.Expr, scope: _Scope) -> set[str]:
         first = call.args[0] if call.args else None
         if named_table(call, scope.lookups) == "table" and isinstance(first, ir.Name):
             as_table[first.id] = as_table.get(first.id, 0) + 1
+        if call.func in scope.macros and F.canonical(call.func) is None:
+            for arg, kind in zip(call.args, scope.kinds[call.func]):  # the table it is given
+                if kind == "table" and isinstance(arg, ir.Name):
+                    as_table[arg.id] = as_table.get(arg.id, 0) + 1
     if not as_table:
         return set()
     seen: dict[str, int] = {}
@@ -312,6 +359,19 @@ def _check_names(tree: ir.Expr, owner: str, scope: _Scope) -> None:
             raise UndefinedNameError(msg("undefined_name", name=nm, owner=owner, hint=hint))
 
 
+def _check_named(arg: ir.Expr, kind: str, func: str, owner: str, scope: _Scope) -> None:
+    """An argument that names a lookup (``kind`` "table") or a data variable ("data")
+    instead of giving a value: anything else there is an error that names ``func``."""
+    if kind == "table" and not (isinstance(arg, ir.Name) and arg.id in scope.lookups):
+        raise EquationError(msg("table_argument", name=func, owner=owner, arg=str(arg)))
+    if kind == "data" and not (
+        isinstance(arg, ir.Name)
+        and arg.id in scope.elements
+        and scope.elements[arg.id].kind == "data"
+    ):
+        raise EquationError(msg("data_argument", name=func, owner=owner, arg=str(arg)))
+
+
 def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) -> None:
     tables: set[int] = set()
     for call in ir.calls(tree):
@@ -329,6 +389,8 @@ def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) ->
                 raise EquationError(msg("arity", name=fname, expected=expected, got=n, owner=owner))
             if not equation:  # a macro has stocks of its own, as SMOOTH has
                 raise EquationError(msg("stateful_here", name=fname, owner=owner))
+            for arg, kind in zip(call.args, scope.kinds[fname]):
+                _check_named(arg, kind, fname, owner, scope)
             continue
         if up is None and fname in scope.functions:
             lo, hi = scope.functions[fname].arity
@@ -350,15 +412,7 @@ def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) ->
         check_arity(b, call, owner)
         if up == "WITH_LOOKUP":
             tables.add(id(call.args[1]))
-        first = call.args[0]
-        if b.kind == "table" and not (isinstance(first, ir.Name) and first.id in scope.lookups):
-            raise EquationError(msg("table_argument", name=up, owner=owner, arg=str(first)))
-        if b.kind == "data" and not (
-            isinstance(first, ir.Name)
-            and first.id in scope.elements
-            and scope.elements[first.id].kind == "data"
-        ):
-            raise EquationError(msg("data_argument", name=up, owner=owner, arg=str(first)))
+        _check_named(call.args[0], b.kind, up, owner, scope)
         if up == "VECTOR_SELECT":
             action = ir.literal_number(call.args[3])
             if action is None or action not in range(len(F.SELECT_ACTIONS)):
@@ -432,7 +486,13 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
     visible += [e.name for e in equations] + [e.name for e in stocks]
     visible += [e.name for e in model.elements if e.kind == "lookup"]
     scope = _Scope(
-        elements, lookups, functions, visible, frozenset(d.name for d in model.dims), macros
+        elements,
+        lookups,
+        functions,
+        visible,
+        frozenset(d.name for d in model.dims),
+        macros,
+        param_kinds(macros),
     )
     for e in computed:
         for tree in written(e):

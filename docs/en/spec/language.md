@@ -333,7 +333,11 @@ it, a block inside a macro and a subscript in a macro are errors.
 **LANG-MACRO-2**{ #LANG-MACRO-2 } A macro is called by its name as written, with as many
 arguments as it has parameters; another number is an error that names the macro and the
 variable. Like a function with memory, a macro is called in the equation of an auxiliary
-or a flow and in the rate of a stock, and not in a constant or an initial value. moniac
+or a flow and in the rate of a stock, and not in a constant or an initial value. A
+parameter that the macro calls, or names as the table of a function such as
+`LOOKUP_INVERT` ([FN-CALL-1](functions.md#FN-CALL-1)), stands for a lookup, and one that it
+names as the data of `GET_DATA_AT_TIME` for a data variable: a call gives the name of a
+lookup or of a data variable there, and anything else is the error of that function. moniac
 writes a model's macros before its definitions, each as its block, and the text reads
 back to the same model.
 
