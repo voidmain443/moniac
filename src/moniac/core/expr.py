@@ -258,8 +258,11 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
         raise EquationError(
             msg("equation_syntax", owner=owner, text=f"{text!s} ({exc.msg})")
         ) from None
+    tables = _read_tables(tree, source, owner)
     inside = _check_subscripts(tree, source, owner)
-    _read_tables(tree, source, owner, inside)
+    for node in ast.walk(tree):  # a tuple or list anywhere else (LANG-EXPR-8)
+        if isinstance(node, (ast.Tuple, ast.List)) and id(node) not in tables | inside:
+            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
     for node in ast.walk(tree):
         if id(node) in inside:
             continue
@@ -573,14 +576,9 @@ def _table_text(source: str, call: ast.Call) -> str | None:
     return source[start:end]
 
 
-def _read_tables(
-    tree: ast.Expression,
-    source: str,
-    owner: str,
-    inside: set[int] = frozenset(),  # type: ignore[assignment]
-) -> None:
+def _read_tables(tree: ast.Expression, source: str, owner: str) -> set[int]:
     """Replace the table of every ``WITH_LOOKUP(x, table)`` with a tuple of number pairs,
-    read from its text; refuse a tuple or list anywhere else (LANG-EXPR-8)."""
+    read from its text, and return the ids of the nodes of these tuples."""
     tables: set[int] = set()
     for node in ast.walk(tree):
         if not (
@@ -601,6 +599,4 @@ def _read_tables(
         node.args[1] = ast.Tuple(pairs, ast.Load())
         tables.add(id(node.args[1]))
         tables.update(id(p) for p in pairs)
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Tuple, ast.List)) and id(node) not in tables | inside:
-            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+    return tables

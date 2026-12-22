@@ -320,7 +320,7 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 **LANG-GRAM-2**{ #LANG-GRAM-2 } moniac은 이 언어를 따르는 문서를 모두 읽는다.
 
 ````text
-// SD-Markdown, language version 0.1: the grammar of model code and of causal loop
+// SD-Markdown, language version 0.2: the grammar of model code and of causal loop
 // diagram lines.
 //
 // Part of the moniac specification (https://voidmain443.github.io/moniac/spec/), under
@@ -346,7 +346,27 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 
 line: directive
     | control_line
+    | dimension
     | definition
+
+// ---------------------------------------------------------------------------------
+// Dimensions (LANG-DIM-1 to LANG-DIM-6)
+// ---------------------------------------------------------------------------------
+
+// A dimension and its elements. An element that is not a name is written in quotes.
+dimension: DIM DEF_NAME ":" element ("," element)* ","?
+element: NAME | STRING
+
+// The subscripts of a variable: its dimensions or their elements. The bracket follows
+// the name without a blank. In an expression a dimension may be marked with "!" for
+// SUM, PROD, VMIN or VMAX to remove it (LANG-DIM-6).
+subscripts: _SUB_OPEN element ("," element)* ","? "]"
+marked_subscripts: _SUB_OPEN _marked ("," _marked)* ","? "]"
+_marked: element | marked
+marked: NAME "!"
+
+// A list of numbers, one for each element (LANG-DIM-4). A ";" separates like a ",".
+values: signed_number (_VALUE_SEP signed_number)+ _VALUE_SEP?
 
 // ---------------------------------------------------------------------------------
 // Definitions (LANG-DEF-1 to LANG-DEF-10)
@@ -360,18 +380,24 @@ line: directive
            | data
            | plain
 
-stock: STOCK DEF_NAME _rhs{_stock_body}
-flow: FLOW DEF_NAME ends? _rhs{expr}
-    | DEF_NAME ends _rhs{expr}
-const: CONST DEF_NAME _rhs{expr}
-aux: AUX DEF_NAME _rhs{expr}
+stock: STOCK _defined{_stock_body, _stock_values}
+flow: FLOW DEF_NAME subscripts? ends? _rhs{expr}
+    | DEF_NAME subscripts? ends _rhs{expr}
+const: CONST _defined{expr, _const_values}
+aux: AUX DEF_NAME subscripts? _rhs{expr}
 lookup: LOOKUP DEF_NAME _rhs{points}
 data: DATA DEF_NAME UNIT?
     | DATA DEF_NAME _rhs{signed_number}
-plain: DEF_NAME _rhs{_plain_body}
+plain: _defined{_plain_body, _stock_values}
+
+// A name and what defines it. Only a name with subscripts takes a list of values.
+_defined{body, listed}: DEF_NAME _rhs{body}
+                      | DEF_NAME subscripts _rhs{listed}
 
 _stock_body: integ | expr
 _plain_body: integ | expr | points
+_stock_values: integ | integ_values | expr | values
+_const_values: expr | values
 
 // The unit goes before the "=" or at the end of the line, not in both places; at the
 // end it follows a blank.
@@ -383,6 +409,7 @@ ends: ":" NAME? ARROW NAME?
 
 // A stock written in Vensim's style: INTEG(rate, initial value).
 integ: INTEG "(" expr "," expr ")"
+integ_values: INTEG "(" expr "," values ")"
 
 // The points of a lookup, after an optional Vensim range [(x0,y0)-(x1,y1)].
 points: (range ","?)? point ("," point)* ","?
@@ -411,11 +438,13 @@ range: "[" point "-" point "]"
 
 ?atom: NUMBER
      | name
+     | subscripted
      | call
      | with_lookup
      | "(" expr ")"
 
 name: NAME | RESERVED_PHRASE
+subscripted: name marked_subscripts
 call: FUNCTION "(" [expr ("," expr)* ","?] ")"
 
 // WITH_LOOKUP(x, table) is the only place where a table of points may appear.
@@ -464,6 +493,7 @@ AUX: /(?:aux|보조변수|보조)(?=[ \t])/
 CONST: /(?:constant|const|상수)(?=[ \t])/
 LOOKUP: /(?:lookup|table|표)(?=[ \t])/
 DATA: /(?:data|자료)(?=[ \t])/
+DIM: /(?:dim|차원)(?=[ \t])/
 
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
@@ -495,6 +525,13 @@ SIGN: "+" | "-" | "−"
 MUL: "*" | "/" | "//" | "%" | "×" | "÷" | "·"
 POW: "**" | "^"
 ARROW: "->" | "→"
+
+// Subscripts (LANG-DIM-2): the bracket directly after a name, and an element in quotes.
+// An element is text without a comma, a square bracket, a quote or one of ! # ; : =
+// and without blanks at its ends.
+_SUB_OPEN: /(?<=\w)\[/
+STRING: /"[^\s,\[\]!"'#;:=](?:[^,\[\]!"'#;:=\n]*[^\s,\[\]!"'#;:=])?"|'[^\s,\[\]!"'#;:=](?:[^,\[\]!"'#;:=\n]*[^\s,\[\]!"'#;:=])?'/
+_VALUE_SEP: "," | ";"
 
 // A unit in square brackets; its text has its own grammar (UNIT-1).
 UNIT: /\[[^\[\]]*\]/
