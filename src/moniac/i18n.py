@@ -38,17 +38,17 @@ def set_lang(lang: str) -> None:
 def pick(text: str | dict | None, lang: str | None = None) -> str | None:
     """Pick the right language from an ``{"en": ..., "ko": ...}`` mapping.
 
-    Plain strings are returned unchanged.
+    Plain strings are returned unchanged. Any other value is given as text: the front
+    matter of a model is YAML, in which ``title: 2024`` is a number.
     """
     if text is None or isinstance(text, str):
         return text
+    if not isinstance(text, dict):
+        return str(text)
     lang = lang or get_lang()
-    if lang in text:
-        return text[lang]
-    for code in ("en", "ko"):
-        if code in text:
-            return text[code]
-    return next(iter(text.values()), None)
+    codes = [code for code in (lang, "en", "ko") if code in text]
+    got = text[codes[0]] if codes else next(iter(text.values()), None)
+    return got if got is None or isinstance(got, str) else str(got)
 
 
 MESSAGES: dict[str, dict[str, str]] = {
@@ -523,6 +523,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "no variable named {names} in the results",
         "ko": "결과에 없는 변수입니다: {names}",
     },
+    "vensim_no_file": {
+        "en": "no Vensim file at {path}. A string of one line is read as the path of a file: pass the text of a model as text=",
+        "ko": "{path}에 Vensim 파일이 없습니다. 한 줄짜리 문자열은 파일 경로로 읽습니다. 모형의 텍스트는 text=로 넘기십시오",
+    },
+    "layout_not_a_file": {
+        "en": "the layout was not saved: {path} is a link or not an ordinary file. Remove it and save again",
+        "ko": "배치를 저장하지 않았습니다. 배치 파일({path})이 링크이거나 일반 파일이 아닙니다. 그 파일을 지우고 다시 저장하십시오",
+    },
     "studio_title": {"en": "moniac studio", "ko": "moniac 스튜디오"},
     "studio_pin": {"en": "Keep this run", "ko": "이 실행 고정"},
     "studio_clear_pins": {"en": "Clear kept runs", "ko": "고정 지우기"},
@@ -595,6 +603,45 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{service} needs an API key, and each person uses their own: set {variable} or pass api_key= (free at {where})",
         "ko": "{service} API 키가 없습니다. 키는 사람마다 따로 발급받습니다. 환경 변수 {variable}에 넣거나 api_key=로 넘기십시오(무료 발급: {where}).",
     },
+    "data_key_malformed": {
+        "en": "The {service} API key holds a blank, a line break or a letter that no key has: copy the key again into {variable} or api_key= (it is shown at {where})",
+        "ko": "{service} API 키에 키가 될 수 없는 문자가 있습니다(빈칸, 줄바꿈, 한글 등). 키를 다시 복사해 환경 변수 {variable}나 api_key=에 넣으십시오. 키는 {where}에서 확인할 수 있습니다.",
+    },
+    "data_key_rejected": {
+        "en": "{service} did not accept the API key{said}: check {variable} or api_key=, or get a key at {where}",
+        "ko": "{service}에서 API 키를 받아들이지 않았습니다{said}. 환경 변수 {variable}나 api_key=의 값을 확인하십시오. 키는 {where}에서 무료로 발급받을 수 있습니다.",
+    },
+    "data_refused": {
+        "en": "{service} did not accept the request{said}: {status} {reason} for {url}",
+        "ko": "{service}에서 요청을 받아들이지 않았습니다{said}: {status} {reason}, {url}",
+    },
+    "data_too_many": {
+        "en": "{service} answered that too many requests came in a short time{said}: wait a minute and ask again",
+        "ko": "{service}에서 짧은 시간에 요청이 너무 많았다고 응답했습니다{said}. 1분쯤 기다린 뒤 다시 요청하십시오.",
+    },
+    "data_no_answer": {
+        "en": "{host} did not respond after {attempts} attempts ({reason})",
+        "ko": "{host}에서 응답이 없습니다. {attempts}번 요청했습니다({reason}).",
+    },
+    "data_moved": {
+        "en": "{service} sent the request on to another address ({host}), and moniac does not follow it there: an API key goes only to the service it belongs to",
+        "ko": "{service}에서 요청을 다른 주소({host})로 넘겼습니다. API 키는 발급한 서비스에만 보내므로 moniac은 그 주소로 요청하지 않습니다.",
+    },
+    "data_too_large": {
+        "en": "{service} sent more than {limit} MB, and moniac stopped reading: ask for a shorter period or fewer rows",
+        "ko": "{service}의 응답이 {limit}MB를 넘어 읽기를 멈췄습니다. 기간이나 행 수를 줄여 요청하십시오.",
+    },
+    "data_unreadable": {
+        "en": "{service} did not answer with data, perhaps because it is under maintenance: {excerpt}",
+        "ko": "{service}의 응답이 자료가 아닙니다. 서비스가 점검 중일 수 있습니다: {excerpt}",
+    },
+    "data_service_error": {"en": "{service} error: {said}", "ko": "{service} 오류: {said}"},
+    "data_no_data": {
+        "en": "World Bank returned no data for {indicator} / {country}{said}",
+        "ko": "세계은행에 {indicator} / {country} 자료가 없습니다{said}.",
+    },
+    "data_said": {"en": " ({said})", "ko": "({said})"},
+    "data_world_bank": {"en": "World Bank", "ko": "세계은행"},
 }
 
 

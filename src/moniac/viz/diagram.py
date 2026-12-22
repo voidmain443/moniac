@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import itertools
+import re
 
 from ..core.frames import to_pandas
 from ..i18n import pick
@@ -28,9 +29,43 @@ _CLASSES = [
 ]
 _counter = itertools.count(1)
 
+# The page loads this script in the browser. The address names one exact release, which the
+# CDN never changes, so that a later release of mermaid cannot put other code into a page.
+_MERMAID_JS = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs"
+
+
+# Mermaid reads "#name;" and "#number;" inside a label as one character
+_ENTITIES = {
+    "#": "#35;",
+    "&": "#38;",
+    '"': "#quot;",
+    "`": "#96;",
+    "<": "#lt;",
+    ">": "#gt;",
+    "%": "#37;",
+}
+
 
 def _q(text: str) -> str:
-    return '"' + str(text).replace('"', "#quot;") + '"'
+    """``text`` as a quoted Mermaid label on one line.
+
+    A label is model text, which people share. Line breaks are folded, and the characters
+    that could end the label, close the code block around the diagram, start a tag or
+    start a Mermaid directive are written as entity codes, so that a label stays a label
+    wherever the diagram is shown.
+    """
+    flat = " ".join(str(text).split())
+    return '"' + "".join(_ENTITIES.get(ch, ch) for ch in flat) + '"'
+
+
+def fenced(text: str, info: str = "") -> str:
+    """``text`` as a Markdown code block that nothing inside it can end.
+
+    The fence is one backtick longer than the longest run of backticks in the text.
+    """
+    longest = max((len(run) for run in re.findall("`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}{info}\n{text}{'' if text.endswith(chr(10)) else chr(10)}{fence}"
 
 
 class Diagram:
@@ -41,7 +76,7 @@ class Diagram:
         self.title = title
 
     def to_markdown(self) -> str:
-        return f"```mermaid\n{self.source}```"
+        return fenced(self.source, "mermaid")
 
     def _repr_markdown_(self) -> str:
         return self.to_markdown()
@@ -59,7 +94,7 @@ class Diagram:
         return (
             f'<pre class="mermaid" id="{uid}">{html.escape(self.source)}</pre>\n'
             '<script type="module">\n'
-            "import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';\n"
+            f"import mermaid from '{_MERMAID_JS}';\n"
             "mermaid.initialize({ startOnLoad: false });\n"
             f"await mermaid.run({{ nodes: [document.getElementById('{uid}')] }});\n"
             "</script>"
@@ -179,13 +214,22 @@ def cld_diagram(cld, *, direction: str = "LR") -> Diagram:
     return Diagram("\n".join(lines) + "\n", title=cld.title)
 
 
+_CELL = {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\\": "\\\\", "|": "\\|", "[": "\\["}
+
+
+def _cell(value) -> str:
+    """A value as the text of one table cell: one line, and no tag, link or column of its own."""
+    flat = " ".join(str(value).split())
+    return "".join(_CELL.get(ch, ch) for ch in flat)
+
+
 def markdown_table(frame) -> str:
     """Minimal Markdown table without extra dependencies."""
-    cols = [str(frame.index.name or "")] + [str(c) for c in frame.columns]
+    cols = [_cell(frame.index.name or "")] + [_cell(c) for c in frame.columns]
     out = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     for idx, row in frame.iterrows():
-        cells = [str(idx)] + [str(v) for v in row.tolist()]
-        out.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
+        cells = [_cell(idx)] + [_cell(v) for v in row.tolist()]
+        out.append("| " + " | ".join(cells) + " |")
     return "\n".join(out)
 
 

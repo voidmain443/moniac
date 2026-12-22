@@ -323,9 +323,14 @@ class GenerationResult:
         return f"<GenerationResult: {state} after {self.rounds} round(s)>"
 
     def _repr_markdown_(self) -> str:
+        # The reply of a language model is text to read. Shown as Markdown it could hold
+        # HTML that a notebook runs, so the problems and the document go into code blocks.
+        from .viz.diagram import fenced
+
         head = f"**{repr(self)[1:-1]}**\n\n"
         issues = "".join(f"- {p}\n" for p in self.problems)
-        return head + (issues + "\n" if issues else "") + self.text
+        problems = fenced(issues, "text") + "\n\n" if issues else ""
+        return head + problems + fenced(self.text, "markdown")
 
 
 def generate(

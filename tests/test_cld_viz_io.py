@@ -1,4 +1,5 @@
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -133,6 +134,8 @@ def test_diagram_outputs(tmp_path):
         d.save(tmp_path / f"d{suffix}")
         assert (tmp_path / f"d{suffix}").read_text(encoding="utf-8")
     assert "mermaid" in d.html()
+    # the script comes from one exact release, never from a moving one such as mermaid@11
+    assert re.search(r"cdn\.jsdelivr\.net/npm/mermaid@\d+\.\d+\.\d+/dist/", d.html())
     assert m.diagram("cld", style="mermaid").source.count("-->") >= 2
 
 

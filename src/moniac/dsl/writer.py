@@ -4,15 +4,48 @@ The text reads back to the same model: definitions keep their order (a blank lin
 separates kinds) and numbers keep every digit, so ``mn.parse(m.to_markdown())`` has the
 same IR as ``m``. Python functions, stock-side ``inflows``/``outflows`` lists, lookup
 extrapolation, data series and element labels have no SD-Markdown form yet.
+
+A model is text that people share, and its units, notes and title can come from anywhere
+(a JSON file, a program). What the language writes on one line is written on one line
+here: a line break inside a unit or a note would otherwise start a new line of the
+model, and the text would read back with definitions that the model never had.
 """
 
 from __future__ import annotations
 
 import math
+import re
 
 import yaml
 
 from ..i18n import pick
+
+# the start of a code block in Markdown, as the reader of model documents finds it
+_FENCE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
+
+
+def _one_line(text) -> str:
+    """``text`` on one line: each line break or run of blanks becomes one blank."""
+    return " ".join(str(text).split())
+
+
+def _unit(text) -> str:
+    """A unit as the language can hold it: on one line, and without the brackets and the
+    ``#`` that would end it early (a unit from a JSON file can hold any text)."""
+    return _one_line(re.sub(r"[\[\]#]", " ", str(text)))
+
+
+def _equation(text) -> str:
+    """An equation on one line, without a comment of its own (which would take the unit
+    and the note that follow it on the line)."""
+    return _one_line(" ".join(line.split("#", 1)[0] for line in str(text).splitlines()))
+
+
+def _prose(text) -> str:
+    """The description as prose that opens no code block: a block marked ``sd`` in it
+    would be read as a part of the model."""
+    lines = str(text).splitlines(keepends=True)  # the lines as the reader splits them
+    return "".join(_FENCE.sub(lambda m: m.group(1) + "\\" + m.group(2), ln) for ln in lines)
 
 
 def _num(v: float) -> str:
@@ -44,13 +77,15 @@ def _setting_text(text: str) -> str:
 def definition_line(e) -> str:
     if e.kind == "stock":
         head = f"stock {e.name}"
-        body = f"INTEG({e.net}, {e.equation})" if e.net is not None else (e.equation or "0")
+        start = _equation(e.equation or "0")
+        body = f"INTEG({_equation(e.net)}, {start})" if e.net is not None else start
         line = f"{head} = {body}"
     elif e.kind == "flow":
-        ends = f"{e.source or ''} -> {e.target or ''}".strip()
-        line = f"flow {e.name}: {ends} = {e.equation}"
+        ends = f"{_one_line(e.source or '')} -> {_one_line(e.target or '')}".strip()
+        line = f"flow {e.name}: {ends} = {_equation(e.equation)}"
     elif e.kind == "const":
-        line = f"const {e.name} = {_const(e.value) if e.value is not None else e.equation}"
+        value = _const(e.value) if e.value is not None else _equation(e.equation)
+        line = f"const {e.name} = {value}"
     elif e.kind == "lookup":
         pts = ", ".join(f"({_num(x)}, {_num(y)})" for x, y in e.points or ())
         line = f"lookup {e.name} = {pts}"
@@ -58,10 +93,11 @@ def definition_line(e) -> str:
         value = e.series if isinstance(e.series, (int, float)) else None
         line = f"data {e.name}" if value is None else f"data {e.name} = {_num(value)}"
     else:
-        line = f"aux {e.name} = {e.equation}"
-    if e.unit:
-        line += f" [{e.unit}]"
-    doc = pick(e.doc)
+        line = f"aux {e.name} = {_equation(e.equation)}"
+    unit = _unit(e.unit or "")
+    if unit:
+        line += f" [{unit}]"
+    doc = _one_line(pick(e.doc) or "")
     if doc:
         line += f"  # {doc}"
     return line
@@ -80,7 +116,7 @@ def to_text(model, settings: bool = True) -> str:
             parts.append(f"saveper={_num(model.saveper)}")
         parts.append(f"method={model.method}")
         if model.time_unit:
-            parts.append(f"time_unit={_setting_text(model.time_unit)}")
+            parts.append(f"time_unit={_setting_text(_one_line(model.time_unit))}")
         out.append("@sim " + " ".join(parts))
     previous = None
     for e in model.elements.values():
@@ -109,8 +145,8 @@ def to_markdown(model) -> str:
     fm = yaml.safe_dump(front, allow_unicode=True, sort_keys=False).strip()
     title = model.title
     desc = model.description
-    body = [f"---\n{fm}\n---", "", f"# {title}", ""]
+    body = [f"---\n{fm}\n---", "", f"# {_one_line(title)}", ""]
     if desc:
-        body += [desc, ""]
+        body += [_prose(desc), ""]
     body += ["```sd", to_text(model, settings=False).rstrip(), "```", ""]
     return "\n".join(body)

@@ -30,11 +30,9 @@ gdp = mn.data.fred("GDPC1", start="1990-01-01")                      # 미국 �
 ```
 
 키는 파이썬을 시작하기 전에 환경 변수로 설정한다. 셸에서 `export FRED_API_KEY=...`를 실행하는
-식이다. 함수에 `api_key=`로 넘겨도 된다. FRED 키는
-[fredaccount.stlouisfed.org/apikeys](https://fredaccount.stlouisfed.org/apikeys)에서, ECOS 키는
-[ecos.bok.or.kr](https://ecos.bok.or.kr)에서, KOSIS 키는
-[kosis.kr/openapi](https://kosis.kr/openapi/)에서 받는다. 처음 시험할 때는 ECOS에
-`api_key="sample"`을 줘도 되는데, 이 키로는 최대 10행만 받는다.
+식이다. 함수에 `api_key=`로 넘겨도 된다. 키를 발급받는 곳, 운영체제와 노트북에서 키를 설정하는 방법,
+moniac이 키를 다루는 방식은 [자료 서비스의 API 키 발급받기](data-keys.md)에 있다. 처음 시험할 때는
+ECOS에 `api_key="sample"`을 줘도 되는데, 이 키로는 최대 10행만 받는다.
 
 ```python
 base_rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # 한국은행 기준금리, 월별
@@ -48,7 +46,8 @@ KOSIS 통계표는 표마다 구성이 많이 달라서 `kosis`는 받은 행을
 `DT`는 값이고, `C1_NM`, `C2_NM` 같은 열에 분류 이름이 들어 있다. 위 예처럼 필요한 행을 골라 기간을
 인덱스로 삼으면 된다. 서비스가 응답하지 않으면 세 번 시도한 뒤 `mn.data.DataSourceError`를 낸다.
 등록되지 않은 키를 보냈을 때처럼 서비스가 요청을 거절하면 다시 시도하지 않고 바로 이 오류를 낸다.
-이때 메시지에는 서비스의 설명이 들어가고, HTTP 상태 코드는 `error.status`에 있다.
+이때 메시지에는 서비스의 설명이 들어가고, HTTP 상태 코드는 `error.status`에 있다. 오류마다 할 일은
+[자료 서비스의 API 키 발급받기](data-keys.md)의 오류 표에 있다.
 
 FRED 키가 없으면 브라우저로 FRED의 해당 자료 페이지에서 CSV 파일을 내려받아 pandas로 읽는다.
 `pd.read_csv("GDPC1.csv", index_col=0, parse_dates=True)["GDPC1"]`로 읽으면 `mn.data.fred`의 결과처럼

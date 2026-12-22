@@ -40,12 +40,13 @@ def names() -> list[str]:
 
 
 def _file(name: str) -> Traversable:
-    f = _models().joinpath(f"{name}.md")
-    if not f.is_file():
-        options = difflib.get_close_matches(name, names(), n=3, cutoff=0.5)
+    # One of the names of the library, and never a path: "../x" names no model
+    name, known = str(name), names()
+    if name not in known:
+        options = difflib.get_close_matches(name, known, n=3, cutoff=0.5)
         hint = f" Did you mean {', '.join(options)}?" if options else ""
-        raise KeyError(f"no library model '{name}'.{hint} Available: {', '.join(names())}")
-    return f
+        raise KeyError(f"no library model '{name}'.{hint} Available: {', '.join(known)}")
+    return _models().joinpath(f"{name}.md")
 
 
 def path(name: str) -> Path:

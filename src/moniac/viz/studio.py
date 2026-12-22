@@ -19,9 +19,11 @@ the place :func:`moniac.viz.sketch.layout_file` names.
 
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import math
+import os
 import secrets
 import threading
 import time
@@ -34,7 +36,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from ..errors import MoniacError
-from ..i18n import MESSAGES, SUPPORTED, get_lang, pick, unit_text
+from ..i18n import MESSAGES, SUPPORTED, get_lang, msg, pick, unit_text
 from .explore import slider_range
 from .sketch import Layout, display_label, model_links, model_loops, render, saved_positions
 from .sketch import layout_file as default_layout_file
@@ -53,6 +55,28 @@ TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
 }
+
+
+def write_layout(path: Path, text: str, language: str | None = None) -> None:
+    """Write the layout file ``path`` without following a link.
+
+    The folder of a model that someone else made can hold a link with the name of the
+    layout file, which points at another file of the person who opens the model. So the
+    text goes into a new file beside it, and the new file then takes the name: a link is
+    never written through, and no reader sees half a file. What is there and is no
+    ordinary file stays as it is, and the studio says so.
+    """
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise StudioError(msg("layout_not_a_file", language=language, path=path))
+    new = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        with open(new, "x", encoding="utf-8") as handle:  # "x": never a file that exists
+            handle.write(text)
+        os.replace(new, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            new.unlink()
+        raise
 
 
 def _num(x) -> float | None:
@@ -286,13 +310,10 @@ class Studio:
             svg, placed = self.layout(lang)
             out = {"svg": svg, "positions": placed}
             if save:
-                payload = {
-                    "model": self.model.name,
-                    "positions": {k: list(v) for k, v in placed.items()},
-                }
-                self.layout_file.write_text(
-                    json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
-                )
+                # positions of the model's own variables as numbers, and nothing else
+                payload = {"positions": {k: list(v) for k, v in placed.items()}}
+                text = json.dumps(payload, ensure_ascii=False, indent=1)
+                write_layout(Path(self.layout_file), text, lang or self.lang)
                 out["saved"] = str(self.layout_file)
         return out
 
@@ -336,7 +357,7 @@ class Studio:
         from ..i18n import msg
 
         if not self.url:
-            return f"<code>{self!r}</code>"
+            return f"<code>{html.escape(repr(self))}</code>"
         url = html.escape(self.url)
         link = f'<a href="{url}" target="_blank" rel="noopener">{url}</a>'
         return f"<p>{html.escape(msg('studio_opened', url=self.url)).replace(url, link)}</p>"
@@ -373,13 +394,16 @@ def _handler(studio: Studio):
             )
 
         def _host_ok(self) -> bool:
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            return host in ("127.0.0.1", "localhost")
+            # this computer by name or address, with a port that is a number or absent
+            name, _, port = (self.headers.get("Host") or "").partition(":")
+            return name in ("127.0.0.1", "localhost") and (
+                not port or (port.isascii() and port.isdigit())
+            )
 
         def _authorised(self) -> bool:
-            return self._host_ok() and secrets.compare_digest(
-                self.headers.get("X-Moniac-Token", ""), studio.token
-            )
+            # bytes, because compare_digest refuses text outside ASCII
+            given = self.headers.get("X-Moniac-Token", "").encode("utf-8", "replace")
+            return self._host_ok() and secrets.compare_digest(given, studio.token.encode())
 
         def do_GET(self):  # noqa: N802 - http.server naming
             if not self._host_ok():

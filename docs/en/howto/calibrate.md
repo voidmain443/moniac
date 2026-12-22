@@ -30,11 +30,10 @@ gdp = mn.data.fred("GDPC1", start="1990-01-01")                      # US real G
 ```
 
 Set the keys as environment variables before Python starts, for example
-`export FRED_API_KEY=...` in the shell, or pass one to the function as `api_key=`. The FRED
-key comes from [fredaccount.stlouisfed.org/apikeys](https://fredaccount.stlouisfed.org/apikeys), the ECOS key from
-[ecos.bok.or.kr](https://ecos.bok.or.kr) and the KOSIS key from
-[kosis.kr/openapi](https://kosis.kr/openapi/). For a first try, ECOS also accepts
-`api_key="sample"`, which returns at most ten rows.
+`export FRED_API_KEY=...` in the shell, or pass one to the function as `api_key=`.
+[Get API keys for the data services](data-keys.md) says where each key comes from, how to
+set it on each system and in a notebook, and what moniac does with it. For a first try,
+ECOS also accepts `api_key="sample"`, which returns at most ten rows.
 
 ```python
 base_rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # BOK base rate, monthly
@@ -49,7 +48,8 @@ KOSIS tables differ a lot from one another, so `kosis` returns the rows as they 
 categories. Pick the rows you need and index them by period, as above. A service that does
 not answer raises `mn.data.DataSourceError` after three attempts. A service that refuses
 the request, for example because it does not know the key, raises it at once: the message
-carries the service's explanation, and `error.status` the HTTP status.
+carries the service's explanation, and `error.status` the HTTP status. The
+[table of these errors](data-keys.md#errors-and-what-to-do) says what to do about each.
 
 Without a FRED key, download the series as a CSV file from its page on the FRED site with
 a browser and read the file with pandas:

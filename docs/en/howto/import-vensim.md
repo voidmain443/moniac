@@ -63,8 +63,10 @@ m.stocks, m.flows                # (['Population'], ['births', 'deaths'])
 df = m.run()
 ```
 
-`read_vensim` also takes the text of a model instead of a path. Files may be in UTF-8 or in
-CP949, the encoding that Korean Windows uses.
+`mn.read_vensim(text=...)` reads the text of a model instead of a file. A string of several
+lines in the place of the path is read as text too. A string of one line is always a path,
+whatever files exist, so text that someone else wrote cannot name a file to read. Files may
+be in UTF-8 or in CP949, the encoding that Korean Windows uses.
 
 ## What is read and what is not
 

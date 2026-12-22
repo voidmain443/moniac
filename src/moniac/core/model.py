@@ -512,9 +512,12 @@ class Model(ModelFacade):
             got = pick(e.label, lang)
             if got:
                 return got
-        labels = self.meta.get("labels") or {}
-        table = labels.get(lang) or {}
-        return table.get(name, name)
+        # the front matter is text that someone wrote: anything but a table of labels
+        # for each language counts as no labels
+        labels = self.meta.get("labels")
+        table = labels.get(lang) if isinstance(labels, dict) else None
+        got = table.get(name) if isinstance(table, dict) else None
+        return name if got is None else str(got)
 
     @property
     def compiled(self) -> CompiledModel:

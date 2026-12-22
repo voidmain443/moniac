@@ -230,6 +230,16 @@ def test_names_are_unique():
         mn.from_ir(twice)
     with pytest.raises(mn.ModelError, match="'a' twice"):
         mn.ir.Model.from_json(twice.to_json())
+    # a name is what it is after NFKC (LANG-LEX-5): a full-width a is the name a, and a
+    # second element under it must not take the place of the first without a word
+    wide = "\uff41"
+    other = dataclasses.replace(model_ir.elements[1], name=wide)
+    same = dataclasses.replace(model_ir, elements=(model_ir.elements[0], other))
+    with pytest.raises(mn.ModelError, match="twice"):
+        mn.from_ir(same)
+    with pytest.raises(mn.ModelError, match="twice"):
+        mn.ir.Model.from_json(same.to_json())
+    assert mn.from_ir(dataclasses.replace(model_ir, elements=(other,))).run(stop=1)["a"][0] == 2
 
 
 @pytest.mark.spec("IR-ELEM-3")

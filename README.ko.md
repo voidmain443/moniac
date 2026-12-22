@@ -295,7 +295,9 @@ rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # 한국은�
 ```
 
 FRED, ECOS, KOSIS의 API 키는 각자 무료로 발급받는다. moniac에는 키가 들어 있지 않으며, 각자의 키를
-환경 변수 `FRED_API_KEY`, `ECOS_API_KEY`, `KOSIS_API_KEY`에서 읽는다. 이 제품은 FRED® API를
+환경 변수 `FRED_API_KEY`, `ECOS_API_KEY`, `KOSIS_API_KEY`에서 읽는다. 키를 발급받는 곳과 설정하는
+방법은 [자료 서비스의 API 키 발급받기](https://voidmain443.github.io/moniac/ko/howto/data-keys/)에
+있다. 이 제품은 FRED® API를
 사용하지만, 세인트루이스 연방준비은행은 이 제품을 보증하거나 인증하지 않았다(원문: "This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.").
 `mn.data.fred`를 호출하면 [FRED® API 이용 약관](https://fred.stlouisfed.org/docs/api/terms_of_use.html)을 따라야 한다.
 

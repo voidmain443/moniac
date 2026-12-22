@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import datetime as _dt
 import math
+import unicodedata
 from collections.abc import Mapping
 from os import PathLike
 from pathlib import Path
@@ -188,9 +189,12 @@ def from_ir(model_ir: ir.Model) -> Model:
         raise TypeError(f"from_ir() takes a moniac.ir.Model, not {type(model_ir).__name__}")
     seen: set[str] = set()
     for e in model_ir.elements:
-        if e.name in seen:  # IR-ELEM-2
+        # compared as the model will hold them, after NFKC (LANG-LEX-5): otherwise the
+        # second of two names that differ only in form would replace the first
+        name = unicodedata.normalize("NFKC", str(e.name).strip())
+        if name in seen:  # IR-ELEM-2
             raise ModelError(msg("ir_duplicate", name=e.name))
-        seen.add(e.name)
+        seen.add(name)
     s = model_ir.settings
     for value in (s.start, s.stop, s.dt):
         if not math.isfinite(value):

@@ -24,7 +24,7 @@ def recorded(name: str) -> bytes:
 
 
 class FakeWeb:
-    """Stands in for ``urllib.request.urlopen``: answers each request from the first
+    """Stands in for ``sources._open``: answers each request from the first
     route whose text is in the URL, and records the requests. A route can hold several
     answers, given one per request; an exception as an answer is raised."""
 
@@ -54,7 +54,7 @@ class FakeWeb:
 @pytest.fixture
 def web(monkeypatch):
     fake = FakeWeb()
-    monkeypatch.setattr(sources.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(sources, "_open", fake)
     monkeypatch.setattr(sources.time, "sleep", fake.sleeps.append)
     for variable in ("FRED_API_KEY", "ECOS_API_KEY", "KOSIS_API_KEY"):
         monkeypatch.delenv(variable, raising=False)
@@ -171,14 +171,37 @@ def test_fred_without_observations_gives_an_empty_series(web):
         ("fred_no_key.json", "api_key is not set"),
     ],
 )
-def test_fred_errors_say_what_the_service_says_without_the_key(web, name, said):
+def test_fred_says_that_it_did_not_accept_the_key(web, name, said):
     web.answer("api.stlouisfed.org", http_error(400, recorded(name)))
     with pytest.raises(sources.DataSourceError) as info:
         sources.fred("DGS10", api_key=FRED_KEY)
     message = str(info.value)
-    assert message.startswith(f"400 Reason: {FRED_URL} (Bad Request. ") and said in message
-    assert FRED_KEY not in message and info.value.status == 400
+    assert message.startswith("FRED did not accept the API key (Bad Request. ")
+    assert message.endswith(
+        "): check FRED_API_KEY or api_key=, or get a key at fredaccount.stlouisfed.org/apikeys"
+    )
+    assert said in message and FRED_KEY not in message and info.value.status == 400
     assert len(web.requests) == 1  # a refused request is not repeated
+
+
+def test_fred_other_refusals_say_what_the_service_says(web):
+    words = {"error_code": 400, "error_message": "Bad Request.  The series does not exist."}
+    web.answer("api.stlouisfed.org", http_error(400, json.dumps(words).encode()))
+    with pytest.raises(sources.DataSourceError) as info:
+        sources.fred("NO_SUCH", api_key=FRED_KEY)
+    assert str(info.value) == (
+        "FRED did not accept the request (Bad Request. The series does not exist): "
+        f"400 Reason for {FRED_URL}"
+    )
+    assert info.value.status == 400 and len(web.requests) == 1
+
+
+def test_fred_rows_in_another_form_raise(web):
+    odd = dict(json.loads(recorded("fred_DGS10.json")), observations=[{"day": "2020-01-02"}])
+    web.answer("api.stlouisfed.org", json.dumps(odd).encode())
+    with pytest.raises(sources.DataSourceError, match="FRED did not answer with data") as info:
+        sources.fred("DGS10", api_key=FRED_KEY)
+    assert info.value.status == 200 and FRED_KEY not in str(info.value)
 
 
 def test_fred_answers_in_another_form_raise_without_the_key(web):
@@ -217,12 +240,21 @@ def test_worldbank_drops_missing_years_and_reads_open_ranges(web):
 
 def test_worldbank_error_payloads_raise(web):
     web.answer("NO.SUCH", recorded("worldbank_invalid.json"))
-    with pytest.raises(ValueError, match="no data for NO.SUCH / KOR.*Invalid value"):
+    with pytest.raises(ValueError) as info:
         sources.worldbank("NO.SUCH")
+    assert str(info.value) == (
+        "World Bank returned no data for NO.SUCH / KOR "
+        "(Invalid value: The provided parameter value is not valid)"
+    )
     empty = [{"page": 0, "pages": 0, "per_page": 0, "total": 0}, None]
     web.answer("XKX", json.dumps(empty).encode())
-    with pytest.raises(ValueError, match="no data for NY.GDP.MKTP.KD / XKX"):
+    with pytest.raises(ValueError) as info:
         sources.worldbank("NY.GDP.MKTP.KD", "XKX")
+    assert str(info.value) == "World Bank returned no data for NY.GDP.MKTP.KD / XKX"
+    web.answer("ABW", json.dumps({"odd": "answer"}).encode())
+    with pytest.raises(ValueError) as info:
+        sources.worldbank("NY.GDP.MKTP.KD", "ABW")
+    assert str(info.value).endswith("/ ABW ({'odd': 'answer'})")
 
 
 # ECOS
@@ -272,21 +304,50 @@ def test_ecos_drops_missing_values_and_keeps_other_periods_as_text(web):
 
 
 def test_ecos_takes_the_key_from_the_environment(web, monkeypatch):
-    monkeypatch.setenv("ECOS_API_KEY", "my key")
+    monkeypatch.setenv("ECOS_API_KEY", "my+key/1=")
     web.answer("ecos", recorded("ecos_722Y001_M.json"))
     sources.ecos("722Y001", "M", "202001", "202012", "0101000")
-    assert "/my%20key/json/kr/1/100000/" in web.urls[0]
+    assert "/my%2Bkey%2F1%3D/json/kr/1/100000/" in web.urls[0]
     sources.ecos("722Y001", "M", "202001", "202012", lang="en", max_rows=5)
     assert "/json/en/1/5/722Y001/M/202001/202012" in web.urls[1]
 
 
 def test_ecos_error_payloads_raise(web):
     web.answer("190001", recorded("ecos_no_data.json"))
-    web.answer("/BAD/", recorded("ecos_invalid_key.json"))
     with pytest.raises(ValueError, match="ECOS error.*INFO-200"):
         sources.ecos("722Y001", "M", "190001", "190012", "0101000", api_key="sample")
-    with pytest.raises(ValueError, match="ECOS error.*INFO-100"):
-        sources.ecos("722Y001", "M", "202001", "202012", "0101000", api_key="BAD")
+
+
+def test_ecos_says_that_it_did_not_accept_the_key(web):
+    web.answer("ecos", recorded("ecos_invalid_key.json"))
+    with pytest.raises(sources.DataSourceError) as info:
+        sources.ecos("722Y001", "M", "202001", "202012", "0101000", api_key="BAD-KEY")
+    message = str(info.value)
+    assert message.startswith("ECOS did not accept the API key (인증키가 유효하지 않습니다. ")
+    assert message.endswith("): check ECOS_API_KEY or api_key=, or get a key at ecos.bok.or.kr/api")
+    assert "BAD-KEY" not in message and info.value.status == 200
+    assert not isinstance(info.value, ValueError) and len(web.requests) == 1
+
+
+def test_ecos_keeps_each_argument_in_its_own_part_of_the_address(web):
+    web.answer("ecos", recorded("ecos_722Y001_M.json"))
+    sources.ecos("722Y001/x", "M", "2020?01", "2020#12", "../0101000", api_key="a/b+c")
+    assert web.urls == [
+        "https://ecos.bok.or.kr/api/StatisticSearch/a%2Fb%2Bc/json/kr/1/100000/"
+        "722Y001%2Fx/M/2020%3F01/2020%2312/..%2F0101000"
+    ]
+
+
+def test_ecos_answers_in_another_form_raise_without_the_key(web):
+    web.answer("ecos", json.dumps({"StatisticSearch": {"row": [{"echo": "MY-KEY"}]}}).encode())
+    with pytest.raises(sources.DataSourceError, match="ECOS did not answer with data") as info:
+        sources.ecos("722Y001", "M", "202001", "202012", api_key="MY-KEY")
+    assert "MY-KEY" not in str(info.value) and "***" in str(info.value)
+    web.routes.clear()
+    web.answer("ecos", json.dumps({"RESULT": {"CODE": "ERROR-100", "MESSAGE": "MY-KEY"}}).encode())
+    with pytest.raises(ValueError, match="ECOS error.*ERROR-100") as info:
+        sources.ecos("722Y001", "M", "202001", "202012", api_key="MY-KEY")
+    assert "MY-KEY" not in str(info.value) and "***" in str(info.value)
 
 
 def test_ecos_needs_a_key(web):
@@ -318,11 +379,45 @@ def test_kosis_without_a_period_asks_for_the_whole_table(web):
     assert frame.empty and "PrdDe" not in web.urls[0]
 
 
-@pytest.mark.parametrize("name", ["kosis_invalid_key.json", "kosis_missing_key.json"])
-def test_kosis_error_payloads_raise(web, name):
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("kosis_invalid_key.json", "유효하지 않은 인증KEY입니다."),
+        ("kosis_missing_key.json", "인증 KEY값이 누락되었습니다."),
+    ],
+)
+def test_kosis_says_that_it_did_not_accept_the_key(web, name, said):
     web.answer("kosis.kr", recorded(name))
-    with pytest.raises(ValueError, match="KOSIS error.*err"):
-        sources.kosis("101", "DT_1B040A3", api_key="abc")
+    with pytest.raises(sources.DataSourceError) as info:
+        sources.kosis("101", "DT_1B040A3", api_key="abc-key")
+    message = str(info.value)
+    assert message == (
+        f"KOSIS did not accept the API key ({said.rstrip('.')}): "
+        "check KOSIS_API_KEY or api_key=, or get a key at kosis.kr/openapi"
+    )
+    assert "abc-key" not in message and info.value.status == 200
+
+
+def test_kosis_error_payloads_raise_without_the_key(web):
+    web.answer("kosis.kr", json.dumps({"err": "30", "errMsg": "no data for abc-key"}).encode())
+    with pytest.raises(ValueError) as info:
+        sources.kosis("101", "DT_1B040A3", api_key="abc-key")
+    assert str(info.value) == "KOSIS error: 30 no data for ***"
+
+
+def test_kosis_sends_the_key_once_whatever_else_is_passed(web):
+    web.answer("kosis.kr", b"[]")
+    sources.kosis("101", "DT_1B040A3", api_key="mine", apiKey="other", newEstPrdCnt=3)
+    assert web.urls[0].count("apiKey=") == 1 and "apiKey=mine" in web.urls[0]
+    assert "newEstPrdCnt=3" in web.urls[0]
+
+
+def test_a_page_that_is_no_data_raises(web):
+    web.answer("kosis.kr", "<html><body>시스템 점검 중입니다 abc-key</body></html>".encode())
+    with pytest.raises(sources.DataSourceError, match="KOSIS did not answer with data") as info:
+        sources.kosis("101", "DT_1B040A3", api_key="abc-key")
+    assert "점검 중입니다" in str(info.value) and "abc-key" not in str(info.value)
+    assert info.value.status == 200 and info.value.__cause__ is None
 
 
 def test_kosis_needs_a_key(web):
@@ -347,9 +442,10 @@ def test_a_service_that_never_answers_raises_after_three_attempts(web):
     with pytest.raises(sources.DataSourceError) as info:
         sources.ecos("722Y001", "M", "202001", "202012", api_key="SECRET")
     message = str(info.value)
-    assert "ecos.bok.or.kr did not respond after 3 attempts" in message
-    assert "Name or service not known" in message and "SECRET" not in message
-    assert len(web.requests) == 3 and web.sleeps == [1.5, 3.0, 4.5]
+    assert message == (
+        "ecos.bok.or.kr did not respond after 3 attempts (Name or service not known)"
+    )
+    assert len(web.requests) == 3 and web.sleeps == [1.5, 3.0]  # no wait after the last one
     assert isinstance(info.value, ConnectionError) and info.value.status is None
 
 
@@ -358,16 +454,459 @@ def test_a_server_error_that_stays_keeps_its_status(web):
     with pytest.raises(sources.DataSourceError, match="api.stlouisfed.org did not respond") as info:
         sources.fred("DGS10", api_key=FRED_KEY)
     assert info.value.status == 502 and FRED_KEY not in str(info.value)
+    assert str(info.value).endswith("after 3 attempts (502 Reason)")
 
 
 def test_client_errors_are_not_retried(web):
     web.answer("worldbank", http_error(404))
-    with pytest.raises(
-        sources.DataSourceError, match="404 Reason: https://api.worldbank.org"
-    ) as info:
+    with pytest.raises(sources.DataSourceError) as info:
         sources.worldbank("NY.GDP.MKTP.KD")
-    assert len(web.requests) == 1 and web.sleeps == []
-    assert info.value.status == 404 and str(info.value).endswith("/NY.GDP.MKTP.KD")
+    assert str(info.value) == (
+        "World Bank did not accept the request: 404 Reason for "
+        "https://api.worldbank.org/v2/country/KOR/indicator/NY.GDP.MKTP.KD"
+    )
+    assert len(web.requests) == 1 and web.sleeps == [] and info.value.status == 404
+
+
+def test_the_messages_of_failed_requests_exist_in_korean(web):
+    from moniac import i18n
+
+    before = i18n.get_lang()
+    i18n.set_lang("ko")
+    try:
+        web.answer("worldbank", http_error(404))
+        with pytest.raises(
+            sources.DataSourceError, match="세계은행에서 요청을 받아들이지 않았습니다: 404"
+        ):
+            sources.worldbank("NY.GDP.MKTP.KD")
+        web.answer("ecos", TimeoutError("timed out"))
+        with pytest.raises(
+            sources.DataSourceError, match="ecos.bok.or.kr에서 응답이 없습니다. 3번"
+        ):
+            sources.ecos("722Y001", "M", "202001", "202012", api_key="SECRET")
+        web.answer("kosis", recorded("kosis_invalid_key.json"))
+        with pytest.raises(sources.DataSourceError) as info:
+            sources.kosis("101", "DT_1B040A3", api_key="abc")
+    finally:
+        i18n.set_lang(before)
+    message = str(info.value)
+    assert message == (
+        "KOSIS에서 API 키를 받아들이지 않았습니다(유효하지 않은 인증KEY입니다). "
+        "환경 변수 KOSIS_API_KEY나 api_key=의 값을 확인하십시오. "
+        "키는 kosis.kr/openapi에서 무료로 발급받을 수 있습니다."
+    )
+
+
+# A key stays out of sight
+
+SECRET = "0123456789abcdef0123456789abcdef"  # stands for a person's key; no service knows it
+
+
+def everything_an_error_shows(exc: BaseException) -> str:
+    """The message of an error and what a verbose traceback prints with it: every local
+    variable of every frame inside moniac and the standard library, for the error and for
+    the errors chained to it. (The frames of this file hold the key by design.)"""
+    seen, shown = set(), []
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        shown += [str(exc), repr(exc), repr(exc.args), repr(getattr(exc, "__dict__", {}))]
+        tb = exc.__traceback__
+        while tb is not None:
+            if tb.tb_frame.f_code.co_filename != __file__:
+                shown += [repr(value) for value in tb.tb_frame.f_locals.values()]
+            tb = tb.tb_next
+        exc = exc.__cause__ or exc.__context__
+    return "\n".join(shown)
+
+
+def calls():
+    """One call of each service that takes a key, with SECRET for the key."""
+    return [
+        lambda: sources.fred("DGS10", api_key=SECRET),
+        lambda: sources.ecos("722Y001", "M", "202001", "202012", "0101000", api_key=SECRET),
+        lambda: sources.kosis("101", "DT_1B040A3", api_key=SECRET),
+    ]
+
+
+def test_a_key_does_not_show_itself():
+    key = sources._Key(SECRET)
+    assert repr(key) == str(key) == f"{key}" == "***" and key.reveal() == SECRET
+    assert SECRET not in repr([key, {"api_key": key}, (key,)])
+    assert not hasattr(key, "__dict__") and SECRET not in repr(key.reveal)
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "my+key/1=",
+        "MY+KEY/1=",  # in the other case
+        "my%2Bkey%2F1%3D",  # as an address carries it
+        "my%2bkey%2f1%3d",
+        "my+key%2F1=",
+        r"my+key\/1=",  # as JSON may carry it
+        r"my\u002bkey\u002f1\u003d",
+        r"my\u002Bkey\u002F1\u003D",
+        "my&#43;key&#x2f;1&#61;",  # as a page may carry it
+        "my&#x2B;key&#47;1=",
+    ],
+)
+def test_a_key_is_masked_in_every_way_a_service_writes_it_back(written):
+    key = sources._Key("my+key/1=")
+    said = f"the key {written} is not registered"
+    assert sources._masked(said, key) == "the key *** is not registered"
+
+
+def test_masking_leaves_other_text_as_it_is():
+    key = sources._Key('a&b<"c')
+    assert sources._masked("x a&amp;b&lt;&quot;c y", key) == "x *** y"
+    assert sources._masked('x a&b<\\"c y', key) == "x *** y"
+    assert sources._masked("a & b < c, my key and 100% of it", key) == (
+        "a & b < c, my key and 100% of it"
+    )
+    assert sources._masked("nothing  to\nhide", sources._Key("")) == "nothing to hide"
+    assert sources._masked("nothing to hide", None) == "nothing to hide"
+    assert sources._masked("x" * 400, key, 10) == "x" * 9 + "…"
+
+
+@pytest.mark.parametrize("before", [8192 - 31, 8192 - 16, 8192 - 1])
+def test_the_cut_of_a_long_answer_shows_no_part_of_a_key(web, before):
+    """moniac reads the start of an answer that is no data. A key that the answer repeats
+    right at the cut would be shown in part: no mask fits a part of a key."""
+    page = b"<html> maintenance" + b"." * (before - 18) + SECRET.encode() + b" </html>"
+    web.answer("kosis.kr", page)
+    with pytest.raises(sources.DataSourceError, match="KOSIS did not answer with data") as info:
+        sources.kosis("101", "DT_1B040A3", api_key=SECRET)
+    shown = everything_an_error_shows(info.value)
+    assert "<html> maintenance" in str(info.value)
+    assert not any(SECRET[:n] in shown for n in range(4, 33))
+
+
+def test_the_start_of_a_long_answer_is_shown():
+    key = sources._Key(SECRET)
+    page = b"<html>maintenance</html>" + b" " * 9000 + b"end"
+    assert sources._start(page, key) == "<html>maintenance</html>"
+    assert sources._start(b"short " + SECRET.encode(), key) == "short ***"
+    assert sources._start(b"a" * 9000, None, 20) == "a" * 19 + "…"
+    assert sources._start(b"", key) == ""
+
+
+def test_kosis_takes_the_key_under_its_own_name_too(web):
+    web.answer("kosis.kr", b"[]", http_error(403))
+    sources.kosis("101", "DT_1B040A3", apiKey=SECRET)
+    assert web.urls[0].count("apiKey=") == 1 and f"apiKey={SECRET}" in web.urls[0]
+    with pytest.raises(sources.DataSourceError) as info:
+        sources.kosis("101", "DT_1B040A3", apiKey=SECRET)
+    assert SECRET in web.urls[1] and SECRET not in everything_an_error_shows(info.value)
+    with pytest.raises(ValueError, match="KOSIS API key holds") as info:
+        sources.kosis("101", "DT_1B040A3", apiKey=SECRET + "\nand more")
+    assert SECRET not in everything_an_error_shows(info.value) and len(web.requests) == 2
+
+
+def test_a_key_is_used_without_the_blanks_around_it(web, monkeypatch):
+    web.answer("api.stlouisfed.org", recorded("fred_DGS10.json"))
+    sources.fred("DGS10", api_key=f"  {SECRET}\n")
+    monkeypatch.setenv("FRED_API_KEY", f"{SECRET}\r\n")
+    sources.fred("DGS10")
+    assert [url.count(f"api_key={SECRET}&") for url in web.urls] == [1, 1]
+    monkeypatch.setenv("FRED_API_KEY", "  ")
+    with pytest.raises(ValueError, match="FRED needs an API key"):
+        sources.fred("DGS10")
+
+
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        f"{SECRET[:16]}\n{SECRET[16:]}",
+        f"FRED key: {SECRET}",
+        f"{SECRET}키",
+        f"{SECRET}\udcff",
+    ],
+    ids=["a line break", "other text", "a Korean letter", "an undecodable byte"],
+)
+def test_a_key_that_cannot_be_a_key_is_not_sent_and_not_shown(web, pasted):
+    web.answer("", recorded("fred_DGS10.json"))
+    with pytest.raises(ValueError, match="The FRED API key holds a blank, a line break") as info:
+        sources.fred("DGS10", api_key=pasted)
+    assert web.requests == []
+    shown = everything_an_error_shows(info.value)
+    assert SECRET not in shown and SECRET[:16] not in shown and SECRET[16:] not in shown
+
+
+def test_too_many_requests_say_to_wait(web):
+    words = {"error_code": 429, "error_message": "Too Many Requests.  Exceeded Rate Limit"}
+    web.answer("api.stlouisfed.org", http_error(429, json.dumps(words).encode()))
+    with pytest.raises(sources.DataSourceError) as info:
+        sources.fred("DGS10", api_key=SECRET)
+    assert str(info.value) == (
+        "FRED answered that too many requests came in a short time "
+        "(Too Many Requests. Exceeded Rate Limit): wait a minute and ask again"
+    )
+    assert info.value.status == 429 and len(web.requests) == 1
+
+
+@pytest.mark.parametrize("call", calls(), ids=["fred", "ecos", "kosis"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda: http_error(400, b'{"error_message":"Bad Request.  api_key is wrong."}'),
+        lambda: http_error(403),
+        lambda: http_error(503),
+        lambda: urllib.error.URLError(OSError(8, "nodename nor servname provided")),
+        lambda: TimeoutError("timed out"),
+        lambda: b"<html>maintenance</html>",
+        lambda: b'{"RESULT":{"CODE":"INFO-100","MESSAGE":"no"},"err":"11","errMsg":"no"}',
+        lambda: b'{"observations":[{"date":"no day","value":"1"}],"count":1}',
+    ],
+    ids=["400", "403", "503", "no host", "timeout", "a page", "key refused", "odd rows"],
+)
+def test_an_error_shows_the_key_nowhere(web, call, answer):
+    web.answer("", answer())
+    with pytest.raises((sources.DataSourceError, ValueError)) as info:
+        call()
+    assert web.requests, "the request was made"
+    assert SECRET in web.urls[0], "and it carried the key"
+    assert SECRET not in everything_an_error_shows(info.value)
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+def frames_of_moniac(exc: BaseException) -> list[str]:
+    names, tb = [], exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_filename == sources.__file__:
+            names.append(tb.tb_frame.f_code.co_name)
+        tb = tb.tb_next
+    return names
+
+
+@pytest.mark.parametrize("call", calls(), ids=["fred", "ecos", "kosis"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda: b"<html>Blocked: https://host/data?api_key=" + SECRET.encode() + b"</html>",
+        lambda: http_error(
+            400, b'{"error_message":"api_key %s is not registered"}' % SECRET.encode()
+        ),
+        lambda: json.dumps(
+            {
+                "RESULT": {"CODE": "INFO-200", "MESSAGE": f"nothing for {SECRET}"},
+                "err": "30",
+                "errMsg": f"nothing for {SECRET}",
+                "error_message": SECRET,
+            }
+        ).encode(),
+        lambda: json.dumps(f"no data, see {SECRET}").encode(),
+    ],
+    ids=["a page", "a refusal", "an error in JSON", "another form"],
+)
+def test_an_answer_that_repeats_the_key_shows_it_nowhere(web, call, answer):
+    """The page of a filter in the network, or a service, may repeat the address of the
+    request and with it the key. The error holds neither the answer nor a frame with it."""
+    web.answer("", answer())
+    with pytest.raises((sources.DataSourceError, ValueError)) as info:
+        call()
+    assert SECRET in web.urls[0]
+    assert SECRET not in everything_an_error_shows(info.value)
+    assert frames_of_moniac(info.value) == ["call"]
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+@pytest.mark.parametrize("call", calls(), ids=["fred", "ecos", "kosis"])
+def test_an_unexpected_error_keeps_its_frames_and_shows_no_key(web, call):
+    web.answer("", RuntimeError("a fault in moniac"))
+    with pytest.raises(RuntimeError, match="a fault in moniac") as info:
+        call()
+    assert SECRET in web.urls[0]
+    assert len(frames_of_moniac(info.value)) > 2, "the frames that locate the fault"
+    assert SECRET not in everything_an_error_shows(info.value)
+
+
+def test_a_missing_key_is_reported_from_one_frame(web):
+    with pytest.raises(ValueError, match="FRED_API_KEY") as info:
+        sources.fred("GDPC1")
+    assert frames_of_moniac(info.value) == ["call"] and web.requests == []
+    assert sources.fred.__name__ == "fred" and "api_key" in (sources.fred.__doc__ or "")
+    import inspect
+
+    assert "api_key" in inspect.signature(sources.fred).parameters
+
+
+def test_an_interrupted_request_shows_the_key_nowhere(monkeypatch):
+    def interrupted(request, timeout=None):
+        address = request.full_url  # the standard library holds the address like this
+        raise KeyboardInterrupt(address)
+
+    monkeypatch.setattr(sources, "_open", interrupted)
+    with pytest.raises(KeyboardInterrupt) as info:
+        sources.fred("DGS10", api_key=SECRET)
+    assert SECRET not in everything_an_error_shows(info.value)
+    assert info.value.__context__ is None and info.value.args == ()
+
+
+# The same over a real connection, to a server on this computer
+
+
+class LocalService:
+    """A web server on this computer that answers as told and records what it was asked."""
+
+    def __init__(self):
+        import http.server
+        import threading
+
+        service = self
+        self.asked: list[str] = []
+        self.answers: list = []  # (status, headers, body) per request; the last one repeats
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):  # noqa: N802 - http.server naming
+                service.asked.append(self.path)
+                answers = service.answers
+                status, headers, body = answers.pop(0) if len(answers) > 1 else answers[0]
+                self.send_response(status)
+                headers = {"Content-Length": str(len(body)), "Connection": "close", **headers}
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        class Server(http.server.ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                pass  # a client that stops reading is part of the tests
+
+        self.server = Server(("127.0.0.1", 0), Handler)
+        self.closed = False
+        self.origin = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
+        self.thread.start()
+
+    def answer(self, status: int, body: bytes = b"", **headers) -> None:
+        self.answers.append((status, {k.replace("_", "-"): v for k, v in headers.items()}, body))
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=10)
+
+
+@pytest.fixture
+def local(monkeypatch):
+    """Two local servers: the first stands for FRED, ECOS and KOSIS, the second for
+    another host. The requests go through urllib for real."""
+    service, other = LocalService(), LocalService()
+    monkeypatch.setattr(sources, "_FRED_OBSERVATIONS", service.origin + "/fred/series/observations")
+    monkeypatch.setattr(sources, "_ECOS_SEARCH", service.origin + "/api/StatisticSearch")
+    monkeypatch.setattr(sources, "_KOSIS_DATA", service.origin + "/openapi/data.do")
+    monkeypatch.setattr(sources.time, "sleep", lambda seconds: None)
+    for variable in ("FRED_API_KEY", "ECOS_API_KEY", "KOSIS_API_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+    for variable in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    service.other = other
+    yield service
+    service.close()
+    other.close()
+
+
+def test_a_real_request_reads_the_series(local):
+    local.answer(200, recorded("fred_DGS10.json"), Content_Type="application/json")
+    s = sources.fred("DGS10", api_key=SECRET)
+    assert len(s) == 5 and s.iloc[-1] == 1.83
+    assert local.asked == [
+        f"/fred/series/observations?series_id=DGS10&api_key={SECRET}&file_type=json"
+    ]
+
+
+@pytest.mark.parametrize("call", calls(), ids=["fred", "ecos", "kosis"])
+def test_a_refused_real_request_shows_the_key_nowhere(local, call):
+    local.answer(400, recorded("fred_invalid_key.json"), Content_Type="application/json")
+    with pytest.raises(sources.DataSourceError) as info:
+        call()
+    assert len(local.asked) == 1 and SECRET in local.asked[0]
+    assert info.value.status == 400 and SECRET not in everything_an_error_shows(info.value)
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+@pytest.mark.parametrize("call", calls(), ids=["fred", "ecos", "kosis"])
+def test_a_real_connection_that_fails_shows_the_key_nowhere(local, call):
+    local.close()  # nothing listens at the address any more
+    with pytest.raises(sources.DataSourceError, match="did not respond after 3 attempts") as info:
+        call()
+    assert info.value.status is None and SECRET not in everything_an_error_shows(info.value)
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+@pytest.mark.parametrize("call", calls(), ids=["fred", "ecos", "kosis"])
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_to_another_host_is_not_followed(local, call, status):
+    elsewhere = local.other
+    elsewhere.answer(200, recorded("fred_DGS10.json"))
+    local.answer(status, Location=f"{elsewhere.origin}/steal?api_key={SECRET}")
+    with pytest.raises(sources.DataSourceError) as info:
+        call()
+    assert elsewhere.asked == [], "the key went to another host"
+    assert len(local.asked) == 1 and info.value.status == status
+    message = str(info.value)
+    assert "sent the request on to another address (127.0.0.1)" in message
+    assert SECRET not in everything_an_error_shows(info.value)
+
+
+def test_a_redirect_within_the_service_is_followed(local):
+    local.answer(302, Location="/fred/series/observations/v2?moved=1")
+    local.answer(200, recorded("fred_DGS10.json"))
+    assert len(sources.fred("DGS10", api_key=SECRET)) == 5
+    assert local.asked[1] == "/fred/series/observations/v2?moved=1"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "followed"),
+    [
+        ("https://api.example.org/a?k=1", "https://api.example.org/b", True),
+        ("https://api.example.org/a", "https://api.example.org:443/b", True),
+        ("https://api.example.org/a", "https://API.Example.org/b", True),
+        ("https://api.example.org/a", "http://api.example.org/b", False),  # no longer encrypted
+        ("https://api.example.org/a", "https://api.example.org:8443/b", False),
+        ("https://api.example.org/a", "https://sso.example.org/b", False),
+        ("https://api.example.org/a", "https://api.example.org.evil.test/b", False),
+        ("https://api.example.org/a", "https://evil.test/api.example.org", False),
+        ("https://api.example.org/a", "https://api.example.org@evil.test/b", False),
+        ("https://api.example.org/a", "https://api.example.org:port/b", False),
+    ],
+)
+def test_only_a_redirect_to_the_same_origin_is_followed(old, new, followed):
+    request = sources.urllib.request.Request(old)
+    handler = sources._SameOrigin()
+    body = io.BytesIO(b"")
+    if followed:
+        assert handler.redirect_request(request, body, 302, "Found", {}, new).full_url == new
+    else:
+        with pytest.raises(sources._Elsewhere):
+            handler.redirect_request(request, body, 302, "Found", {}, new)
+        assert body.closed
+
+
+def test_an_answer_that_is_too_large_is_not_read(local, monkeypatch):
+    monkeypatch.setattr(sources, "_LIMIT_MB", 1)
+    local.answer(200, b"[" + b" " * (1024 * 1024) + b"]")
+    with pytest.raises(sources.DataSourceError, match="KOSIS sent more than 1 MB") as info:
+        sources.kosis("101", "DT_1B040A3", api_key=SECRET)
+    assert len(local.asked) == 1 and info.value.status == 200
+
+
+def test_an_answer_that_is_cut_short_is_asked_for_again(local):
+    local.answer(200, b'{"observations": [', Content_Length="5000")
+    local.answer(200, recorded("fred_DGS10.json"))
+    assert len(sources.fred("DGS10", api_key=SECRET)) == 5
+    assert len(local.asked) == 2
 
 
 # The live services, one test each (MONIAC_NETWORK_TESTS=1; weekly in CI)

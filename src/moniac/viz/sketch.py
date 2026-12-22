@@ -1462,6 +1462,9 @@ def model_loops(model, links: list[dict] | None = None) -> list[dict]:
     ]
 
 
+_LAYOUT_BYTES = 5_000_000  # a layout of ten thousand variables takes a tenth of this
+
+
 def layout_file(model):
     """Where the studio saves a model's layout: ``<model>.layout.json`` next to the model
     file, or in the working folder for a model from the built-in library.
@@ -1489,11 +1492,18 @@ def saved_positions(model, path=None) -> dict[str, tuple[float, float]]:
     from pathlib import Path
 
     out: dict[str, tuple[float, float]] = {}
-    raw = model.meta.get("layout") or {}
+    written = model.meta.get("layout")
+    raw = dict(written) if isinstance(written, dict) else {}  # anything else is no layout
+    file = Path(path or layout_file(model))
     try:
-        data = json.loads(Path(path or layout_file(model)).read_text(encoding="utf-8"))
-        raw = {**raw, **(data.get("positions") or {})}
-    except (OSError, ValueError, AttributeError):
+        # An ordinary file of a layout's size: a folder from someone else may hold a link
+        # under this name, to a file that is not a layout or that never ends
+        if file.is_file() and not file.is_symlink() and file.stat().st_size <= _LAYOUT_BYTES:
+            data = json.loads(file.read_text(encoding="utf-8"))
+            saved = data.get("positions") if isinstance(data, dict) else None
+            if isinstance(saved, dict):
+                raw.update(saved)
+    except (OSError, ValueError):
         pass
     for name, xy in raw.items():
         try:

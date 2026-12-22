@@ -139,7 +139,7 @@ Models come from the library, from files or from text, and are saved as Markdown
 | [`mn.load`][moniac.load] | Load a model file (`.md`/`.sd`/`.mdl`/`.json`) or a model from the built-in library. |
 | [`mn.parse`][moniac.parse] | Read a model from moniac text or a Markdown document. |
 | [`mn.parse_file`][moniac.parse_file] | Read a model from a `.md` / `.sd` file. |
-| [`mn.read_vensim`][moniac.io.vensim.read_vensim] | Convert a Vensim `.mdl` file (path or text) into a `Model`. |
+| [`mn.read_vensim`][moniac.io.vensim.read_vensim] | Convert a Vensim `.mdl` file, or the text of one, into a `Model`. |
 | [`Model.save`][moniac.Model.save] | Save as a Markdown model file (`.md`), or as the model's IR in JSON (`.json`). |
 | [`Model.to_markdown`][moniac.Model.to_markdown] | A literate Markdown document with front matter and an `sd` block. |
 | [`Model.to_text`][moniac.Model.to_text] | The model in the moniac language (equations only). |
@@ -396,7 +396,7 @@ The errors moniac defines all derive from `MoniacError`, so `except mn.MoniacErr
 | [`mn.UndefinedNameError`][moniac.errors.UndefinedNameError] | `ModelError` | An equation refers to a name that is not defined. |
 | [`mn.AlgebraicLoopError`][moniac.errors.AlgebraicLoopError] | `ModelError` | Auxiliaries depend on each other in a circle with no stock in between. |
 | [`mn.SimulationError`][moniac.errors.SimulationError] | `MoniacError` | The simulation could not be run. |
-| [`mn.data.DataSourceError`][moniac.data.sources.DataSourceError] | `MoniacError`, `ConnectionError` | A data service could not be reached or returned an error. |
+| [`mn.data.DataSourceError`][moniac.data.sources.DataSourceError] | `MoniacError`, `ConnectionError` | A data service did not answer, turned the request down or did not accept the key. |
 | [`mn.llm.LLMError`][moniac.llm.LLMError] | `MoniacError`, `RuntimeError` | The LLM did not return a usable answer. |
 | [`moniac.viz.studio.StudioError`][moniac.viz.studio.StudioError] | `MoniacError`, `ValueError` | A request the studio cannot serve (answered with HTTP 400). |
 | [`mn.SimulationWarning`][moniac.errors.SimulationWarning] | `UserWarning` | Something looks wrong in the simulation results (NaN, infinity). |

@@ -47,6 +47,7 @@ nav:
           - guides/03_data_calibration_policy.md
   - How-to:
       - howto/index.md
+      - howto/data-keys.md
       - howto/calibrate.md
       - howto/integrator.md
       - howto/import-vensim.md

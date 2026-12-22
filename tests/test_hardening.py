@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import moniac as mn
+from moniac import i18n
 from moniac.viz.sketch import layout_file
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,15 +59,216 @@ def test_api_keys_never_reach_error_messages(monkeypatch):
     def refuse(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
 
-    monkeypatch.setattr(sources.urllib.request, "urlopen", refuse)
-    key = "SECRET/KEY 123"
+    monkeypatch.setattr(sources, "_open", refuse)  # the one place that opens a connection
+    key = "SECRET/KEY+123"
     with pytest.raises(sources.DataSourceError) as info:
         sources.ecos("722Y001", "M", "202001", "202012", "0101000", api_key=key)
     shown = str(info.value)
     assert "SECRET" not in shown and "***" in shown and "ecos.bok.or.kr" in shown
+    assert info.value.status == 404 and info.value.__cause__ is None
     with pytest.raises(sources.DataSourceError) as info:
         sources.kosis("101", "DT_1B040A3", api_key=key)
     assert "SECRET" not in str(info.value)
+    # a key that cannot be one is refused before anything is sent, and is not shown either
+    with pytest.raises(ValueError) as refused:
+        sources.fred("GDPC1", api_key="SECRET KEY")
+    assert "SECRET" not in str(refused.value)
+
+
+def test_vensim_text_never_names_a_file_to_read(tmp_path, monkeypatch):
+    """Whether a string is a path or text does not depend on the files that exist."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("TOKEN = 12345\n", encoding="utf-8")
+    with pytest.raises(mn.MoniacError) as info:  # one line of text that names a file
+        mn.read_vensim(text=".env")
+    assert "12345" not in str(info.value) and "TOKEN" not in str(info.value)
+    one_line = "x = 5 ~ things ~ a constant |"
+    assert mn.read_vensim(text=one_line)["x"].value == 5
+    assert mn.read_vensim(text=one_line).path is None
+    # in the place of the path, one line is a path whatever exists: here no such file
+    with pytest.raises(FileNotFoundError, match="pass the text of a model as text="):
+        mn.read_vensim(one_line)
+    with pytest.raises(FileNotFoundError, match="text="):  # not "File name too long"
+        mn.read_vensim("x = " + " + ".join(["1"] * 2000) + " ~~|")
+    with pytest.raises(FileNotFoundError):
+        mn.read_vensim("x = 1 ~~| \0")
+    monkeypatch.setattr(i18n, "_lang", "ko")
+    with pytest.raises(FileNotFoundError, match="text=로 넘기십시오"):
+        mn.read_vensim("missing.mdl")
+    # several lines are text, with any kind of line break
+    for text in ("x = 5\n~ things ~ |", "x = 5\r~ things ~ |"):
+        assert mn.read_vensim(text)["x"].value == 5
+    with pytest.raises(TypeError):
+        mn.read_vensim()
+    with pytest.raises(TypeError):
+        mn.read_vensim("model.mdl", text=one_line)
+    # other trouble with a path stays what it is: a folder (PermissionError on Windows)
+    with pytest.raises((IsADirectoryError, PermissionError)):
+        mn.read_vensim(tmp_path)
+
+
+HOSTILE = "<img src=x onerror='window.PWNED=1'>"
+
+
+def outside_code(markdown: str) -> str:
+    """The part of a Markdown text that a reader's program shows as Markdown: everything
+    outside fenced code blocks, by the rule of CommonMark (a block ends at a line of at
+    least as many backticks as opened it)."""
+    out, fence = [], ""
+    for line in markdown.splitlines():
+        ticks = re.match(r" {0,3}(`{3,})", line)
+        if not fence:
+            if ticks:
+                fence = ticks.group(1)
+            else:
+                out.append(line)
+        elif ticks and len(ticks.group(1)) >= len(fence) and not line.strip(" `"):
+            fence = ""
+    assert not fence, "a code block is left open"
+    return "\n".join(out)
+
+
+def test_a_label_cannot_leave_the_diagram():
+    """A label is model text. In the Mermaid form of a diagram it stays a label: it cannot
+    close the code block around the diagram and put HTML into a notebook."""
+    label = "Savings\\n```\\n" + HOSTILE + "\\n\\n```text"
+    m = mn.parse(
+        f'---\nlabels:\n  en:\n    savings: "{label}"\n---\n'
+        "```sd\nstock savings = 100 [won]\nflow interest: -> savings = savings * 0.05\n```\n"
+    )
+    assert "\n" in m.label("savings") and HOSTILE in m.label("savings")
+    d = m.diagram(style="mermaid")
+    assert "`" not in d.source and "<" not in d.source and HOSTILE not in d.source
+    assert 'n0["Savings #96;#96;#96; #lt;img src=x' in d.source
+    for shown in (d.to_markdown(), d._repr_markdown_(), d._repr_mimebundle_()["text/markdown"]):
+        assert shown.startswith("```mermaid\n") and outside_code(shown) == ""
+    assert HOSTILE not in d.html()
+    # the characters with a meaning in Mermaid are written as codes, the rest is kept
+    plain = mn.parse(
+        '---\nlabels: {en: {s: "50% of \\"A\\" #1 R&D 가계"}}\n---\nstock s = 1\nflow f: -> s = 1'
+    )
+    assert '["50#37; of #quot;A#quot; #35;1 R#38;D 가계"]' in plain.diagram(style="mermaid").source
+
+
+def test_a_code_block_holds_any_text():
+    from moniac.viz.diagram import fenced
+
+    assert fenced("a\n") == "```\na\n```" == fenced("a")
+    text = "```\n" + HOSTILE + "\n````\nmore"
+    block = fenced(text, "text")
+    assert block.startswith("`````text\n") and block.endswith("\n`````")
+    assert outside_code(block) == "" and text in block
+
+
+def test_names_in_a_table_of_loops_stay_text():
+    """The table of loops under a causal loop diagram shows variable names: model text."""
+    c = mn.cld(f"```cld\n{HOSTILE} -> income (+)\nincome -> {HOSTILE} (+)\n```\n")
+    shown = c._repr_markdown_()
+    table = outside_code(shown)
+    assert "R1" in table and "&lt;img src=x" in table
+    assert "<" not in table and HOSTILE not in c._repr_html_()
+
+    import pandas as pd
+
+    from moniac.viz.diagram import markdown_table
+
+    frame = pd.DataFrame(
+        {"a|b": ["x | y", "line\nbreak"], "link": ["[t](javascript:1)", "back\\slash & <b>"]},
+        index=pd.Index(["r1", "![i](http://h/p.png)"], name="<i>"),
+    )
+    rows = markdown_table(frame).splitlines()
+    assert len(rows) == 4 and "<" not in "".join(rows) and ">" not in "".join(rows)
+    assert rows[0] == r"| &lt;i&gt; | a\|b | link |"
+    assert rows[2] == r"| r1 | x \| y | \[t](javascript:1) |"
+    assert rows[3] == r"| !\[i](http://h/p.png) | line break | back\\slash &amp; &lt;b&gt; |"
+
+
+def test_the_reply_of_a_language_model_is_shown_as_text():
+    """A notebook shows a generation result as Markdown. The reply and the problems found
+    in it come from a language model, so they are shown as code and never as HTML."""
+    from moniac.llm import GenerationResult
+
+    reply = (
+        f"---\ntitle: {HOSTILE}\n---\n\n{HOSTILE}\n\n```sd\nstock s = 1\n```\n\n````\n{HOSTILE}\n"
+    )
+    result = GenerationResult(None, reply, [f"line 3: cannot read '{HOSTILE}'"], 2)
+    shown = result._repr_markdown_()
+    assert reply in shown and HOSTILE not in outside_code(shown)
+    assert outside_code(shown).strip() == "**GenerationResult: 1 problem(s) left after 2 round(s)**"
+    clean = GenerationResult(mn.parse("stock s = 1\nflow f: -> s = 1"), "stock s = 1\n", [], 1)
+    assert clean._repr_markdown_() == (
+        "**GenerationResult: clean after 1 round(s)**\n\n```markdown\nstock s = 1\n```"
+    )
+
+
+def test_a_written_model_reads_back_without_new_definitions(tmp_path):
+    """Units, notes and titles can come from anywhere (a JSON file, a program). A line
+    break in one must not become a line of the model when the model is written."""
+    m = mn.Model("t")
+    m.stock("s", 1, unit="won")
+    m.aux("x", "(s +\n 2) # a comment\n", unit="won", doc="kept")
+    m.aux(
+        "y",
+        "s * 2",
+        unit="won]\nflow steal: s -> = 99 [won/year",
+        doc="a note\nstock evil = 5\u2028stock evil2 = 6\rstock evil3 = 7",
+    )
+    m.flow("f", "s / 10", source="s")
+    m.meta["title"] = "A title\n\n```sd\nstock evil4 = 8\n```"
+    m.meta["description"] = (
+        "Prose.\n\n```sd\nstock evil5 = 9\n```\n ~~~sd\nstock evil6 = 1\n~~~\u2028```sd\u2028stock evil7 = 2"
+    )
+    names = ["s", "x", "y", "f"]
+    for text in (m.to_markdown(), m.to_text()):
+        back = mn.parse(text)
+        assert list(back.elements) == names, text
+        assert back["x"].unit == "won" and back["x"].doc == "kept"
+        assert "evil" in back["y"].doc and back["f"].source == "s"
+        assert back["y"].unit == "won flow steal: s -> = 99 won/year"
+    m.save(tmp_path / "out.md")
+    assert list(mn.load(tmp_path / "out.md").elements) == names
+    # an ordinary model is written as before
+    plain = mn.load("bathtub")
+    assert mn.parse(plain.to_markdown()).to_ir() == plain.to_ir()
+
+
+def test_a_library_name_is_never_a_path():
+    # in a checkout the first name is the README of the repository, read as a "model"
+    for name in (
+        "../../../../README",
+        "bathtub/../bathtub",
+        "./bathtub",
+        "bathtub.md",
+        "",
+        "/etc/hosts",
+    ):
+        for function in (mn.library.read, mn.library.path, mn.library.load):
+            with pytest.raises(KeyError, match="no library model"):
+                function(name)
+    assert mn.library.read("bathtub").startswith("---")
+    assert mn.library.path("bathtub").name == "bathtub.md"
+    with pytest.raises(KeyError, match="Did you mean bathtub"):
+        mn.library.load("bathtab")
+
+
+@pytest.mark.parametrize(
+    "front",
+    ["title: 2024", "title: {en: 2024}", "description: 5", "labels: 5", "labels: {en: 5}"]
+    + ["labels: {en: {s: 5}}", "labels: [s]", "layout: 5", "title: [a, b]"],
+)
+def test_odd_values_in_the_front_matter_do_not_stop_a_model_from_showing(front, tmp_path):
+    """The front matter is YAML that someone wrote: a title can be a number, and a table
+    of labels can be anything. The model still draws, writes and runs."""
+    m = mn.parse(f"---\n{front}\n---\nstock s = 1\nflow f: -> s = 1\n@sim stop=2")
+    assert isinstance(m.title, str) and isinstance(m.label("s"), str)
+    assert "<svg" in m.diagram()._repr_svg_()
+    assert "flowchart" in m.diagram(style="mermaid").source
+    assert list(mn.parse(m.to_markdown()).elements) == ["s", "f"]
+    assert m.run()["s"].iloc[-1] == 3
+    if front == "title: 2024":
+        assert m.title == "2024" and "# 2024" in m.to_markdown()
+    if front == "labels: {en: {s: 5}}":
+        assert m.label("s", "en") == "5" and m.label("f", "en") == "f"
 
 
 def test_every_error_is_a_moniac_error():

@@ -94,6 +94,13 @@ def test_bad_requests_are_refused(studio):
     assert call(studio, "api/state", token="guess")[0] == 403
     assert call(studio, "api/state", host="evil.example:8765")[0] == 403
     assert call(studio, "", token=False, host="evil.example")[0] == 403
+    port = studio.server.server_address[1]
+    assert call(studio, "api/state", host=f"127.0.0.1:{port}")[0] == 200
+    assert call(studio, "api/state", host="localhost")[0] == 200
+    for host in ("127.0.0.1:evil.example", "localhost:80:evil.example", "127.0.0.1:\u00b2"):
+        assert call(studio, "api/state", host=host.encode().decode("latin-1"))[0] == 403
+    # a token outside ASCII is a wrong token like any other
+    assert call(studio, "api/state", token="t\u00f6ken".encode().decode("latin-1"))[0] == 403
     assert call(studio, "api/run", {"params": {"debt": 5}})[0] == 400
     assert call(studio, "api/run", {"params": {"maturity": "soon"}})[0] == 400
     assert call(studio, "api/run", {"params": {"maturity": float("inf")}})[0] == 400
@@ -113,6 +120,66 @@ def test_moving_a_variable_keeps_the_rest_and_saves(studio, tmp_path):
     code, out = call(studio, "api/layout", {"positions": {}, "save": True})
     saved = json.loads((tmp_path / "debt.layout.json").read_text(encoding="utf-8"))
     assert saved["positions"]["maturity"] == pytest.approx([x + 60, y - 40])
+    # the file holds positions and nothing else, and saving again replaces it whole
+    assert list(saved) == ["positions"] and set(saved["positions"]) == set(before)
+    assert call(studio, "api/layout", {"positions": {}, "save": True})[0] == 200
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["debt.layout.json"]
+
+
+def test_saving_the_layout_does_not_write_through_a_link(tmp_path):
+    """The folder of a model from someone else can hold a link named like the layout file.
+    Saving must leave the file the link points at alone."""
+    theirs = tmp_path / "downloaded"
+    theirs.mkdir()
+    mine = tmp_path / "my_shell_profile"
+    mine.write_text("export KEEP=1\n", encoding="utf-8")
+    (theirs / "model.md").write_text(DEBT, encoding="utf-8")
+    try:
+        (theirs / "model.layout.json").symlink_to(mine)
+    except (OSError, NotImplementedError):
+        pytest.skip("this system does not let the test make a link")
+    st = Studio(mn.load(theirs / "model.md"), lang="en").start(port=0, open_browser=False)
+    try:
+        assert Path(st.layout_file).name == "model.layout.json"
+        assert Path(st.layout_file).is_symlink()
+        code, out = call(st, "api/layout", {"positions": {}, "save": True})
+        korean = call(st, "api/layout", {"positions": {}, "save": True, "lang": "ko"})
+    finally:
+        st.stop()
+    assert code == 400 and b"is a link or not an ordinary file" in out
+    assert korean[0] == 400 and "링크이거나 일반 파일이 아닙니다" in korean[1].decode("utf-8")
+    assert mine.read_text(encoding="utf-8") == "export KEEP=1\n"
+    assert (theirs / "model.layout.json").is_symlink()
+    # and no layout is read through a link, whatever the file behind it holds
+    from moniac.viz.sketch import saved_positions
+
+    mine.write_text('{"positions": {"debt": [5, 5]}}', encoding="utf-8")
+    model = mn.load(theirs / "model.md")
+    assert saved_positions(model) == {}
+    assert saved_positions(model, mine) == {"debt": (5.0, 5.0)}
+    assert sorted(p.name for p in theirs.iterdir()) == ["model.layout.json", "model.md"]
+
+
+def test_a_folder_in_the_place_of_the_layout_file_is_left_alone(tmp_path):
+    from moniac.viz.studio import StudioError, write_layout
+
+    (tmp_path / "x.layout.json").mkdir()
+    with pytest.raises(StudioError, match="not an ordinary file"):
+        write_layout(tmp_path / "x.layout.json", "{}")
+    write_layout(tmp_path / "y.layout.json", '{"positions": {}}')
+    assert (tmp_path / "y.layout.json").read_text(encoding="utf-8") == '{"positions": {}}'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["x.layout.json", "y.layout.json"]
+
+
+def test_a_layout_that_is_no_table_of_positions_is_ignored(tmp_path):
+    from moniac.viz.sketch import saved_positions
+
+    m = mn.parse("---\nlayout: [1, 2]\n---\n" + DEBT.split("---")[2])
+    assert saved_positions(m, tmp_path / "none.json") == {}
+    assert "<svg" in m.diagram()._repr_svg_()
+    for content in ('{"positions": [1, 2]}', "[1, 2]", '"text"', "not json"):
+        (tmp_path / "odd.json").write_text(content, encoding="utf-8")
+        assert saved_positions(m, tmp_path / "odd.json") == {}
 
 
 def test_stop_closes_the_server(studio):

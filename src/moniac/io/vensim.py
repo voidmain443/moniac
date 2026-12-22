@@ -19,6 +19,7 @@ the model IR (:mod:`moniac.ir`); the flows are recovered from the IR of each
 from __future__ import annotations
 
 import ast
+import errno
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -28,6 +29,7 @@ from ..core.elements import Element
 from ..core.expr import is_number, join_multiword, number_value, parse_ir
 from ..core.model import Model
 from ..errors import MoniacError, ParseError
+from ..i18n import msg
 
 _SKETCH = re.compile(r"\\\\\\---///")
 _LOOKUP_DEF = re.compile(r"^(?P<name>[^=()]+?)\s*\((?P<body>.*)\)\s*$", re.DOTALL)
@@ -39,21 +41,45 @@ _POINT = r"\(\s*[^()\[\]]*?\s*\)"
 _RANGE = re.compile(rf"\[\s*{_POINT}\s*-\s*{_POINT}(?:\s*,\s*{_POINT})*\s*\]\s*,?")
 
 
-def _is_path(path_or_text) -> bool:
-    return isinstance(path_or_text, Path) or (
-        isinstance(path_or_text, str) and "\n" not in path_or_text and Path(path_or_text).exists()
-    )
+_NOT_GIVEN = object()
 
 
-def _read(path_or_text) -> str:
-    if _is_path(path_or_text):
-        raw = Path(path_or_text).read_bytes()
-        for enc in ("utf-8-sig", "utf-8", "cp949", "latin-1"):
-            try:
-                return raw.decode(enc)
-            except UnicodeDecodeError:
-                continue
-    return str(path_or_text)
+def _source(path_or_text, text) -> tuple[str, Path | None]:
+    """The text of the model, and the file it came from (None when text was given).
+
+    A string of several lines is the text of a model and a string of one line is the path
+    of a file. Which of the two a string is never depends on the files that exist: a
+    model is text that people share, and text must not be able to name a file to read.
+    """
+    if text is not None:
+        if path_or_text is not _NOT_GIVEN:
+            raise TypeError("read_vensim() takes a path or text=, not both")
+        return str(text), None
+    if path_or_text is _NOT_GIVEN:
+        raise TypeError("read_vensim() needs the path of a file or text=")
+    if isinstance(path_or_text, str) and ("\n" in path_or_text or "\r" in path_or_text):
+        return path_or_text, None
+    path = Path(path_or_text)
+    try:
+        raw = path.read_bytes()
+    except (OSError, ValueError) as exc:
+        # no such file, or a name that no file can have (too long, a zero byte): this is
+        # what one line of model text looks like, so the message says how to pass text
+        missing = isinstance(exc, (FileNotFoundError, ValueError)) or exc.errno in (
+            errno.ENAMETOOLONG,
+            errno.EINVAL,
+        )
+        if not missing:
+            raise
+        shown = str(path_or_text)
+        shown = shown if len(shown) <= 80 else shown[:77] + "..."
+        raise FileNotFoundError(msg("vensim_no_file", path=shown)) from None
+    for enc in ("utf-8-sig", "utf-8", "cp949"):
+        try:
+            return raw.decode(enc), path
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1"), path
 
 
 def _canon(name: str) -> str:
@@ -77,14 +103,21 @@ def _strip_comments(text: str) -> str:
     return re.sub(r"\{[^{}]*\}", "", text)
 
 
-def read_vensim(path_or_text, name: str | None = None) -> Model:
-    """Convert a Vensim ``.mdl`` file (path or text) into a :class:`Model`.
+def read_vensim(
+    path_or_text=_NOT_GIVEN, name: str | None = None, *, text: str | None = None
+) -> Model:
+    """Convert a Vensim ``.mdl`` file, or the text of one, into a :class:`Model`.
+
+    ``path_or_text`` is the path of a file. A string of several lines is read as the
+    text of a model; a string of one line is always a path, whatever files exist. Pass
+    text that comes from somewhere else (a form, a message, another program) as
+    ``text=``: it is then never used as a path.
 
     The model is called ``name``, or else after the file (``teacup`` for
     ``teacup.mdl``), as models read from ``.md`` files are; text gets
     ``vensim_model``.
     """
-    text = _read(path_or_text)
+    text, source = _source(path_or_text, text)
     text = text.replace("{UTF-8}", "", 1)
     text = _SKETCH.split(text)[0]
     if ":MACRO:" in text.upper():
@@ -154,8 +187,7 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
         return expr
 
     model = Model(
-        name
-        or (Path(path_or_text).stem.split(".")[0] if _is_path(path_or_text) else "vensim_model"),
+        name or (source.stem.split(".")[0] if source is not None else "vensim_model"),
         start=settings.get("start", 0.0),
         stop=settings.get("stop", 100.0),
         dt=settings.get("dt", 1.0),
@@ -197,8 +229,8 @@ def read_vensim(path_or_text, name: str | None = None) -> Model:
         else:
             model.add(Element(ident, "aux", equation=expr, unit=unit, doc=doc))
     _recover_flows(model)
-    if _is_path(path_or_text):
-        model.path = Path(path_or_text).resolve()
+    if source is not None:
+        model.path = source.resolve()
     return model
 
 

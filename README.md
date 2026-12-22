@@ -306,7 +306,9 @@ rate = mn.data.ecos("722Y001", "M", "202001", "202412", "0101000")  # BOK base r
 ```
 
 FRED, ECOS and KOSIS give each person a free API key of their own. moniac ships none and
-reads yours from `FRED_API_KEY`, `ECOS_API_KEY` or `KOSIS_API_KEY`. This product uses the
+reads yours from `FRED_API_KEY`, `ECOS_API_KEY` or `KOSIS_API_KEY`; the guide
+[Get API keys for the data services](https://voidmain443.github.io/moniac/howto/data-keys/)
+says where each key comes from and how to set it. This product uses the
 FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis;
 whoever calls `mn.data.fred` is bound by the [FRED® API Terms of Use](https://fred.stlouisfed.org/docs/api/terms_of_use.html).
 

@@ -17,6 +17,7 @@ moniac이 정의한 오류는 모두 `mn.MoniacError`를 상속하므로 `except
 | `mn.ModelError` | 변수를 쓰는 상수처럼 그 밖의 구조 문제가 있을 때 |
 | `mn.SimulationError` | 실행을 시작하거나 이어 갈 수 없을 때. 필요한 자료 시계열이 없는 경우 등 |
 | `mn.SimulationWarning` | 오류가 아닌 경고. 실행 결과에 NaN이나 무한대가 생겼을 때 |
+| `mn.data.DataSourceError` | 자료 서비스가 응답하지 않거나, 요청을 거절하거나, API 키를 받아들이지 않을 때 |
 
 모형 파일은 줄 단위로 읽으므로 `mn.load`와 `mn.parse`는 읽을 수 없는 줄과 문법이 틀린 식을 바로
 알린다. 그 줄의 번호는 메시지와 `error.line`에 있다. 이름과 인수의 개수는 모형을 컴파일할 때, 즉 처음
@@ -203,3 +204,19 @@ with warnings.catch_warnings():
 `mn.extreme_conditions(m)`은 모든 상수를 0으로, 또 원래 값의 10배로 바꿔 모형을 실행하고, NaN이나
 무한대나 음수 저량이 생기는 경우를 보여 준다. 이 시험을 통과한 모형이라야 학생들에게 슬라이더와 함께
 건네기에 더 안전하다.
+
+## 자료 서비스
+
+`mn.data`의 함수는 네트워크로 FRED, 세계은행, ECOS, KOSIS를 호출하므로, 이 함수들의 오류는 모형 밖에서
+생긴다.
+
+| 메시지 | 뜻 |
+|---|---|
+| `FRED API 키가 없습니다. 키는 사람마다 따로 발급받습니다. ...` | `ValueError`. moniac이 키를 찾지 못해 요청을 보내지 않았다 |
+| `FRED에서 API 키를 받아들이지 않았습니다(...). ...` | `DataSourceError`. 서비스에 등록되지 않은 키다 |
+| `FRED에서 요청을 받아들이지 않았습니다(...): 400 Bad Request, https://...` | `DataSourceError`. 없는 시계열 코드처럼 요청이 틀렸다 |
+| `api.worldbank.org에서 응답이 없습니다. 3번 요청했습니다(...).` | `DataSourceError`. 서비스가 멈췄거나 느리고, 이 컴퓨터의 연결이 막혔을 수도 있다 |
+| `ECOS 오류: INFO-200 ...` | `ValueError`. 서비스에 그런 자료가 없다 |
+
+moniac에는 키가 들어 있지 않고, 각자 서비스에서 무료로 발급받는다. 키를 발급받는 곳과 설정하는 방법,
+오류마다 할 일은 [자료 서비스의 API 키 발급받기](data-keys.md)에 있다.

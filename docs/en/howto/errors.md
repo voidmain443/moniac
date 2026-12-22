@@ -18,6 +18,7 @@ them all:
 | `mn.ModelError` | Another problem of structure, such as a constant that uses a variable |
 | `mn.SimulationError` | A run cannot start or go on, for example without a data series it needs |
 | `mn.SimulationWarning` | A warning, not an error: the run produced NaN or infinity |
+| `mn.data.DataSourceError` | A data service did not answer, turned the request down or did not accept the API key |
 
 A model file is read line by line, so `mn.load` and `mn.parse` report at once a line they
 cannot read and an equation with a syntax error, with the line's number in the message and
@@ -209,3 +210,20 @@ with warnings.catch_warnings():
 `mn.extreme_conditions(m)` runs the model with every constant set to 0 and to ten times its
 value, and lists the cases that produce NaN, infinity or negative stocks. A model that
 passes it is safer to hand to students with sliders.
+
+## Data services
+
+The functions of `mn.data` call FRED, the World Bank, ECOS and KOSIS over the network, so
+their errors come from outside the model:
+
+| Message | Meaning |
+|---|---|
+| `FRED needs an API key, and each person uses their own: set FRED_API_KEY or pass api_key= ...` | A `ValueError`: moniac found no key and sent nothing |
+| `FRED did not accept the API key (...)` | A `DataSourceError`: the service does not know the key |
+| `FRED did not accept the request (...): 400 Bad Request for https://...` | A `DataSourceError`: the request is wrong, for example a series that does not exist |
+| `api.worldbank.org did not respond after 3 attempts (...)` | A `DataSourceError`: the service is down or slow, or the computer has no way to it |
+| `ECOS error: INFO-200 ...` | A `ValueError`: the service has no such data |
+
+moniac ships no key: each person gets their own from the service, free of charge.
+[Get API keys for the data services](data-keys.md) says where the keys come from and how to
+set them, and lists [every error with what to do](data-keys.md#errors-and-what-to-do).
