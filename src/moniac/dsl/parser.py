@@ -46,7 +46,7 @@ from pathlib import Path
 
 import yaml
 
-from ..core.dims import Dim, check_dims
+from ..core.dims import Dim, check_dims, shown_text
 from ..core.elements import Element, normalize_name
 from ..core.expr import NUMBER, SIGN, is_number, is_signed_number, number_value, parse_expr
 from ..core.expr import read_points as _read_points
@@ -56,6 +56,7 @@ from ..errors import DimensionError, EquationError, ModelError, ParseError
 from ..i18n import msg
 from .blocks import Reader
 from .subscripts import (
+    DimTable,
     Parts,
     Subscripts,
     parse_dimension,
@@ -87,7 +88,7 @@ KIND_WORDS = {
 
 _IDENT = r"[^\W\d]\w*"
 # the stock at an end of a flow may be one of a module (LANG-MOD-4)
-_PATH = rf"{_IDENT}(?:\s*\.\s*{_IDENT})*"
+_PATH = rf"{_IDENT}(?:\s*\.\s*{_IDENT})*+"  # possessive: no memory for each name
 _KIND_ALT = "|".join(sorted(map(re.escape, KIND_WORDS), key=len, reverse=True))
 DEF_RE = re.compile(
     rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"
@@ -132,6 +133,52 @@ FENCE_RE = re.compile(r"^\s{0,3}(?P<fence>`{3,}|~{3,})\s*(?P<info>[^\s`]*)")
 # --------------------------------------------------------------------------
 
 
+class _PlainYaml(yaml.SafeLoader):
+    """YAML without anchors and aliases: a value of the front matter is written where it
+    stands. An alias lets a few lines stand for millions of values, which every writer
+    of a model would then write out."""
+
+    first = 0  # the number of the line that opens the front matter
+
+    def compose_node(self, parent, index):
+        event = self.peek_event()
+        if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
+            raise ParseError(
+                msg("front_matter_alias", line=self.first + event.start_mark.line + 1),
+                line=self.first + event.start_mark.line + 1,
+            )
+        return super().compose_node(parent, index)
+
+
+def _front_matter(text: str, first: int) -> dict:
+    """The front matter ``text`` as a mapping (LANG-DOC-2); ``first`` is the number of
+    the line that opens it. Whatever the text holds, an error is a ``ParseError``."""
+    try:
+        loader = _PlainYaml(text)  # refuses a character that YAML does not allow
+        loader.first = first
+        try:
+            front = loader.get_single_data()
+        finally:
+            loader.dispose()
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
+        line = first + (mark.line + 1 if mark is not None else 1)
+        problem = getattr(exc, "problem", None) or str(exc).splitlines()[0]
+        error = shown_text(problem)
+        raise ParseError(msg("front_matter_yaml", line=line, error=error), line=line) from None
+    except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+        # a value that YAML's own types refuse (a date of month 13), or brackets nested
+        # deeper than the reader of YAML goes
+        error = shown_text(f"{type(exc).__name__}: {exc}")
+        line = first + 1
+        raise ParseError(msg("front_matter_yaml", line=line, error=error), line=line) from None
+    if front is None:
+        return {}
+    if not isinstance(front, dict):
+        raise ParseError("front matter must be a YAML mapping", line=first + 1)
+    return front
+
+
 def split_document(text: str):
     """Return ``(front_matter, model_lines, cld_blocks, had_fences)``.
 
@@ -146,9 +193,7 @@ def split_document(text: str):
         for j in range(first + 1, len(lines)):
             # nothing stands before the mark: an indented line belongs to a value
             if lines[j].rstrip(" \t") in ("---", "..."):
-                front = yaml.safe_load("\n".join(lines[first + 1 : j])) or {}
-                if not isinstance(front, dict):
-                    raise ParseError("front matter must be a YAML mapping", line=first + 1)
+                front = _front_matter("\n".join(lines[first + 1 : j]), first + 1)
                 start = j + 1
                 break
     model_lines: list[tuple[int, str]] = []
@@ -475,6 +520,19 @@ def _apply_directive(name: str, rest: str, settings: dict, meta: dict, line: int
         raise ParseError(msg("parse_directive", line=line, text=f"@{name}"), line=line)
 
 
+def _setting_number(key: str, value: object) -> float:
+    """The number of a time setting of the front matter: a number of YAML, or text that
+    is a number of SD-Markdown (LANG-LEX-6). Anything else is an error that names it."""
+    if isinstance(value, str) and is_signed_number(value):
+        return number_value(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return float(value)
+        except OverflowError:  # a whole number too large for a double
+            pass
+    raise ParseError(msg("front_matter_setting", setting=key, text=shown_text(value)))
+
+
 def _front_settings(front: dict) -> dict:
     settings: dict = {}
     time = front.get("time") or {}
@@ -485,7 +543,7 @@ def _front_settings(front: dict) -> dict:
     for key in ("start", "stop", "dt", "saveper"):
         value = time.get(key, front.get(key))
         if value is not None:
-            settings[key] = float(value)
+            settings[key] = _setting_number(key, value)
     unit = time.get("unit") or time.get("time_unit") or front.get("time_unit")
     if unit:
         settings["time_unit"] = str(unit)
@@ -503,7 +561,7 @@ def parse(text: str, name: str | None = None) -> Model:
     settings = _front_settings(front)
     meta = dict(front)
     lines = list(logical_lines(numbered))
-    dims: dict[str, Dim] = {}
+    dims: dict[str, Dim] = DimTable()
     for line, logical, _ in lines:  # the dimensions first: a definition may come before them
         dim = parse_dimension(logical, line)
         if dim is not None:

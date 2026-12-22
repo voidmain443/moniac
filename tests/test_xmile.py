@@ -715,3 +715,92 @@ def test_stock_side_flow_lists_and_korean_names_are_written():
     assert back.elements["출고"].kind == "flow"
     assert run(back)["창고"].tolist() == run(m)["창고"].tolist() == [0, 5, 7.5, 8.75]
     assert not [e for e in entries(back, "changed") if e["what"] == "name"]
+
+
+@pytest.mark.spec("LANG-EXPR-3")
+def test_a_comparison_of_a_comparison_is_grouped_as_xmile_says():
+    """Operators of one level join to the left in XMILE (section 3.3.1), and ``=`` and
+    ``<>`` are a level below the others: ``3 > 2 > 1`` is ``(3 > 2) > 1``, which is 0,
+    where the same text in moniac is a chain, which is 1."""
+    cases = {
+        "3 &gt; 2 &gt; 1": ("(3 > 2) > 1", 0, True),
+        "(3 &gt; 2) &gt; 1": ("(3 > 2) > 1", 0, False),
+        "3 &gt; (2 &gt; 1)": ("3 > (2 > 1)", 1, False),
+        "1 = 2 &lt; 3": ("1 == (2 < 3)", 1, True),
+        "2 &lt; 3 = 1": ("(2 < 3) == 1", 1, True),
+        "0 &lt; 5 &lt; 3": ("(0 < 5) < 3", 1, True),
+        "1 + (3 &gt; 2) &gt; 1": ("1 + (3 > 2) > 1", 1, False),
+        "IF 3 &gt; 2 &gt; 1 THEN 1 ELSE 0": ("IF_THEN_ELSE((3 > 2) > 1, 1, 0)", 0, True),
+    }
+    for text, (equation, value, reported) in cases.items():
+        m = read(f'<aux name="y"><eqn>{text}</eqn></aux>')
+        assert m.elements["y"].equation == equation, text
+        assert run(m)["y"].iloc[-1] == value, text
+        found = [e for e in entries(m, "changed") if e["what"] == "comparison_row"]
+        assert len(found) == (1 if reported else 0), text
+        if reported:
+            assert "(a > b) > c" in found[0]["message"]["en"] and found[0]["name"] == "y"
+        for again in (mn.parse(m.to_markdown()), mn.read_xmile(m.to_xmile())):
+            assert run(again)["y"].iloc[-1] == value, text
+    # moniac's own chain is written as the pairs it means, and reads back as they are
+    chain = mn.parse("aux y = 3 > 2 > 1\n@sim stop=1")
+    assert run(chain)["y"].iloc[-1] == 1
+    assert run(mn.read_xmile(chain.to_xmile()))["y"].iloc[-1] == 1
+
+
+def test_a_table_of_a_variable_that_an_equation_calls_is_one_lookup():
+    m = read(
+        '<aux name="effect"><eqn>TIME</eqn><gf><xscale min="0" max="4"/>'
+        "<ypts>0,10,20,30,40</ypts></gf></aux>"
+        '<aux name="y"><eqn>effect(1.5) + effect(3)</eqn></aux>'
+    )
+    assert m.elements["y"].equation == "effect_table(1.5) + effect_table(3)"
+    assert m.elements["effect_table"].points == ((0, 0), (1, 10), (2, 20), (3, 30), (4, 40))
+    assert run(m)["y"].tolist() == [45] * 5 and run(m)["effect"].tolist() == [0, 10, 20, 30, 40]
+    (entry,) = [e for e in entries(m, "changed") if e["what"] == "gf_called"]
+    assert entry["name"] == "effect" and "'effect_table'" in entry["message"]["en"]
+    back = mn.read_xmile(m.to_xmile(), strict=True)
+    assert run(back)["y"].tolist() == [45] * 5
+
+
+def test_delays_without_an_initial_value_start_at_their_input():
+    m = read(
+        '<aux name="x"><eqn>10 + TIME</eqn></aux>'
+        '<aux name="fixed"><eqn>DELAY(x, 2)</eqn></aux>'
+        '<aux name="third"><eqn>DELAYN(x, 2, 3)</eqn></aux>'
+        '<aux name="smooth"><eqn>SMTHN(x, 2, 3)</eqn></aux>'
+    )
+    assert m.elements["fixed"].equation == "DELAY_FIXED(x, 2, INITIAL(x))"
+    assert m.elements["third"].equation == "DELAYN(x, 2, x, 3)"
+    assert m.elements["smooth"].equation == "SMOOTHN(x, 2, x, 3)"
+    out = run(m)
+    assert out["fixed"].tolist() == [10, 10, 10, 11, 12]
+    assert out["third"].iloc[0] == out["smooth"].iloc[0] == 10
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+def test_flows_that_the_stocks_of_a_file_name_are_written_as_ends_in_markdown():
+    m = read(
+        '<stock name="a"><eqn>25</eqn><outflow>move</outflow></stock>'
+        '<stock name="b"><eqn>10</eqn><inflow>move</inflow><inflow>fill</inflow></stock>'
+        '<flow name="move"><eqn>a / 5</eqn></flow><flow name="fill"><eqn>1</eqn></flow>'
+    )
+    text = m.to_markdown()
+    assert "flow move: a -> b = a / 5" in text and "flow fill: -> b = 1" in text
+    assert run(mn.parse(text)).equals(run(m))
+    both = read(
+        '<stock name="a"><eqn>25</eqn><outflow>out</outflow></stock>'
+        '<stock name="b"><eqn>10</eqn><outflow>out</outflow></stock>'
+        '<flow name="out"><eqn>1</eqn></flow>'
+    )
+    assert run(both).iloc[-1].to_dict() == {"a": 21, "b": 6, "out": 1}
+    with pytest.raises(mn.ModelError, match="'a' and 'b' both name the flow 'out'"):
+        both.to_markdown()
+    assert run(mn.read_xmile(both.to_xmile())).equals(run(both))
+    extended = read(
+        '<aux name="y"><eqn>g(TIME)</eqn></aux>'
+        '<gf name="g" type="extrapolate"><xscale min="0" max="1"/><ypts>0,1</ypts></gf>'
+    )
+    assert run(extended)["y"].iloc[-1] == 4
+    with pytest.raises(mn.ModelError, match="lookup 'g' extends"):
+        extended.to_markdown()

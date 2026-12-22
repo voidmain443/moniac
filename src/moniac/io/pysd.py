@@ -109,6 +109,7 @@ def xmile_for_pysd(model: Model) -> str:
     underscores raises :class:`~moniac.ModelError`: PySD writes these names into Python
     code, the names of dimensions without escaping them.
     """
+    model.compiled  # noqa: B018 - what PySD gets is a model that compiles, as to_xmile asks
     tree = model.to_ir()
     names = [n for d in tree.dims for n in (d.name, *d.elements)]
     unsafe = sorted({shown_text(n) for n in names if not _SAFE_NAME.fullmatch(n)})

@@ -86,6 +86,23 @@ class Subscripts:
         return self.dims != self.subs
 
 
+class DimTable(dict):
+    """The dimensions of a document by name. It finds the dimensions that hold an
+    element from a table that is made once, when the first definition asks."""
+
+    _holders: dict[str, list[str]] | None = None
+    _size = -1
+
+    def holding(self, element: str) -> list[str]:
+        if self._holders is None or self._size != len(self):
+            holders: dict[str, list[str]] = {}
+            for d in self.values():
+                for x in d.elements:
+                    holders.setdefault(x, []).append(d.name)
+            self._holders, self._size = holders, len(self)
+        return self._holders.get(element, [])
+
+
 def read_subscripts(text: str, name: str, dims: Mapping[str, Dim], line: int) -> Subscripts:
     """The subscripts ``text`` (the inside of the brackets) of the definition of ``name``."""
 
@@ -104,7 +121,10 @@ def read_subscripts(text: str, name: str, dims: Mapping[str, Dim], line: int) ->
         if sub in dims:
             owners.append(sub)
             continue
-        found = [d.name for d in dims.values() if sub in d]
+        if isinstance(dims, DimTable):
+            found = dims.holding(sub)
+        else:
+            found = [d.name for d in dims.values() if sub in d]
         if len(found) == 1:
             owners.append(found[0])
         elif found:

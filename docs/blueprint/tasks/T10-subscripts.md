@@ -313,76 +313,234 @@ A second reviewer read the fixes (`de89efc..54caae9`) after the merge and probed
 found no code execution, no access to files or to the network, nothing that got a
 document type or an entity through, and no regression: the conformance numbers and 291
 files compared with the code before the fixes are the same. It confirmed 25 findings,
-each with a reproduction, and all of them show on the merged code. Most are on lines
-older than the fixes; F20, F21 and F25 are on lines of the fixes. F03 and F04 are the
-values of a model and are fixed (SEM-DIM-8, above). The rest is the second follow-up of
-this task, in progress on the branch of the task since 23 December 2026. Seven are in
-version 0.2.0 as well: F06, F11, F14, F18, F19 and parts of F13 and F15.
+each with a reproduction. Most are on lines older than the fixes; F20, F21 and F25 are on
+lines of the fixes. Seven are in version 0.2.0 as well: F06, F11, F14, F18, F19 and parts
+of F13 and F15.
+
+The second follow-up of this task took 22 of them, on the branch of the task. F03 and F04
+were fixed before it (SEM-DIM-8, above), and F08 is the maintainer's decision. The list
+says for each finding what was found and what happens now.
 
 A model that changes without a word:
 
-- F11. `to_markdown()` leaves out a flow that a stock names from its side (`inflows`,
-  `outflows`). The XMILE reader makes such stocks for a flow that several stocks name, so
-  a file that is read and saved reads back with stocks that do not change; four public
-  test models do (`test_non_negative_*`). LANG-LIMIT-1 says today that SD-Markdown loses
-  these links.
-- F19. A chain of comparisons `3 > 2 > 1` is 1 from the Vensim reader, which reads it as
-  SD-Markdown defines a chain (LANG-EXPR-3), and 0 from the XMILE reader, which reads it
-  left to right.
-- F18. Digits other than 0 to 9 are read as numbers where a reader calls `float()` or
-  `int()`: in Vensim constants, lists, settings, lookups and numbered ranges, in
-  SD-Markdown constants, lists, `@sim`, the front matter and lookups, and in the
-  `save_interval` of XMILE.
-- F17. A variable given for a subrange is saved as Markdown that `mn.parse` refuses; 11
-  public Vensim models are.
+- F11. `to_markdown()` left out a flow that a stock names from its side (`inflows`,
+  `outflows`), so a file that was read and saved read back with stocks that did not
+  change. Now such a link is written as an end of the flow (`flow out: a -> b`), and the
+  model that reads back has the same wiring and the same results. A flow that two stocks
+  name on the same side has no form: `to_markdown()`, `to_text()` and `save()` to `.md`
+  raise `ModelError`, which names the flow and the stocks and says to save the IR's JSON.
+  The same holds for a lookup with `extrapolate`. LANG-LIMIT-1 says so in both editions.
+- F19. A chain of comparisons `3 > 2 > 1` was 1 from the Vensim reader and 0 from the
+  XMILE reader. The XMILE standard joins operators of one level to the left (section
+  3.3.1), so the XMILE reader was right: it now also records a `changed` entry
+  (`comparison_row`) where an equation compares a comparison without parentheses.
+  Vensim's documentation of its operators gives the comparisons one level and does not
+  say how a row is grouped, so the Vensim reader refuses a row with a `ParseError` that
+  asks for parentheses. `docs/*/spec/differences.md` and the guide say both.
+- F18. Digits other than 0 to 9 were read as numbers where a reader called `float()` or
+  `int()`. Now a number has the digits 0 to 9 (LANG-LEX-6, with the grammar), checked
+  before any `float()` or `int()` of text from a file. One place of the reviewer's probe
+  stays as it is: the range after a unit in a Vensim file is no number of the model, and
+  with such digits the bracket stays in the unit.
+- F17. A variable given for a subrange was saved as Markdown that `mn.parse` refuses.
+  Such a variable has a part for each element, and an element of two dimensions cannot
+  stand in the head of a definition, so no form reads back: the writer raises
+  `ModelError`, which names the variable, the element and its dimensions and says to
+  save the IR's JSON. XMILE and JSON keep such a model.
 
-A file of a few hundred bytes that costs hundreds of megabytes, because something is
-written again for each level of nesting or for each call:
+A file of a few hundred bytes that cost hundreds of megabytes:
 
-- F01. XMILE `DELAY`, `DELAYN` and `SMTHN` write their first argument twice: 17 levels in
-  422 bytes take 2.6 s and 386 MB.
-- F02. Vensim `VECTOR SELECT` writes its selection twice: 16 levels in 638 bytes take
-  4.0 s and 508 MB.
-- F05. `to_xmile()` writes an argument up to three times, for `INTEGER`, `ZIDZ`, `XIDZ`,
-  `PULSE` and a chain of comparisons: 14 levels in 221 bytes become 108,000,000
-  characters and take 682 MB.
-- F06. YAML aliases in the front matter are written out in full: 18 lines in 417 bytes
-  become a JSON form of 92,000,000 characters.
-- F07. Ranges inside each other are counted when a range is finished: 32 levels in 1 KB
-  take 3.9 s and 673 MB before the `ParseError`.
-- F09. XMILE: the table of a variable is written into every call of it: 1000 points and
-  800 calls in 6.5 KB take 3.5 s and 232 MB.
+- F01. XMILE `DELAY`, `DELAYN` and `SMTHN` without an initial value hold their first
+  argument twice, and nested they doubled the equation at every level. moniac has no
+  function that takes "no initial value", so the argument is still written twice, and
+  each repetition is counted before it is made: a file may ask for 20,000 repeated terms
+  (`MAX_AGAIN`). The trees share the argument until then, so a refusal takes no memory.
+- F02. Vensim `VECTOR SELECT` that weights its values holds its selection twice. It is
+  counted in the same budget, after the call is rewritten and before anything walks the
+  equation.
+- F05. `to_xmile()` wrote an argument up to three times. Each operand of a chain of
+  comparisons is now written once and its text used twice, and what `INTEGER`, `XIDZ`,
+  `ZIDZ`, `PULSE` and a chain repeat is counted before it is written: a document repeats
+  at most 1,000,000 characters (`MAX_REPEATED`), and above that `to_xmile()` raises
+  `ModelError`.
+- F06. YAML aliases in the front matter were written out in full. The front matter is
+  plain YAML now: an anchor or an alias is a `ParseError` with its line (LANG-DOC-2), and
+  the writer never writes one. No model of the library or of the tests needs them.
+- F07. Ranges inside each other were counted when a range was finished. The elements of
+  the ranges that are still being read count toward the limit of the file, so the
+  refusal comes before the names are made, with the same memory at every depth.
+- F09. XMILE: the table of a variable was written into every call of it. The points are
+  now one lookup of the model (`<variable>_table`), which the calls name, with a
+  `changed` entry in the report.
 - F08. A saved value of a run costs 20 to 24 bytes in a table of many rows and 176 to
   207 in a table of two rows, so the 100,000,000 values of SEM-RUN-5 can take 2 GB and
-  more. This one is a decision for the maintainer and not part of the follow-up.
+  more. Open: a decision for the maintainer, and `MAX_SAVED` is as it was.
 
-An exception that is not moniac's:
+An exception that was not moniac's:
 
-- F12. `read_vensim` raises `RecursionError` for `VECTOR SELECT` 72 levels deep around a
-  sum of 170 terms, which is under the limit of nesting.
-- F13. A file at the limits of nesting ends in `RecursionError` when the caller is 172
-  to 244 frames deep, and it reads but cannot run from a caller 8 frames deeper.
-- F14. `mn.parse` lets errors of YAML through, and `ValueError`, `TypeError` and
-  `OverflowError` from the number of a setting in the front matter.
-- F15. IR documents: `OverflowError` for a setting of 400 digits, `ValueError` at compile
-  for a lookup without points, and `KeyError`, `IndexError` and `AttributeError` in
-  `to_xmile()`.
-- F16. `to_xmile()` raises `IndexError` or `KeyError` for a file that a reader accepted
-  and the compiler refuses: a call with the wrong number of arguments, a flow into a
-  stock that is not there.
+- F12. `read_vensim` raised `RecursionError` for `VECTOR SELECT` 72 levels deep around a
+  sum of 170 terms. The depth is now checked of what was rewritten, both after the
+  functions of Vensim get their meaning and after the subscripts are written out.
+- F13. A file at the limits of nesting ended in `RecursionError` from a caller 172 to
+  244 frames deep and could not run from a caller 8 frames deeper. The limits now count
+  what a level costs: measured under Python 3.11 to 3.14, a level takes 3 frames of
+  Python's stack for an operator, 6 for a call and 15 for a function over a dimension,
+  so a level inside a call counts as two terms of the 250 and one inside `SUM` or
+  `VECTOR SELECT` as five. An equation at the limits takes 750 frames, and a file that a
+  reader accepts compiles and runs from a caller 150 frames deep. From a deeper caller,
+  `read_vensim`, `read_xmile`, `from_ir`, `to_markdown`, `to_xmile`, `to_json`, `save`
+  and a run end in an error of moniac's (`stack_deep`).
+- F14. `mn.parse` let errors of YAML through, and errors of `float()` for a setting.
+  Both are `ParseError` now, with the line or the name of the setting.
+- F15. IR documents: a number too long for a float and text where a unit belongs are
+  `ModelError` in the reader, a lookup without points is a `ModelError` of the compiler,
+  and `to_xmile()` compiles the model before it writes, so it raises the compiler's
+  errors.
+- F16. `to_xmile()` raised `IndexError` or `KeyError` for a file that a reader accepted
+  and the compiler refuses. It raises the compiler's error now, and so does `to_pysd()`.
 
-Time that grows with the square of the file:
+Time that grew with the square of the file, each now a dictionary or a set:
 
-- F10. Vensim `:EXCEPT:` checks every element against every exception: 40,000 elements
-  and 400 exceptions in 3 KB take 3.9 s.
-- F20. XMILE arrays with `moniac:part`: 4000 variables take 2.7 s.
-- F21. Vensim ranges that share their first element: 16,000 ranges take 14.3 s.
-- F22. Many dimensions, in every reader and in SD-Markdown: 8000 dimensions take 1.5 s.
+- F10. Vensim `:EXCEPT:`: 20,000 elements and 200 exceptions take 0.06 s, from 1.0 s.
+- F20. XMILE arrays with `moniac:part`: 2000 variables take 0.07 s, from 0.67 s.
+- F21. Vensim ranges that share their first element: 4000 ranges take 0.3 s, from 1.0 s.
+- F22. Many dimensions, in every reader and in SD-Markdown: 4000 take 0.06 s, from
+  0.36 s.
 - F23. One Vensim variable with an equation for each element: 16,000 equations take
-  1.8 s.
-- F24. XMILE `LOOKUP(g, x)`: 1000 variables of 50 calls take 7.2 s.
+  0.2 s, from 1.8 s.
+- F24. XMILE `LOOKUP(g, x)`: 250 variables of 50 calls take 0.16 s, from 0.54 s.
 
 XML:
 
-- F25. A wrong name of the encoding goes unnoticed in four spellings. No effect was
-  found, since the reader decodes the bytes itself.
+- F25. A wrong name of the encoding went unnoticed in four spellings. The declaration is
+  read whole: one that holds `encoding` and cannot be read, a name that is not one of the
+  family of the bytes, and a byte order that the name contradicts are `ParseError`.
+
+## Six more findings: G1 to G6
+
+They came after the brief of the second follow-up, from the worker of T11 and from the
+coordinator's probes, and are fixed on the same branch.
+
+- G1. A variable named like a function switched off Vensim's meaning of the function.
+  The reader asked whether the name was a variable of the file; it asks now whether it
+  is a table of the file, the only thing that a call names in place of a function
+  (FN-CALL-1). `DELAY CONVEYOR`, `QUEUE FIFO`, the counts of arguments and the actions
+  of `VECTOR SELECT` are reported as before, with or without such a variable.
+- G2. Long names written out by element. The terms were counted and the characters were
+  not. Both readers count the characters of a name after its first 32, each time that
+  the name is written for one more element or a second time, and refuse a file that
+  asks for more than 5,000,000 (`MAX_WRITTEN_TEXT`). A name of up to 32 characters costs
+  nothing, so no file of the public test suite comes near: the most there is 4262
+  characters of names in all. 2000 elements and a name of 5000 characters are refused
+  in 0.15 s; 2000 and 500, which is 1 million characters, are read as before.
+- G3. Python's `re` keeps memory for every repetition of a group. The repetitions of
+  the patterns that run over the text of a file or of an equation are possessive:
+  `_QUOTED`, `_GROUP`, `_ITEM` in `io/vensim_arrays.py`; `_LOOKUP_DEF`, `_RANGE`,
+  `_PLAIN_NAME`, `_WORDS`, `_QUOTED` in `io/vensim.py`; `quoted` and `ident` in
+  `io/xmile_expr.py`; `NUMBER`, `_NUMBERISH_RE`, `_SUBS_RE`, `_PATH_RE` in
+  `core/expr.py`; `_PATH` in `dsl/parser.py`; `OUTPUT_RE` and the pattern of a
+  connection in `dsl/blocks.py`; `LABEL` in `ir/nodes.py`. Each was compared with the
+  form it had on 150,000 random texts, with `match`, `fullmatch`, `search` and
+  `finditer`: no difference. A run of 600 KB takes under 10 MB in every case of the
+  coordinator's script but one: a name of 300,000 words takes 35 MB, which are the words
+  themselves and no memory of `re`. More than 16 subscripts on one variable are refused
+  before they are built (300,000 took 370 MB and 9 s).
+- G4. An equation of a Vensim file that is no equation is a `ParseError` with its line
+  and the cause in its text. An identifier is a name of Python whatever the name of the
+  file holds: a character that `\w` takes and a name does not becomes an underscore.
+- G5. A unit that SD-Markdown cannot hold. The coordinator decided: what writes a whole
+  model (`to_markdown()`, `to_text()`, `save()` to `.md`) refuses a unit that does not
+  read back as the same unit by UNIT-4, with a `ModelError` that names the element,
+  shows the unit and says to change it or to save as JSON. The writer decides by reading
+  back the line it would write with the parser itself, and remembers the answer by the
+  text of the unit. `definition_line`, which the `repr` of a variable calls, never
+  raises and writes a unit as before, on one line and without `[`, `]` and `#`: the fix
+  of 0.2.0 against new definitions is tested there now
+  (`test_one_written_line_never_holds_a_second_definition`). Three tests that asserted
+  that a unit with brackets is written were changed to assert the refusal, with the
+  coordinator's word; their other assertions stand.
+- G6. Nothing to fix here.
+
+Open for the maintainer after these:
+
+- Whether SD-Markdown gets a form for `#` in a unit. `#` is a base unit by UNIT-3 and
+  people do write `#/year`; today such a model is saved as JSON or XMILE. It is a
+  change of the language and was not made.
+- `to_xmile()` and the JSON form keep the units that SD-Markdown refuses, with two
+  exceptions in XMILE: a carriage return in a unit reads back as a line feed, and a unit
+  with a form feed or another character that is no character of XML is refused by
+  `to_xmile()` with a `ModelError`.
+- A number too large for a double, such as one of 5000 digits or `1e400`, is infinity
+  without a word in a Vensim file and in SD-Markdown. No rule of the specification says
+  so; the value was left alone.
+- An equation of SD-Markdown has no limit of length. One name with 300,000 dots in an
+  equation of 600 KB is refused, after Python's own parser took 120 MB for it. This is
+  the parser of equations in `core/expr.py` and no pattern.
+- The limit of G2 and `MAX_MACRO_TEXT` of T11 count the same kind of thing and are to be
+  put together when both branches are on the working branch.
+
+## The second follow-up: 23 December 2026
+
+What changed besides the findings:
+
+- Limits, in the section "Limits" of the import guide and tested at the number and one
+  above it: 20,000 terms that a reader writes a second time for one file; 1,000,000
+  characters that `to_xmile()` repeats for one document; the 250 terms of an equation
+  count a level inside a call as two and one inside a function over a dimension as five.
+- Messages in English and Korean for each new error and for the two new entries of the
+  import report (`gf_called`, `comparison_row`).
+- Tests in `tests/test_hardening.py` for what a hostile file does, each with sizes that
+  are harmless without its fix, and beside the tests of each reader for what reads
+  (`tests/test_xmile.py`, `tests/test_vensim_functions.py`,
+  `tests/spec/test_spec_language.py`).
+
+Decisions that the maintainer may want to change:
+
+- F11 and F17: `to_markdown()` raises where it wrote a model that computed other numbers
+  or did not read. Eleven Vensim models of the public test suite hold a variable given
+  for a subrange and four XMILE models a flow that two stocks name: they read, run and
+  save as JSON and XMILE, and cannot be saved as SD-Markdown.
+- F19: a row of comparisons in a Vensim file is refused. Running Vensim on
+  `IF THEN ELSE(3 > 2 > 1, 1, 0)` would settle it.
+- F13: the weights of the limit of 250 refuse some equations that were read before, such
+  as 78 calls around a sum of 170 terms, which never ran from a test.
+- F01, F02: the repeated argument is counted and not written once. Up to the limit a
+  file of 400 bytes can still make an equation of 100,000 characters, which compiles in
+  about a second and 150 MB.
+
+Forms of the language that would let SD-Markdown hold what it refuses today, proposed
+and not added:
+
+- A word after the points of a lookup: `lookup g = (0, 0), (1, 1) extrapolate`.
+- A list of stocks at an end of a flow, for a flow that several stocks name:
+  `flow out: a, b ->`.
+
+### Not done
+
+- Subranges in SD-Markdown. A variable over a subrange with a part for each element has
+  no form, and `to_markdown()` refuses it (F17). The readers hold subranges as
+  dimensions of their own, as before.
+- `MAX_SAVED` and the memory of a saved value (F08).
+- A function of moniac that takes "no initial value" for `DELAY_FIXED`, `DELAYN` and
+  `SMOOTHN`, which would let F01 write the argument once.
+- A reader that raises `EquationError` and not `ParseError` for an equation it cannot
+  compile (an unknown function, a number with other digits): both are errors of
+  moniac's, and the kind is as it was before the review.
+
+## After the merge of the second follow-up
+
+The branch was merged into the working branch on 23 December 2026. Every check passed on
+it before the merge, under Python 3.11 to 3.14 and with the lowest versions of the
+dependencies: 3879 or 3880 tests, 198 rules with 369 tests that name them, the 216 tests
+of the PySD bridge with PySD installed, and the conformance numbers as before (175
+passed, 15 differs, 85 not supported). The reproductions of the second review and of G1
+to G5 were run against the merged source.
+
+The read of the merge found one thing more. The fix of F10 made a set of every range on
+the left side of a definition for its exceptions, also where the definition has none: an
+equation over a range of 100,000 elements took 2 ms more for that, and a file may have
+one on every line (400 of them took 1.1 s where they take 0.2 s). A definition without
+exceptions looks at no element now, and the set of a range is made once
+(`test_a_definition_without_exceptions_looks_at_no_element_of_its_range`). The guide
+named a superscript two as a character that becomes an underscore; NFKC makes it the
+digit 2, so that example is gone.

@@ -208,3 +208,89 @@ def test_fn_alloc_1_allocate_by_priority_takes_vensims_five_arguments():
     ours, theirs = last(m), last(same)
     assert all(ours[column] == theirs[column] for column in theirs if column.startswith("z["))
     assert sum(last(m)[f"y[{e}]"] for e in "abc") == pytest.approx(4)
+
+
+@pytest.mark.spec("LANG-EXPR-3")
+def test_comparisons_in_a_row_need_parentheses_in_a_vensim_file():
+    """Vensim's documentation gives the comparisons one level and says nothing of how a
+    row of them is grouped; in moniac the same text is a chain. No silent choice."""
+    for row in ("3 > 2 > 1", "1 = 1 > 0", "0 < Time <= 4", "a <> 1 = 1"):
+        with pytest.raises(mn.ParseError, match=r"line 2: .*'y' has comparisons in a row"):
+            read(f"a = 1 ~~|\ny = IF THEN ELSE({row}, 1, 0) ~~|")
+    cases = {
+        "(3 > 2) > 1": 0,
+        "3 > (2 > 1)": 1,
+        "3 > 2 :AND: 2 > 1": 1,
+        "(0 < Time) = 1": 1,
+    }
+    for text, value in cases.items():
+        m = read(f"y = IF THEN ELSE({text}, 1, 0) ~~|")
+        assert last(m)["y"] == value, text
+        assert last(mn.parse(m.to_markdown()))["y"] == value, text
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+def test_a_variable_given_for_a_subrange_is_not_written_as_markdown_that_does_not_read():
+    """``z[sub] = x[sub] * 2`` is a variable over ``sub`` with a part for each element,
+    and an element of two ranges cannot stand in the head of a definition."""
+    from moniac import ir
+
+    ranges = "all: a, b, c ~~|\nsub: a, b ~~|\n"
+    m = read(ranges + "x[all] = 1, 2, 3 ~~|\nz[sub] = x[sub] * 2 ~~|\ny = z[a] + z[b] ~~|")
+    assert last(m)["y"] == 6
+    with pytest.raises(mn.ModelError, match="'z' is defined for the element 'a'.*all, sub"):
+        m.to_markdown()
+    for again in (
+        mn.read_xmile(text=m.to_xmile()),
+        mn.from_ir(ir.Model.from_json(m.to_ir().to_json())),
+    ):
+        assert last(again)["y"] == 6
+    # what reads back is written: one dimension, or a variable given for its whole range
+    for body, value in (
+        ("x[sub] = 1 ~~|\nx[c] = 2 ~~|\ny = SUM(x[all!]) ~~|", 4),
+        ("x[sub] = 1 ~~|\ny = SUM(x[sub!]) ~~|", 2),
+        ("x[all] = 1 ~~|\ny = x[a] ~~|", 1),
+    ):
+        m = read(ranges + body)
+        assert last(m)["y"] == value and last(mn.parse(m.to_markdown()))["y"] == value
+
+
+@pytest.mark.parametrize("name", ["DELAY CONVEYOR", "delay conveyor", '"Delay Conveyor"'])
+def test_a_variable_named_like_a_function_leaves_the_function_its_meaning(name):
+    """Only a table of the file is called in place of a function (FN-CALL-1). Another
+    variable with the name of a function changes nothing of what a call means."""
+    alone = read("x = 4 ~~|\ny = DELAY CONVEYOR(x, 2, 0) ~~|")
+    m = read(f"x = 4 ~~|\n{name} = 7 ~~|\ny = DELAY CONVEYOR(x, 2, 0) ~~|")
+    assert skipped(alone) == skipped(m) == [("function_other", "y")]  # FN-CONVEYOR-1
+    assert "y" not in m.elements and len(m.elements) == len(alone.elements) + 1
+
+
+@pytest.mark.parametrize(
+    ("name", "call", "what"),
+    [
+        ("QUEUE FIFO", "QUEUE FIFO(x, 2)", "function_other"),
+        ("ACTIVE INITIAL", "ACTIVE INITIAL(1)", "function_arguments"),
+        ("RANDOM EXPONENTIAL", "RANDOM EXPONENTIAL(0, 10, 0, 1)", "function_arguments"),
+        ("VECTOR SELECT", "VECTOR SELECT(s[r!], x[r!], 0, 0)", "function_arguments"),
+        ("VECTOR SELECT", "VECTOR SELECT(s[r!], x[r!], -1, 5, 0)", "vector_select_action"),
+        ("VECTOR SELECT", "VECTOR SELECT(s[r!], x[r!], -1, 2, 1)", "vector_select_error"),
+    ],
+)
+def test_a_variable_named_like_a_function_does_not_hide_what_is_reported(name, call, what):
+    alone = read(RANGE + f"y = {call} ~~|")
+    m = read(RANGE + f"{name} = 7 ~~|\ny = {call} ~~|")
+    assert skipped(alone) == skipped(m) == [(what, "y")]
+
+
+def test_vector_select_and_the_functions_along_a_subscript_beside_a_variable_of_their_name():
+    # Vensim's action 0 weights the values with the selection: 2 * 3 + 0 * 1 + 1 * 2
+    for extra in ("", "VECTOR SELECT = 7 ~~|\n", "vector select = 7 ~~|\n"):
+        m = read(RANGE + extra + "y = VECTOR SELECT(s[r!], x[r!], -1, 0, 0) ~~|")
+        assert skipped(m) == [] and last(m)["y"] == 8, extra
+        assert "s[r!] * x[r!]" in str(equation(m, "y"))
+    for extra in ("", "VECTOR SORT ORDER = 7 ~~|\n"):
+        m = read(RANGE + extra + "o[r] = VECTOR SORT ORDER(x[r], 1) ~~|\ny = o[a] ~~|")
+        assert skipped(m) == [] and last(m)["y"] == 1, extra
+    # a table of the file is still called before the function of its name
+    m = read("x = 0.5 ~~|\nXIDZ((0,0),(1,10)) ~~|\ny = XIDZ(x) ~~|")
+    assert last(m)["y"] == 5 and [e["what"] for e in m.meta["import"]["entries"]] == ["name"]

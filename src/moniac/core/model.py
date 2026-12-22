@@ -31,7 +31,7 @@ from ..ir.nodes import code_name
 from . import functions as F
 from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
-from .dims import Dim, as_values, check_dim_count, dim_names, key_subs
+from .dims import Dim, as_values, check_dim_count, dim_names, key_subs, not_too_deep
 from .elements import Element, normalize_name
 from .explain import Explanation, explain
 from .expr import is_number, number_value
@@ -169,6 +169,7 @@ class Model(ModelFacade):
         self._functions: dict = {}
         self._compiled: CompiledModel | None = None
         self._dims: dict[str, Dim] = {}
+        self._dim_of: dict[str, str] = {}  # each element, with the first dimension that has it
         self._inferred: dict[str, tuple[str, ...]] = {}
         self._modules: dict[str, ir.Module] = {}
         self._macros: dict[str, ir.Macro] = {}
@@ -224,11 +225,14 @@ class Model(ModelFacade):
             return known
         if dim.name in self._elements:
             raise DimensionError(msg("dim_name_clash", name=dim.name))
-        for other in (*self._dims.values(), dim):
-            for element in other.elements:
-                if element == dim.name or (other is dim and element in self._dims):
-                    raise DimensionError(msg("dim_label_clash", label=element, dim=other.name))
+        if dim.name in self._dim_of:  # an element of an earlier dimension has the name
+            raise DimensionError(msg("dim_label_clash", label=dim.name, dim=self._dim_of[dim.name]))
+        for element in dim.elements:
+            if element == dim.name or element in self._dims:
+                raise DimensionError(msg("dim_label_clash", label=element, dim=dim.name))
         self._dims[dim.name] = dim
+        for element in dim.elements:
+            self._dim_of.setdefault(element, dim.name)
         self.invalidate()
         return dim
 
@@ -697,6 +701,7 @@ class Model(ModelFacade):
         new._flat = dict(self._flat)
         new._functions = dict(self._functions)
         new._dims = dict(self._dims)
+        new._dim_of = dict(self._dim_of)
         new._modules = dict(self._modules)
         new._macros = dict(self._macros)
         new.meta = copy.deepcopy(self.meta)
@@ -1002,7 +1007,9 @@ class Model(ModelFacade):
         if self._functions:
             raise ModelError(msg("function_save", names=", ".join(sorted(self._functions))))
         p = Path(path)
-        text = self.to_ir().to_json() if p.suffix.lower() == ".json" else self.to_markdown()
+        with not_too_deep(ModelError):
+            json = p.suffix.lower() == ".json"
+            text = self.to_ir().to_json() if json else self.to_markdown()
         p.write_text(text, encoding="utf-8")
 
     # ------------------------------------------------------------------

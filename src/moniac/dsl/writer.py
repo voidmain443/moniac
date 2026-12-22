@@ -2,8 +2,9 @@
 
 The text reads back to the same model: definitions keep their order (a blank line
 separates kinds) and numbers keep every digit, so ``mn.parse(m.to_markdown())`` has the
-same IR as ``m``. Python functions, stock-side ``inflows``/``outflows`` lists, lookup
-extrapolation, data series and element labels have no SD-Markdown form yet. A model with
+same IR as ``m``. Python functions, data series and element labels have no SD-Markdown
+form yet, and what would change the model is refused (LANG-LIMIT-1): a lookup that
+extrapolates, a unit that does not read back as the same unit. A model with
 named dimensions starts with its ``dim`` lines, and every variable is written with its
 dimensions: ``stock population[region, age] = ...``.
 
@@ -15,13 +16,16 @@ model, and the text would read back with definitions that the model never had.
 
 from __future__ import annotations
 
+import copy
+import functools
 import math
 import re
 
 import yaml
 
-from ..core.dims import shown_text
+from ..core.dims import not_too_deep, shown_text
 from ..core.modules import rename_element, resolve, scopes, shorten
+from ..core.units import same_unit
 from ..errors import DimensionError, ModelError
 from ..i18n import msg, pick
 from ..ir.model import subscript_text
@@ -40,6 +44,38 @@ def _unit(text) -> str:
     """A unit as the language can hold it: on one line, and without the brackets and the
     ``#`` that would end it early (a unit from a JSON file can hold any text)."""
     return _one_line(re.sub(r"[\[\]#]", " ", str(text)))
+
+
+@functools.lru_cache(maxsize=1024)
+def _unit_reads_back(unit: str) -> bool:
+    """Whether ``unit``, written as a line of the language writes it, reads back as the
+    same unit (UNIT-4). The parser itself decides, so a character that nobody listed is
+    found as well: a bracket or a ``#`` ends the unit early, and a parenthesis that does
+    not close takes the next line into the definition (LANG-LEX-2)."""
+    from ..errors import MoniacError
+    from .parser import parse
+
+    written = _unit(unit)
+    if not written:
+        return False
+    try:
+        back = parse(f"const unit_holder = 1 [{written}]\nconst unit_after = 2\n")
+    except (MoniacError, RecursionError):
+        return False
+    if list(back.elements) != ["unit_holder", "unit_after"]:
+        return False
+    holder, after = back.elements["unit_holder"], back.elements["unit_after"]
+    return after.unit is None and same_unit(holder.unit, unit)
+
+
+def check_unit(name: str, unit) -> None:
+    """Refuse a unit that SD-Markdown cannot hold (LANG-LIMIT-1). What writes a whole
+    model asks this; a single line (:func:`definition_line`) is written without the
+    characters that would end the unit, because a ``repr`` never raises."""
+    if unit is None or not str(unit).strip():
+        return
+    if not _unit_reads_back(str(unit)):
+        raise ModelError(msg("write_unit", name=name, unit=shown_text(str(unit))))
 
 
 def _equation(text) -> str:
@@ -171,6 +207,39 @@ def dimension_line(dim) -> str:
     return f"dim {dim.name}: " + elements[1:-1]
 
 
+def flow_ends(elements) -> dict[str, tuple[str | None, str | None]]:
+    """``(source, target)`` of every flow of ``elements``, whichever side named the link:
+    the flow (``source``, ``target``) or the stock (``outflows``, ``inflows``).
+
+    SD-Markdown writes a link as an end of the flow, and a flow has one stock at each
+    end. A flow that two stocks name on the same side has no form and is refused,
+    because the model that read back would compute other numbers.
+    """
+    elements = list(elements)
+    ends = {e.name: [e.source or None, e.target or None] for e in elements if e.kind == "flow"}
+    for e in elements:
+        if e.kind != "stock":
+            continue
+        for place, listed in ((1, e.inflows), (0, e.outflows)):
+            for flow in listed:
+                if flow not in ends:
+                    continue  # the compiler names a listed flow that is no flow
+                if ends[flow][place] not in (None, e.name):
+                    side = "inflows" if place else "outflows"
+                    stocks = (ends[flow][place], e.name)
+                    raise ModelError(
+                        msg(
+                            "write_flow_stocks",
+                            flow=flow,
+                            first=stocks[0],
+                            second=stocks[1],
+                            side=side,
+                        )
+                    )
+                ends[flow][place] = e.name
+    return {name: (source, target) for name, (source, target) in ends.items()}
+
+
 def _one_name(text) -> str:
     """A name as it stands in the head of a block or at an end of a flow. Text that is
     no name would be read as something else, so it is refused."""
@@ -187,6 +256,10 @@ def macro_lines(macro) -> list[str]:
     doc = _one_line(pick(macro.doc) or "")
     params = ", ".join(_one_name(p) for p in macro.params)
     out = [f"macro {_one_name(macro.name)}({params}):" + (f"  # {doc}" if doc else "")]
+    for e in macro.elements:
+        if e.kind == "lookup" and e.extrapolate:
+            raise ModelError(msg("write_extrapolate", name=f"{macro.name}.{e.name}"))
+        check_unit(f"{macro.name}.{e.name}", e.unit)
     out += ["  " + definition_line(element_from_ir(e)) for e in macro.elements]
     out += [f"  return {_equation(macro.result)}", "end"]
     return out
@@ -208,6 +281,15 @@ class _Blocks:
         self.open: list[str] = []  # the paths of the blocks that are open
         self.written: set[str] = set()  # the modules whose head and ports are written
         self.previous: str | None = None
+        self.ends = flow_ends(model.elements.values())
+        # the elements that more than one dimension holds: no head can name one
+        seen: dict[str, str] = {}
+        self.shared: dict[str, list[str]] = {}
+        for dim in model.dims.values():
+            for label in dim.elements:
+                if label in seen:
+                    self.shared.setdefault(label, [seen[label]]).append(dim.name)
+                seen.setdefault(label, dim.name)
 
     def pad(self) -> str:
         return "  " * len(self.open)
@@ -274,10 +356,32 @@ class _Blocks:
                         setattr(written, end, self.short(getattr(e, end), module, e.name))
         else:
             written = e
+        self.check(e, dims)
+        if e.kind == "flow" and self.ends[e.name] != (e.source or None, e.target or None):
+            # a stock names this flow from its side: written as the ends of the flow
+            written = copy.copy(written)
+            for end, stock in zip(("source", "target"), self.ends[e.name]):
+                if stock is not None and not getattr(e, end):
+                    setattr(written, end, self.short(stock, module, e.name) if module else stock)
         lines = definition_lines(written, dims)
         if is_input:
             lines = ["input" + line[len("aux") :] for line in lines]
         self.emit(lines, kind)
+
+    def check(self, e, dims) -> None:
+        """Refuse what the language has no form for and what changes the numbers of the
+        model when it is left out (LANG-LIMIT-1)."""
+        if e.kind == "lookup" and e.extrapolate:
+            raise ModelError(msg("write_extrapolate", name=e.name))
+        check_unit(e.name, e.unit)
+        own = tuple(e.dims if e.dims is not None else (dims or ()))
+        for subs in e.cases or ():
+            for i, label in enumerate(subs):
+                if label in self.shared and (i >= len(own) or label != own[i]):
+                    held = ", ".join(self.shared[label])
+                    raise ModelError(
+                        msg("write_shared_element", name=e.name, element=label, dims=held)
+                    )
 
     def finish(self) -> None:
         self.goto("")
@@ -324,7 +428,11 @@ def to_text(model, settings: bool = True) -> str:
 
 
 class _FrontMatter(yaml.SafeDumper):
-    """YAML in which every value stays on the line of its key."""
+    """YAML in which every value stays on the line of its key, and is written where it
+    stands: no anchor and no alias, which the reader refuses (LANG-DOC-2)."""
+
+    def ignore_aliases(self, data):
+        return True
 
 
 # The characters at which a reader of YAML or of the document starts a new line
@@ -356,6 +464,11 @@ def front_matter(values: dict) -> str:
 
 def to_markdown(model) -> str:
     """A literate Markdown model document (front matter + ``sd`` block)."""
+    with not_too_deep(ModelError):
+        return _to_markdown(model)
+
+
+def _to_markdown(model) -> str:
     front = {
         k: v
         for k, v in model.meta.items()

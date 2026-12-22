@@ -245,12 +245,21 @@ def _group(text: str) -> str:
     return text if re.fullmatch(r"[\w.]+", text) else f"({text})"
 
 
-def write_call(call: ir.Call, args: list[str], *, fixed_step: bool, dt: str = "DT") -> str:
+def write_call(
+    call: ir.Call,
+    args: list[str],
+    *,
+    fixed_step: bool,
+    dt: str = "DT",
+    repeat: Callable[[int], None] = lambda count: None,
+) -> str:
     """A call of a built-in function of moniac as XMILE text.
 
     ``args`` are the arguments, already written. ``fixed_step`` says that the model's
     integration method has a fixed step, where ``PULSE`` can be written out as the
     comparison of times that defines it; ``dt`` is the name of the time step in it.
+    ``repeat`` is told the number of characters that a form writes a second time, before
+    it writes them, and raises when the document may not hold them.
     """
     name = call.func.upper()
     if name == "GET_DATA_AT_TIME":  # a data variable becomes an auxiliary in XMILE
@@ -268,6 +277,7 @@ def write_call(call: ir.Call, args: list[str], *, fixed_step: bool, dt: str = "D
     if name == "NOT" and len(args) == 1:
         return f"(NOT {g[0]})"
     if name == "INTEGER" and len(args) == 1 and not _draws(call.args[0]):
+        repeat(2 * len(g[0]))
         return f"(IF {g[0]} < 0 THEN -INT(-{g[0]}) ELSE INT({args[0]}))"
     if name == "LOG" and len(args) == 2:
         return f"(LN({args[0]}) / LN({args[1]}))"
@@ -277,11 +287,13 @@ def write_call(call: ir.Call, args: list[str], *, fixed_step: bool, dt: str = "D
         return f"({g[0]} ^ {g[1]})"
     if name in ("XIDZ", "ZIDZ") and len(args) in (2, 3) and not _draws(call.args[1]):
         fallback = args[2] if name == "XIDZ" else "0"
+        repeat(len(g[1]))
         return f"(IF {g[1]} = 0 THEN {fallback} ELSE {g[0]} / {g[1]})"
     if name == "RAMP" and len(args) == 2:
         return f"RAMP({joined})"
     if name == "PULSE" and len(args) == 2 and fixed_step and not _draws(call):
         at = f"TIME + {dt} / 2"
+        repeat(len(g[0]))
         return f"(IF {at} > {g[0]} AND {at} < {g[0]} + MAX({args[1]}, {dt}) THEN 1 ELSE 0)"
     if name == "RANDOM_NORMAL" and len(args) in (4, 5):
         if _is_infinity(call.args[0], -1.0) and _is_infinity(call.args[1], 1.0):

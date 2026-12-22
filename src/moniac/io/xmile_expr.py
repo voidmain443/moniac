@@ -17,6 +17,8 @@ from collections.abc import Callable
 from typing import Protocol
 
 from .. import ir
+from ..errors import ModelError
+from ..i18n import msg
 
 
 class XmileSyntaxError(ValueError):
@@ -51,12 +53,14 @@ class Scope(Protocol):
         ...
 
 
+# The repetitions of a group are possessive: Python's ``re`` keeps memory for each one
+# otherwise, and a name may be as long as the file
 _TOKEN = re.compile(
     r"""
     (?P<space>\s+|\{[^{}]*\})
   | (?P<number>(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)
-  | (?P<quoted>"(?:\\.|[^"\\])*")
-  | (?P<ident>\.?[^\W\d][\w$]*(?:\.[^\W\d][\w$]*)*)
+  | (?P<quoted>"[^"\\]*+(?:\\.[^"\\]*+)*+")
+  | (?P<ident>\.?[^\W\d][\w$]*+(?:\.[^\W\d][\w$]*+)*+)
   | (?P<op><=|>=|<>|!=|==|&&|\|\||[-+*/^(),<>=\[\]!&|])
     """,
     re.VERBOSE,
@@ -105,6 +109,8 @@ class _Parser:
         self.scope = scope
         self.i = 0
         self.depth = 0
+        self.bare: ir.Expr | None = None  # what the last row of operators built
+        self.chained = False  # a comparison of a comparison, without parentheses
 
     def deeper(self) -> None:
         self.depth += 1
@@ -153,19 +159,26 @@ class _Parser:
         """Operators of ``level`` and above, each joining to the left. One call reads a
         whole row of operators, so a sum of many terms is no deeper than a sum of two."""
         left = self.unary()
+        built = False
         while True:
             kind, op = self.peek()
             found = self.PRECEDENCE.get(op, 0) if kind in ("kw", "op") else 0
             if found < level:
+                self.bare = left if built else None
                 return left
             self.i += 1
             right = self.binary(found + 1)
             if op in _COMPARE:
+                # a > b > c is (a > b) > c: operators of one level join to the left
+                # (XMILE 1.0, section 3.3.1), where the same text in moniac is a chain
+                for side, is_bare in ((left, built), (right, self.bare is right)):
+                    self.chained |= is_bare and isinstance(side, ir.Compare)
                 left = ir.Compare((_COMPARE[op],), (left, right))
             elif op == "mod":
                 left = ir.Call("MODULO", (left, right))
             else:
                 left = ir.Binary(op, left, right)
+            built = True
 
     def unary(self) -> ir.Expr:
         # the operators in front of a value are read in a row and applied from the last
@@ -276,6 +289,10 @@ def parse(text: str, scope: Scope) -> ir.Expr:
         raise XmileSyntaxError(f"nested more than {MAX_NESTING} levels deep") from None
     if parser.i != len(parser.tokens):
         raise XmileSyntaxError(f"unexpected {parser.peek()[1]!r}")
+    if parser.chained:
+        note = getattr(scope, "compared_in_a_row", None)
+        if note is not None:
+            note()
     return expr
 
 
@@ -295,6 +312,10 @@ _PRECEDENCE.update({"+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "unary": 7, "**": 8}
 _COMPARE_TEXT = {"==": "=", "!=": "<>"}
 _BINARY_TEXT = {"%": "MOD", "**": "^", "and": "AND", "or": "OR"}
 _ATOM = 9
+#: The most characters that :func:`~moniac.io.xmile_write.to_xmile` writes a second time
+#: for one document, where XMILE has no function that names an argument once: a chain of
+#: comparisons, ``INTEGER``, ``XIDZ``, ``ZIDZ`` and ``PULSE``.
+MAX_REPEATED = 1_000_000
 
 
 def number_text(value: float) -> str:
@@ -324,6 +345,14 @@ class Writer:
         self.name = name
         self.call = call
         self.subscript = subscript
+        self.repeated = 0
+
+    def repeat(self, count: int) -> None:
+        """``count`` more characters that are written a second time: asked before they
+        are written."""
+        self.repeated += count
+        if self.repeated > MAX_REPEATED:
+            raise ModelError(msg("xmile_too_much_again", limit=MAX_REPEATED))
 
     def text(self, expr: ir.Expr) -> str:
         """``expr`` as XMILE text."""
@@ -361,10 +390,12 @@ class Writer:
             left = self._wrap(expr.left, level)
             return f"{left} {symbol} {self._wrap(expr.right, level, strict=True)}", level
         if isinstance(expr, ir.Compare):
+            written = [self._write(operand) for operand in expr.operands]  # each once
+            self.repeat(sum(len(text) for text, _ in written[1:-1]))  # a < b < c has b twice
             parts = []
-            for op, left, right in zip(expr.ops, expr.operands, expr.operands[1:]):
+            for op, left, right in zip(expr.ops, written, written[1:]):
                 level = _PRECEDENCE[op]
-                a, b = self._wrap(left, level, strict=True), self._wrap(right, level, strict=True)
+                a, b = (f"({text})" if own <= level else text for text, own in (left, right))
                 parts.append(f"{a} {_COMPARE_TEXT.get(op, op)} {b}")
             if len(parts) == 1:
                 return parts[0], _PRECEDENCE[expr.ops[0]]

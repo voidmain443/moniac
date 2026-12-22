@@ -74,7 +74,12 @@ _MULTIWORD_RE = [
 ]
 #: A number as SD-Markdown writes it (LANG-LEX-6, the token ``NUMBER`` of the grammar):
 #: decimal, with an optional fraction and exponent; an underscore may separate two digits.
-NUMBER = r"(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?"
+# A group that is repeated costs Python's ``re`` memory for every repetition unless the
+# repetition is possessive (``*+``, ``++``): it then keeps nothing to come back to. The
+# patterns that run over the text of a file are written so; each matches what the plain
+# form matches, because no shorter match of a repetition could let the rest go on.
+_DIGITS = r"[0-9]++(?:_[0-9]++)*+"  # digits, with at most one underscore between two
+NUMBER = rf"(?:{_DIGITS}(?:\.(?:{_DIGITS})?)?|\.{_DIGITS})(?:[eE][+-]?{_DIGITS})?"
 #: The signs the grammar allows in front of a number: plus, minus and the minus sign.
 SIGNS = "+-−"
 #: A pattern for one of :data:`SIGNS`.
@@ -85,7 +90,7 @@ _SIGNED_RE = re.compile(rf"{SIGN}?[ \t]*{NUMBER}")
 # Text that Python or the grammar may read as one number: a digit (or a point and a digit)
 # not inside a name, and the letters, digits, underscores and points that follow it, with
 # the sign of an exponent. 0x10, 1__0, 1j and 1if are such runs; the grammar refuses them.
-_NUMBERISH_RE = re.compile(r"(?<![\w.])(?:\d|\.\d)(?:[\w.]|(?<=[eE])[+-](?=\d))*")
+_NUMBERISH_RE = re.compile(r"(?<![\w.])(?:\d|\.\d)(?:[\w.]++|(?<=[eE])[+-](?=\d))*+")
 # Typographic operators; the blanks keep two of them apart (2 ·× 3 is not 2 ** 3)
 _CHAR_MAP = str.maketrans({"−": " -", "×": " * ", "÷": " / ", "·": " * "})
 # A Vensim function name with blanks is one only where a call follows, and the names
@@ -136,11 +141,11 @@ _STAR_RE = re.compile(r"[\[,][ \t]*\*")  # Python's own *name, which the grammar
 _SUB = rf"(?:{_IDENT}[ \t]*!?|{STRING})"
 # The inside of a subscript (the rule ``subscript`` of the grammar), after ! became *
 _SUBS_RE = re.compile(
-    rf"[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB})(?:[ \t]*,[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB}))*[ \t]*,?[ \t]*"
+    rf"[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB})(?:[ \t]*,[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB}))*+[ \t]*,?[ \t]*"
 )
 
 # The path of a member of a module: names with dots between them (LANG-MOD-4)
-_PATH_RE = re.compile(rf"{_IDENT}(?:[ \t]*\.[ \t]*{_IDENT})+")
+_PATH_RE = re.compile(rf"{_IDENT}(?:[ \t]*\.[ \t]*{_IDENT})++")
 
 _ALLOWED_NODES = (
     ast.Expression,

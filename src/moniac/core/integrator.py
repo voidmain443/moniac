@@ -196,8 +196,6 @@ def integrate_adaptive(
     The caller must make sure the model has no step-based functions (random
     numbers, ``DELAY_FIXED``, ``TIME_STEP``).
     """
-    from scipy.integrate import solve_ivp
-
     size = ctx.size
     shape = (n_stocks,) if size is None else (n_stocks, size)
     ctx.step_index = 0
@@ -205,6 +203,10 @@ def integrate_adaptive(
     span = ctx.t1 - ctx.t0
     n_save = int(np.floor(span / ctx.saveper + 1e-9))
     check_saved(n_save + 2, n_rec, size, ctx)
+    # after the check: a run that is refused needs no solver, and the first import of
+    # scipy in a process takes seconds
+    from scipy.integrate import solve_ivp
+
     t_eval = ctx.t0 + ctx.saveper * np.arange(n_save + 1)
     if ctx.t1 - t_eval[-1] > 1e-9 * max(1.0, abs(span)):
         t_eval = np.append(t_eval, ctx.t1)

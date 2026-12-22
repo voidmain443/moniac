@@ -43,6 +43,18 @@ Vensim은 일부 함수 이름을 `DELAY FIXED`, `IF THEN ELSE`처럼 공백을 
 `SMOOTHN`을 `SMOOTH N`으로 쓰는데, SD-Markdown 0.1은 이 이름을 읽지 못한다. Vensim 리더가
 `SMOOTH N`과 `DELAY N`을 `SMOOTHN`과 `DELAYN`으로 바꾸며, 그러면 모든 열이 Vensim과 일치한다.
 
+## 이어 쓴 비교 { #comparisons-in-a-row }
+
+SD-Markdown에서 `a > b > c`는 연쇄 비교다. `a > b`와 `b > c`가 모두 참일 때
+참이므로([LANG-EXPR-3](language.md#LANG-EXPR-3)) `3 > 2 > 1`은 1이다. XMILE 1.0은 같은 단계의 연산자를
+왼쪽부터 묶으므로(표준 3.3.1절) 같은 글이 `(3 > 2) > 1`이 된다. 첫 비교의 값 1이 1보다 크지 않으므로
+전체의 값은 0이다. XMILE 리더는 표준이 뜻하는 괄호를 적어 넣고 가져오기 보고서에 `changed` 항목을 남긴다.
+
+Vensim의 [연산자 문서](https://www.vensim.com/documentation/operators.html)는 비교 연산자를 한 단계로
+두고 이어 쓴 비교를 어떻게 묶는지는 밝히지 않으며, 이 페이지를 위해 Vensim을 실행하지도 않았다. 그래서
+Vensim 리더는 이어 쓴 비교를 읽지 않고, 괄호를 적어 달라는 `ParseError`를 낸다. 둘 다 moniac의
+테스트(`tests/test_xmile.py`, `tests/test_vensim_functions.py`)로 확인했다.
+
 ## XMILE
 
 XMILE 1.0은 `INT`를 그 수보다 크지 않은 가장 큰 정수로, `MOD`를 내림 나머지로 정의한다(표준 3.3.1절).

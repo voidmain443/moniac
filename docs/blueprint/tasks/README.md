@@ -166,7 +166,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1, done | T14 | L |
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
-| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, merged, with item 6 and the fixes of its review | T14, T15 | L |
+| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, merged, with item 6, the fixes of its review and the second follow-up | T14, T15 | L |
 | [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review and the limits on the size of copies; item 5 open | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, done | T11 | L |
@@ -258,18 +258,34 @@ Merged on 23 December 2026:
   more than 64 dimensions, or of more than 32 in the oldest version that moniac supports:
   reading and running ended in NumPy's `ValueError`. A variable has at most 16
   dimensions, and an expression brings at most 16 together (SEM-DIM-9).
-
-Open, each for a branch of its own before 0.3:
-
 - T10, the second follow-up. A second review read the fixes of item 6 after the merge
   and confirmed 25 findings, most of them on older lines of the readers, the writers and
   the reader of IR documents: models that change without a word when they are saved,
   small files that cost hundreds of megabytes, exceptions that are not moniac's and
-  passes whose time grows with the square of the file. The task file lists them. In
-  progress on the branch of T10 since 23 December 2026.
-- T11, item 5: the import of Vensim's `:MACRO:`. Done on the branch of T11 since
-  23 December 2026 and not merged yet: both change the Vensim reader, so the branch of T10
-  is merged first.
+  passes whose time grows with the square of the file. The follow-up fixed 22 of them
+  and five more that came up while it was built (G1 to G5); two were fixed before it
+  (SEM-DIM-8), and the memory of a saved value (F08) is the maintainer's decision.
+  SD-Markdown refuses to write what it has no form for where the model would change
+  (LANG-LIMIT-1), a number has the digits 0 to 9 (LANG-LEX-6), and the front matter is
+  YAML without anchors and aliases (LANG-DOC-2). The task file says for each finding
+  what happens now. The read of the merge found one thing more: a definition without
+  exceptions made a set of every range on its left side, 2 ms for a range of 100,000
+  elements on every line of a file, and it looks at no element now.
+
+Open, each for a branch of its own before 0.3:
+
+- T11, item 5: the import of Vensim's `:MACRO:`. Built on the branch of T11 on
+  23 December 2026 and not merged. An independent review of the branch confirmed
+  seventeen findings (M01 to M17): a macro named `GAME` that is never called, a table
+  or an input of a macro with the name of another macro, a call in the reader's own form
+  that a file can write, and lesser ones. Five are older than the macro reader, in whole
+  or in part, and show on the working branch too: the check of macros takes the square
+  of the document when a large macro is called often, a document at the limits of
+  SEM-MACRO-3 takes 2 s and 490 MB at its first run, a `#` in an equation of a Vensim
+  file starts a comment, and two messages hold as much text as the document has. A
+  follow-up on the branch, in progress since 23 December 2026, merged the second
+  follow-up of T10 into it and fixes the findings before the branch is merged; its task
+  file has the list.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.
 - The studio draws no chart and no slider for a variable with dimensions, and it draws

@@ -12,15 +12,17 @@ from ..i18n import msg
 from .naming import canonical
 from .vensim_arrays import split_name
 
-QUOTED = r'"(?:\\.|[^"\\])*"'
-WORDS = r"[\w$']+(?:[ \t]+[\w$']+)*"
+# The repetitions are possessive (``*+``, ``++``), as in io/vensim.py: Python's ``re`` keeps
+# memory for every repetition of a group unless it is told that it will not come back
+QUOTED = r'"[^"\\]*+(?:\\.[^"\\]*+)*+"'
+WORDS = r"[\w$']++(?:[ \t]++[\w$']++)*+"
 _DIRECTIVE = re.compile(r":\s*(?:MACRO|END\s+OF\s+MACRO)\s*:", re.IGNORECASE)
 _HEADER = re.compile(rf'(\s*{QUOTED}\s*|[^()"{{}}~|]*)\(((?:{QUOTED}|[^()"{{}}~|])*)\)', re.DOTALL)
 OPERATOR = r":\s*(?:AND|OR|NOT|NA)\s*:"
 _OPEN = re.compile(r"\s*\(")
 _PIECE = re.compile(rf"{QUOTED}|[^\"]", re.DOTALL)
 # A name that Vensim reads without quotes, in the form of canonical()
-PLAIN_NAME = re.compile(r"[^\W\d][\w$']*(?: [\w$']+)*")
+PLAIN_NAME = re.compile(r"[^\W\d][\w$']*+(?: [\w$']++)*+")
 # Vensim writes these two with a blank before the N; moniac's names are DELAYN and SMOOTHN
 _ORDER_N = re.compile(r"(?<![\w\"])(DELAY|SMOOTH)[ \t]+N(?=[ \t]*\()", re.IGNORECASE)
 

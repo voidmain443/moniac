@@ -582,6 +582,10 @@ def test_every_line_of_a_block_stays_on_its_line():
         if name != "a.b":  # the path of a module inside the module a
             with pytest.raises(mn.ModelError):
                 m.add_module(name)
+    for write in (m.to_text, m.to_markdown):  # a unit that leaves its brackets has no form
+        with pytest.raises(mn.ModelError, match="the unit of 'a.x', 'u].*same unit"):
+            write()
+    m["a.x"].element.unit = "u\nend\naux injected = 1\rv"
     written = m.to_text()
     assert len(written.splitlines()) == 10  # settings, the macro's block, the module's block
     again = mn.parse(written)

@@ -20,10 +20,11 @@ same :class:`Space`.
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import itertools
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, cast
 
 import numpy as np
@@ -51,6 +52,16 @@ MAX_VALUES = 2_000_000
 #: (SEM-DIM-9). An array of the oldest NumPy that moniac supports has at most 32
 #: dimensions, and the runs of an ensemble add one in front.
 MAX_DIMS = 16
+
+
+@contextlib.contextmanager
+def not_too_deep(error: type[Exception]) -> Iterator[None]:
+    """Turn a ``RecursionError`` of the passes that call themselves for each level of an
+    equation into ``error``: the caller's own stack was deep already."""
+    try:
+        yield
+    except RecursionError:
+        raise error(msg("stack_deep")) from None
 
 
 def shown_count(count: int) -> str:

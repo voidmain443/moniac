@@ -48,7 +48,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import ir
 from .._version import __version__
-from ..core.dims import check_dims, shown_text
+from ..core.dims import check_dims, not_too_deep, shown_text
 from ..core.expr import reserved_kind
 from ..core.integrator import ADAPTIVE
 from ..core.model import Model
@@ -198,7 +198,13 @@ class _Document:
         if call.func in ("SUM", "PROD", "VMIN", "VMAX") and len(args) == 1:
             # the array functions of XMILE (3.7.1): MIN and MAX of one array are VMIN, VMAX
             return f"{call.func.removeprefix('V')}({args[0]})"
-        return write_call(call, args, fixed_step=self.fixed_step, dt=self.reserved["dt"])
+        return write_call(
+            call,
+            args,
+            fixed_step=self.fixed_step,
+            dt=self.reserved["dt"],
+            repeat=self.writer.repeat,
+        )
 
     def equation(self, owner: str, expr: ir.Expr) -> str:
         self.owner = owner
@@ -411,7 +417,11 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     functions, has modules or macros, has a data variable without values or has two names
     that differ only in case raises :class:`~moniac.ModelError`.
     """
-    text = document(model)
+    # what is written is a model that compiles: the names, the wiring and the number of
+    # arguments of every call are checked here, with the errors of the compiler
+    with not_too_deep(ModelError):
+        model.compiled  # noqa: B018
+        text = document(model)
     found = _NOT_XML.search(text)
     if found:  # a description or a unit with a character that no XML document may hold
         around = text[max(0, found.start() - 30) : found.start()]

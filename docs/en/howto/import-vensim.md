@@ -93,10 +93,22 @@ A name in quotes is that name only where an equation writes it in quotes: with a
 that Vensim does not read as part of a name has to stand in quotes where it is defined;
 without them the import stops with a `ParseError` that shows the name. A table function
 never gets the name of a function: a table `"ABS+"` becomes `ABS_`, with an entry in the
-report, and `ABS(x)` stays the function.
+report, and `ABS(x)` stays the function. Another variable may have the name of a function,
+and a call of that name is still the function.
+
+A character that an identifier cannot hold becomes an underscore, a character that only
+looks like a letter or a digit as well (the Tamil number `௰`). An equation that is no
+equation, such as `y = 1 +`, stops the import with a `ParseError` that names its line.
 
 `DELAY N` and `SMOOTH N` are read as `DELAYN` and `SMOOTHN`. `GAME(x)` is read as `x`,
 because moniac has no gaming mode.
+
+Comparisons in a row, such as `a > b > c` or `a = b > c`, need parentheses. Vensim's
+[documentation of its operators](https://www.vensim.com/documentation/operators.html)
+gives the comparisons one level and does not say how a row of them is grouped, and in
+moniac the same text is a chain, `a > b and b > c`. The reader therefore makes no choice:
+the import stops with a `ParseError` that names the line and the variable. Write
+`(a > b) > c`, or `a > b :AND: b > c`.
 
 ### Functions with Vensim's names { #vensim-functions }
 
@@ -119,7 +131,9 @@ only where the two mean the same:
   from the distribution cut off at the bounds.
 
 A call with another number of arguments than Vensim's function takes is left out as well.
-Each of these is an entry in the import report.
+Each of these is an entry in the import report. A variable of the file that has the name
+of one of these functions changes nothing of this: only a table function of the file is
+called in place of a function, and a table never gets a function's name.
 
 Data equations and time settings that are not constants stop the import with a
 `ParseError` that names the line. An unknown function passes the import and stops the
@@ -321,7 +335,8 @@ is named after the file; the name in the header becomes its title. A string with
 
 A file is read in UTF-8, UTF-16 or UTF-32, with or without a byte-order mark. moniac
 decodes the bytes itself, and an encoding named in the first line has to be the one that
-the file is in. A file in another encoding, such as EUC-KR or Shift JIS, ends in a
+the file is in: a declaration whose `encoding` cannot be read, or that names another
+encoding or byte order than the bytes have, is a `ParseError`. A file in another encoding, such as EUC-KR or Shift JIS, ends in a
 `ParseError`: save it as UTF-8. A number is written with the digits 0 to 9, as XMILE
 writes numbers; `1_0` and digits of other scripts are not numbers.
 
@@ -333,6 +348,16 @@ writes numbers; `1_0` and digits of other scripts are not numbers.
 | One-way flows (`<non_negative/>`), as `MAX(equation, 0)` | Non-negative stocks: the stock is read, but nothing stops it from falling below zero |
 | Units, documentation, the simulation settings and the method | Modules, other models in the file and macros; the data section (`<data>`): moniac reads no other file for a model |
 | XMILE's equation syntax: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, quoted names, comments in braces | Conveyors, queues and variables without an equation |
+
+A comparison of a comparison is grouped as the standard says (section 3.3.1): operators
+of one level join to the left, and `=` and `<>` are a level below `<`, `<=`, `>` and `>=`.
+`a > b > c` is read as `(a > b) > c`, which compares the 0 or 1 of the first comparison
+with `c`, and `a = b < c` as `a = (b < c)`. In moniac the same text would be a chain, so
+the reader writes the parentheses and the report has a `changed` entry for the variable.
+
+A variable with a graphical function of its own, called by another equation as `g(x)`,
+gets a lookup of its points, named `g_table`, which the calls name. The report has a
+`changed` entry for it. The variable itself is read as before.
 
 A function that moniac does not have (`LOGNORMAL`, `PREVIOUS`, `SELF`, or a
 vendor's own) is an error that names the function and the variable, as is a call to a
@@ -411,16 +436,30 @@ file that asks for more than one of them is refused before anything of that size
 | 200,000 | The elements of all dimensions of one file together |
 | 100,000 | The parts of one variable, over all its definitions: its equations for single elements, the numbers of its list, and each term of a function that the reader writes out over a subrange |
 | 1,000,000 | The elements of one variable over all its dimensions |
-| 16 | The dimensions of one variable |
+| 16 | The dimensions of one variable, and the subscripts that an equation writes on one variable |
 | 2,000,000 | The terms and numbers that the reader writes out for single elements, over the whole file |
+| 5,000,000 | The characters of long names that the reader writes beyond what the file holds, over the whole file: the characters of a name after its first 32, each time that the reader writes the name for one more element or a second time (the last row). A name of up to 32 characters costs nothing here. Give a longer name a shorter one |
 | 11 | The digits of a number in a numbered range, `(a1-a99999999999)` |
 | 100 | Ranges inside one another. A range inside itself is an error as well |
-| 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. Split a longer equation into several variables |
 | 1000 | The macros of a Vensim file. Every output after a colon counts as one more macro |
 | 100 | The inputs and outputs in the header of a macro, and the parameters of a macro together with those that the reader adds |
 | 20 | Macros that call one another, one inside the other |
 | 300,000 | The variables, names, numbers and operators in the macros that the reader makes for outputs |
 | 200,000 | The characters that the reader writes for macros beyond those of the file: the arguments of a call once more for each output, and the names that it adds |
+| 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. The levels and the terms on the way from the whole equation to any one name or number are together no more than 250, where a level inside a function counts as two terms and one inside a function over a dimension (`SUM`, `VECTOR SELECT`) as five. Split a longer equation into several variables |
+| 20,000 | The terms that the reader writes a second time, over the whole file, for a function that moniac writes with an argument twice: `DELAY`, `DELAYN` and `SMTHN` of XMILE without an initial value (`DELAY(x, t)` is `DELAY_FIXED(x, t, INITIAL(x))`), and `VECTOR SELECT` of Vensim that weights its values. An argument of up to seven terms is not counted. Give a long argument a variable of its own |
+
+With the numbers of the last but one row, a file that a reader accepts also compiles and
+runs when the program that calls moniac is itself 150 calls deep, in every supported
+version of Python. From a caller that is deeper still, reading, writing or running such
+a model ends in an error of moniac's that says so, and never in Python's
+`RecursionError`.
+
+`m.to_xmile()` has a limit of its own. XMILE has no function for `INTEGER`, `XIDZ`,
+`ZIDZ`, `PULSE(start, width)` or a chain of comparisons (`a < b < c`) that names the
+argument once, so each is written with an argument twice or three times. A document
+repeats at most 1,000,000 characters in this way; above that `to_xmile()` raises a
+`ModelError`. Give the repeated argument a variable of its own, or save the model as JSON.
 
 The macros themselves have the limits of the model on what their calls copy
 ([SEM-MACRO-3](../spec/semantics.md#SEM-MACRO-3)), and a Vensim file that passes one is a
@@ -460,7 +499,9 @@ with dimensions with the same variables, equations and values. XMILE holds less 
 | In the model | In the XMILE file |
 |---|---|
 | Functions XMILE lacks, such as `TANH`, `QUANTUM`, `PULSE_TRAIN`, `NPV`, `SAMPLE_IF_TRUE`, or `RANDOM_NORMAL` with bounds | Written in moniac's own namespace, as `moniac.TANH(x)`. The header declares `<options namespace="std, moniac"/>`. moniac reads them back; another tool reports an unknown function |
-| `PULSE`, `XIDZ`, `ZIDZ`, `LOG(x, base)`, `INTEGER` | Written out with `IF … THEN … ELSE` and standard functions, so that every tool computes the same |
+| `PULSE`, `XIDZ`, `ZIDZ`, `LOG(x, base)`, `INTEGER` | Written out with `IF … THEN … ELSE` and standard functions, so that every tool computes the same. Some of them hold an argument twice; a document repeats at most 1,000,000 characters ([Limits](#limits)) |
+| A chain of comparisons, `a < b < c` | `(a < b) AND (b < c)`: XMILE reads `a < b < c` as `(a < b) < c` |
+| A model that does not compile: a name that nothing defines, a function with the wrong number of arguments | The error of the compiler, before anything is written |
 | A table inside an equation (`WITH_LOOKUP`) | A graphical function; one inside a longer equation gets a name of its own, `<variable>_table` |
 | A stock written with `INTEG(rate, initial)` | A stock and a flow named `<stock>_net_flow` |
 | A constant that an expression computes | An auxiliary with the attribute `moniac:kind="const"`, which other tools ignore |
@@ -544,6 +585,15 @@ expression keeps it as an equation: it still runs, but diagrams show the stock w
 pipes. Give such a rate a name of its own, in Vensim before the import or with `m.flow` in
 moniac, if you want to see it as a flow.
 
+A stock of an XMILE file names its flows (`<inflow>`, `<outflow>`), and the model keeps
+them so. Saved as SD-Markdown, each is written as an end of its flow, `flow out: a -> b`,
+and the model reads back with the same wiring. Three things have no form in SD-Markdown
+and would change the numbers: a flow that two stocks name on the same side, a graphical
+function of the type `extrapolate`, and a variable defined for an element that two ranges
+hold (a variable given for a subrange, `z[sub] = …`). For a model with one of them
+`m.to_markdown()` and `m.save("model.md")` raise a `ModelError` that names the element.
+Save such a model as JSON, `m.save("model.json")`, which keeps everything.
+
 **4. Feedback loops.** Compare the loops with the ones the model is known for:
 
 ```python
@@ -577,6 +627,13 @@ model:
 ```python
 m.save("population.md")
 ```
+
+A model that SD-Markdown cannot hold is not saved: `save()` raises a `ModelError` that
+names the element and says what to do. One case is a unit that would not read back as
+the same unit, such as `#/year` or `1/(year`: inside the brackets of a unit the language
+cannot write `[`, `]` or `#`, and the parentheses of a unit must close. Change the unit,
+or save the model as JSON (`m.save("population.json")`), which keeps it; `m.to_xmile()`
+keeps it as well.
 
 Read it back and check that it gives the same run:
 
