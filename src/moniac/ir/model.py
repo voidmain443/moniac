@@ -15,7 +15,7 @@ from typing import Any
 
 from ..errors import ModelError
 from ..i18n import msg
-from .nodes import Expr, code_name, is_plain_label
+from .nodes import Expr, code_name, is_plain_label, measure
 
 #: The most modules that a module may stand in, itself counted (LANG-MOD-8).
 MAX_NESTING = 20
@@ -157,6 +157,19 @@ def name_clash(names: Sequence[str]) -> tuple[str, str] | None:
             return seen[key], str(name)
         seen[key] = str(name)
     return None
+
+
+def text_size(*texts: object) -> int:
+    """The characters of texts that an element or a module carries, such as a unit, a
+    description or the name of a port: each a text, a mapping from a language to a
+    text, or None."""
+    total = 0
+    for text in texts:
+        if isinstance(text, str):
+            total += len(text)
+        elif isinstance(text, Mapping):
+            total += sum(len(v) for v in text.values() if isinstance(v, str))
+    return total
 
 
 def check_module_path(outer: str, name: str) -> None:
@@ -317,6 +330,22 @@ class Element:
         if self.rate is not None:
             out.append(self.rate)
         return out
+
+    def measure(self) -> tuple[int, int, int]:
+        """The size of what a copy of the element writes besides its own name: the
+        nodes of its equations with the points of a lookup and the values of an array;
+        the names of other elements, in the equations and as the ends of a flow and the
+        flows of a stock; and the characters of those names, of the subscripts and the
+        numbers of the equations (:func:`moniac.ir.measure`), of the unit, the
+        description, the label and the dimensions."""
+        ends = [n for n in (self.source, self.target, *self.inflows, *self.outflows) if n]
+        nodes, named = len(self.points) + len(self.values), len(ends)
+        letters = text_size(self.unit, self.doc, self.label, *self.dims, *ends)
+        letters += sum(len(s) for case in self.cases for s in case.subs)
+        for tree in self.equations():
+            a, b, c = measure(tree)
+            nodes, named, letters = nodes + a, named + b, letters + c
+        return nodes, named, letters
 
     def _values_text(self) -> str:
         return ", ".join(repr(v) for v in self.values)

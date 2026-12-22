@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import keyword
 import unicodedata
 from dataclasses import dataclass, field
@@ -25,13 +26,25 @@ def normalize_name(name: str) -> str:
     """
     if not isinstance(name, str):
         raise ModelError(msg("parse_bad_name", name=name))
-    norm = unicodedata.normalize("NFKC", name.strip())
+    norm = name.strip()
+    if not norm.isascii():
+        norm = unicodedata.normalize("NFKC", norm)
     for part in norm.split("."):
-        if not part.isidentifier() or keyword.iskeyword(part) or part.startswith("__"):
-            raise ModelError(msg("parse_bad_name", name=name))
-        if reserved_kind(part) is not None:
-            raise ModelError(msg("parse_reserved", name=name))
+        problem = _part_problem(part)
+        if problem is not None:
+            raise ModelError(msg(problem, name=name))
     return norm
+
+
+@functools.lru_cache(maxsize=4096)
+def _part_problem(part: str) -> str | None:
+    """The message for a part of a path that is no name, or None. The same parts come
+    again and again in the paths of a model, so the answer is remembered."""
+    if not part.isidentifier() or keyword.iskeyword(part) or part.startswith("__"):
+        return "parse_bad_name"
+    if reserved_kind(part) is not None:
+        return "parse_reserved"
+    return None
 
 
 @dataclass

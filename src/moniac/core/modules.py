@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import copy
 import difflib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -35,7 +35,7 @@ from ..errors import ModelError
 from ..i18n import msg
 from ..ir.nodes import split_path
 from .elements import Element, normalize_name
-from .expr import parse_ir
+from .expr import element_ir, parse_ir, remember_ir
 from .symbolic import Expr, Lookup, Variable
 
 if TYPE_CHECKING:
@@ -95,12 +95,24 @@ def rename_element(e: Element, name: str, fn: Callable[[str], str]) -> Element:
     """A copy of ``e`` called ``name``, with ``fn`` applied to every name it uses: in its
     equations, and as the ends of a flow and the flows of a stock."""
 
-    def text(equation: str | None) -> str | None:
-        if equation in (None, ""):
-            return equation
-        return str(rename(parse_ir(equation, e.name), fn))
+    trees: dict[str, ir.Expr] = {}
 
-    new = copy.deepcopy(e)
+    def text(equation: str | None) -> str | None:
+        if equation is None or equation == "":
+            return equation
+        # the tree that the whitelist let through, with other names: no text is read
+        tree = rename(element_ir(e, equation), fn)
+        out = str(tree)
+        trees[out] = tree
+        return out
+
+    # a copy of the element that shares what cannot change: the texts and the trees
+    new = copy.copy(e)
+    new.__dict__.pop("_trees", None)
+    for held in ("doc", "label", "value", "series", "points", "dims"):
+        value = getattr(e, held)
+        if value is not None and not isinstance(value, (str, int, float, tuple)):
+            setattr(new, held, copy.deepcopy(value))
     new.name = name
     new.equation, new.net = text(e.equation), text(e.net)
     new.source = fn(e.source) if e.source else e.source
@@ -109,6 +121,7 @@ def rename_element(e: Element, name: str, fn: Callable[[str], str]) -> Element:
     new.outflows = [fn(f) for f in e.outflows]
     if e.cases:
         new.cases = {subs: text(eq) or "" for subs, eq in e.cases.items()}
+    remember_ir(new, trees)
     return new
 
 
@@ -411,14 +424,22 @@ def not_inside(source: str, path: str) -> None:
 
 
 def copy_module(
-    model: Model, source: str, path: str, bindings: Mapping[str, Any] | None = None
+    model: Model,
+    source: str,
+    path: str,
+    bindings: Mapping[str, Any] | None = None,
+    *,
+    names: Sequence[str] | None = None,
+    modules: Sequence[str] | None = None,
 ) -> Module:
     """Add a copy of the module ``source`` of ``model`` as the module ``path``.
 
     The copy has the elements, the modules and the ports of ``source``; a name that
     pointed into ``source`` points into the copy, and every other name stays. Each of
     ``bindings`` replaces a constant or an auxiliary of the copy with an auxiliary whose
-    equation is the binding, which becomes an input.
+    equation is the binding, which becomes an input. ``names`` and ``modules`` are the
+    elements and the modules of ``source`` as it writes them, for a caller that knows
+    them: without them every element of the model is looked at.
     """
     parent, local = split_path(path)
     path = f"{parent}.{local_name(local)}" if parent else local_name(local)
@@ -428,7 +449,10 @@ def copy_module(
     def moved(name: str) -> str:
         return path + name[len(source) :] if name.startswith(prefix) else name
 
-    members = [n for n in model.elements if n.startswith(prefix)]
+    if names is None:
+        members = [n for n in model.elements if n.startswith(prefix)]
+    else:
+        members = [prefix + n for n in names]
     local_names = [n[len(prefix) :] for n in members]
 
     def kind_of(name: str):
@@ -438,7 +462,10 @@ def copy_module(
     bound = _bound(path, bindings, kind_of)
     record = model.module_records[source]
     inputs = [*record.inputs, *(n for n in bound if "." not in n and n not in record.inputs)]
-    nested = [r for p, r in model.module_records.items() if p.startswith(prefix)]
+    if modules is None:
+        nested = [r for p, r in model.module_records.items() if p.startswith(prefix)]
+    else:
+        nested = [model.module_records[prefix + m] for m in modules]
     model.add_module(path, inputs=inputs, outputs=record.outputs, doc=record.doc)
     for r in nested:
         model.add_module(moved(r.name), inputs=r.inputs, outputs=r.outputs, doc=r.doc)

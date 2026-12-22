@@ -539,9 +539,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "line {line}: the modules that this document makes with 'from' would add {asked} variables and modules in all; a document may add at most {limit} in this way",
         "ko": "{line}번째 줄: 이 문서가 'from'으로 만드는 모듈에 변수와 모듈이 모두 {asked}개 들어갑니다. 한 문서에서 이렇게 더할 수 있는 변수와 모듈은 모두 {limit}개까지입니다",
     },
+    "module_copy_nodes": {
+        "en": "line {line}: the equations of what this document makes with 'from' would have {asked} nodes in all (every number, name, operator and call of an equation is one, as is a point of a lookup and a value of an array); a document may add at most {limit} in this way",
+        "ko": "{line}번째 줄: 이 문서가 'from'으로 만드는 모듈의 수식이 모두 노드 {asked}개가 됩니다(수식의 수, 이름, 연산자, 호출이 하나씩이고 표 함수의 점과 배열의 값도 하나씩입니다). 한 문서에서 이렇게 더할 수 있는 노드는 모두 {limit}개까지입니다",
+    },
     "module_copy_names": {
-        "en": "line {line}: the paths of what this document makes with 'from' would have {asked} characters in all; a document may add paths of at most {limit} characters in this way",
-        "ko": "{line}번째 줄: 이 문서가 'from'으로 만드는 모듈과 변수의 경로가 모두 {asked}자가 됩니다. 한 문서에서 이렇게 더할 수 있는 경로는 모두 {limit}자까지입니다",
+        "en": "line {line}: the text of what this document makes with 'from' would have {asked} characters in all (the paths of the variables and modules, their units and descriptions, and the names, subscripts and numbers in their equations); a document may add at most {limit} characters in this way",
+        "ko": "{line}번째 줄: 이 문서가 'from'으로 만드는 모듈의 글자가 모두 {asked}자가 됩니다(변수와 모듈의 경로, 단위와 설명, 수식 속 이름과 첨자와 수를 셉니다). 한 문서에서 이렇게 더할 수 있는 글자는 모두 {limit}자까지입니다",
     },
     "module_deep": {
         "en": "the module '{module}' would stand more than {limit} modules deep; modules nest at most {limit} deep",
@@ -708,8 +712,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "매크로가 자기 자신을 호출합니다: {path}",
     },
     "macro_total": {
-        "en": "the calls of macros in this model would add {asked} hidden variables; a model may add at most {limit}. Call the macros in fewer places, or make them smaller",
-        "ko": "이 모형의 매크로 호출을 모두 전개하면 숨은 변수가 {asked}개 생깁니다. 한 모형에서는 {limit}개까지만 만들 수 있습니다. 매크로를 호출하는 곳을 줄이거나 매크로를 작게 만드십시오",
+        "en": "the calls of macros in this model would add {asked} hidden variables; a model may add at most {limit}, which the call in '{owner}' passes. Call the macros in fewer places, or make them smaller",
+        "ko": "이 모형의 매크로 호출을 모두 전개하면 숨은 변수가 {asked}개 생깁니다. 한 모형에서는 {limit}개까지만 만들 수 있고, '{owner}'의 호출에서 이 수를 넘습니다. 매크로를 호출하는 곳을 줄이거나 매크로를 작게 만드십시오",
+    },
+    "macro_nodes": {
+        "en": "the calls of macros in this model would copy equations of {asked} nodes (every number, name, operator and call of an equation is one node); a model may copy at most {limit}, which the call in '{owner}' passes. Call the macros in fewer places, or make their equations smaller",
+        "ko": "이 모형의 매크로 호출을 모두 전개하면 복사하는 수식이 노드 {asked}개가 됩니다(수식의 수, 이름, 연산자, 호출이 하나씩입니다). 한 모형에서는 {limit}개까지만 복사할 수 있고, '{owner}'의 호출에서 이 수를 넘습니다. 매크로를 호출하는 곳을 줄이거나 매크로의 수식을 작게 만드십시오",
+    },
+    "macro_chars": {
+        "en": "the calls of macros in this model would copy {asked} characters, the names of the macros' variables and the names and numbers in their equations; a model may copy at most {limit}, which the call in '{owner}' passes. Call the macros in fewer places, or give shorter names",
+        "ko": "이 모형의 매크로 호출을 모두 전개하면 복사하는 글자가 {asked}자가 됩니다(매크로의 변수 이름과 수식 속 이름과 수를 셉니다). 한 모형에서는 {limit}자까지만 복사할 수 있고, '{owner}'의 호출에서 이 수를 넘습니다. 매크로를 호출하는 곳을 줄이거나 이름을 짧게 지으십시오",
     },
     "macro_lookup": {
         "en": "macro '{macro}' calls {name}(), and the model has a lookup named '{name}', which would take the call. A macro uses nothing of the model: give the lookup another name, or hand it to the macro as an argument",

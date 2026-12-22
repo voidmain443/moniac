@@ -142,19 +142,28 @@ All notable changes are listed here. The format follows
 ### Fixed
 
 - Modules and macros, after a security review. The ways in which the review made a small
-  file exhaust the process end in an error before the memory is taken: a module cannot hold
-  a copy of itself, the `from` lines of a document add at most 100,000 elements and modules
-  with paths of at most 5,000,000 characters, modules nest at most 20 deep, the path of a
-  module has at most 200 characters, and the macro calls of a model copy at most 100,000
-  elements. A later block of a module made with `from` sees the members that the copy brought,
-  and defining one of them again is "defined twice" where it silently replaced the member. A
-  lookup with the name of a function that a macro or a library module calls is an error
-  where it took the call. Checking 2000 macros takes 0.03 s where it took 4.5 s, and reading
-  20,000 members of a module 0.8 s where it took 13 s. A model IR in JSON is checked when it
-  is read: operators, the number of operands of a comparison, points, and the names in
-  equations and at the ends of flows; whatever the file holds, the error is `ModelError`. A
-  module path and a variable with its flat name (`plant.line1`, `plant__line1`) are refused
-  in JSON as in text. `m.diagram(expand=5)` gives the error of a wrong argument.
+  file exhaust the process end in an error before the memory is taken: a module cannot
+  hold a copy of itself, the `from` lines of a document add at most 100,000 elements and
+  modules with paths of at most 5,000,000 characters, modules nest at most 20 deep, the
+  path of a module has at most 200 characters, and the macro calls of a model copy at most
+  100,000 elements. The limits count what comes with a copy too: the equations of what the
+  `from` lines of a document add have at most 300,000 nodes, and the 5,000,000 characters
+  are those of all its text, which is the paths, the units and descriptions, the names of
+  ports, and the names, subscripts and numbers in the equations. The macro calls of a
+  model copy equations of at most 300,000 nodes, and names and numbers of at most
+  5,000,000 characters. None of these counts is less than what the copies hold. A document
+  of 12.6 KB that took 18 minutes and 1 GB is an error after 0.05 s. A copy of a module
+  costs time in proportion to what it copies: it gives the checked equations other names
+  where it read their text again, twice. A later block of a module made with `from` sees
+  the members that the copy brought, and defining one of them again is "defined twice"
+  where it silently replaced the member. A lookup with the name of a function that a macro
+  or a library module calls is an error where it took the call. Checking 2000 macros takes
+  0.03 s where it took 4.5 s, and reading 20,000 members of a module 0.8 s where it took
+  13 s. A model IR in JSON is checked when it is read: operators, the number of operands
+  of a comparison, points, and the names in equations and at the ends of flows; whatever
+  the file holds, the error is `ModelError`. A module path and a variable with its flat
+  name (`plant.line1`, `plant__line1`) are refused in JSON as in text.
+  `m.diagram(expand=5)` gives the error of a wrong argument.
 - A sum of hundreds of terms and calls nested hundreds deep give `EquationError`, under
   every supported Python, where they raised `RecursionError` or `SyntaxError`. A sum of 300
   terms reads and runs as before.

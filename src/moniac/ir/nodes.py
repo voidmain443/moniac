@@ -43,6 +43,12 @@ class Expr:
         """The node's sub-expressions, in the order they are written."""
         return ()
 
+    def __copy__(self) -> Expr:
+        return self
+
+    def __deepcopy__(self, memo: dict) -> Expr:
+        return self  # a node cannot change, so a copy of a model shares its trees
+
     def __str__(self) -> str:
         return unparse(to_ast(self))
 
@@ -270,6 +276,44 @@ def names(expr: Expr) -> list[str]:
 def calls(expr: Expr) -> list[Call]:
     """The calls in ``expr``, outer calls before the calls in their arguments."""
     return [node for node in walk(expr) if isinstance(node, Call)]
+
+
+def measure(expr: Expr) -> tuple[int, int, int]:
+    """The size of ``expr``: its nodes, the names of variables and functions among them,
+    and the characters of what it writes besides operators and brackets: those names,
+    the subscripts and the numbers.
+
+    The limits on what copies bring count these (LANG-MOD-8, SEM-MACRO-3): they do not
+    depend on how an equation is spelled. A node of any other kind writes a few
+    characters, so the nodes bound the rest of the text.
+    """
+    nodes = named = letters = 0
+    for node in walk(expr):
+        nodes += 1
+        if isinstance(node, Name):
+            named += 1
+            letters += len(node.id)
+        elif isinstance(node, Call):
+            named += 1
+            letters += len(node.func)
+        elif isinstance(node, Number):
+            letters += _written(node.value)
+        elif isinstance(node, Subscript):
+            letters += sum(map(len, node.subs))
+        elif isinstance(node, Points):
+            nodes += len(node.points)
+    return nodes, named, letters
+
+
+def _written(value: int | float) -> int:
+    """The characters that a number takes when it is written. A whole number is written
+    with all its digits, which may be thousands: past 64 bits their number is found from
+    the bits, at most one too many, and the number is not written to count them."""
+    if isinstance(value, float):
+        return len(repr(value))
+    if value.bit_length() <= 64:
+        return len(str(value))
+    return value.bit_length() * 30103 // 100000 + 1
 
 
 def literal_number(expr: Expr) -> float | None:

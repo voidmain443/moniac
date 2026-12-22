@@ -21,6 +21,7 @@ equations, that no macro calls itself, and that one call cannot grow past
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .. import ir
@@ -40,6 +41,13 @@ MAX_BODIES = 1000
 MAX_DEPTH = 20
 #: The most hidden elements that the macro calls of one model may add together (SEM-MACRO-3).
 MAX_ELEMENTS = 100_000
+#: The most nodes that the equations which those calls copy may have together (SEM-MACRO-3).
+MAX_NODES = 300_000
+#: The most characters that the names of the copied elements, and the names and the
+#: numbers in the copied equations, may have together (SEM-MACRO-3).
+MAX_CHARS = 5_000_000
+# what a hidden name has before the name of the element: "__", a number and "_"
+_PREFIX = 12
 #: The kinds of element a macro may hold.
 KINDS = ("stock", "flow", "aux", "const")
 
@@ -129,17 +137,89 @@ def _check_body(
         raise type(exc)(msg("macro_error", macro=macro.name, error=text)) from None
 
 
-def _check_growth(macros: Mapping[str, ir.Macro]) -> dict[str, int]:
-    """No macro calls itself, and none grows past the limits (SEM-MACRO-3). Gives the
-    number of elements that one call of each macro adds, those of the macros it calls
-    included.
+@dataclass
+class Cost:
+    """What one call of a macro copies, the macros that it calls included: elements,
+    the nodes of their equations, the characters of the hidden names and of the names
+    and numbers in the equations, and for each parameter the number of places where its
+    argument is written when the argument is a name or a number."""
+
+    elements: int = 0
+    nodes: int = 0
+    chars: int = 0
+    uses: tuple[int, ...] = ()
+
+    def of_call(self, args: tuple[ir.Expr, ...]) -> tuple[int, int, int]:
+        """Elements, nodes and characters of one call with ``args``."""
+        chars = self.chars
+        for arg, uses in zip(args, self.uses):
+            chars += uses * _stands(arg)
+        return self.elements, self.nodes, chars
+
+
+def _stands(arg: ir.Expr) -> int:
+    """The characters that ``arg`` writes wherever its parameter stands. A name or a
+    number stands there itself (:meth:`moniac.core.stateful.Expansion.ref`); any other
+    argument is held by one hidden auxiliary, whose name is counted with the parameter."""
+    if isinstance(arg, ir.Name) or ir.literal_number(arg) is not None:
+        return ir.measure(arg)[2]
+    return 0
+
+
+def _cost(macro: ir.Macro, costs: Mapping[str, Cost]) -> Cost:
+    """The cost of one call of ``macro``; ``costs`` has the macros that it calls."""
+    trees = [t for e in macro.elements for t in e.equations()]
+    if macro.result is not None:
+        trees.append(macro.result)
+    place = {p: i for i, p in enumerate(macro.params)}
+    uses = [0] * len(macro.params)
+    cost = Cost(len(macro.elements))
+    cost.chars = sum(len(e.name) + _PREFIX for e in macro.elements)
+    for e in macro.elements:  # the ends of a flow and the flows of a stock: names again
+        ends = [n for n in (e.source, e.target, *e.inflows, *e.outflows) if n]
+        cost.chars += sum(len(n) + _PREFIX for n in ends)
+    cost.chars += sum(len(p) + _PREFIX for p in macro.params)
+    for e in macro.elements:
+        cost.nodes += len(e.points) + len(e.values)
+    for tree in trees:
+        nodes, named, letters = ir.measure(tree)
+        cost.nodes += nodes
+        cost.chars += letters + named * _PREFIX
+        for node in ir.walk(tree):
+            if isinstance(node, ir.Name):
+                if node.id in place:
+                    uses[place[node.id]] += 1
+            elif isinstance(node, ir.Call):
+                if node.func in place:  # a lookup that the call was given
+                    uses[place[node.func]] += 1
+                inner = costs.get(node.func)
+                if inner is None or node.func in place:
+                    continue
+                cost.elements += inner.elements
+                cost.nodes += inner.nodes
+                cost.chars += inner.chars
+                for arg, times in zip(node.args, inner.uses):
+                    if isinstance(arg, ir.Name) and arg.id in place:
+                        # handed on: written wherever the inner macro writes it
+                        uses[place[arg.id]] += times
+                    elif isinstance(arg, ir.Name):
+                        cost.chars += times * (len(arg.id) + _PREFIX)
+                    else:
+                        cost.chars += times * _stands(arg)
+    cost.uses = tuple(uses)
+    return cost
+
+
+def _check_growth(macros: Mapping[str, ir.Macro]) -> dict[str, Cost]:
+    """No macro calls itself, and none grows past the limits (SEM-MACRO-3). Gives what
+    one call of each macro copies, the macros it calls included.
 
     The number of copies that one call makes is 1 and the copies of every call in the
     macro; it is counted once for each macro, so the check takes a time that grows
     with the text of the macros and not with what they would expand to.
     """
     bodies: dict[str, int] = {}
-    added: dict[str, int] = {}
+    added: dict[str, Cost] = {}
     depth: dict[str, int] = {}
     widest: dict[str, str] = {}
 
@@ -171,7 +251,7 @@ def _check_growth(macros: Mapping[str, ir.Macro]) -> dict[str, int]:
             path.pop()
             called = macro_calls(macros[name], macros)
             bodies[name] = 1 + sum(bodies[c] for c in called)
-            added[name] = len(macros[name].elements) + sum(added[c] for c in called)
+            added[name] = _cost(macros[name], added)
             depth[name] = 1 + max((depth[c] for c in called), default=0)
             if called:
                 widest[name] = max(called, key=lambda c: bodies[c])
@@ -196,7 +276,8 @@ def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
     hold; for a macro that calls itself, directly or through others; and for one that
     grows past the limits; for a macro that calls a function under whose name the
     model has a lookup; and for a model whose calls of macros would add more than
-    :data:`MAX_ELEMENTS` hidden elements. An error in an equation of a macro names the
+    :data:`MAX_ELEMENTS` hidden elements, equations of more than :data:`MAX_NODES` nodes
+    or names of more than :data:`MAX_CHARS` characters. An error in an equation of a macro names the
     macro.
     """
     macros: dict[str, ir.Macro] = {}
@@ -213,16 +294,23 @@ def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
     lookups = {e.name for e in model.elements if e.kind == "lookup"}
     for macro in macros.values():
         _check_body(macro, macros, kinds, lookups)
-    # the hidden elements of all the calls of the model, counted before any is made
-    asked = sum(
-        added[c.func]
-        for e in model.elements
-        for t in e.equations()
-        for c in ir.calls(t)
-        if c.func in added and F.canonical(c.func) is None
-    )
-    if asked > MAX_ELEMENTS:
-        raise ModelError(msg("macro_total", limit=MAX_ELEMENTS, asked=asked))
+    # what all the calls of the model copy, counted before any copy is made: the call
+    # that passes a limit is named by its variable
+    asked = [0, 0, 0]
+    limits = (MAX_ELEMENTS, MAX_NODES, MAX_CHARS)
+    first: list[str | None] = [None, None, None]
+    for e in model.elements:
+        for tree in e.equations():
+            for call in ir.calls(tree):
+                if call.func not in added or F.canonical(call.func) is not None:
+                    continue
+                for k, more in enumerate(added[call.func].of_call(call.args)):
+                    asked[k] += more
+                    if asked[k] > limits[k] and first[k] is None:
+                        first[k] = e.name
+    for k, key in enumerate(("macro_total", "macro_nodes", "macro_chars")):
+        if first[k] is not None:
+            raise ModelError(msg(key, limit=limits[k], asked=asked[k], owner=first[k]))
     return macros
 
 

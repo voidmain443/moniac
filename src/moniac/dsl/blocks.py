@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from .. import ir
 from ..core.dims import Dim
 from ..core.elements import Element, normalize_name
-from ..core.expr import parse_ir
+from ..core.expr import element_ir, parse_ir
 from ..core.lowering import element_to_ir
 from ..core.model import Model
 from ..core.modules import (
@@ -68,9 +68,13 @@ _BLOCK_WORD_RE = re.compile(rf"^(?:module|모듈|macro|매크로|input|입력|ou
 #: The most elements and modules that the ``from`` lines of one document may add
 #: together (LANG-MOD-8).
 MAX_COPIED = 100_000
-#: The most characters that the paths of what the ``from`` lines add may have together
-#: (LANG-MOD-8).
+#: The most characters that the text of what the ``from`` lines add may have together:
+#: the paths, the units, descriptions and labels, and the names, subscripts and numbers
+#: of the equations (LANG-MOD-8).
 MAX_COPIED_CHARS = 5_000_000
+#: The most nodes that the equations of what the ``from`` lines add may have together,
+#: the points of lookups and the values of arrays counted (LANG-MOD-8).
+MAX_COPIED_NODES = 300_000
 
 # the library models that are being read as modules, to find two that include each other
 _including: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
@@ -363,7 +367,8 @@ class Reader:
         line; and the modules that copies brought and later blocks go on with. Raises
         the errors of LANG-MOD-6 and LANG-MOD-8: a module that would hold a copy of
         itself, a name that a copy brought and a later line defines again, and copies
-        that add more than :data:`MAX_COPIED` elements and modules, or paths of more than
+        that add more than :data:`MAX_COPIED` elements and modules, equations of more
+        than :data:`MAX_COPIED_NODES` nodes or text of more than
         :data:`MAX_COPIED_CHARS` characters, before any of them is made.
         """
         under: dict[str, list[str]] = {}  # module -> the names of the elements in it, at any depth
@@ -376,11 +381,33 @@ class Reader:
         libraries: dict[str, _Plan] = {}
         copied = 0
         letters = 0
+        nodes = 0
+        # module -> the size of what a copy of it writes besides paths, at any depth:
+        # nodes, names, and the characters of the text (ir.Element.measure). Counted only
+        # where a "from" line may copy them
+        sizes: dict[str, list[int]] = {}
+        copies = any(isinstance(item, _From) for item in self.order)
+
+        def own(path: str) -> tuple[int, int, int]:
+            # what the lines of the document give the module itself: a description, ports
+            info = self.modules.get(path)
+            if info is None:
+                return (0, 0, 0)
+            return (0, 0, ir.model.text_size(info["doc"], *info["inputs"], *info["outputs"]))
+
+        def add_size(path: str, size: tuple[int, int, int]) -> None:
+            for outer in scopes(path)[:-1]:
+                if outer in sizes:
+                    total = sizes[outer]
+                    total[0] += size[0]
+                    total[1] += size[1]
+                    total[2] += size[2]
 
         def add_module(path: str) -> None:
             modules.add(path)
             under.setdefault(path, [])
             inner.setdefault(path, [])
+            sizes.setdefault(path, [0, 0, 0])
             for outer in scopes(path)[1:-1]:
                 inner[outer].append(path)
 
@@ -403,11 +430,15 @@ class Reader:
                     raise twice(item, self.seen[code_name(item)][1])
                 else:
                     add_module(item)
+                    if copies:
+                        add_size(item, own(item))
                 continue
             if isinstance(item, _Member):
                 if code_name(item.name) in came:
                     raise twice(item.name, self.lines_of[item.name])
                 add_name(item.name)
+                if copies and item.module:
+                    add_size(item.module, self._size(item))
                 continue
             source = resolve(item.source, item.scope, modules)
             try:
@@ -418,10 +449,14 @@ class Reader:
                         None,
                         [n[len(source) + 1 :] for n in under[source]],
                         [n[len(source) + 1 :] for n in inner[source]],
+                        size=(sizes[source][0], sizes[source][1], sizes[source][2]),
+                        inner={n[len(source) + 1 :]: tuple(sizes[n]) for n in inner[source]},
                     )
+                    longer = max(0, len(item.path) - len(source))
                 else:
                     plan = libraries.get(item.source) or _library_plan(item, modules)
                     libraries[item.source] = plan
+                    longer = len(item.path) + 1
             except ParseError:
                 raise
             except ModelError as exc:
@@ -434,10 +469,27 @@ class Reader:
                     msg("module_copies", line=item.line, limit=MAX_COPIED, asked=copied),
                     line=item.line,
                 )
+            # the equations and the text that come with them: each copy holds its own,
+            # with the paths of the copy in the names. The arguments of the line are
+            # equations of the new module too
+            size = _grown(plan.size, longer)
+            if item.arguments:
+                given = self._given(item)
+                size = (size[0] + given[0], size[1] + given[1], size[2] + given[2])
+            nodes += size[0]
+            if nodes > MAX_COPIED_NODES:
+                raise ParseError(
+                    msg("module_copy_nodes", line=item.line, limit=MAX_COPIED_NODES, asked=nodes),
+                    line=item.line,
+                )
             # their paths: a long name of the new module, or of a module around it, is
-            # written once in the document and stands in every path under it
+            # written once in the document and stands in every path under it and in
+            # every name that an equation of the copy writes. With them the rest of the
+            # text of the copy: units, descriptions, labels, subscripts, numbers
             brought = len(plan.names) + len(plan.modules)
-            letters += len(item.path) * (1 + brought) + brought + plan.letters
+            letters += len(item.path) * (1 + brought) + brought + plan.letters + size[2]
+            # and what the document itself gives the new modules: a description, ports
+            letters += own(item.path)[2] + sum(own(f"{item.path}.{m}")[2] for m in plan.modules)
             if letters > MAX_COPIED_CHARS:
                 raise ParseError(
                     msg(
@@ -450,15 +502,63 @@ class Reader:
                 )
             plans[item.path] = plan
             add_module(item.path)
+            add_size(item.path, size)
+            add_size(item.path, own(item.path))
             came[code_name(item.path)] = item.line
             for local in plan.modules:
                 _check_path(item.path, local, item.line)
                 add_module(f"{item.path}.{local}")
+                # a module that came inside the copy may be copied in its turn
+                sizes[f"{item.path}.{local}"] = list(_grown(plan.inner[local], longer))
                 came[code_name(f"{item.path}.{local}")] = item.line
+            for local in plan.modules:  # and what later blocks of the document give them
+                add_size(f"{item.path}.{local}", own(f"{item.path}.{local}"))
             for local in plan.names:
                 add_name(f"{item.path}.{local}")
                 came[code_name(f"{item.path}.{local}")] = item.line
         return names | modules, plans, reopened
+
+    def _given(self, item: _From) -> tuple[int, int, int]:
+        """The size of the arguments of a ``from`` line. They are equations of the new
+        module, so a copy of that module, or of a module around it, brings them."""
+        nodes = named = letters = 0
+        for text in item.arguments.values():
+            a, b, c = ir.measure(_checked(text, item.path, item.line))
+            nodes, named, letters = nodes + a, named + b, letters + c
+        # a name is written with the path of what it means: at most that of the line
+        return nodes, named, letters + named * (len(item.scope) + 1)
+
+    def _size(self, member: _Member) -> tuple[int, int, int]:
+        """The size of what a copy of a member of a module writes besides its own name,
+        as :meth:`moniac.ir.Element.measure` counts it: the nodes of its equations with
+        the points of a lookup and the values of an array, the names it uses, and the
+        characters of its text."""
+        item = member.item
+        e = item.element if isinstance(item, Parts) else item
+        ends = [n for n in (e.source, e.target, *e.inflows, *e.outflows) if n]
+        nodes, named = len(e.points or ()), len(ends)
+        letters = ir.model.text_size(e.unit, e.doc, e.label, *(e.dims or ()), *ends)
+        letters += sum(len(s) for subs in (e.cases or {}) for s in subs)
+        if e.is_array:
+            nodes += int(e.value.size)
+        try:
+            trees = [element_ir(e, t) for t in (e.equation, e.net, *(e.cases or {}).values()) if t]
+            if isinstance(item, Parts):
+                for subs, part, _ in item.parts:
+                    letters += sum(map(len, subs))
+                    if isinstance(part, str):
+                        trees.append(parse_ir(part, e.name))
+                    else:
+                        nodes += len(part)
+        except EquationError as exc:
+            line = self.lines_of.get(member.name, 0)
+            raise EquationError(msg("line_error", line=line, error=exc), line=line) from None
+        for tree in trees:
+            a, b, c = ir.measure(tree)
+            nodes, named, letters = nodes + a, named + b, letters + c
+        # the line writes a name as the module sees it, and the model writes it with the
+        # path of what it means: at most the path of the module, and a dot
+        return nodes, named, letters + named * (len(member.module) + 1)
 
     def _element(self, member: _Member, known: set[str]) -> Element:
         item = member.item
@@ -483,7 +583,14 @@ class Reader:
         }
         try:
             if plan.library is None:
-                copy_module(model, plan.source, item.path, arguments)
+                copy_module(
+                    model,
+                    plan.source,
+                    item.path,
+                    arguments,
+                    names=plan.names,
+                    modules=plan.modules,
+                )
             else:
                 include_model(model, item.path, plan.library, arguments)
         except ParseError:
@@ -528,23 +635,47 @@ class _Plan:
     names: list[str]
     modules: list[str]
     functions: frozenset[str] = frozenset()
+    #: the size of what it brings besides paths (:meth:`moniac.ir.Element.measure`), as
+    #: the source writes it
+    size: tuple[int, int, int] = (0, 0, 0)
+    #: the same for each module that it brings, by the path inside the source
+    inner: dict[str, tuple[int, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         #: the characters of the names it brings, without the path of the new module
         self.letters = sum(map(len, self.names)) + sum(map(len, self.modules))
 
 
+def _grown(size: tuple[int, ...], longer: int) -> tuple[int, int, int]:
+    """A size after each of its names became ``longer`` characters longer."""
+    return (size[0], size[1], size[2] + size[1] * longer)
+
+
 def _library_plan(item: _From, modules: set[str]) -> _Plan:
     lib = library_model(item, modules)
-    functions = {
-        call.func for e in lib.to_ir().elements for tree in e.equations() for call in ir.calls(tree)
-    }
+    elements = lib.to_ir().elements
+    functions = {call.func for e in elements for tree in e.equations() for call in ir.calls(tree)}
+    # the size of the model and of each of its modules, at any depth
+    total = [0, 0, 0]
+    inner = {path: [0, 0, 0] for path in lib.module_records}
+
+    def add(name: str, size: tuple[int, int, int]) -> None:
+        for into in (total, *(inner[s] for s in scopes(name)[:-1] if s in inner)):
+            for k in range(3):
+                into[k] += size[k]
+
+    for e in elements:
+        add(ir.split_path(e.name)[0], e.measure())
+    for path, record in lib.module_records.items():
+        add(path, (0, 0, ir.model.text_size(record.doc, *record.inputs, *record.outputs)))
     return _Plan(
         item.source,
         lib,
         list(lib.elements),
         list(lib.module_records),
         frozenset(functions - set(lib.elements)),
+        (total[0], total[1], total[2]),
+        {path: tuple(size) for path, size in inner.items()},
     )
 
 
