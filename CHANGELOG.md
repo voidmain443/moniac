@@ -280,6 +280,47 @@ All notable changes are listed here. The format follows
   it wrote a file that no tool could read. `m.to_pysd()` raises `ModelError` for a
   dimension with an underscore in its name and for a variable named like a part of PySD's
   own program, where PySD's `KeyError` or `AttributeError` came back.
+- The readers and writers of model files, after a second review of the importers:
+  - A model saved as SD-Markdown reads back as the same model, or the save is refused.
+    A flow that a stock names from its side (`inflows`, `outflows`) was left out and is
+    written as an end of the flow, `flow out: a -> b`. A flow that two stocks name on the
+    same side, a lookup with `extrapolate` and a variable defined for an element of two
+    dimensions have no form in the language: `to_markdown()`, `to_text()` and `save()` to
+    a `.md` file raise `ModelError`, which names the element and says to save the model
+    as JSON, where they wrote a model with other numbers or text that did not read
+    (LANG-LIMIT-1).
+  - Comparisons in a row mean what the file means. `a > b > c` in an XMILE file is
+    `(a > b) > c`, as the standard says, with an entry in the import report. In a Vensim
+    file it is a `ParseError` that asks for parentheses, where it was read as moniac's
+    chain: Vensim's documentation does not say how it groups them.
+  - A number has the digits 0 to 9, in SD-Markdown and in both readers. A digit of
+    another script was read as a number (LANG-LEX-6).
+  - The front matter is plain YAML: an anchor or an alias is a `ParseError`, where twelve
+    lines of aliases became a list of 4096 values. An error of YAML and a time setting
+    that is no number are `ParseError` with the line or the setting, where they left
+    `mn.parse` as errors of YAML and of `float()` (LANG-DOC-2).
+  - What a reader writes a second time is counted before it is written. XMILE's `DELAY`,
+    `DELAYN` and `SMTHN` without an initial value and Vensim's `VECTOR SELECT` hold an
+    argument twice, and nested they doubled the equation at every level: a file may ask
+    for 20,000 repeated terms. `m.to_xmile()` repeats at most 1,000,000 characters for
+    `INTEGER`, `XIDZ`, `ZIDZ`, `PULSE` and a chain of comparisons, and raises
+    `ModelError` above that. Ranges inside each other are counted while they are read.
+  - The table of an XMILE variable that other equations call is one lookup of the model,
+    `<variable>_table`, where every call held all its points.
+  - An equation at the limits of the readers compiles and runs from a program that is
+    itself 150 calls deep, in every supported Python: of the 250 terms of an equation, a
+    level inside a call counts as two and one inside a function over a dimension as
+    five. From a deeper caller, reading, writing and running end in an error of
+    moniac's, never in `RecursionError`.
+  - `m.to_xmile()` and `m.to_pysd()` raise the compiler's error for a model that does
+    not compile, where they raised `IndexError` or `KeyError`. A document of the IR with
+    a number too long for a float, or a lookup without points, is a `ModelError`.
+  - A file twice as long takes about twice as long to read in six places that took four
+    times: exceptions of a Vensim range, ranges that share an element, a variable with an
+    equation for each element, many dimensions, XMILE arrays written by moniac, and
+    `LOOKUP(g, x)`.
+  - The declaration of an XML file is read whole: an `encoding` that cannot be read, or
+    that names another encoding or byte order than the bytes have, is a `ParseError`.
 
 ## [0.2.0] - 2026-12-22
 

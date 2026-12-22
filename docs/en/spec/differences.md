@@ -45,6 +45,22 @@ writes `SMOOTH N` for `SMOOTHN`, which SD-Markdown 0.1 does not read. The Vensim
 turns `SMOOTH N` and `DELAY N` into `SMOOTHN` and `DELAYN`, and every column agrees with
 Vensim.
 
+## Comparisons in a row
+
+`a > b > c` is a chain in SD-Markdown: it holds when `a > b` and `b > c` hold
+([LANG-EXPR-3](language.md#LANG-EXPR-3)), so `3 > 2 > 1` is 1. XMILE 1.0 joins operators
+of one level to the left (section 3.3.1 of the standard), which makes the same text
+`(3 > 2) > 1`: the 1 of the first comparison is not greater than 1, and the result is 0.
+The XMILE reader writes the parentheses that the standard means and records a `changed`
+entry in the import report.
+
+Vensim's
+[documentation of its operators](https://www.vensim.com/documentation/operators.html)
+gives the comparisons one level and does not say how a row of them is grouped, and Vensim
+was not run for this page. The Vensim reader therefore refuses a row of comparisons with
+a `ParseError` that asks for parentheses. Both are checked with tests of moniac
+(`tests/test_xmile.py`, `tests/test_vensim_functions.py`).
+
 ## XMILE
 
 XMILE 1.0 defines `INT` as the next integer below and `MOD` as the floored remainder

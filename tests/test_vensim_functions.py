@@ -208,3 +208,48 @@ def test_fn_alloc_1_allocate_by_priority_takes_vensims_five_arguments():
     ours, theirs = last(m), last(same)
     assert all(ours[column] == theirs[column] for column in theirs if column.startswith("z["))
     assert sum(last(m)[f"y[{e}]"] for e in "abc") == pytest.approx(4)
+
+
+@pytest.mark.spec("LANG-EXPR-3")
+def test_comparisons_in_a_row_need_parentheses_in_a_vensim_file():
+    """Vensim's documentation gives the comparisons one level and says nothing of how a
+    row of them is grouped; in moniac the same text is a chain. No silent choice."""
+    for row in ("3 > 2 > 1", "1 = 1 > 0", "0 < Time <= 4", "a <> 1 = 1"):
+        with pytest.raises(mn.ParseError, match=r"line 2: .*'y' has comparisons in a row"):
+            read(f"a = 1 ~~|\ny = IF THEN ELSE({row}, 1, 0) ~~|")
+    cases = {
+        "(3 > 2) > 1": 0,
+        "3 > (2 > 1)": 1,
+        "3 > 2 :AND: 2 > 1": 1,
+        "(0 < Time) = 1": 1,
+    }
+    for text, value in cases.items():
+        m = read(f"y = IF THEN ELSE({text}, 1, 0) ~~|")
+        assert last(m)["y"] == value, text
+        assert last(mn.parse(m.to_markdown()))["y"] == value, text
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+def test_a_variable_given_for_a_subrange_is_not_written_as_markdown_that_does_not_read():
+    """``z[sub] = x[sub] * 2`` is a variable over ``sub`` with a part for each element,
+    and an element of two ranges cannot stand in the head of a definition."""
+    from moniac import ir
+
+    ranges = "all: a, b, c ~~|\nsub: a, b ~~|\n"
+    m = read(ranges + "x[all] = 1, 2, 3 ~~|\nz[sub] = x[sub] * 2 ~~|\ny = z[a] + z[b] ~~|")
+    assert last(m)["y"] == 6
+    with pytest.raises(mn.ModelError, match="'z' is defined for the element 'a'.*all, sub"):
+        m.to_markdown()
+    for again in (
+        mn.read_xmile(text=m.to_xmile()),
+        mn.from_ir(ir.Model.from_json(m.to_ir().to_json())),
+    ):
+        assert last(again)["y"] == 6
+    # what reads back is written: one dimension, or a variable given for its whole range
+    for body, value in (
+        ("x[sub] = 1 ~~|\nx[c] = 2 ~~|\ny = SUM(x[all!]) ~~|", 4),
+        ("x[sub] = 1 ~~|\ny = SUM(x[sub!]) ~~|", 2),
+        ("x[all] = 1 ~~|\ny = x[a] ~~|", 1),
+    ):
+        m = read(ranges + body)
+        assert last(m)["y"] == value and last(mn.parse(m.to_markdown()))["y"] == value

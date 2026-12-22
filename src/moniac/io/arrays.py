@@ -50,7 +50,7 @@ MAX_ROW = 250
 #: The most terms that the readers write a second time for one file, where a function of
 #: the file has no function of moniac that names its argument once: XMILE's ``DELAY``
 #: without an initial value, Vensim's ``VECTOR SELECT`` that weights its values.
-MAX_AGAIN = 200_000
+MAX_AGAIN = 20_000
 
 __all__ = [
     "MAX_AGAIN",
@@ -192,8 +192,8 @@ def check_depth(expr: ir.Expr, where: str, name: str, budget: Budget | None = No
         raise ParseError(
             msg("import_equation_deep", where=where, name=name, nested=MAX_NESTED, row=MAX_ROW)
         )
-    if budget is not None and size > nodes:
-        budget.repeat(size - nodes, where)
+    if budget is not None and size - nodes > Sizes.FREE:  # a short argument is free
+        budget.repeat(size - nodes - Sizes.FREE, where)
 
 
 class Sizes:

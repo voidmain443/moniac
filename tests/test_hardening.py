@@ -3730,3 +3730,605 @@ def test_a_number_of_values_too_long_to_print_is_never_written():
     shape = "<dimensions>" + "".join(f'<dim name="r{i}"/>' for i in range(n)) + "</dimensions>"
     document = _xmile(f'<aux name="x">{shape}<eqn>1</eqn></aux>', dims)
     _refuses(lambda: mn.read_xmile(text=document), 20, None, f"'x' has {n} subscripts")
+
+
+# --------------------------------------------------------------------------
+# the second review of the importers: what is written twice, the depth of the caller,
+# tables in place of scans, and errors that are moniac's
+# --------------------------------------------------------------------------
+
+
+def _deep(frames: int, call):
+    """What ``call()`` returns from a caller that is ``frames`` frames deeper."""
+    return call() if frames <= 0 else _deep(frames - 1, call)
+
+
+def _nest(head: str, core: str, tail: str, levels: int) -> str:
+    return head * levels + core + tail * levels
+
+
+def _row(terms: int, name: str = "a") -> str:
+    return " + ".join([name] * terms)
+
+
+def _vensim(equation: str, before: str = "a = 1 ~~|\n") -> str:
+    return f"{before}y = {equation} ~~|\n" + VENSIM_END
+
+
+def _xmile_y(
+    equation: str, before: str = '<aux name="a"><eqn>1</eqn></aux>', dims: str = ""
+) -> str:
+    return _xmile(f'{before}<aux name="y"><eqn>{escape(equation)}</eqn></aux>', dims)
+
+
+def _twice(make, small: int, seconds: float) -> None:
+    """``make(n)()`` for ``small`` and for twice ``small``: the larger within ``seconds``
+    at the pace of this machine, and in no more than three times the time of the smaller
+    one, where a scan inside a scan takes four times."""
+
+    def best(n: int) -> float:
+        read = make(n)
+        times = []
+        for _ in range(3):
+            began = time.perf_counter()
+            read()
+            times.append(time.perf_counter() - began)
+        return min(times)
+
+    first, second = best(small), best(2 * small)
+    assert second < seconds * _pace(), f"{second:.2f} s"
+    assert second < 3 * first + 0.05 * _pace(), f"{first:.2f} s, then {second:.2f} s"
+
+
+def test_the_new_limits_are_the_numbers_of_the_guide():
+    from moniac.io import arrays, xmile_expr
+
+    assert (arrays.MAX_AGAIN, xmile_expr.MAX_REPEATED) == (20_000, 1_000_000)
+    for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        for number in ("20,000", "1,000,000", "150"):
+            assert number in text, (page, number)
+
+
+def test_a_term_that_a_reader_writes_twice_is_counted_before_it_is_written():
+    """F01: XMILE's DELAY(x, t) is DELAY_FIXED(x, t, INITIAL(x)), and DELAYN and SMTHN
+    without an initial value hold x twice as well. Nested, each level doubled the
+    equation: 16 levels in 412 bytes were 1.8 million characters."""
+    from moniac.io import arrays
+
+    def nested(levels: int, func: str = "DELAY", more: str = "") -> str:
+        return _xmile_y(
+            _nest(f"{func}(", "a", f", 1{more})", levels), '<aux name="a"><eqn>TIME</eqn></aux>'
+        )
+
+    m = mn.read_xmile(text=nested(2))
+    assert m.elements["y"].equation == (
+        "DELAY_FIXED(DELAY_FIXED(a, 1, INITIAL(a)), 1, INITIAL(DELAY_FIXED(a, 1, INITIAL(a))))"
+    )
+    longer = mn.read_xmile(text=nested(2).replace("<stop>2", "<stop>4"))
+    assert list(longer.run()["y"]) == [0, 0, 0, 1, 2]
+    for func, more in (("DELAY", ""), ("DELAYN", ", 3"), ("SMTHN", ", 3")):
+        # what is written is no more than the file and the limit together
+        for levels in (4, 8):
+            text = nested(levels, func, more)
+            m = _in_time(3, lambda text=text: mn.read_xmile(text=text))
+            assert sum(e.measure()[0] for e in m.to_ir().elements) < 20 * 2**levels
+        text = nested(14, func, more)
+        _refuses(lambda text=text: mn.read_xmile(text=text), 2, 30, "more than 20000 terms")
+    # at the number and one above it: DELAY of n terms repeats 2n - 15, SMTHN 2n - 16
+    budget = arrays.Budget()
+    budget.repeat(20_000, "here")
+    with pytest.raises(mn.ParseError, match="here: .*20000 terms a second time"):
+        budget.repeat(1, "here")
+
+    def file(last: str) -> str:
+        delays = [f"DELAY({_row(107)}, 1)"] * 100 + [last]  # 100 * 199 = 19,900
+        return _xmile(
+            '<aux name="a"><eqn>1</eqn></aux>'
+            + "".join(f'<aux name="v{i}"><eqn>{e}</eqn></aux>' for i, e in enumerate(delays))
+        )
+
+    assert (
+        len(_in_time(10, lambda: mn.read_xmile(text=file(f"SMTHN({_row(58)}, 1, 3)"))).elements)
+        == 102
+    )
+    message = _refuses(lambda: mn.read_xmile(text=file(f"DELAY({_row(58)}, 1)")), 5, None, "20000")
+    assert "aux[@name='v100']" in message and "a variable of its own" in message
+    assert "20000" in i18n.msg("import_too_much_again", where="x", limit=20000)
+
+
+def test_vector_select_that_weights_its_values_is_counted_and_its_depth_checked():
+    """F02 and F12: VECTOR SELECT(s, x, m, 0, 0) is VECTOR_SELECT(s, s * x, m, 0), made
+    after the depth of the equation was checked and counted nowhere: 12 levels in 514
+    bytes were 147,425 characters, and 72 levels around a sum of 170 terms ended in a
+    RecursionError."""
+
+    def nested(levels: int, core: str = "s[d!]") -> str:
+        equation = _nest("VECTOR SELECT(", core, ", x[d!], 0, 0, 0)", levels)
+        return _vensim(equation, "d: a1, a2 ~~|\ns[d] = 1, 1 ~~|\nx[d] = 1, 2 ~~|\na = 1 ~~|\n")
+
+    assert _last(mn.read_vensim(nested(1)))["y"] == 3
+    assert _last(mn.read_vensim(nested(2)))["y"] == 9
+    for levels in (3, 6):
+        m = _in_time(3, lambda levels=levels: mn.read_vensim(nested(levels)))
+        assert _last(m)["y"] == 3**levels
+    _refuses(lambda: mn.read_vensim(nested(13)), 2, 30, "line 5: .*more than 20000 terms")
+    for levels in (60, 72):  # the reviewer's file: no RecursionError
+        text = nested(levels, _row(170))
+        _refuses(lambda text=text: mn.read_vensim(text), 2, 30, "line 5: .*nested")
+
+
+def test_to_xmile_counts_what_it_writes_a_second_time():
+    """F05: XMILE has no function for INTEGER, XIDZ, ZIDZ, PULSE(start, width) or a chain
+    of comparisons that names the argument once. INTEGER nested 14 levels, 221 bytes of
+    Vensim, was 3 ** 14 copies of its argument; a chain wrote, and computed, the text
+    of its middle operand twice at every level."""
+    from moniac.io import xmile_expr
+
+    shapes = {
+        "INTEGER": ("INTEGER(", ")", 3),
+        "ZIDZ": ("ZIDZ(1, ", ")", 2),
+        "XIDZ": ("XIDZ(1, ", ", 5)", 2),
+        "PULSE": ("PULSE(", ", 1)", 2.5),
+        "chain": ("(0 < ", " < 2)", 2),
+    }
+    for name, (head, tail, copies) in shapes.items():
+        small = mn.parse("aux y = " + _nest(head, "time", tail, 2) + "\n@sim stop=2")
+        again = mn.read_xmile(text=small.to_xmile())
+        assert again.run().equals(small.run()), name
+        sizes = []
+        for levels in (3, 6):
+            m = mn.parse("aux y = " + _nest(head, "time", tail, levels) + "\n@sim stop=2")
+            sizes.append(len(_in_time(3, m.to_xmile)))
+        assert sizes[1] < 1000 + 40 * copies**6, name
+        deep = mn.parse("aux y = " + _nest(head, "time", tail, 22) + "\n@sim stop=2")
+        message = _refuses(deep.to_xmile, 3, 40, "more than 1000000 characters", mn.ModelError)
+        assert "JSON" in message
+    writer = xmile_expr.Writer(str, lambda call, write: "")
+    writer.repeat(1_000_000)  # at the number, and one above it
+    with pytest.raises(mn.ModelError, match="1000000"):
+        writer.repeat(1)
+    # each operand of a chain is written once, with the brackets it had before
+    chain = mn.parse("aux y = 0 < time + 1 <= 2 < (3 == 3)\n@sim stop=2")
+    assert escape("(0 < TIME + 1) AND (TIME + 1 <= 2) AND (2 < (3 = 3))") in chain.to_xmile()
+
+
+def test_the_front_matter_is_plain_yaml():
+    """F06 and F14: an alias of YAML is written out wherever it stands, so twelve lines
+    of 23 bytes were a list of 4096 values in the model's meta, twice as many for each
+    line more; and errors of YAML and of ``float()`` left ``mn.parse`` as they were."""
+
+    def model(front: str) -> str:
+        return f"---\n{front}\n---\naux y = time\n@sim stop=2\n"
+
+    for levels in (3, 6, 30):
+        lines = ["notes0: &a0 [x, x]"]
+        lines += [f"a{i}: &a{i} [*a{i - 1}, *a{i - 1}]" for i in range(1, levels)]
+        message = _refused(model("\n".join(lines) + f"\nnotes: *a{levels - 1}"), 1, mn.ParseError)
+        assert message.startswith("line 2: ") and "&name" in message
+    for front in ("a: &x 1", "a: &x 1\nb: *x", "a: [&x 1, 2]", "<<: *x"):
+        assert "anchor or an alias" in _refused(model(front), 1, mn.ParseError)
+    assert mn.parse(model('title: "a & b *c"\nnote: R&D')).meta["title"] == "a & b *c"
+    # a model that moniac wrote has no alias, even for a value that stands twice
+    shared = ["x", "y"]
+    m = mn.Model("m", stop=2, meta={"first": shared, "second": shared})
+    m.aux("y", "time")
+    assert "&" not in m.to_markdown() and mn.parse(m.to_markdown()).meta["second"] == shared
+    broken = {
+        "a: b: c": "line 2",
+        "title: [1, 2": "line",
+        "title: 'open": "line",
+        "a: !!python/object:os.system x": "line 2",
+        "a: \x01": "line",
+        "time:\n  stop: euler": "stop",
+        "time:\n  stop: [1]": "stop",
+        "time:\n  stop: " + "9" * 400: "stop",
+        "time:\n  dt: true": "dt",
+        "time:\n  start: ٣": "start",
+    }
+    for front, named in broken.items():
+        assert named in _refused(model(front), 1, mn.ParseError), front
+    plain = mn.parse("---\ntime:\n  stop: 1e1\n  dt: '0.5'\n---\naux y = time\n")
+    assert (plain.stop, plain.dt) == (10, 0.5)
+
+
+def test_ranges_inside_each_other_are_counted_while_they_are_read():
+    """F07: the elements of a range were added to the count of the file when the range
+    was finished, and a range that ends with another range is finished after it: eight
+    ranges of 99,999 elements inside each other built 800,000 names before any count."""
+
+    def nested(depth: int, n: int) -> str:
+        lines = [
+            f"r{i}: (e{i}x1-e{i}x{n})" + (f", r{i + 1}" if i + 1 < depth else "") + " ~~|\n"
+            for i in range(depth)
+        ]
+        return "".join(lines) + "y[r0] = 1 ~~|\n" + VENSIM_END
+
+    m = mn.read_vensim(nested(3, 10))
+    assert [len(d.elements) for d in m.dims.values()] == [30]
+    for depth in (4, 8):  # the same memory, whatever the depth: 99,999 names in a range
+        text = nested(depth, 99_999)
+        message = _refuses(lambda text=text: mn.read_vensim(text), 3, 60, "line 3: ")
+        assert "299997 elements together" in message and "200000" in message
+    # at the number, in three ranges inside each other, and one above it
+    dims = _in_time(10, lambda: mn.read_vensim(nested(2, 50_000))).dims
+    assert sum(len(d.elements) for d in dims.values()) == 100_000
+    _refuses(lambda: mn.read_vensim(nested(2, 50_001)), 5, None, "100002 elements")
+
+
+def test_the_table_of_a_variable_is_written_once_however_often_it_is_called():
+    """F09: a variable with a graphical function of its own, called as g(x), was read as
+    WITH_LOOKUP(x, points) at every call: 1000 points and 800 calls, a file of 6514
+    bytes, were 21.8 million characters of equations."""
+
+    def document(points: int, calls: int) -> str:
+        ys = ",".join(str(i) for i in range(points))
+        g = (
+            f'<aux name="g"><eqn>TIME</eqn><gf><xscale min="0" max="{points - 1}"/>'
+            f"<ypts>{ys}</ypts></gf></aux>"
+        )
+        rows = "".join(
+            f'<aux name="a{i}"><eqn>{"+".join(["g(1.5)"] * 50)}</eqn></aux>'
+            for i in range(calls // 50)
+        )
+        return _xmile(g + rows)
+
+    sizes = []
+    for points, calls in ((100, 100), (200, 200), (400, 400)):
+        text = document(points, calls)
+        m = _in_time(3, lambda text=text: mn.read_xmile(text=text))
+        assert _last(m)["a0"] == 75 and _last(m)["g"] == 2
+        assert ("changed", "gf_called", "g") in _entries(m)
+        assert (
+            m.elements["g_table"].kind == "lookup" and len(m.elements["g_table"].points) == points
+        )
+        sizes.append(sum(len(e.equation or "") for e in m.elements.values()))
+    assert sizes[2] < 5 * sizes[0]  # with the calls, and no longer with calls times points
+    # the lookup has a name that no variable of the file has, and the file writes back
+    taken = _xmile(
+        '<aux name="g"><eqn>TIME</eqn><gf><xscale min="0" max="2"/><ypts>0,10,20</ypts></gf></aux>'
+        '<aux name="g table"><eqn>7</eqn></aux><aux name="y"><eqn>g(0.5) + "g table"</eqn></aux>'
+    )
+    m = mn.read_xmile(text=taken)
+    assert m.elements["y"].equation == "g_table_2(0.5) + g_table" and _last(m)["y"] == 12
+    for again in (mn.parse(m.to_markdown()), mn.read_xmile(text=m.to_xmile())):
+        assert _last(again)["y"] == 12 and _last(again)["g"] == 20
+    # a variable that nothing calls keeps its table where it was
+    alone = mn.read_xmile(text=taken.replace("g(0.5) + ", ""))
+    assert "g_table_2" not in alone.elements and _entries(alone)[-1][1] != "gf_called"
+
+
+def test_a_file_twice_as_long_takes_about_twice_as_long():
+    """F10 and F20 to F24: a scan inside a scan in six places, each found with a file of
+    a few hundred kilobytes that took seconds, and four times as long at twice the
+    size."""
+
+    def excepted(n: int):  # F10: every element against every exception
+        exceptions = ", ".join(f"[a{i}]" for i in range(1, n // 100 + 1))
+        text = (
+            f"r: (a1-a{n}) ~~|\nx[r] :EXCEPT: {exceptions} = 1 ~~|\nx[a1] = 2 ~~|\n"
+            "x[a2] = 2 ~~|\n" + VENSIM_END
+        )
+        return lambda: mn.read_vensim(text)
+
+    def parts(n: int):  # F20: the tables of the parts, made again for each variable
+        dims = '<dim name="d"><elem name="n"/><elem name="s"/></dim>'
+        one = (
+            '<element subscript="n" moniac:part="d" moniac:eqn="1"><eqn>1</eqn></element>'
+            '<element subscript="s"><eqn>1</eqn></element>'
+        )
+        shape = '<dimensions><dim name="d"/></dimensions>'
+        text = _xmile("".join(f'<aux name="a{i}">{shape}{one}</aux>' for i in range(n)), dims)
+        return lambda: mn.read_xmile(text=text)
+
+    def shared(n: int):  # F21: every range that holds the first element
+        text = "".join(f"r{i}: e0, e{i + 1} ~~|\n" for i in range(n))
+        text += "".join(f"x{i}[r{i}] = r{i} ~~|\n" for i in range(n)) + VENSIM_END
+        return lambda: mn.read_vensim(text)
+
+    def dimensions(n: int):  # F22: a new dimension against all the others
+        dims = "".join(
+            f'<dim name="r{i}"><elem name="f{i}"/><elem name="e{i}"/></dim>' for i in range(n)
+        )
+        text = _xmile('<aux name="x"><eqn>1</eqn></aux>', dims)
+        return lambda: mn.read_xmile(text=text)
+
+    def equations(n: int):  # F23: each equation of a variable against the earlier ones
+        text = "r: " + ", ".join(f"a{i}" for i in range(n)) + " ~~|\n"
+        text += "".join(f"x[a{i}] = {i} ~~|\n" for i in range(n)) + VENSIM_END
+        return lambda: mn.read_vensim(text)
+
+    def lookups(n: int):  # F24: LOOKUP(g, x) looked for g in a list
+        g = '<gf name="g"><xscale min="0" max="1"/><ypts>0,1</ypts></gf>'
+        row = "+".join(["LOOKUP(g,1)"] * 50)
+        text = _xmile("".join(f'<aux name="a{i}"><eqn>{row}</eqn></aux>' for i in range(n)) + g)
+        return lambda: mn.read_xmile(text=text)
+
+    _twice(excepted, 10_000, 3)
+    _twice(parts, 1000, 3)
+    _twice(shared, 1500, 5)
+    _twice(dimensions, 2000, 3)
+    _twice(equations, 4000, 3)
+    _twice(lookups, 100, 4)
+    assert _last(excepted(200)())["x[a2]"] == 2 and _last(excepted(200)())["x[a3]"] == 1
+    assert _last(shared(3)()) == {
+        "x0[e0]": 1,
+        "x0[e1]": 2,
+        "x1[e0]": 1,
+        "x1[e2]": 2,
+        "x2[e0]": 1,
+        "x2[e3]": 2,
+    }
+    assert _last(lookups(1)())["a0"] == 50
+
+
+def _at_the_limit() -> dict[str, tuple[str, str]]:
+    """Equations of Vensim and of XMILE that are at the limits of the readers: 80 levels,
+    and a way of 250 terms from the top to a name, where a level inside a function
+    counts as two terms and one inside a function over a dimension as five."""
+    return {
+        "a row of 250 terms": (_row(250), _row(250)),
+        "78 calls around a row": (_nest("ABS(", _row(94), ")", 78),) * 2,
+        "78 signs around a row": (_nest("-(", _row(172), ")", 78),) * 2,
+        "powers around a row": (  # XMILE reads a power and its brackets as two levels
+            _nest("a ^ (", _row(172), ")", 78),
+            _nest("a ^ (", _row(211), ")", 39),
+        ),
+        "78 functions with a memory": (
+            _nest("SMOOTH(", _row(94), ", 1)", 78),
+            _nest("SMTH1(", _row(94), ", 1)", 78),
+        ),
+        "39 conditions inside each other": (
+            _nest("IF THEN ELSE(", _row(133), " > 0, a, a)", 39),
+            _nest("(IF ", _row(133), " > 0 THEN a ELSE a)", 39),
+        ),
+        "39 choices inside each other": (
+            _nest("IF THEN ELSE(a > 0, a, ", _row(172), ")", 39),
+            _nest("(IF a > 0 THEN a ELSE ", _row(172), ")", 39),
+        ),
+        "39 sums over a dimension": (
+            _nest("SUM(x[d!] + ", _row(15), ")", 39),
+            _nest("SUM(x[*] + ", _row(15), ")", 39),
+        ),
+    }
+
+
+_LIMIT_DIMS = '<dim name="d"><elem name="d1"/><elem name="d2"/></dim>'
+_LIMIT_X = (
+    '<aux name="a"><eqn>1</eqn></aux><aux name="x"><dimensions><dim name="d"/></dimensions>'
+    "<eqn>1</eqn></aux>"
+)
+
+
+@pytest.mark.parametrize("shape", list(_at_the_limit()))
+def test_a_file_at_the_limits_reads_and_runs_from_a_caller_150_frames_deep(shape):
+    """F13: a file that the readers accepted ended in a RecursionError, or did not
+    compile, from a caller that was deep itself: a sum of 250 terms from 240 frames, 78
+    calls around a sum of 170 terms from 8, where a test under pytest is 31 frames deep.
+    A level costs 3 frames for an operator, 6 for a call and 15 for a function over a
+    dimension, in every supported Python; the limits count them so."""
+    vensim, xmile = _at_the_limit()[shape]
+    before = "d: d1, d2 ~~|\nx[d] = 1, 1 ~~|\na = 1 ~~|\n"
+    readers = {
+        "vensim": lambda e: mn.read_vensim(_vensim(e, before)),
+        "xmile": lambda e: mn.read_xmile(text=_xmile_y(e, _LIMIT_X, _LIMIT_DIMS)),
+    }
+    for reader, equation in (("vensim", vensim), ("xmile", xmile)):
+        read = readers[reader]
+
+        def whole(read=read, equation=equation):
+            m = read(equation)
+            values = _last(m)
+            for write in (m.to_markdown, m.to_xmile, lambda: mn.from_ir(m.to_ir())):
+                write()
+            return values
+
+        expected = _last(read(equation))["y"]
+        assert np.isfinite(expected)
+        assert _deep(150, whole)["y"] == expected, reader
+        # one term more is refused, with the variable and the numbers
+        longer = equation.replace("a + a", "a + a + a", 1)
+        with pytest.raises(mn.ParseError, match="'y' is nested more than 80.*250 terms"):
+            read(longer)
+
+
+def test_no_recursion_error_leaves_moniac_however_deep_the_caller_is():
+    """F13: from a caller with little of Python's stack left, reading, writing and
+    running end in an error of moniac's that says what to do."""
+    equation = _nest("ABS(", _row(94), ")", 78)
+    text = _vensim(equation)
+    m = mn.read_vensim(text)
+    document = m.to_xmile()
+    tree = m.to_ir()
+    calls = {
+        "read_vensim": lambda: mn.read_vensim(text),
+        "read_xmile": lambda: mn.read_xmile(text=document),
+        "from_ir": lambda: mn.from_ir(tree),
+        "to_markdown": lambda: mn.read_vensim(text).to_markdown(),
+        "to_xmile": lambda: mn.read_vensim(text).to_xmile(),
+        "to_json": lambda: mn.read_vensim(text).to_ir().to_json(),
+        "run": lambda: mn.read_vensim(text).run(),
+    }
+    for name, call in calls.items():
+        call()
+        for frames in (400, 600, 800, 880):
+            try:
+                _deep(frames, call)
+            except mn.MoniacError as exc:
+                assert "split" in str(exc) or "nested" in str(exc), name
+            # any other exception, a RecursionError above all, fails the test
+
+
+def test_a_document_of_the_ir_ends_in_an_error_of_moniacs():
+    """F15 and F16: a number too long for a float, a table without points, and what the
+    compiler would have named (a stock that is not there, a call with too few arguments,
+    parts without dimensions) left ``from_json`` and ``to_xmile()`` as OverflowError,
+    IndexError, KeyError, AttributeError and AssertionError."""
+    from moniac import ir
+
+    def document(**parts) -> str:
+        return json.dumps({"moniac_ir": ir.IR_VERSION, "settings": {"stop": 2}, **parts})
+
+    with pytest.raises(mn.ModelError):
+        ir.Model.from_json(
+            json.dumps({"moniac_ir": ir.IR_VERSION, "settings": {"stop": 0}}).replace(
+                '"stop": 0', '"stop": 1' + "0" * 400
+            )
+        )
+    region = [{"name": "region", "elements": ["north", "south"]}]
+    time_ = {"type": "name", "id": "time"}
+    one = {"type": "number", "value": 1}
+    table = {"name": "tab", "kind": "lookup"}
+    cases = [
+        {
+            "elements": [
+                table,
+                {
+                    "name": "y",
+                    "kind": "aux",
+                    "equation": {"type": "call", "func": "tab", "args": [time_]},
+                },
+            ]
+        },
+        {
+            "dims": region,
+            "elements": [{"name": "x", "kind": "const", "dims": [["region"]], "values": [1, 2]}],
+        },
+        {
+            "dims": region,
+            "elements": [
+                {"name": "x", "kind": "aux", "cases": [{"subs": ["north"], "equation": one}]}
+            ],
+        },
+        {"elements": [{"name": "f", "kind": "flow", "equation": one, "target": "nothing"}]},
+        {
+            "elements": [
+                {"name": "y", "kind": "aux", "equation": {"type": "call", "func": "DELAYN"}}
+            ]
+        },
+        {"elements": [{"name": "y", "kind": "aux", "equation": time_, "unit": {"a": 1}}]},
+        {"elements": [{"name": "y", "kind": "aux", "equation": time_, "owner": 3}]},
+        {"settings": {"stop": 2, "time_unit": ["a"]}},
+    ]
+    for case in cases:
+        for step in ("to_xmile", "to_markdown", "run", "compiled"):
+            try:
+                m = mn.from_ir(ir.Model.from_json(document(**case)))
+                getattr(m, step) if step == "compiled" else getattr(m, step)()
+            except mn.MoniacError:
+                pass  # and no other exception
+    with pytest.raises(mn.ModelError, match="'tab' has no points"):
+        mn.from_ir(ir.Model.from_json(document(**cases[0]))).compiled  # noqa: B018
+    # what a reader accepted and the compiler refuses, to_xmile() refuses as the compiler
+    files = [
+        lambda: mn.read_vensim("y = XIDZ(Time, 2) ~~|\n" + VENSIM_END),
+        lambda: mn.read_vensim("y = DELAY N(Time, 2, 0) ~~|\n" + VENSIM_END),
+        lambda: mn.parse("aux y = DELAYN(time, 2, 0)\n@sim stop=2"),
+        lambda: mn.parse("stock s = 1\nflow f: -> nothing = 1\n@sim stop=2"),
+    ]
+    for read in files:
+        try:
+            m = read()
+        except mn.MoniacError:
+            continue
+        with pytest.raises(mn.MoniacError) as compiled:
+            m.compiled  # noqa: B018
+        with pytest.raises(mn.MoniacError) as written:
+            m.to_xmile()
+        assert str(written.value) == str(compiled.value)
+
+
+@pytest.mark.spec("LANG-LEX-6")
+def test_a_number_has_the_digits_0_to_9():
+    """F18: ``\\d`` and ``float()`` take the digits of every script, so an Arabic-Indic 3
+    was the number 3 in an equation, in a range of numbered elements and in a setting,
+    and a reader of the file saw no digit."""
+    from moniac.core import expr, units
+
+    digits = [
+        "\u0663",
+        "\uff13",
+        "\u0969",
+        "\U0001d7db",
+    ]  # Arabic-Indic, fullwidth, Devanagari, mathematical
+    for three in digits:
+        assert float(three) == 3 and not expr.is_number(three) and not expr.is_number(f"1.{three}")
+        for text in (
+            f"const y = {three}",
+            f"aux y = 1 + {three}",
+            f"aux y = 1e{three}",
+            f"const y = 1.{three}",
+        ):
+            with pytest.raises(mn.MoniacError):
+                mn.parse(text + "\n@sim stop=2").run()
+        with pytest.raises(mn.MoniacError):
+            mn.parse(f"aux y = time\n@sim stop={three}")
+        for line in (f"y = {three}", f"y = 2 + {three}", f"y = 1e{three}"):
+            with pytest.raises(mn.MoniacError):
+                mn.read_vensim(f"{line} ~~|\n" + VENSIM_END).run()
+        with pytest.raises(mn.ParseError, match="line 1: .*0 to 9"):
+            mn.read_vensim(f"r: (a1-a{three}) ~~|\nx[r] = 1 ~~|\n" + VENSIM_END)
+        with pytest.raises(mn.MoniacError):
+            mn.read_vensim(
+                f"y = 1 ~~|\nFINAL TIME = {three} ~~|\nINITIAL TIME = 0 ~~|\nTIME STEP = 1 ~~|\n"
+            )
+        for equation in (three, f"1 + {three}", f"1e{three}"):
+            with pytest.raises(mn.MoniacError):
+                mn.read_xmile(text=_xmile_y(equation)).run()
+        for specs in (
+            f"<start>0</start><stop>{three}</stop><dt>1</dt>",
+            f"<start>0</start><stop>2</stop><dt>{three}</dt>",
+        ):
+            with pytest.raises(mn.MoniacError):
+                mn.read_xmile(text=_xmile('<aux name="y"><eqn>1</eqn></aux>', specs=specs))
+        interval = _xmile('<aux name="y"><eqn>1</eqn></aux>').replace(
+            "<sim_specs>", f'<sim_specs save_interval="{three}">'
+        )
+        with pytest.raises(mn.ParseError, match="save_interval"):
+            mn.read_xmile(text=interval)
+        assert units.parse_unit(f"m^{three}") != units.parse_unit("m^3")  # no exponent
+    # a unit with a range of such digits keeps its bracket, and no range is reported
+    m = mn.read_vensim("y = 1 ~ m [\u0661, \u0663] ~|\n" + VENSIM_END)
+    assert "unit_range" not in [what for _, what, _ in _entries(m)]
+
+
+def test_the_declaration_of_an_xml_file_is_read_whole():
+    """F25: the name of the encoding was looked for with a pattern of bounded blanks in
+    the first 200 bytes. A declaration that the pattern did not match was taken for one
+    without a name: ``encoding = "utf-16"`` with 51 blanks, or 400 blanks before the
+    word, read as UTF-8 without a word."""
+    body = _xmile('<aux name="y\u00e9"><eqn>1</eqn></aux>')
+
+    def declared(name: str, gap: str = "", head: str = "", quote: str = '"') -> bytes:
+        return f"<?xml version='1.0'{head} encoding{gap}={gap}{quote}{name}{quote}?>{body}".encode()
+
+    for raw in (
+        declared("utf-8"),
+        declared("UTF-8", gap=" " * 60),
+        declared("utf-8", head=" " * 500, quote="'"),
+    ):
+        assert "y\u00e9" in _read_bytes(raw).elements
+    wrong = [
+        declared("utf-16"),
+        declared("utf-16", gap=" " * 51),
+        declared("utf-16", head=" " * 400),
+        declared("x" * 101),
+        declared("utf-8", quote=""),
+        ('<?xml version="1.0" encoding="utf-16be"?>' + body).encode("utf-16-le"),
+        ('<?xml version="1.0" encoding="utf-16le"?>' + body).encode("utf-16-be"),
+    ]
+    for raw in wrong:
+        with pytest.raises(mn.ParseError, match="encoding"):
+            _read_bytes(raw)
+    for codec, name in (("utf-16-le", "utf-16le"), ("utf-16-be", "UTF-16BE"), ("utf-16", "utf-16")):
+        raw = (f'<?xml version="1.0" encoding="{name}"?>' + body).encode(codec)
+        assert "y\u00e9" in _read_bytes(raw).elements
+
+
+def _read_bytes(raw: bytes) -> mn.Model:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "model.xmile"
+        path.write_bytes(raw)
+        return mn.read_xmile(path)

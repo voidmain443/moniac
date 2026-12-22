@@ -138,6 +138,8 @@ class _PlainYaml(yaml.SafeLoader):
     stands. An alias lets a few lines stand for millions of values, which every writer
     of a model would then write out."""
 
+    first = 0  # the number of the line that opens the front matter
+
     def compose_node(self, parent, index):
         event = self.peek_event()
         if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
