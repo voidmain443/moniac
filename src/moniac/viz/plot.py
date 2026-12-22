@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pandas as pd
 
-from ..core.frames import to_pandas
+from ..core.frames import family_columns, to_pandas
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
 from ..i18n import label, msg, unit_text
@@ -42,9 +42,11 @@ def _names(df: pd.DataFrame, columns) -> list[str]:
         kinds = df.attrs.get("kinds") or {}
         stocks = [c for c in df.columns if kinds.get(c) == "stock"]
         return stocks or list(df.columns)
-    if isinstance(columns, str):
-        return [columns]
-    return list(columns)
+    wanted = [columns] if isinstance(columns, str) else list(columns)
+    out: list[str] = []
+    for name in wanted:  # a variable with dimensions: one line for each element
+        out.extend(family_columns(df.attrs, df.columns, name) or [name])
+    return out
 
 
 def _end_labels(ax, xs, series: list[tuple[str, np.ndarray]]) -> None:
@@ -92,7 +94,8 @@ def plot(
 
     Variables with different units are drawn as small multiples instead of
     sharing one axis (no dual axes). ``reference`` adds dashed reference lines,
-    e.g. ``{"equilibrium": 100}``. ``df`` may be pandas, polars or pyarrow.
+    e.g. ``{"equilibrium": 100}``. ``df`` may be pandas, polars or pyarrow. The name of
+    a variable with named dimensions draws a line for each of its elements.
     """
     df = cast(pd.DataFrame, to_pandas(df))
     columns = plain(columns)
@@ -104,7 +107,9 @@ def plot(
     units = _units_of(df, names)
     distinct_units = {u for u in units.values() if u}
     if subplots is None:
-        subplots = len(names) > 8 or len(distinct_units) > 1
+        # the elements of one variable share an axis, however many they are
+        one_family = len({n.split("[", 1)[0] for n in names}) == 1
+        subplots = len(distinct_units) > 1 or (len(names) > 8 and not one_family)
     xs = df.index.to_numpy(dtype=float)
     if subplots and len(names) > 1:
         ncols = 2 if len(names) > 1 else 1

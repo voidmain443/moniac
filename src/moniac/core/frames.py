@@ -24,14 +24,17 @@ polars and xarray are optional and imported on first use.
 
 from __future__ import annotations
 
+import difflib
 import inspect
 import weakref
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol, TypeAlias
 
 import numpy as np
 import pandas as pd
 
 from ..i18n import msg
+from ..ir.model import column_names
 from .options import options
 
 if TYPE_CHECKING:
@@ -252,13 +255,89 @@ def _describe(ds: xr.Dataset, attrs: dict) -> xr.Dataset:
     return ds
 
 
+def families(attrs: dict | None, columns: Any) -> dict[str, tuple[list[str], list[list[str]]]]:
+    """The variables with dimensions whose values are all among ``columns``.
+
+    For each: the names of its dimensions and the elements of each. A table says so in
+    ``attrs`` (``var_dims`` and ``dims``, see :func:`moniac.core.model.result_meta`).
+    """
+    attrs = attrs or {}
+    labels = attrs.get("dims") or {}
+    have = {str(c) for c in columns}
+    out = {}
+    for name, dims in (attrs.get("var_dims") or {}).items():
+        if not all(d in labels for d in dims):
+            continue
+        elements = [list(labels[d]) for d in dims]
+        if all(c in have for c in column_names(name, elements)):
+            out[name] = (list(dims), elements)
+    return out
+
+
+def family_columns(attrs: dict | None, columns: Any, name: str) -> list[str] | None:
+    """The columns of the variable ``name`` when it has dimensions, else None."""
+    found = families(attrs, columns).get(name)
+    return None if found is None else column_names(name, found[1])
+
+
+def family_frame(df: pd.DataFrame, name: str) -> pd.DataFrame | pd.Series:
+    """The values of one variable of a result table (``df.sd.get``).
+
+    A variable with dimensions gives a table with one column for each element, the
+    levels of the columns named after the dimensions; any other column gives a Series.
+    """
+    name = str(name)
+    found = families(df.attrs, df.columns).get(name)
+    if found is None:
+        if name in df.columns:
+            return df[name]
+        pool = [*map(str, df.columns), *(df.attrs.get("var_dims") or {})]
+        close = difflib.get_close_matches(name, pool, n=3, cutoff=0.6)
+        hint = f" Did you mean: {', '.join(close)}?" if close else ""
+        raise KeyError(msg("sd_get_unknown", name=name, hint=hint))
+    dims, elements = found
+    out = df[column_names(name, elements)].copy()
+    if len(dims) == 1:
+        out.columns = pd.Index(elements[0], name=dims[0])
+    else:
+        out.columns = pd.MultiIndex.from_product(elements, names=dims)
+    out.attrs = dict(df.attrs)
+    return out
+
+
+def _dim_coords(found: Mapping[str, tuple[list[str], list[list[str]]]]) -> dict[str, list[str]]:
+    coords: dict[str, list[str]] = {}
+    for dims, elements in found.values():
+        coords.update(zip(dims, elements))
+    return coords
+
+
 def frame_to_xarray(df: pd.DataFrame) -> xr.Dataset:
-    """One run's table as an ``xarray.Dataset`` with the dimension ``time``."""
+    """One run's table as an ``xarray.Dataset`` with the dimension ``time``.
+
+    A variable with named dimensions is one data variable with the dimensions ``time``
+    and its own.
+    """
     xr = xarray()
-    data = {str(c): ("time", df[c].to_numpy(dtype=float)) for c in df.columns}
+    found = families(df.attrs, df.columns)
+    data: dict[str, Any] = {}
+    done: set[str] = set()
+    for c in map(str, df.columns):
+        if c in done:
+            continue
+        name = c.split("[", 1)[0]
+        if name in found and name not in data:
+            dims, elements = found[name]
+            columns = column_names(name, elements)
+            if c in columns:
+                block = df[columns].to_numpy(dtype=float)
+                data[name] = (("time", *dims), block.reshape(len(df), *map(len, elements)))
+                done.update(columns)
+                continue
+        data[c] = ("time", df[c].to_numpy(dtype=float))
     ds = xr.Dataset(
         data,
-        coords={"time": df.index.to_numpy(dtype=float)},
+        coords={"time": df.index.to_numpy(dtype=float), **_dim_coords(found)},
         attrs=_dataset_attrs(df.attrs),
     )
     return _describe(ds, df.attrs)
@@ -266,24 +345,44 @@ def frame_to_xarray(df: pd.DataFrame) -> xr.Dataset:
 
 def ensemble_to_xarray(ens: Ensemble) -> xr.Dataset:
     """An ensemble as an ``xarray.Dataset``: dimensions ``time`` and the swept
-    parameters of a grid, or ``time`` and ``run`` with the parameters as coordinates."""
+    parameters of a grid, or ``time`` and ``run`` with the parameters as coordinates.
+
+    The named dimensions of a variable come after these.
+    """
     xr = xarray()
     n_t, _, n_r = ens.values.shape
     shape = tuple(len(v) for v in ens.grid.values())
     coords: dict[str, Any] = {"time": ens.times}
     if ens.grid and int(np.prod(shape)) == n_r:
-        dims = ("time", *ens.grid)
+        dims: tuple[str, ...] = ("time", *ens.grid)
         coords.update({k: np.asarray(v) for k, v in ens.grid.items()})
-        blocks = [ens.values[:, i, :].reshape(n_t, *shape) for i in range(len(ens.names))]
         for c in ens.params.columns:  # parameters fixed by sel(): scalar coordinates
             values = pd.unique(ens.params[c].to_numpy())
             if c not in ens.grid and len(values) == 1:
                 coords[str(c)] = values[0]
     else:
+        shape = (n_r,)
         dims = ("time", "run")
         coords["run"] = np.arange(n_r)
         coords.update({str(c): ("run", ens.params[c].to_numpy()) for c in ens.params.columns})
-        blocks = [ens.values[:, i, :] for i in range(len(ens.names))]
-    data = {name: (dims, block) for name, block in zip(ens.names, blocks)}
+    found = families(ens.meta, ens.names)
+    position = {n: i for i, n in enumerate(ens.names)}
+    data: dict[str, Any] = {}
+    done: set[str] = set()
+    for c in ens.names:
+        if c in done:
+            continue
+        name = c.split("[", 1)[0]
+        if name in found and name not in data:
+            own, elements = found[name]
+            columns = column_names(name, elements)
+            if c in columns:
+                block = ens.values[:, [position[x] for x in columns], :]  # time, element, run
+                block = block.transpose(0, 2, 1).reshape(n_t, *shape, *map(len, elements))
+                data[name] = ((*dims, *own), block)
+                done.update(columns)
+                continue
+        data[c] = (dims, ens.values[:, position[c], :].reshape(n_t, *shape))
+    coords.update(_dim_coords(found))
     ds = xr.Dataset(data, coords=coords, attrs=_dataset_attrs(ens.meta))
     return _describe(ds, ens.meta)

@@ -130,6 +130,9 @@ class Ensemble(EnsembleFacade):
         try:
             return self._pos[name]
         except KeyError:
+            columns = frames.family_columns(self.meta, self.names, str(name))
+            if columns:
+                raise KeyError(msg("ensemble_family", name=name, example=columns[0])) from None
             raise KeyError(
                 f"'{name}' is not in this ensemble; variables: {', '.join(self.names)}"
             ) from None
@@ -276,7 +279,8 @@ class Ensemble(EnsembleFacade):
 
         The dimensions of a grid sweep are ``time`` and the swept parameters, so
         ``ds["capital"].sel(saving_rate=0.2)`` works; other ensembles have ``time`` and
-        ``run``, with the parameters as coordinates along ``run``.
+        ``run``, with the parameters as coordinates along ``run``. A variable with
+        named dimensions has them after these: ``ds["population"].sel(region="seoul")``.
         """
         return frames.ensemble_to_xarray(self)
 
@@ -386,8 +390,23 @@ class SDAccessor(SDAccessorFacade):
 
     def to_xarray(self) -> xr.Dataset:
         """The table as an ``xarray.Dataset`` with the dimension ``time`` (needs
-        ``xarray``); the units are in the ``attrs`` of every variable."""
+        ``xarray``); the units are in the ``attrs`` of every variable.
+
+        A variable with named dimensions is one data variable with ``time`` and its
+        dimensions.
+        """
         return frames.frame_to_xarray(self._df)
+
+    def get(self, name: str) -> pd.DataFrame | pd.Series:
+        """The values of one variable: ``df.sd.get("population")``.
+
+        For a variable with named dimensions, a table with one column for each element;
+        the levels of the columns are named after the dimensions, so
+        ``df.sd.get("population").T.groupby("region").sum().T`` adds up the regions and
+        ``df.sd.get("population")["seoul"]`` selects one. For any other column, the
+        column itself.
+        """
+        return frames.family_frame(self._df, name)
 
     def at(self, time: float) -> pd.Series:
         """All variables at ``time`` (linear interpolation)."""
@@ -439,6 +458,11 @@ class SDNamespace(SDAccessorFacade):
     def to_xarray(self) -> xr.Dataset:
         """The table as an ``xarray.Dataset`` with the dimension ``time`` (needs ``xarray``)."""
         return frames.frame_to_xarray(self._df)
+
+    def get(self, name: str) -> pd.DataFrame | pd.Series:
+        """The values of one variable as pandas; a variable with named dimensions gives a
+        table whose column levels are named after the dimensions."""
+        return frames.family_frame(self._df, name)
 
     def at(self, time: float) -> pd.Series:
         """All variables at ``time`` (linear interpolation), as a pandas Series."""
