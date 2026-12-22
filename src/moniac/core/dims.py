@@ -39,6 +39,8 @@ from .expr import reserved_kind
 
 #: The functions that remove the dimensions marked with ``!`` in their argument.
 REDUCERS = ("SUM", "PROD", "VMIN", "VMAX")
+#: Every function that reads the dimensions marked with ``!`` in its arguments.
+MARKED = (*REDUCERS, "VECTOR_SELECT", *F.ALONG)
 
 
 def clean_label(label: Any, dim: str = "?") -> str:
@@ -497,13 +499,75 @@ class Space:
             if not isinstance(arg, ir.Name) or arg.id not in self.labels:
                 raise DimensionError(msg("elmcount_arg", owner=owner), name=owner)
             return ()
+        if up == "VECTOR_SELECT":
+            return self._selection(call, owner, marks, context)
+        if up in F.ALONG:
+            return self.along(call, owner, marks, context)[1]
         kind = F.BUILTINS[up].kind if up is not None else "pure"
+        if kind in ("table", "data"):  # the first argument names a lookup or a series
+            return union(*(self._infer(a, owner, marks, context) for a in call.args[1:]))
         if kind in ("stateful", "special"):
             marks = None  # a function with memory is computed apart: no ! reaches through it
         dims = union(*(self._infer(a, owner, marks, context) for a in call.args))
         if kind == "random" or up == "PINK_NOISE":
             dims = union(context, dims)
         return dims
+
+    def _selection(
+        self, call: ir.Call, owner: str, marks: set[str] | None, context: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """The dimensions of a ``VECTOR_SELECT``: those of the selection and the values
+        without the marked ones."""
+        inner: set[str] = set()
+        dims = union(*(self._infer(a, owner, inner, ()) for a in call.args[:2]))
+        if not inner:
+            raise DimensionError(
+                msg("reduce_no_mark", func="VECTOR_SELECT", owner=owner), name=owner
+            )
+        stay = tuple(d for d in dims if d not in inner)
+        for arg in call.args[2:]:
+            extra = [d for d in self._infer(arg, owner, marks, context) if d not in stay]
+            if extra:
+                raise DimensionError(
+                    msg("select_dims", owner=owner, arg=str(arg), extra=_names_text(extra)),
+                    name=owner,
+                )
+        return stay
+
+    def along(
+        self,
+        call: ir.Call,
+        owner: str,
+        marks: set[str] | None = None,
+        context: tuple[str, ...] = (),
+    ) -> tuple[str, tuple[str, ...]]:
+        """The dimension that a function of :data:`F.ALONG` works along, and the
+        dimensions of its result.
+
+        The dimension is the one marked with ``!`` in the first argument (for
+        ``ALLOCATE_BY_PRIORITY`` in the requests or the priorities), or the only
+        dimension of the first argument.
+        """
+        up = call.func.upper()
+        allocate = up == "ALLOCATE_BY_PRIORITY"
+        inner: set[str] = set()
+        first = [self._infer(a, owner, inner, ()) for a in call.args[: 2 if allocate else 1]]
+        rest = call.args[-2:] if allocate else call.args[1:]
+        if allocate and len(call.args) == 5:
+            self._infer(call.args[2], owner, None, context)  # the size: checked, not used
+        others = [self._infer(a, owner, marks, context) for a in rest]
+        if len(inner) == 1:
+            dim = next(iter(inner))
+        elif not inner and len(first[0]) == 1:
+            dim = first[0][0]
+        else:
+            raise DimensionError(msg("along_dim", func=up, owner=owner), name=owner)
+        for arg, dims in zip(rest, others):
+            if allocate and dim in dims:
+                raise DimensionError(
+                    msg("allocate_dims", owner=owner, arg=str(arg), dim=dim), name=owner
+                )
+        return dim, union(*first, *others)
 
     # ------------------------------------------------------------------
     def case_index(self, name: str, subs: Sequence[str]) -> tuple:
@@ -622,6 +686,14 @@ def check_dims(model: ir.Model, space: Space | None = None) -> Space:
                 _check_declared(e, space)
             if e.values or e.cases:
                 raise DimensionError(msg("dims_needed", owner=e.name), name=e.name)
+        for e in model.elements:
+            for t in e.equations():
+                for call in ir.calls(t):
+                    up = None if call.func in space.lookups else F.canonical(call.func)
+                    if up == "VECTOR_SELECT" or up in F.ALONG:
+                        raise DimensionError(
+                            msg("array_no_dims", func=up, owner=e.name), name=e.name
+                        )
         if not any(
             isinstance(n, ir.Subscript)
             for e in model.elements

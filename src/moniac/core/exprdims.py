@@ -19,7 +19,7 @@ from .. import ir
 from ..errors import DimensionError
 from ..i18n import msg
 from . import functions as F
-from .dims import REDUCERS, Space, did_you_mean, dim_name
+from .dims import MARKED, Space, did_you_mean, dim_name
 
 
 def space_of(model: Any, node: ast.AST) -> Space:
@@ -43,7 +43,7 @@ def _reducer(node: ast.AST, space: Space) -> str | None:
     if node.func.id in space.lookups:
         return None
     up = F.canonical(node.func.id)
-    return up if up in REDUCERS else None
+    return up if up in MARKED else None
 
 
 def _marks(node: ast.AST, space: Space) -> set[str]:
