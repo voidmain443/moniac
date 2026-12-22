@@ -25,7 +25,33 @@
 line: directive
     | control_line
     | dimension
+    | block_line
     | definition
+
+// ---------------------------------------------------------------------------------
+// Modules and macros (LANG-MOD-1 to LANG-MOD-7, LANG-MACRO-1 and LANG-MACRO-2)
+// ---------------------------------------------------------------------------------
+
+// The lines that open and close a block, and the lines that stand only inside one. The
+// lines between "module NAME:" or "macro NAME(...):" and "end" are lines of this
+// grammar themselves; which of them a block may hold is said by the rules.
+?block_line: module_open
+           | module_from
+           | input
+           | output
+           | macro_open
+           | result
+           | END
+
+module_open: MODULE BLOCK_NAME ":"
+// A copy of a module of the document, or a model of the library, with arguments.
+module_from: MODULE BLOCK_NAME FROM SOURCE ("(" [argument ("," argument)* ","?] ")")?
+argument: member "=" expr
+member: BLOCK_NAME ("." DEF_NAME)*
+input: INPUT DEF_NAME subscripts? _rhs{expr}
+output: OUTPUT BLOCK_NAME ("," BLOCK_NAME)* ","?
+macro_open: MACRO BLOCK_NAME "(" [BLOCK_NAME ("," BLOCK_NAME)* ","?] ")" ":"
+result: RETURN expr
 
 // ---------------------------------------------------------------------------------
 // Dimensions (LANG-DIM-1 to LANG-DIM-6)
@@ -121,9 +147,11 @@ range: "[" point "-" point "]"
      | with_lookup
      | "(" expr ")"
 
-name: NAME | RESERVED_PHRASE
+// A name with dots is the path of a member of a module (LANG-MOD-4).
+name: NAME | path | RESERVED_PHRASE
+path: PATH_PART ("." PATH_PART)+
 subscripted: name marked_subscripts
-call: FUNCTION "(" [expr ("," expr)* ","?] ")"
+call: (FUNCTION | path) "(" [expr ("," expr)* ","?] ")"
 
 // WITH_LOOKUP(x, table) is the only place where a table of points may appear.
 with_lookup: WITH_LOOKUP "(" expr "," table ")"
@@ -173,10 +201,28 @@ LOOKUP: /(?:lookup|table|표)(?=[ \t])/
 DATA: /(?:data|자료)(?=[ \t])/
 DIM: /(?:dim|차원)(?=[ \t])/
 
+// The words of modules and macros, English and Korean. Each is followed by a blank and
+// a name, so a variable may still be called "module" or "input".
+MODULE: /(?:module|모듈)(?=[ \t]+[^\W\d])/
+MACRO: /(?:macro|매크로)(?=[ \t]+[^\W\d])/
+INPUT: /(?:input|입력)(?=[ \t]+[^\W\d])/
+OUTPUT: /(?:output|출력)(?=[ \t]+[^\W\d])/
+RETURN: /(?:return|반환)(?=[ \t]+\S)/
+FROM: /from(?!\w)/
+END: /(?:end|끝)(?!\w)/
+// What "module NAME from" names: a module of the document or a model of the library,
+// in quotes. It is a name and never a path of a file (LANG-MOD-6).
+SOURCE: /"[^"]*"|'[^']*'/
+
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
 NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
+// A part of a path: a name that does not start with two underscores (LANG-MOD-4).
+PATH_PART: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!__)[^\W\d]\w*/
 DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!__)[^\W\d]\w*/
+// The name of a module, a port, a macro or a parameter: a defined name without two
+// underscores in a row, which join the parts of a path in the model's code.
+BLOCK_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!\w*__)[^\W\d]\w*/
 
 // Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
 RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/

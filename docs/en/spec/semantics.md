@@ -193,3 +193,40 @@ constant with dimensions varies over the runs through an array with the runs as 
 axis, or one element at a time through an array under the name of its column.
 `Ensemble.to_xarray()` has the dimensions `time`, then `run` or the swept parameters, then
 those of the variable.
+
+## Modules and macros
+
+**SEM-MOD-1**{ #SEM-MOD-1 } A module changes names and nothing else. A model with modules
+gives exactly the numbers of the model in which every element of every module is
+written as an element of the model itself, with every method of integration, with and
+without dimensions. A run has one column for each element of a module, named by its
+path, `retailer.inventory`; overrides, scenarios and ensembles name a constant of a
+module by its path.
+
+**SEM-MOD-2**{ #SEM-MOD-2 } The order of computation and the algebraic loops
+([SEM-LOOP-1](#SEM-LOOP-1)) are those of the model as a whole: variables of two modules
+may depend on each other across the modules, as long as every cycle passes through a
+stock. An algebraic loop across modules is an error whose message names each variable on
+it by its path, the module first.
+
+**SEM-MACRO-1**{ #SEM-MACRO-1 } Every call of a macro adds a copy of the macro's elements
+to the model as hidden elements, with the arguments in place of the parameters, and the
+value of the call is the macro's result computed from that copy. Two calls never share
+state. A model that calls a macro gives exactly the numbers of the model in which the
+elements of every call are written out by hand. An argument that is not a name or a
+number becomes a hidden auxiliary first, computed at every step.
+
+**SEM-MACRO-2**{ #SEM-MACRO-2 } In the copy, a stock starts at its initial value computed
+from the arguments at the start of the run and changes by its flows or its `INTEG` rate
+([SEM-INIT-3](#SEM-INIT-3)); a flow, an auxiliary and a constant of the macro are computed
+at every step as auxiliaries are. Values in a macro are numbers as everywhere, and a
+truth value is 1 or 0 ([SEM-VAL-1](#SEM-VAL-1), [SEM-VAL-3](#SEM-VAL-3)). A macro called
+with values that have dimensions keeps a copy for every element
+([FN-DIM-3](functions.md#FN-DIM-3)): its hidden elements have the dimensions of the call.
+
+**SEM-MACRO-3**{ #SEM-MACRO-3 } A macro may call other macros and functions with memory,
+and each such call inside a copy gets its own state. A macro that calls itself, directly
+or through others, is an error that names the chain of macros. So is a macro one call of
+which expands to more than 1000 copies of macros, or to calls more than 20 levels deep,
+with the chain in the message. Both are found from the definitions, before anything is
+expanded.
