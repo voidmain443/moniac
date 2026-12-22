@@ -97,6 +97,15 @@ moniac needs Python 3.11 or newer. `uv tool install moniac` installs the `moniac
 on its own, and `pip install "moniac @ git+https://github.com/voidmain443/moniac"` installs the latest
 development version from GitHub.
 
+The [practice notebooks](examples/en) also run with nothing installed: in the browser,
+where Python runs inside the page (JupyterLite), or in Google Colab.
+
+| Practice guide | | |
+|---|---|---|
+| 1 · Stocks, flows and feedback | [Run in the browser](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=en/01_stocks_flows_feedback.ipynb) | [Open in Colab](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/en/01_stocks_flows_feedback.ipynb) |
+| 2 · Patterns, thought experiments and a decision game | [Run in the browser](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=en/02_patterns_experiments_games.ipynb) | [Open in Colab](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/en/02_patterns_experiments_games.ipynb) |
+| 3 · Data, calibration and policy | [Run in the browser](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=en/03_data_calibration_policy.ipynb) | [Open in Colab](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/en/03_data_calibration_policy.ipynb) |
+
 ## Quick start
 
 Household debt grows with new loans and interest and shrinks with repayment:
@@ -371,7 +380,7 @@ magics, and `mn.set_lang("ko")` switches labels, messages and charts to Korean.
 | [Python guide](docs/en/python.md) | Models from variables, operators, NumPy functions and loops; runs, ensembles, analysis and games |
 | [SD-Markdown](docs/en/language.md) | The file format: every line form, function and setting |
 | [API reference](docs/en/reference.md) | Every function, class and method, with its parameters |
-| [Practice notebooks](examples/en) | Stocks and feedback; patterns, experiments and games; data, calibration and policy |
+| [Practice notebooks](examples/en) | Stocks and feedback; patterns, experiments and games; data, calibration and policy. They also run [in the browser](https://voidmain443.github.io/moniac/lite/lab/index.html) |
 | [Gallery](docs/en/gallery.md) | Every kind of chart and diagram, with the code that draws it |
 | [Model library](docs/en/library.md) | The eleven models and their thought experiments |
 | [Roadmap](docs/en/roadmap.md) and [blueprint](docs/blueprint/blueprint.ko.md) | Where the project is going (the blueprint is in Korean) |

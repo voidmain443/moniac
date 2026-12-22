@@ -91,6 +91,15 @@ uvx moniac studio bathtub         # 설치하지 않고 스튜디오 열어 보�
 `pip install "moniac @ git+https://github.com/voidmain443/moniac"`는 GitHub에서 개발 중인 최신 버전을
 설치한다.
 
+[실습 노트북](examples/ko)은 아무것도 설치하지 않고도 실행할 수 있다. 파이썬이 페이지 안에서
+실행되는 브라우저(JupyterLite)나 구글 Colab에서 연다.
+
+| 실습 가이드 | | |
+|---|---|---|
+| 1 · 저량, 유량, 피드백 | [브라우저에서 실행](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=ko/01_stocks_flows_feedback.ipynb) | [Colab에서 열기](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/ko/01_stocks_flows_feedback.ipynb) |
+| 2 · 패턴, 사고실험, 의사결정 게임 | [브라우저에서 실행](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=ko/02_patterns_experiments_games.ipynb) | [Colab에서 열기](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/ko/02_patterns_experiments_games.ipynb) |
+| 3 · 데이터, 보정, 정책 분석 | [브라우저에서 실행](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=ko/03_data_calibration_policy.ipynb) | [Colab에서 열기](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/ko/03_data_calibration_policy.ipynb) |
+
 ## 빠르게 시작하기
 
 가계 부채는 신규 대출과 이자로 늘고 상환으로 준다. 파이썬 변수 이름도 한글로 쓸 수 있다.
@@ -359,7 +368,7 @@ draft            # 파싱, 실행, 단위 검사를 통과할 때까지 고친 �
 | [파이썬 가이드](docs/ko/python.md) | 변수, 연산자, NumPy 함수, 반복문으로 모형 만들기와 실행, 앙상블, 분석, 게임 |
 | [SD-Markdown](docs/ko/language.md) | 모형 파일 형식의 모든 줄 형식, 함수, 설정 |
 | [API 레퍼런스](docs/ko/reference.md) | 모든 함수·클래스·메서드와 인자 |
-| [실습 노트북](examples/ko) | 저량과 피드백, 패턴·사고실험·게임, 자료·보정·정책 분석 |
+| [실습 노트북](examples/ko) | 저량과 피드백, 패턴·사고실험·게임, 자료·보정·정책 분석. [브라우저에서](https://voidmain443.github.io/moniac/lite/lab/index.html)도 실행된다 |
 | [시각화 예제](docs/ko/gallery.md) | 그래프와 구조도의 종류별 예제와 코드 |
 | [모형 라이브러리](docs/ko/library.md) | 내장 모형 11개와 사고실험 |
 | [로드맵](docs/ko/roadmap.md), [개발 청사진](docs/blueprint/blueprint.ko.md) | 앞으로의 개발 계획 |
