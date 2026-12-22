@@ -99,7 +99,8 @@ Not done, and for the maintainer to confirm:
 - A module drawn as a box keeps its name and the names of its ports in every language,
   and a label of a member keeps the name of the module (`retailer.재고`). A module has no
   label of its own.
-- Units on the axes of Korean charts stay as the example writes them (`cases/week`).
+- A Korean chart shows a unit in Korean where the table of unit words in `i18n.py` has
+  the word (`cases/week` is 상자/주), and as written where it has not (`tasks/일`).
 - `pt.stock_management` ships its goods with `MIN(demand, inventory / shipment_time)`,
   so its inventory is never negative and it keeps no backlog. With the defaults the
   orders of the four stages peak at 8.7, 9.2, 9.6 and 10.0 for a step in demand from 4
