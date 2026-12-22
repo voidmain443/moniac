@@ -4087,6 +4087,37 @@ def test_a_file_twice_as_long_takes_about_twice_as_long():
     assert _last(lookups(1)())["a0"] == 50
 
 
+def test_a_definition_without_exceptions_looks_at_no_element_of_its_range():
+    """Found when the fix of F10 was read: it made a set of every range on the left side
+    of a definition for its exceptions, also where the definition has none. An equation
+    over a range of 100,000 elements took 2 ms more for that, and a file may have one on
+    every line: 400 of them took 1.1 s where they take 0.2 s."""
+
+    def over_a_large_range(equations: int):
+        text = "r: (e1-e100000) ~~|\na = 1 ~~|\n"
+        text += "".join(f"x{i}[r] = a + 1 ~~|\n" for i in range(equations)) + VENSIM_END
+        return lambda: mn.read_vensim(text)
+
+    def best(equations: int) -> float:
+        read = over_a_large_range(equations)
+        times = []
+        for _ in range(3):
+            began = time.perf_counter()
+            read()
+            times.append(time.perf_counter() - began)
+        return min(times)
+
+    few, many = best(25), best(400)
+    # the range itself is most of both: 375 more equations add little to it
+    assert many < 2 * few + 0.1 * _pace(), f"{few:.2f} s, then {many:.2f} s"
+    small = mn.read_vensim(
+        "r: (e1-e3) ~~|\na = 1 ~~|\nx[r] = a + 1 ~~|\ny[r] :EXCEPT: [e2] = a ~~|\n"
+        "y[e2] = 5 ~~|\n" + VENSIM_END
+    )
+    last = _last(small)
+    assert [last[k] for k in ("x[e1]", "x[e3]", "y[e1]", "y[e2]", "y[e3]")] == [2, 2, 1, 5, 1]
+
+
 def _at_the_limit() -> dict[str, tuple[str, str]]:
     """Equations of Vensim and of XMILE that are at the limits of the readers: 80 levels,
     and a way of 250 terms from the top to a name, where a level inside a function

@@ -748,10 +748,15 @@ class Arrays:
         lists = [self.ranges[k].elements or () for k in order]
         self.budget.part(math.prod(len(x) for x in lists), f"line {line}")
         # an exception has a subscript for each one of the left side, inside it. Each
-        # pair of an exception's subscript and its left subscript is looked at once.
-        whole = [frozenset(self.members(s, line)) for s in subs]
-        inside: dict[tuple[int, str], bool] = {}
+        # pair of an exception's subscript and its left subscript is looked at once. A
+        # definition without exceptions looks at no element here, and the set of a range
+        # is made once: a file may have an equation over a large range on every line.
         groups = list(dict.fromkeys(excepts))
+        whole = [
+            self.set_of(self.ranges[s]) if s in self.ranges else frozenset(self.members(s, line))
+            for s in (subs if groups else ())
+        ]
+        inside: dict[tuple[int, str], bool] = {}
         for group in groups:
             fits = len(group) == len(subs)
             for i, key in enumerate(group if fits else ()):
