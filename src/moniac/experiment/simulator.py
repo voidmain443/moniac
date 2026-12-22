@@ -25,7 +25,7 @@ import pandas as pd
 from ..core import functions as F
 from ..core.frames import output
 from ..core.integrator import ADAPTIVE, Stepper
-from ..core.model import prepare_inputs, resolve_time
+from ..core.model import prepare_inputs, resolve_time, result_meta
 from ..core.seeding import UNSET, Unset, resolve_rng
 from ..core.symbolic import as_name
 from ..core.timeutil import time_function
@@ -90,7 +90,7 @@ class Simulator:
             self.method = "rk4"
         init, ev = self._build()
         with np.errstate(all="ignore"):
-            self.stepper = Stepper(init, ev, self.ctx, len(self.comp.stock_names), self.method)
+            self.stepper = Stepper(init, ev, self.ctx, len(self.comp.state_names), self.method)
         self._times: list[float] = []
         self._rows: list[tuple] = []
         self._changes: list[dict] = []
@@ -126,16 +126,29 @@ class Simulator:
     @property
     def state(self) -> dict:
         """Current value of every recorded variable."""
-        return dict(zip(self.comp.record_names, self._rows[-1]))
+        return dict(zip(self.comp.columns, self._rows[-1]))
 
-    def __getitem__(self, name: str) -> float:
-        """Current value of the variable ``name`` (a name or a variable), constants included."""
+    def __getitem__(self, name: str) -> float | pd.Series:
+        """Current value of the variable ``name`` (a name or a variable), constants included.
+
+        A variable with named dimensions gives a pandas Series with a value for each
+        element; ``sim["population[seoul]"]`` gives one of them.
+        """
         key = as_name(name)
         row = self.state
         if key in row:
             return row[key]
         if key in self._dynamic:
             return float(self._dynamic[key](self.time))
+        dims = self.comp.nodes[key].dims if self.comp.space and key in self.comp.nodes else ()
+        if dims:
+            columns = self.comp.space.columns(key)
+            if key in self._values:
+                shape = self.comp.space.shape(dims)
+                flat = np.broadcast_to(self._values[key], shape).reshape(-1)
+            else:
+                flat = [row[c] for c in columns]
+            return pd.Series(dict(zip(columns, map(float, flat))), name=key)
         if key in self._values:
             return float(self._values[key])
         self.model[key]  # an unknown name raises KeyError with the closest names
@@ -178,7 +191,12 @@ class Simulator:
             e = self.model.elements.get(name)
             if e is None or e.kind != "const":
                 raise SimulationError(f"'{name}' is not a constant of this model")
-            if callable(value) or isinstance(value, (pd.Series, pd.DataFrame)):
+            if self.comp.space and self.comp.nodes[name].dims:
+                # a constant with dimensions: a number or values by element, as in run()
+                merged = {**self._values, name: value}
+                params_now = {k: v for k, v in merged.items() if k not in self._dynamic}
+                self._values[name] = prepare_inputs(self.model, params_now, None, False)[0][name]
+            elif callable(value) or isinstance(value, (pd.Series, pd.DataFrame)):
                 self._dynamic[name] = time_function(value, name)
             else:
                 self._values[name] = float(value)
@@ -218,19 +236,10 @@ class Simulator:
         df = pd.DataFrame(
             self._rows,
             index=pd.Index(self._times, name="time"),
-            columns=list(self.comp.record_names),
+            columns=list(self.comp.columns),
         )
-        df.attrs.update(
-            {
-                "model": self.model.name,
-                "time_unit": self.model.time_unit,
-                "units": self.model.units,
-                "kinds": {n: self.model.elements[n].kind for n in self.comp.record_names},
-                "labels": {n: self.model.label(n) for n in self.comp.record_names},
-                "dt": self.ctx.dt,
-                "rng": self.ctx.seed,
-            }
-        )
+        df.attrs.update(result_meta(self.model, self.comp))
+        df.attrs.update({"dt": self.ctx.dt, "rng": self.ctx.seed})
         return output(df)
 
     @property

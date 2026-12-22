@@ -209,6 +209,19 @@ class CompiledModel:
                 out[e.name] = ir.to_ast(e.rate)
         return out
 
+    def user_parts(self, name: str) -> list[tuple[ast.AST, tuple[str, ...]]]:
+        """The equations that define ``name`` in :attr:`user_trees`, each with the
+        dimensions of its value: one equation, or one for each part of a variable
+        defined part by part."""
+        tree = self.user_trees[name]
+        e = next(x for x in self.ir.elements if x.name == name)
+        if e.cases and e.kind in ("aux", "flow") and isinstance(tree, ast.Tuple):
+            return [
+                (part, self.space.case_dims(name, case.subs))
+                for part, case in zip(tree.elts, e.cases)
+            ]
+        return [(tree, e.dims)]
+
     # ------------------------------------------------------------------
     # code generation
     # ------------------------------------------------------------------

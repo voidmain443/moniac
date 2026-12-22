@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from .. import ir
 from ..i18n import label, msg
+from ..ir.model import subscript_text
 from .passes import node_kind
 from .units import infer_units
 
@@ -117,11 +118,21 @@ def _settings(model_ir: ir.Model) -> str:
     )
 
 
+def _written(e: ir.Element) -> str:
+    """The equation of ``e``, the equations of its parts, or its first values."""
+    if e.cases:
+        return "; ".join(f"{subscript_text(c.subs)} = {c.equation}" for c in e.cases)
+    if e.values:
+        shown = ", ".join(f"{v:g}" for v in e.values[:6])
+        return shown + (", ..." if len(e.values) > 6 else "")
+    return str(e.equation) if e.equation is not None else "0"
+
+
 def _definition(e: ir.Element) -> str:
     if e.kind in ("aux", "flow") or (e.kind == "const" and e.value is None):
-        return str(e.equation)
+        return _written(e)
     if e.kind == "stock":
-        init = str(e.equation) if e.equation is not None else "0"
+        init = _written(e)
         return f"INTEG({e.rate}, {init})" if e.rate is not None else init
     text = e.describe()
     return text.split(" = ", 1)[1] if " = " in text else ""
@@ -188,7 +199,8 @@ def _plan(model: Model) -> list[Section]:
 
     def show(name: str) -> str:
         owner = by_name[name].owner
-        return f"{name} ({owner})" if owner else name
+        shown = name + subscript_text(by_name[name].dims)
+        return f"{shown} ({owner})" if owner else shown
 
     def unit(name: str) -> str:
         return units.get(name, "")
@@ -202,7 +214,7 @@ def _plan(model: Model) -> list[Section]:
         stocks.note = msg("explain_none")
     sections = [stocks, _stateful_section(comp, by_name)]
     if comp.const_order:
-        constants = [[n, unit(n), str(by_name[n].equation)] for n in comp.const_order]
+        constants = [[show(n), unit(n), _written(by_name[n])] for n in comp.const_order]
         columns = [label("name"), label("unit"), label("equation")]
         sections.append(Section(msg("explain_constants"), columns, constants))
     initial = [
@@ -221,7 +233,7 @@ def _plan(model: Model) -> list[Section]:
 
 def _initial(e: ir.Element) -> str:
     if node_kind(e) in ("stock", "hstock"):
-        return str(e.equation)
+        return _written(e)
     return _definition(e)
 
 

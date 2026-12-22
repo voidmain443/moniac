@@ -19,6 +19,7 @@ import pandas as pd
 from ..core import functions as F
 from ..core.expr import call_name, names_and_calls, reserved_kind
 from ..core.frames import output
+from ..core.model import prepare_inputs
 from ..i18n import label
 from .graph import loop_polarity, simple_cycles
 
@@ -76,8 +77,27 @@ class _Evaluator:
         for name, table in self.comp.lookups.items():
             self.ns_base["_lk_" + name] = table
 
-    def compile(self, tree):
-        return self.comp.compile_expr(tree, "<moniac link>")
+    def compile(self, tree, dims=()):
+        return self.comp.compile_expr(tree, "<moniac link>", dims)
+
+    def values_at(self, df, i: int, constants: Mapping) -> dict:
+        """The variables at row ``i`` of a run and the constants, as the generated code
+        names them. A variable with dimensions is an array over them."""
+        row = df.iloc[i]
+        env = {"v_" + k: v for k, v in constants.items()}
+        if not self.comp.space:
+            env.update({"v_" + c: float(row[c]) for c in df.columns})
+            return env
+        flat = row.to_numpy(dtype=float)
+        position = {c: j for j, c in enumerate(df.columns)}
+        for name in self.comp.record_names:
+            dims = self.comp.nodes[name].dims
+            columns = self.comp.space.columns(name)
+            if not all(c in position for c in columns):
+                continue
+            block = flat[[position[c] for c in columns]]
+            env["v_" + name] = block.reshape(self.comp.space.shape(dims)) if dims else block[0]
+        return env
 
 
 def _static_tree(model, tree):
@@ -88,6 +108,17 @@ def _static_tree(model, tree):
 def _direct_names(tree) -> list[str]:
     names, _ = names_and_calls(tree)
     return [n for n in names if not reserved_kind(n)]
+
+
+def _signs(up: np.ndarray, down: np.ndarray) -> list[int]:
+    """The signs of the change of a value, one for a single value and the distinct ones
+    of the elements of a value with dimensions."""
+    diff = up - down
+    scale = 1e-10 * (np.abs(up) + np.abs(down) + 1e-12)
+    sign = np.where(~np.isfinite(diff) | (np.abs(diff) <= scale), 0, np.sign(diff)).astype(int)
+    if sign.ndim == 0:
+        return [int(sign)]
+    return sorted({int(x) for x in sign.reshape(-1)})
 
 
 def links(
@@ -104,8 +135,13 @@ def links(
     comp = model.compiled
     elements = model.elements
     df = cast(pd.DataFrame, model.run(params, **(run_kwargs or {})))
-    values = model.params
-    values.update({k: v for k, v in (params or {}).items() if np.ndim(v) == 0 and not callable(v)})
+    if comp.space:
+        values = model.constant_values(prepare_inputs(model, params, None, need_data=False)[0])
+    else:
+        values = model.params
+        values.update(
+            {k: v for k, v in (params or {}).items() if np.ndim(v) == 0 and not callable(v)}
+        )
     n = len(df.index)
     picks = sorted(set(np.linspace(0, n - 1, num=min(samples, n)).astype(int)))
     ev = _Evaluator(model)
@@ -113,8 +149,12 @@ def links(
     ctx = F.RunContext(model.start, model.stop, dtv)
     rows = []
     for target, tree in comp.user_trees.items():
-        static, delayed = _static_tree(model, tree)
-        code = ev.compile(static)
+        parts = []
+        delayed: set[str] = set()
+        for part, dims in comp.user_parts(target):
+            static, inside = _static_tree(model, part)
+            parts.append(ev.compile(static, dims))
+            delayed |= inside
         inputs = [
             x
             for x in dict.fromkeys(_direct_names(tree) + list(delayed))
@@ -122,12 +162,10 @@ def links(
         ]
         kind = "rate" if elements[target].kind == "stock" else "info"
         for src in inputs:
-            signs = []
+            signs: list[int] = []
             for i in picks:
-                row = df.iloc[i]
                 env = dict(ev.ns_base)
-                env.update({"v_" + k: v for k, v in values.items()})
-                env.update({"v_" + c: float(row[c]) for c in df.columns})
+                env.update(ev.values_at(df, i, values))
                 t = float(df.index[i])
                 env.update(
                     {
@@ -144,18 +182,15 @@ def links(
                 x0 = env.get("v_" + src)
                 if x0 is None:
                     continue
-                h = 1e-6 * max(abs(float(x0)), 1.0)
-                with np.errstate(all="ignore"):
-                    env["v_" + src] = x0 + h
-                    up = float(eval(code, env))  # noqa: S307 - generated from a checked AST
-                    env["v_" + src] = x0 - h
-                    down = float(eval(code, env))  # noqa: S307
-                diff = up - down
-                scale = 1e-10 * (abs(up) + abs(down) + 1e-12)
-                if not np.isfinite(diff) or abs(diff) <= scale:
-                    signs.append(0)
-                else:
-                    signs.append(1 if diff > 0 else -1)
+                h = 1e-6 * max(float(np.max(np.abs(x0))), 1.0)
+                for code in parts:
+                    with np.errstate(all="ignore"):
+                        env["v_" + src] = x0 + h
+                        up = np.asarray(eval(code, env), dtype=float)  # noqa: S307 - generated from a checked AST
+                        env["v_" + src] = x0 - h
+                        down = np.asarray(eval(code, env), dtype=float)  # noqa: S307
+                    env["v_" + src] = x0
+                    signs.extend(_signs(up, down))
             nonzero = {s for s in signs if s != 0}
             if not nonzero:
                 pol = "0"

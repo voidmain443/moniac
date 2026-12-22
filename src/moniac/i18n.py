@@ -383,6 +383,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "line {line}: INTEG() defines '{name}' for all its elements at once: write {name}[dimension] = INTEG(rate, initial), with a number for each element after the rate if the initial values differ",
         "ko": "{line}번째 줄: INTEG()는 '{name}'의 모든 원소를 한꺼번에 정의합니다. {name}[차원] = INTEG(변화율, 초깃값)으로 쓰고, 초깃값이 원소마다 다르면 변화율 뒤에 원소별 숫자를 나열하십시오",
     },
+    "equilibrium_guess": {
+        "en": "'{name}' in guess= is not a stock of this model; stocks: {stocks}",
+        "ko": "guess=의 '{name}'는 이 모형의 저량이 아닙니다. 저량: {stocks}",
+    },
     "ensemble_family": {
         "en": "'{name}' has dimensions; ask for one of its columns, such as '{example}', or use to_xarray()",
         "ko": "'{name}'에는 차원이 있습니다. '{example}' 같은 열 하나를 고르거나 to_xarray()를 쓰십시오",
