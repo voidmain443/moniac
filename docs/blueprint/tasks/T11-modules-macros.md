@@ -345,3 +345,57 @@ The decisions:
 
 One case of an older test had a file with a macro as a thing that the reader cannot read
 (`tests/test_vensim_report.py`). It now has a macro that never ends.
+
+## What the review of item 5 found
+
+An independent reviewer read item 5 (`4692fc2`) on 23 December 2026 and confirmed
+seventeen findings, each with a reproduction. It found no code execution and no file or
+pattern made from text. M04, M05, M14, M17 and a part of M12 are older than item 5. The
+list says what was found; what happens now is added to each entry when it is fixed.
+
+- M01. A macro named `GAME` was never called: the reader took `GAME(x)` away before it
+  looked for the macro, so `y = GAME(1)` was 1 without a word.
+- M02. A table of a macro with the name of another macro was read, and a call of that
+  name was the macro, where the guide says that such a pair is a `ParseError`.
+- M03. The reader writes the call of an output as a name in quotes that starts with
+  U+0000. A file could write that form where a lookup range with one quote moves the pairs
+  of quotes: `IndexError`, `ValueError`, or a call that the file does not have.
+- M04. `check_macros` hashed a called macro whole, once for every call, so n macros with
+  999 calls each of a macro of 500·n equations took the square of the file: 12 s for
+  224 KB. SD-Markdown has the same check.
+- M05. At the limits of SEM-MACRO-3 a file of 2.4 KB takes 2 s and 490 MB at its first
+  run, where this file and the guide said 0.8 s and 65 MB. The limits are the
+  maintainer's to change.
+- M06. The macros made for outputs repeat the inputs, the descriptions and the units of
+  the macro, and no limit counted these: a file of 100 KB saved as 20 MB.
+- M07. The patterns for headers, quoted names and words kept memory for every repetition,
+  as in G3 of T10: 120 to 300 MB for a run of 600 KB. An equation of the model cost more
+  because the file had a macro.
+- M08. An input named like the reader's form of M03 took the call of an output, so the
+  number was wrong.
+- M09. A table with subscripts, a variable given by element and `ELMCOUNT` of a range in a
+  macro were a `ParseError` that pointed away from the cause, where the guide promises
+  the entry `macro_subscript`.
+- M10. After a comment that holds a mark of a macro over line breaks, the lines of errors
+  and entries were too small.
+- M11. The list of outputs of a call dropped `:EXCEPT:` and a quote that closes nothing
+  without a word, read `:"p[1]"` and not `: "p[1]"`, and took an output named
+  `FINAL TIME`, which then stood beside the setting.
+- M12. The message for a syntax error held the whole equation, and the message for a
+  macro that grows too large held the names of the macros whole: 20,000 to 200,000
+  characters. The message for an equation of the model is older and did the same.
+- M13. Four tests passed without what they guard: the numbers of the guide were looked
+  for as parts of other numbers, the time test had no large macro called often, the
+  memory test had runs too short to tell, and the counts left M06 out on both sides. The
+  limits of nodes and of characters were not tested at their numbers.
+- M14. The reader took text that is no text of Vensim: `#` started a comment, so
+  `y = 5 # + Time` was 5; Python's conditional, `**`, `==` and the like were read; a table
+  named `game` lost its calls. An element `sou(th` was read, and the Markdown of the
+  model did not read back.
+- M15. An input of a macro with the name of another macro took the call, and an output of
+  the same call was the macro's: a number that no reading of the file gives.
+- M16. The reader looked a call up again by its identifier, and an input, an added
+  parameter or a table of the calling macro could have the identifier of a macro:
+  `KeyError`, or the tests for a call of a macro applied to the call of an input.
+- M17. The error of `to_xmile()` named every macro and module of the model whole: 31,000
+  characters for 200 macros.
