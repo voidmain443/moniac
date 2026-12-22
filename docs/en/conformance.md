@@ -16,8 +16,11 @@ model that passed before no longer passes.
 
 ## How models are compared
 
-- Every `.mdl` file is read with `mn.read_vensim`, run with its own time settings (Euler)
-  and saved at every time step. Folders without a `.mdl` file get one row.
+- Every `.mdl` file is read with `mn.read_vensim` and every XMILE file (`.xmile`, `.stmx`)
+  with `mn.read_xmile(path, strict=True)`, run with its own time settings and saved at
+  every time step. With `strict=True` a file with a part that moniac cannot represent
+  (an array, a module, a non-negative stock) counts as not supported instead of being
+  read without that part. Folders without a model file get one row.
 - moniac is compared with the folder's `output.csv` or `output.tab` at every time the
   reference lists, in every column that names a variable. Other output files in the folder
   (`output_stella.csv` and the like) are checked when the canonical one differs.
@@ -31,51 +34,74 @@ model that passed before no longer passes.
 Wider tolerances, each explained under Differences:
 
 - [tests/exp/test_exp.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.mdl): `rtol = 2e-05`
+- [tests/exp/test_exp.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.stmx): `rtol = 2e-05`
+- [tests/exp/test_exp.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.xmile): `rtol = 2e-05`
 - [tests/lookups_with_expr/test_lookups_with_expr.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_with_expr/test_lookups_with_expr.mdl): `rtol = 2e-05`
 - [samples/SIR/SIR.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.mdl): `rtol = 2e-05`
+- [samples/SIR/SIR.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.stmx): `rtol = 2e-05`
+- [samples/SIR/SIR.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.xmile): `rtol = 2e-05`
+- [samples/SIR/SIR_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR_legacy.stmx): `rtol = 2e-05`
+- [samples/SIR/SIR_reciprocal-dt.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR_reciprocal-dt.xmile): `rtol = 2e-05`
 
 ## Summary
 
 | Status | Models |
 |---|---:|
-| passed | 47 |
-| differs | 6 |
-| not supported | 115 |
+| passed | 123 |
+| differs | 12 |
+| not supported | 143 |
 | no reference output | 3 |
 | no model file | 2 |
-| total | 173 |
+| total | 283 |
 
 Not supported, by construct:
 
 | Construct | Models |
 |---|---:|
-| subscripts (T10) | 78 |
-| XMILE reader (T12) | 13 |
-| macros (T11) | 6 |
+| subscripts (T10) | 102 |
+| macros (T11) | 14 |
+| non-negative stocks | 7 |
 | data equations and `GET` functions | 4 |
-| the Vensim spelling `DELAY N` of moniac's `DELAYN` (T12) | 3 |
-| a sketch marker with two backslashes (T12) | 2 |
-| the Vensim spelling `SMOOTH N` of moniac's `SMOOTHN` (T12) | 2 |
+| modules (T11) | 3 |
+| a file that is not well-formed XML | 2 |
 | the function `ACTIVE INITIAL` (T18) | 2 |
+| time settings that change during the run | 2 |
+| variables without an equation | 2 |
 | `RANDOM EXPONENTIAL` (T18) | 1 |
-| quoted names that contain `\|` or `\"` (T12) | 1 |
-| the function `GAME` | 1 |
+| an equation that is not XMILE syntax | 1 |
+| an order of `DELAYN` that is not a constant | 1 |
+| an order of `SMOOTHN` that is not a constant | 1 |
 | the missing value `:NA:` | 1 |
-| the unchangeable constant `==` (T12) | 1 |
 
 ## Differences
 
 Every model that differs or needs a wider tolerance, with what was checked.
 
-### tests/control_vars/test_control_vars.mdl
+### tests/active_initial/test_active_initial.stmx
 
-**moniac bug** (differs). The time settings of this model change during the run. moniac's Vensim reader ignores a time setting it cannot read as a number and silently uses the default (start 0, stop 100, dt 1), so the run has the wrong time grid. Left for T12: the reader should raise an error instead.
+**difference between tools** (differs). The XMILE file is a translation of the Vensim model without `ACTIVE INITIAL`, so the stock starts at another value than in the canonical output, which comes from Vensim. moniac agrees with `output_stella.csv`, the output of Stella for this file.
+
+### tests/active_initial/test_active_initial.xmile
+
+**difference between tools** (differs). The XMILE file is a translation of the Vensim model without `ACTIVE INITIAL`, so the stock starts at another value than in the canonical output, which comes from Vensim. moniac agrees with `output_stella.csv`, the output of Stella for this file.
 
 ### tests/delay_fixed/test_delay_fixed.mdl
 
 **semantic choice** (differs). Vensim fixes the delay time at its initial value and rounds it to whole time steps; moniac interpolates and re-reads a delay time that changes (`DT2 = DELAY FIXED(x, Time/2, 4)`). Delays that are whole numbers of steps agree.
 
+### tests/delay_pipeline/test_pipeline_delays.mdl
+
+**semantic choice** (differs). The material delays agree with Vensim except a third-order delay whose stages are shorter than the time step, where moniac divides by the stage time as written, and the `DELAY FIXED` of 2.5 steps, which differs as in `tests/delay_fixed`.
+
 ### tests/exp/test_exp.mdl
+
+**difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, which computes in single precision; moniac computes in double precision. Adding 0.1 ninety-five times in single precision gives 4.4999957, and `exp` of that is 90.0167, the reference value; in double precision the result is 90.0171.
+
+### tests/exp/test_exp.stmx
+
+**difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, which computes in single precision; moniac computes in double precision. Adding 0.1 ninety-five times in single precision gives 4.4999957, and `exp` of that is 90.0167, the reference value; in double precision the result is 90.0171.
+
+### tests/exp/test_exp.xmile
 
 **difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, which computes in single precision; moniac computes in double precision. Adding 0.1 ninety-five times in single precision gives 4.4999957, and `exp` of that is 90.0167, the reference value; in double precision the result is 90.0171.
 
@@ -87,6 +113,22 @@ Every model that differs or needs a wider tolerance, with what was checked.
 
 **semantic choice** (differs). `MODULO` of a negative number: Vensim keeps the dividend's sign, moniac the divisor's. `INTEGER` agrees. The same holds for every `MODULO`, `INTEGER`, `QUANTUM` and `ZIDZ` column of `tests/subscripted_round` when its subscripts are written out by hand (Vensim 7.3.4, double precision): only `MODULO` of negative numbers differs.
 
+### tests/rounding/test_rounding.xmile
+
+**semantic choice** (differs). `MODULO` of a negative number: Vensim keeps the dividend's sign, moniac the divisor's. `INTEGER` agrees. The same holds for every `MODULO`, `INTEGER`, `QUANTUM` and `ZIDZ` column of `tests/subscripted_round` when its subscripts are written out by hand (Vensim 7.3.4, double precision): only `MODULO` of negative numbers differs.
+
+### tests/smooth_and_stock/test_smooth_and_stock.stmx
+
+**difference between tools** (differs). The canonical output lists `Input`, `Smoothed Input` and `Smoothing Time`, which the XMILE file does not define. Every column the file does define agrees.
+
+### tests/smooth_and_stock/test_smooth_and_stock.xmile
+
+**difference between tools** (differs). The canonical output lists `Input`, `Smoothed Input` and `Smoothing Time`, which the XMILE file does not define. Every column the file does define agrees.
+
+### tests/zeroled_decimals/test_zeroled_decimals.xmile
+
+**difference between tools** (differs). The file asks for `RK4` and moniac integrates with it; the canonical output was computed with Euler's method. `stockmixed` has the outflow `Time`, which the two methods integrate differently. Read with the method set to `euler`, every column agrees.
+
 ### samples/Query_file/Query_file.mdl
 
 **difference between tools** (differs). `kWhPerStovePerDay` is `RANDOM UNIFORM`, and no two tools share random streams, so it and the variables that depend on it differ. The check also found a moniac bug, fixed in this change: `PULSE TRAIN` with an interval of 0 gave no pulse at all. The tool that produced the reference is not recorded.
@@ -96,6 +138,22 @@ Every model that differs or needs a wider tolerance, with what was checked.
 **difference between tools** (differs). The reference was computed in single precision: an Euler run of the same equations in 32-bit floats reproduces every printed digit up to time 100. The system is chaotic, so the double-precision run drifts away from it after about time 30.
 
 ### samples/SIR/SIR.mdl
+
+**difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, as in `tests/exp`. The largest difference, 5.8e-6, is the size of single-precision rounding.
+
+### samples/SIR/SIR.stmx
+
+**difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, as in `tests/exp`. The largest difference, 5.8e-6, is the size of single-precision rounding.
+
+### samples/SIR/SIR.xmile
+
+**difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, as in `tests/exp`. The largest difference, 5.8e-6, is the size of single-precision rounding.
+
+### samples/SIR/SIR_legacy.stmx
+
+**difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, as in `tests/exp`. The largest difference, 5.8e-6, is the size of single-precision rounding.
+
+### samples/SIR/SIR_reciprocal-dt.xmile
 
 **difference between tools** (passed). The reference comes from Vensim 6.3 for Mac, as in `tests/exp`. The largest difference, 5.8e-6, is the size of single-precision rounding.
 
@@ -124,43 +182,66 @@ above, the others from writing the unit tests in `tests/functions/`.
 | Model | Status | Details |
 |---|---|---|
 | [tests/abs/test_abs.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.mdl) | passed |  |
+| [tests/abs/test_abs.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.stmx) | passed |  |
+| [tests/abs/test_abs.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.xmile) | passed |  |
 | [tests/active_initial/test_active_initial.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.mdl) | not supported | the function `ACTIVE INITIAL` (T18) |
+| [tests/active_initial/test_active_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.stmx) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
+| [tests/active_initial/test_active_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.xmile) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
 | [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | not supported | the function `ACTIVE INITIAL` (T18) |
 | [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | not supported | subscripts (T10) |
 | [tests/allocate_by_priority/test_allocate_by_priority.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_by_priority/test_allocate_by_priority.mdl) | not supported | subscripts (T10) |
-| [tests/arguments/test_arguments.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl) | not supported | the Vensim spelling `SMOOTH N` of moniac's `SMOOTHN` (T12). Written as `SMOOTHN`, every column agrees with Vensim. |
+| [tests/arguments/test_arguments.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl) | passed |  |
 | [tests/arithmetics/test_arithmetics.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics/test_arithmetics.mdl) | not supported | subscripts (T10) |
 | [tests/arithmetics_exp/test_arithmetics_exp.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics_exp/test_arithmetics_exp.mdl) | not supported | subscripts (T10) |
+| [tests/arithmetics_exp/test_arithmetics_exp.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics_exp/test_arithmetics_exp.xmile) | not supported | subscripts (T10) |
 | [tests/array_with_line_break/test_array_with_line_break.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/array_with_line_break/test_array_with_line_break.mdl) | not supported | subscripts (T10) |
 | [tests/builtin_max/builtin_max.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_max/builtin_max.mdl) | passed |  |
+| [tests/builtin_max/builtin_max.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_max/builtin_max.stmx) | passed |  |
+| [tests/builtin_max/builtin_max.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_max/builtin_max.xmile) | passed |  |
 | [tests/builtin_min/builtin_min.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_min/builtin_min.mdl) | passed |  |
+| [tests/builtin_min/builtin_min.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_min/builtin_min.stmx) | passed |  |
+| [tests/builtin_min/builtin_min.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_min/builtin_min.xmile) | passed |  |
 | [tests/case_sensitive_extension/teacup-upper.MDL](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/case_sensitive_extension/teacup-upper.MDL) | passed |  |
 | [tests/chained_initialization/test_chained_initialization.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/chained_initialization/test_chained_initialization.mdl) | passed |  |
-| [tests/comparisons/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/comparisons) | not supported | XMILE reader (T12): comparisons.stmx, comparisons.xmile |
+| [tests/chained_initialization/test_chained_initialization.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/chained_initialization/test_chained_initialization.stmx) | passed |  |
+| [tests/chained_initialization/test_chained_initialization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/chained_initialization/test_chained_initialization.xmile) | passed |  |
+| [tests/comparisons/comparisons.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/comparisons/comparisons.stmx) | passed |  |
+| [tests/comparisons/comparisons.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/comparisons/comparisons.xmile) | passed |  |
 | [tests/conditional_subscripts/test_conditional_subscripts.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/conditional_subscripts/test_conditional_subscripts.mdl) | not supported | subscripts (T10) |
 | [tests/constant_expressions/test_constant_expressions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.mdl) | passed |  |
-| [tests/control_vars/test_control_vars.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/control_vars/test_control_vars.mdl) | differs | no value for time 4.5; moniac bug |
+| [tests/constant_expressions/test_constant_expressions.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.stmx) | passed |  |
+| [tests/constant_expressions/test_constant_expressions.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.xmile) | passed |  |
+| [tests/control_vars/test_control_vars.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/control_vars/test_control_vars.mdl) | not supported | time settings that change during the run |
 | [tests/data_from_other_model/model_to_generate_data.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/model_to_generate_data.mdl) | not supported | subscripts (T10) |
 | [tests/data_from_other_model/test_data_from_other_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/test_data_from_other_model.mdl) | not supported | subscripts (T10) |
 | [tests/delay_fixed/test_delay_fixed.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_fixed/test_delay_fixed.mdl) | differs | `DT2` at t=50: 625 against 2401 (relative error 7.4e-01); semantic choice |
-| [tests/delay_numeric_error/test_delay_numeric_error.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_numeric_error/test_delay_numeric_error.mdl) | not supported | the Vensim spelling `DELAY N` of moniac's `DELAYN` (T12). Written as `DELAYN`, every column agrees with Vensim. |
+| [tests/delay_numeric_error/test_delay_numeric_error.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_numeric_error/test_delay_numeric_error.mdl) | passed |  |
 | [tests/delay_parentheses/test_delay_parentheses.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_parentheses/test_delay_parentheses.mdl) | passed |  |
-| [tests/delay_pipeline/test_pipeline_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_pipeline/test_pipeline_delays.mdl) | not supported | the Vensim spelling `DELAY N` of moniac's `DELAYN` (T12). Written as `DELAYN`, the material delays agree with Vensim except a third-order delay whose stages are shorter than the time step, and the `DELAY FIXED` of 2.5 steps differs as in `tests/delay_fixed`. |
-| [tests/delay_xmile/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_xmile) | not supported | XMILE reader (T12): test_delay_xmile.xmile |
-| [tests/delays/test_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delays/test_delays.mdl) | not supported | the Vensim spelling `DELAY N` of moniac's `DELAYN` (T12). With `DELAY N` taken out, `DELAY1`, `DELAY1I`, `DELAY3` and `DELAY3I` agree with Vensim, also after the delay time changes. The order of `DELAY N` here changes during the run, which moniac does not allow. |
-| [tests/dynamic_final_time/test_dynamic_final_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/dynamic_final_time/test_dynamic_final_time.mdl) | passed |  |
+| [tests/delay_pipeline/test_pipeline_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_pipeline/test_pipeline_delays.mdl) | differs | `Output Third order Delay` at t=2.5: -1.74144 against -0.95296 (relative error 8.3e-01); semantic choice |
+| [tests/delay_xmile/test_delay_xmile.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_xmile/test_delay_xmile.xmile) | passed |  |
+| [tests/delays/test_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delays/test_delays.mdl) | not supported | an order of `DELAYN` that is not a constant. With `DELAY N` taken out, `DELAY1`, `DELAY1I`, `DELAY3` and `DELAY3I` agree with Vensim, also after the delay time changes. The order of `DELAY N` here changes during the run, which moniac does not allow. |
+| [tests/dynamic_final_time/test_dynamic_final_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/dynamic_final_time/test_dynamic_final_time.mdl) | not supported | time settings that change during the run |
 | [tests/elm_count/test_elm_count.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/elm_count/test_elm_count.mdl) | not supported | subscripts (T10) |
 | [tests/euler_step_vs_saveper/test_euler_step_vs_saveper.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/euler_step_vs_saveper/test_euler_step_vs_saveper.mdl) | passed |  |
-| [tests/eval_order/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/eval_order) | not supported | XMILE reader (T12): eval_order.stmx, eval_order.xmile |
+| [tests/eval_order/eval_order.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/eval_order/eval_order.stmx) | passed |  |
+| [tests/eval_order/eval_order.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/eval_order/eval_order.xmile) | passed |  |
 | [tests/except/test_except.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except/test_except.mdl) | not supported | subscripts (T10) |
 | [tests/except_multiple/test_except_multiple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except_multiple/test_except_multiple.mdl) | not supported | subscripts (T10) |
 | [tests/except_subranges/test_except_subranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except_subranges/test_except_subranges.mdl) | not supported | subscripts (T10) |
 | [tests/exp/test_exp.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.mdl) | passed | relative tolerance 2e-05; difference between tools |
+| [tests/exp/test_exp.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.stmx) | passed | relative tolerance 2e-05; difference between tools |
+| [tests/exp/test_exp.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.xmile) | passed | relative tolerance 2e-05; difference between tools |
 | [tests/exponentiation/exponentiation.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exponentiation/exponentiation.mdl) | passed |  |
+| [tests/exponentiation/exponentiation.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exponentiation/exponentiation.stmx) | passed |  |
+| [tests/exponentiation/exponentiation.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exponentiation/exponentiation.xmile) | passed |  |
 | [tests/forecast/test_forecast.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/forecast/test_forecast.mdl) | not supported | subscripts (T10) |
 | [tests/fully_invalid_names/test_fully_invalid_names.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/fully_invalid_names/test_fully_invalid_names.mdl) | passed |  |
 | [tests/function_capitalization/test_function_capitalization.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/function_capitalization/test_function_capitalization.mdl) | passed |  |
-| [tests/game/test_game.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/game/test_game.mdl) | not supported | the function `GAME` |
+| [tests/function_capitalization/test_function_capitalization.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/function_capitalization/test_function_capitalization.stmx) | passed |  |
+| [tests/function_capitalization/test_function_capitalization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/function_capitalization/test_function_capitalization.xmile) | passed |  |
+| [tests/game/test_game.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/game/test_game.mdl) | passed |  |
+| [tests/game/test_game.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/game/test_game.stmx) | passed |  |
+| [tests/game/test_game.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/game/test_game.xmile) | passed |  |
 | [tests/get_constants/test_get_constants.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants/test_get_constants.mdl) | not supported | data equations and `GET` functions |
 | [tests/get_constants_incomplete_subscript/test_get_constants_incomplete_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants_incomplete_subscript/test_get_constants_incomplete_subscript.mdl) | not supported | subscripts (T10) |
 | [tests/get_constants_subranges/test_get_constants_subranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants_subranges/test_get_constants_subranges.mdl) | not supported | subscripts (T10) |
@@ -177,61 +258,116 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/get_with_missing_values_xlsx/test_get_with_missing_values_xlsx.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_with_missing_values_xlsx/test_get_with_missing_values_xlsx.mdl) | not supported | subscripts (T10) |
 | [tests/get_xls_cellrange/test_get_xls_cellrange.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_xls_cellrange/test_get_xls_cellrange.mdl) | not supported | data equations and `GET` functions |
 | [tests/if_stmt/if_stmt.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/if_stmt/if_stmt.mdl) | passed |  |
+| [tests/if_stmt/if_stmt.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/if_stmt/if_stmt.stmx) | passed |  |
+| [tests/if_stmt/if_stmt.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/if_stmt/if_stmt.xmile) | passed |  |
 | [tests/initial_function/test_initial.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/initial_function/test_initial.mdl) | passed |  |
+| [tests/initial_function/test_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/initial_function/test_initial.stmx) | passed |  |
+| [tests/initial_function/test_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/initial_function/test_initial.xmile) | passed |  |
 | [tests/input_functions/test_inputs.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/input_functions/test_inputs.mdl) | passed |  |
 | [tests/invert_matrix/test_invert_matrix.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/invert_matrix/test_invert_matrix.mdl) | not supported | subscripts (T10) |
 | [tests/limits/test_limits.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/limits/test_limits.mdl) | passed |  |
+| [tests/limits/test_limits.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/limits/test_limits.stmx) | passed |  |
+| [tests/limits/test_limits.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/limits/test_limits.xmile) | passed |  |
 | [tests/line_breaks/test_line_breaks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/line_breaks/test_line_breaks.mdl) | passed |  |
+| [tests/line_breaks/test_line_breaks.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/line_breaks/test_line_breaks.stmx) | passed |  |
+| [tests/line_breaks/test_line_breaks.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/line_breaks/test_line_breaks.xmile) | passed |  |
 | [tests/line_continuation/test_line_continuation.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/line_continuation/test_line_continuation.mdl) | passed |  |
+| [tests/line_continuation/test_line_continuation.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/line_continuation/test_line_continuation.stmx) | passed |  |
+| [tests/line_continuation/test_line_continuation.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/line_continuation/test_line_continuation.xmile) | passed |  |
 | [tests/ln/test_ln.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/ln/test_ln.mdl) | passed |  |
+| [tests/ln/test_ln.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/ln/test_ln.stmx) | passed |  |
+| [tests/ln/test_ln.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/ln/test_ln.xmile) | passed |  |
 | [tests/log/test_log.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/log/test_log.mdl) | passed |  |
+| [tests/log/test_log.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/log/test_log.stmx) | passed |  |
+| [tests/log/test_log.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/log/test_log.xmile) | passed |  |
 | [tests/logicals/test_logicals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/logicals/test_logicals.mdl) | passed |  |
+| [tests/logicals/test_logicals.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/logicals/test_logicals.stmx) | not supported | an equation that is not XMILE syntax |
+| [tests/logicals/test_logicals.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/logicals/test_logicals.xmile) | passed |  |
+| [tests/logicals/test_logicals_caseinsensitive.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/logicals/test_logicals_caseinsensitive.xmile) | passed |  |
 | [tests/lookups/test_lookups.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups.mdl) | passed |  |
+| [tests/lookups/test_lookups.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups.stmx) | passed |  |
+| [tests/lookups/test_lookups.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups.xmile) | passed |  |
+| [tests/lookups/test_lookups_no-indirect.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups_no-indirect.stmx) | passed |  |
+| [tests/lookups/test_lookups_no-indirect.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups_no-indirect.xmile) | passed |  |
+| [tests/lookups/test_lookups_xpts_sep.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups_xpts_sep.xmile) | passed |  |
+| [tests/lookups/test_lookups_xscale.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups_xscale.xmile) | passed |  |
+| [tests/lookups/test_lookups_ypts_sep.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups/test_lookups_ypts_sep.xmile) | passed |  |
 | [tests/lookups_funcnames/test_lookups_funcnames.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_funcnames/test_lookups_funcnames.mdl) | passed |  |
 | [tests/lookups_inline/test_lookups_inline.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_inline/test_lookups_inline.mdl) | passed |  |
+| [tests/lookups_inline/test_lookups_inline.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_inline/test_lookups_inline.stmx) | passed |  |
+| [tests/lookups_inline/test_lookups_inline.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_inline/test_lookups_inline.xmile) | passed |  |
 | [tests/lookups_inline_bounded/test_lookups_inline_bounded.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_inline_bounded/test_lookups_inline_bounded.mdl) | passed |  |
 | [tests/lookups_inline_spaces/test_lookups_inline_spaces.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_inline_spaces/test_lookups_inline_spaces.mdl) | passed |  |
 | [tests/lookups_with_expr/test_lookups_with_expr.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_with_expr/test_lookups_with_expr.mdl) | passed | relative tolerance 2e-05; difference between tools |
 | [tests/lookups_without_range/test_lookups_without_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_without_range/test_lookups_without_range.mdl) | passed |  |
 | [tests/macro_cross_reference/test_macro_cross_reference.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_cross_reference/test_macro_cross_reference.mdl) | not supported | macros (T11) |
 | [tests/macro_expression/test_macro_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.mdl) | not supported | macros (T11) |
+| [tests/macro_expression/test_macro_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.stmx) | not supported | macros (T11) |
+| [tests/macro_expression/test_macro_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.xmile) | not supported | macros (T11) |
 | [tests/macro_multi_expression/test_macro_multi_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.mdl) | not supported | macros (T11) |
+| [tests/macro_multi_expression/test_macro_multi_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.stmx) | not supported | macros (T11) |
+| [tests/macro_multi_expression/test_macro_multi_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.xmile) | not supported | macros (T11) |
 | [tests/macro_multi_macros/test_macro_multi_macros.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.mdl) | not supported | macros (T11) |
+| [tests/macro_multi_macros/test_macro_multi_macros.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.stmx) | not supported | macros (T11) |
+| [tests/macro_multi_macros/test_macro_multi_macros.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.xmile) | not supported | macros (T11) |
 | [tests/macro_stock/test_macro_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.mdl) | not supported | macros (T11) |
+| [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | not supported | macros (T11) |
+| [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | not supported | macros (T11) |
 | [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | not supported | macros (T11) |
-| [tests/min_max_1arg/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg) | not supported | XMILE reader (T12): test_min_max_1arg.xmile |
+| [tests/min_max_1arg/test_min_max_1arg.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg/test_min_max_1arg.xmile) | not supported | subscripts (T10) |
 | [tests/model_doc/model_doc.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.mdl) | passed |  |
+| [tests/model_doc/model_doc.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.stmx) | passed |  |
+| [tests/model_doc/model_doc.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.xmile) | passed |  |
 | [tests/multiple_lines_def/test_multiple_lines_def.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/multiple_lines_def/test_multiple_lines_def.mdl) | not supported | subscripts (T10) |
 | [tests/na/test_na.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/na/test_na.mdl) | not supported | the missing value `:NA:` |
 | [tests/nested_functions/test_nested_functions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/nested_functions/test_nested_functions.mdl) | passed |  |
-| [tests/non_negative_all/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all) | not supported | XMILE reader (T12): test_non_negative_all1.xmile, test_non_negative_all2.xmile |
-| [tests/non_negative_flows/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_flows) | not supported | XMILE reader (T12): test_non_negative_flows.xmile, test_non_negative_flows_behavior.xmile |
-| [tests/non_negative_stocks/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks) | not supported | XMILE reader (T12): test_non_negative_stocks.xmile, test_non_negative_stocks_behavior.xmile |
+| [tests/non_negative_all/test_non_negative_all1.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all1.xmile) | not supported | non-negative stocks |
+| [tests/non_negative_all/test_non_negative_all2.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all2.xmile) | not supported | non-negative stocks |
+| [tests/non_negative_flows/test_non_negative_flows.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_flows/test_non_negative_flows.xmile) | not supported | a file that is not well-formed XML |
+| [tests/non_negative_flows/test_non_negative_flows_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_flows/test_non_negative_flows_behavior.xmile) | not supported | a file that is not well-formed XML |
+| [tests/non_negative_stocks/test_non_negative_stocks.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks.xmile) | not supported | non-negative stocks |
+| [tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile) | not supported | non-negative stocks |
 | [tests/number_handling/test_number_handling.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.mdl) | passed |  |
-| [tests/odd_number_quotes/teacup_3quotes.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/odd_number_quotes/teacup_3quotes.mdl) | not supported | a sketch marker with two backslashes (T12) |
+| [tests/number_handling/test_number_handling.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.stmx) | passed |  |
+| [tests/number_handling/test_number_handling.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.xmile) | passed |  |
+| [tests/odd_number_quotes/teacup_3quotes.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/odd_number_quotes/teacup_3quotes.mdl) | passed |  |
 | [tests/parentheses/test_parens.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/parentheses/test_parens.mdl) | passed |  |
+| [tests/parentheses/test_parens.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/parentheses/test_parens.stmx) | passed |  |
+| [tests/parentheses/test_parens.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/parentheses/test_parens.xmile) | passed |  |
 | [tests/partial_range_definitions/test_partial_range_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/partial_range_definitions/test_partial_range_definitions.mdl) | not supported | subscripts (T10) |
-| [tests/pi/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/pi) | not supported | XMILE reader (T12): test_pi.xmile |
+| [tests/pi/test_pi.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/pi/test_pi.xmile) | passed |  |
 | [tests/power/power.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/power/power.mdl) | not supported | subscripts (T10) |
 | [tests/reality_checks/test_reality_checks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reality_checks/test_reality_checks.mdl) | not supported | subscripts (T10) |
 | [tests/reference_capitalization/test_reference_capitalization.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.mdl) | passed |  |
+| [tests/reference_capitalization/test_reference_capitalization.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.stmx) | passed |  |
+| [tests/reference_capitalization/test_reference_capitalization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.xmile) | passed |  |
 | [tests/repeated_subscript/test_repeated_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/repeated_subscript/test_repeated_subscript.mdl) | not supported | subscripts (T10) |
 | [tests/rounding/test_rounding.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.mdl) | differs | `test modulo` at t=9: 2.9 against -0.1 (relative error 3.0e+01); semantic choice |
+| [tests/rounding/test_rounding.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile) | differs | `test modulo` at t=9: 2.9 against -0.1 (relative error 3.0e+01); semantic choice |
 | [tests/sample_if_true/test_sample_if_true.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sample_if_true/test_sample_if_true.mdl) | not supported | subscripts (T10) |
 | [tests/smaller_range/test_smaller_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smaller_range/test_smaller_range.mdl) | not supported | subscripts (T10) |
-| [tests/smooth/test_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth/test_smooth.mdl) | not supported | the Vensim spelling `SMOOTH N` of moniac's `SMOOTHN` (T12). Written as `SMOOTHN` with a fixed order, every column agrees with Vensim. |
+| [tests/smooth/test_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth/test_smooth.mdl) | not supported | an order of `SMOOTHN` that is not a constant. With a fixed order, every column agrees with Vensim. |
 | [tests/smooth_and_stock/test_smooth_and_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth_and_stock/test_smooth_and_stock.mdl) | passed |  |
-| [tests/special_characters/test_special_variable_names.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/special_characters/test_special_variable_names.mdl) | not supported | quoted names that contain `\|` or `\"` (T12) |
-| [tests/special_characters_xmile/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/special_characters_xmile) | not supported | XMILE reader (T12): test_special_variable_names.stmx, test_special_variable_names.xmile |
+| [tests/smooth_and_stock/test_smooth_and_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth_and_stock/test_smooth_and_stock.stmx) | differs | no value for Input, Smoothed Input, Smoothing Time; difference between tools |
+| [tests/smooth_and_stock/test_smooth_and_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth_and_stock/test_smooth_and_stock.xmile) | differs | no value for Input, Smoothed Input, Smoothing Time; difference between tools |
+| [tests/special_characters/test_special_variable_names.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/special_characters/test_special_variable_names.mdl) | passed |  |
+| [tests/special_characters_xmile/test_special_variable_names.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/special_characters_xmile/test_special_variable_names.stmx) | passed |  |
+| [tests/special_characters_xmile/test_special_variable_names.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/special_characters_xmile/test_special_variable_names.xmile) | passed |  |
 | [tests/sqrt/test_sqrt.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sqrt/test_sqrt.mdl) | passed |  |
+| [tests/sqrt/test_sqrt.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sqrt/test_sqrt.stmx) | passed |  |
+| [tests/sqrt/test_sqrt.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sqrt/test_sqrt.xmile) | passed |  |
 | [tests/subrange_merge/test_subrange_merge.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subrange_merge/test_subrange_merge.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_1d_arrays/test_subscript_1d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_1d_arrays/test_subscript_1d_arrays.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_1d_arrays/test_subscript_1d_arrays.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.xmile) | not supported | subscripts (T10) |
 | [tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_3d_arrays_lengthwise/test_subscript_3d_arrays_lengthwise.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays_lengthwise/test_subscript_3d_arrays_lengthwise.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_3d_arrays_widthwise/test_subscript_3d_arrays_widthwise.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays_widthwise/test_subscript_3d_arrays_widthwise.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_aggregation/test_subscript_aggregation.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_aggregation/test_subscript_aggregation.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_constant_call/test_subscript_constant_call.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_constant_call/test_subscript_constant_call.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_constant_call/test_subscript_constant_call.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.xmile) | not supported | subscripts (T10) |
 | [tests/subscript_copy/test_subscript_copy.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_copy/test_subscript_copy.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_copy/test_subscript_copy2.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_copy/test_subscript_copy2.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_definition/test_subscript_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_definition/test_subscript_definition.mdl) | not supported | subscripts (T10) |
@@ -241,22 +377,36 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_individually_defined_1_of_2d_arrays_from_floats/subscript_individually_defined_1_of_2d_arrays_from_floats.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1_of_2d_arrays_from_floats/subscript_individually_defined_1_of_2d_arrays_from_floats.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.xmile) | not supported | subscripts (T10) |
 | [tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_logicals/test_subscript_logicals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_logicals/test_subscript_logicals.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_mapping_simple/test_subscript_mapping_simple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mapping_simple/test_subscript_mapping_simple.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_mapping_vensim/test_subscript_mapping_vensim.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mapping_vensim/test_subscript_mapping_vensim.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.xmile) | not supported | subscripts (T10) |
 | [tests/subscript_multiples/test_multiple_subscripts.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_multiples/test_multiple_subscripts.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_multiples/test_multiple_subscripts.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.xmile) | not supported | subscripts (T10) |
 | [tests/subscript_numeric_range/test_subscript_numeric_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_numeric_range/test_subscript_numeric_range.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_selection/subscript_selection.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_selection/subscript_selection.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_subranges/test_subscript_subrange.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_subranges/test_subscript_subrange.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_subranges/test_subscript_subrange.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.xmile) | not supported | subscripts (T10) |
 | [tests/subscript_subranges_equal/test_subscript_subrange_equal.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_subranges_equal/test_subscript_subrange_equal.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_subranges_equal/test_subscript_subrange_equal.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.xmile) | not supported | subscripts (T10) |
 | [tests/subscript_switching/subscript_switching.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_switching/subscript_switching.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_transposition/test_subscript_transposition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_transposition/test_subscript_transposition.mdl) | not supported | subscripts (T10) |
 | [tests/subscript_updimensioning/test_subscript_updimensioning.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_updimensioning/test_subscript_updimensioning.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.stmx) | not supported | subscripts (T10) |
+| [tests/subscript_updimensioning/test_subscript_updimensioning.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.xmile) | not supported | subscripts (T10) |
 | [tests/subscripted_delays/test_subscripted_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_delays/test_subscripted_delays.mdl) | not supported | subscripts (T10) |
 | [tests/subscripted_eqns/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_eqns) | no model file | the folder has no model file |
 | [tests/subscripted_flows/test_subscripted_flows.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.mdl) | not supported | subscripts (T10) |
+| [tests/subscripted_flows/test_subscripted_flows.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.stmx) | not supported | subscripts (T10) |
+| [tests/subscripted_flows/test_subscripted_flows.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.xmile) | not supported | subscripts (T10) |
 | [tests/subscripted_if_then_else/test_subscripted_if_then_else.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_if_then_else/test_subscripted_if_then_else.mdl) | not supported | subscripts (T10) |
 | [tests/subscripted_logicals/test_subscripted_logicals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_logicals/test_subscripted_logicals.mdl) | not supported | subscripts (T10) |
 | [tests/subscripted_lookups/test_subscripted_lookups.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_lookups/test_subscripted_lookups.mdl) | not supported | subscripts (T10) |
@@ -265,34 +415,52 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/subscripted_smooth/test_subscripted_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_smooth/test_subscripted_smooth.mdl) | not supported | subscripts (T10) |
 | [tests/subscripted_trend/test_subscripted_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trend/test_subscripted_trend.mdl) | not supported | subscripts (T10) |
 | [tests/subscripted_trig/test_subscripted_trig.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.mdl) | not supported | subscripts (T10) |
+| [tests/subscripted_trig/test_subscripted_trig.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.xmile) | not supported | subscripts (T10) |
 | [tests/subscripted_xidz/test_subscripted_xidz.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_xidz/test_subscripted_xidz.mdl) | not supported | subscripts (T10) |
 | [tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl) | not supported | subscripts (T10) |
 | [tests/tabbed_arrays/tabbed_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/tabbed_arrays/tabbed_arrays.mdl) | not supported | subscripts (T10) |
 | [tests/time/test_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/time/test_time.mdl) | passed |  |
 | [tests/trend/test_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trend/test_trend.mdl) | passed |  |
 | [tests/trig/test_trig.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trig/test_trig.mdl) | passed |  |
-| [tests/unchangeable_constant/test_unchangeable_constant.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/unchangeable_constant/test_unchangeable_constant.mdl) | not supported | the unchangeable constant `==` (T12) |
+| [tests/trig/test_trig.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trig/test_trig.stmx) | passed |  |
+| [tests/trig/test_trig.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trig/test_trig.xmile) | passed |  |
+| [tests/unchangeable_constant/test_unchangeable_constant.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/unchangeable_constant/test_unchangeable_constant.mdl) | passed |  |
 | [tests/unicode_characters/unicode_test_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/unicode_characters/unicode_test_model.mdl) | passed |  |
 | [tests/variable_ranges/test_variable_ranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/variable_ranges/test_variable_ranges.mdl) | passed |  |
 | [tests/vector_order/test_vector_order.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/vector_order/test_vector_order.mdl) | not supported | data equations and `GET` functions |
 | [tests/vector_select/test_vector_select.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/vector_select/test_vector_select.mdl) | not supported | subscripts (T10) |
 | [tests/with_lookup/test_with_lookup.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/with_lookup/test_with_lookup.mdl) | not supported | subscripts (T10) |
 | [tests/xidz_zidz/xidz_zidz.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/xidz_zidz/xidz_zidz.mdl) | passed |  |
+| [tests/xidz_zidz/xidz_zidz.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/xidz_zidz/xidz_zidz.stmx) | passed |  |
+| [tests/xidz_zidz/xidz_zidz.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/xidz_zidz/xidz_zidz.xmile) | passed |  |
 | [tests/zeroled_decimals/test_zeroled_decimals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/zeroled_decimals/test_zeroled_decimals.mdl) | passed |  |
+| [tests/zeroled_decimals/test_zeroled_decimals.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/zeroled_decimals/test_zeroled_decimals.xmile) | differs | `stockmixed` at t=9: -46.5993 against -42.0993 (relative error 1.1e-01); difference between tools |
 | [samples/Lotka_Volterra/Lotka_Volterra.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Lotka_Volterra/Lotka_Volterra.mdl) | no reference output | runs; the folder has no output file |
 | [samples/Population/Subscripted Population Model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Population/Subscripted%20Population%20Model.mdl) | not supported | subscripts (T10) |
 | [samples/Query_file/Query_file.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Query_file/Query_file.mdl) | differs | `kWhPerStovePerDay` at t=504: 0.529705 against 0.238384 (relative error 1.2e+00); difference between tools |
 | [samples/Roessler_Chaos/roessler_chaos.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Roessler_Chaos/roessler_chaos.mdl) | differs | `dzdt` at t=92.1562: 12.614 against 12.5759 (relative error 3.0e-03); difference between tools |
 | [samples/SIR/SIR.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.mdl) | passed | relative tolerance 2e-05; difference between tools |
+| [samples/SIR/SIR.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.stmx) | passed | relative tolerance 2e-05; difference between tools |
+| [samples/SIR/SIR.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.xmile) | passed | relative tolerance 2e-05; difference between tools |
+| [samples/SIR/SIR_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR_legacy.stmx) | passed | relative tolerance 2e-05; difference between tools |
+| [samples/SIR/SIR_reciprocal-dt.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR_reciprocal-dt.xmile) | passed | relative tolerance 2e-05; difference between tools |
 | [samples/Workforce/workforce.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Workforce/workforce.mdl) | no reference output | runs; the folder has no output file |
-| [samples/arrays/a2a/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/a2a) | not supported | XMILE reader (T12): a2a.stmx |
-| [samples/arrays/non-a2a/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a) | not supported | XMILE reader (T12): non-a2a-gf.stmx, non-a2a.stmx |
-| [samples/bpowers-hares_and_lynxes_modules/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules) | not supported | XMILE reader (T12): model.stmx, model.xmile, model_legacy.stmx |
-| [samples/display/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/display) | not supported | XMILE reader (T12): 1style.stmx, multipoint-connection.stmx |
+| [samples/arrays/a2a/a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/a2a/a2a.stmx) | not supported | subscripts (T10) |
+| [samples/arrays/non-a2a/non-a2a-gf.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a-gf.stmx) | not supported | subscripts (T10) |
+| [samples/arrays/non-a2a/non-a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a.stmx) | not supported | subscripts (T10) |
+| [samples/bpowers-hares_and_lynxes_modules/model.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.stmx) | not supported | modules (T11) |
+| [samples/bpowers-hares_and_lynxes_modules/model.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.xmile) | not supported | modules (T11) |
+| [samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx) | not supported | modules (T11) |
+| [samples/display/1style.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/display/1style.stmx) | not supported | variables without an equation |
+| [samples/display/multipoint-connection.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/display/multipoint-connection.stmx) | not supported | variables without an equation |
 | [samples/pendulum/Single_Pendulum.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/pendulum/Single_Pendulum.mdl) | no reference output | runs; the folder has no output file |
 | [samples/simple_harmonic_oscillator/simple_harmonic_oscillator.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/simple_harmonic_oscillator/simple_harmonic_oscillator.mdl) | passed |  |
 | [samples/teacup/teacup.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.mdl) | passed |  |
-| [samples/teacup/teacup_mdl.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_mdl.mdl) | not supported | a sketch marker with two backslashes (T12) |
+| [samples/teacup/teacup.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.stmx) | not supported | non-negative stocks |
+| [samples/teacup/teacup.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.xmile) | passed |  |
+| [samples/teacup/teacup_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_legacy.stmx) | not supported | non-negative stocks |
+| [samples/teacup/teacup_mdl.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_mdl.mdl) | passed |  |
+| [samples/teacup/teacup_w_diagram.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_w_diagram.xmile) | not supported | non-negative stocks |
 | [random/random_exponential/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_exponential) | not supported | `RANDOM EXPONENTIAL` (T18) |
 | [random/random_normal/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_normal) | differs | `variance of RANDOM NORMAL(3, 6.9, 5, 5, 0)`: 3.02413 against 1.24198 (relative error 1.4e+00); 6 calls compared; not supported: `RANDOM EXPONENTIAL(0, 10000, 0, 1, 0)`, `RANDOM EXPONENTIAL(2, 100, 0, 1, 0)`, `RANDOM EXPONENTIAL(0, 100, 2, 0.5, 0)`, `RANDOM EXPONENTIAL(0, 7.2, 5, 5, 0)`; semantic choice |
 | [random/random_uniform/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_uniform) | passed | 3 calls compared; not supported: `RANDOM 0 1()` |

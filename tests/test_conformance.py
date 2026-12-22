@@ -156,10 +156,27 @@ def test_missing_columns_and_tolerances(conf):
         ("cannot read Vensim equation: dim1: A, B, C", "subscripts (T10)"),
         ("Vensim macros are not supported yet", "macros (T11)"),
         (
-            "equation of 'y' has a syntax error: DELAY N(x, 1, 0, 2) (invalid syntax)",
-            "the Vensim spelling `DELAY N` of moniac's `DELAYN` (T12)",
+            "equation of 'y' uses unsupported syntax (DELAYN: order must be a positive whole number)",
+            "an order of `DELAYN` that is not a constant",
         ),
         ("unknown function 'GAME' in 'x'", "the function `GAME`"),
+        (
+            "/xmile/model/variables/aux[@name='x']: moniac has no function 'SINH' (in: SINH(1))",
+            "the function `SINH`",
+        ),
+        (
+            "the file has 1 part(s) that moniac cannot read (strict=True): /xmile/model/variables/"
+            "aux[@name='x']: 'x' is an array; arrays are not read yet",
+            "subscripts (T10)",
+        ),
+        (
+            "the file has 1 part(s) ...: the stock 'S' is non-negative in the file; moniac does not",
+            "non-negative stocks",
+        ),
+        (
+            "line 3: the time setting FINAL TIME is 'x + 1', not a number",
+            "time settings that change during the run",
+        ),
         ("something else entirely", "something else entirely"),
     ],
 )

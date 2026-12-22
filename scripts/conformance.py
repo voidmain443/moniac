@@ -226,17 +226,6 @@ NOTES: dict[str, Note] = {
         "간격의 정수배인 열은 일치한다.",
         ("delay_fixed",),
     ),
-    "tests/control_vars/test_control_vars.mdl": Note(
-        BUG,
-        "The time settings of this model change during the run. moniac's Vensim reader "
-        "ignores a time setting it cannot read as a number and silently uses the default "
-        "(start 0, stop 100, dt 1), so the run has the wrong time grid. Left for T12: the "
-        "reader should raise an error instead.",
-        "이 모형은 실행 중에 시간 설정이 바뀐다. moniac의 Vensim 읽기 함수는 숫자로 읽을 수 없는 "
-        "시간 설정을 무시하고 기본값(시작 0, 종료 100, dt 1)을 아무 말 없이 쓴다. 그래서 "
-        "실행의 시간 격자가 틀린다. T12에서 오류를 내도록 고친다.",
-        ("control_expressions",),
-    ),
     "tests/exp/test_exp.mdl": Note(
         TOOLS,
         "The reference comes from Vensim 6.3 for Mac, which computes in single precision; "
@@ -296,6 +285,67 @@ NOTES: dict[str, Note] = {
     ),
 }
 
+# The XMILE files of a folder are translations of its Vensim model, so most notes hold for
+# them as well.
+for _mdl, _others in {
+    "tests/exp/test_exp.mdl": ("tests/exp/test_exp.stmx", "tests/exp/test_exp.xmile"),
+    "samples/SIR/SIR.mdl": (
+        "samples/SIR/SIR.stmx",
+        "samples/SIR/SIR.xmile",
+        "samples/SIR/SIR_legacy.stmx",
+        "samples/SIR/SIR_reciprocal-dt.xmile",
+    ),
+    "tests/rounding/test_rounding.mdl": ("tests/rounding/test_rounding.xmile",),
+}.items():
+    for _other in _others:
+        NOTES[_other] = NOTES[_mdl]
+
+_ACTIVE_INITIAL = Note(
+    TOOLS,
+    "The XMILE file is a translation of the Vensim model without `ACTIVE INITIAL`, so the "
+    "stock starts at another value than in the canonical output, which comes from "
+    "Vensim. moniac agrees with `output_stella.csv`, the output of Stella for this file.",
+    "이 XMILE 파일은 Vensim 모형을 옮긴 것인데 `ACTIVE INITIAL`이 빠져 있다. 그래서 저량의 "
+    "초기값이 Vensim으로 만든 기준 결과와 다르다. moniac의 결과는 Stella가 이 파일로 만든 "
+    "`output_stella.csv`와 일치한다.",
+)
+_SMOOTH_AND_STOCK = Note(
+    TOOLS,
+    "The canonical output lists `Input`, `Smoothed Input` and `Smoothing Time`, which the "
+    "XMILE file does not define. Every column the file does define agrees.",
+    "기준 결과에는 `Input`, `Smoothed Input`, `Smoothing Time`이 있는데, XMILE 파일에는 이 "
+    "변수들이 없다. 파일에 있는 변수의 열은 모두 일치한다.",
+)
+NOTES.update(
+    {
+        "tests/active_initial/test_active_initial.stmx": _ACTIVE_INITIAL,
+        "tests/active_initial/test_active_initial.xmile": _ACTIVE_INITIAL,
+        "tests/smooth_and_stock/test_smooth_and_stock.stmx": _SMOOTH_AND_STOCK,
+        "tests/smooth_and_stock/test_smooth_and_stock.xmile": _SMOOTH_AND_STOCK,
+        "tests/zeroled_decimals/test_zeroled_decimals.xmile": Note(
+            TOOLS,
+            "The file asks for `RK4` and moniac integrates with it; the canonical output was "
+            "computed with Euler's method. `stockmixed` has the outflow `Time`, which the "
+            "two methods integrate differently. Read with the method set to `euler`, every "
+            "column agrees.",
+            "파일은 `RK4`를 지정하고 moniac은 그대로 적분한다. 기준 결과는 오일러 방법으로 "
+            "계산됐다. `stockmixed`의 유출 `Time`은 두 방법에서 적분값이 다르다. 적분 방법을 "
+            "`euler`로 바꿔 읽으면 모든 열이 일치한다.",
+        ),
+        "tests/delay_pipeline/test_pipeline_delays.mdl": Note(
+            SEMANTIC,
+            "The material delays agree with Vensim except a third-order delay whose stages "
+            "are shorter than the time step, where moniac divides by the stage time as "
+            "written, and the `DELAY FIXED` of 2.5 steps, which differs as in "
+            "`tests/delay_fixed`.",
+            "물질 지연은 Vensim과 일치한다. 다만 단계별 지연 시간이 타임스텝보다 짧은 3차 지연은 "
+            "다르다. moniac은 단계별 지연 시간으로 그대로 나눈다. 2.5스텝의 `DELAY FIXED`는 "
+            "`tests/delay_fixed`와 같은 이유로 다르다.",
+            ("zero_delay", "delay_fixed"),
+        ),
+    }
+)
+
 # Details for models that are not supported, beyond the construct the reader names.
 UNSUPPORTED_NOTES: dict[str, dict[str, str]] = {
     "tests/delays/test_delays.mdl": {
@@ -307,67 +357,67 @@ UNSUPPORTED_NOTES: dict[str, dict[str, str]] = {
         "허용하지 않는다.",
     },
     "tests/smooth/test_smooth.mdl": {
-        "en": "Written as `SMOOTHN` with a fixed order, every column agrees with Vensim.",
-        "ko": "`SMOOTHN`으로 바꾸고 차수를 고정하면 모든 열이 Vensim과 일치한다.",
-    },
-    "tests/arguments/test_arguments.mdl": {
-        "en": "Written as `SMOOTHN`, every column agrees with Vensim.",
-        "ko": "`SMOOTHN`으로 바꾸면 모든 열이 Vensim과 일치한다.",
-    },
-    "tests/delay_numeric_error/test_delay_numeric_error.mdl": {
-        "en": "Written as `DELAYN`, every column agrees with Vensim.",
-        "ko": "`DELAYN`으로 바꾸면 모든 열이 Vensim과 일치한다.",
-    },
-    "tests/delay_pipeline/test_pipeline_delays.mdl": {
-        "en": "Written as `DELAYN`, the material delays agree with Vensim except a third-order "
-        "delay whose stages are shorter than the time step, and the `DELAY FIXED` of 2.5 "
-        "steps differs as in `tests/delay_fixed`.",
-        "ko": "`DELAYN`으로 바꾸면 물질 지연은 Vensim과 일치한다. 다만 단계별 지연 시간이 "
-        "타임스텝보다 짧은 3차 지연은 다르고, 2.5스텝의 `DELAY FIXED`는 `tests/delay_fixed`와 같은 "
-        "이유로 다르다.",
+        "en": "With a fixed order, every column agrees with Vensim.",
+        "ko": "차수를 고정하면 모든 열이 Vensim과 일치한다.",
     },
 }
 
 # Wider tolerances: path -> relative tolerance (the reason is the model's note).
 TOLERANCES: dict[str, float] = {
     "tests/exp/test_exp.mdl": 2e-5,
+    "tests/exp/test_exp.stmx": 2e-5,
+    "tests/exp/test_exp.xmile": 2e-5,
     "tests/lookups_with_expr/test_lookups_with_expr.mdl": 2e-5,
     "samples/SIR/SIR.mdl": 2e-5,
+    "samples/SIR/SIR.stmx": 2e-5,
+    "samples/SIR/SIR.xmile": 2e-5,
+    "samples/SIR/SIR_legacy.stmx": 2e-5,
+    "samples/SIR/SIR_reciprocal-dt.xmile": 2e-5,
 }
 
 # Constructs moniac cannot read yet: (pattern on the error message, English, Korean).
 CONSTRUCTS = [
-    (r"subscript|cannot read Vensim equation: [^=\"]+:", "subscripts (T10)", "첨자(T10)"),
+    (
+        r"subscript|cannot read Vensim equation: [^=\"]+:|is an array",
+        "subscripts (T10)",
+        "첨자(T10)",
+    ),
     (r"macro", "macros (T11)", "매크로(T11)"),
+    (r"the module '|a variable of a module", "modules (T11)", "모듈(T11)"),
     (
         r"data equations|GET \w+ DATA|GET_",
         "data equations and `GET` functions",
         "데이터 방정식과 `GET` 함수",
     ),
     (
-        r"syntax error: (DELAY N|SMOOTH N)\b",
-        "the Vensim spelling `{0}` of moniac's `{1}` (T12)",
-        "moniac의 `{1}`을 Vensim식으로 쓴 `{0}`(T12)",
+        r"is non-negative in the file",
+        "non-negative stocks",
+        "음수가 될 수 없는 저량",
+    ),
+    (
+        r"the time setting",
+        "time settings that change during the run",
+        "실행 중에 바뀌는 시간 설정",
+    ),
+    (
+        r"(DELAYN|SMOOTHN): order must be",
+        "an order of `{0}` that is not a constant",
+        "상수가 아닌 `{0}`의 차수",
     ),
     (r"syntax error: .*?(ACTIVE INITIAL)", "the function `{0}` (T18)", "`{0}` 함수(T18)"),
-    (r"function GAME|unknown function '?GAME", "the function `GAME`", "`GAME` 함수"),
     (r":NA:", "the missing value `:NA:`", "결측값 `:NA:`"),
+    (r"has no equation", "variables without an equation", "방정식이 없는 변수"),
+    (r"not well-formed XML", "a file that is not well-formed XML", "올바른 XML이 아닌 파일"),
     (
-        r"Sketch information",
-        "a sketch marker with two backslashes (T12)",
-        "역슬래시가 두 개인 스케치 표시(T12)",
+        r"cannot read the equation",
+        "an equation that is not XMILE syntax",
+        "XMILE 문법이 아닌 방정식",
     ),
     (
-        r"syntax error: = ",
-        "the unchangeable constant `==` (T12)",
-        "바꿀 수 없는 상수 `==`(T12)",
+        r"(?:unknown function|has no function) '?([\w ]+?)'?(?=\W|$)",
+        "the function `{0}`",
+        "`{0}` 함수",
     ),
-    (
-        r'cannot read Vensim equation: "',
-        'quoted names that contain `|` or `\\"` (T12)',
-        '`|`나 `\\"`가 들어간 따옴표 이름(T12)',
-    ),
-    (r"unknown function '?([\w ]+?)'?\b", "the function `{0}`", "`{0}` 함수"),
 ]
 EXPONENTIAL = ("`RANDOM EXPONENTIAL` (T18)", "`RANDOM EXPONENTIAL`(T18)")
 
@@ -378,8 +428,6 @@ def construct(message: str) -> tuple[str, str]:
         m = re.search(pattern, message, re.IGNORECASE)
         if m:
             groups = [g.strip() for g in m.groups()]
-            if groups and groups[0].upper() in ("DELAY N", "SMOOTH N"):
-                groups.append(groups[0].replace(" ", "").upper())
             return en.format(*groups), ko.format(*groups)
     first = message.strip().splitlines()[0] if message.strip() else "error"
     return first[:100], first[:100]
@@ -447,7 +495,8 @@ def fetch(root: Path | None = None) -> Path:
 
 def column_key(name: str) -> str:
     """Comparable form of a variable name: the identifier moniac's Vensim reader makes."""
-    key = re.sub(r"\W+", "_", name.strip().strip('"')).strip("_").lower()
+    text = name.strip().strip('"').replace("\\n", " ")  # a line break written as \n
+    key = re.sub(r"\W+", "_", text).strip("_").lower()
     if key[:1].isdigit():
         key = "v_" + key
     return key
@@ -851,8 +900,11 @@ moniac). The weekly workflow `conformance.yml` runs the same comparison and fail
 model that passed before no longer passes.""",
         "how": "How models are compared",
         "how_body": """\
-- Every `.mdl` file is read with `mn.read_vensim`, run with its own time settings (Euler)
-  and saved at every time step. Folders without a `.mdl` file get one row.
+- Every `.mdl` file is read with `mn.read_vensim` and every XMILE file (`.xmile`, `.stmx`)
+  with `mn.read_xmile(path, strict=True)`, run with its own time settings and saved at
+  every time step. With `strict=True` a file with a part that moniac cannot represent
+  (an array, a module, a non-negative stock) counts as not supported instead of being
+  read without that part. Folders without a model file get one row.
 - moniac is compared with the folder's `output.csv` or `output.tab` at every time the
   reference lists, in every column that names a variable. Other output files in the folder
   (`output_stella.csv` and the like) are checked when the canonical one differs.
@@ -894,8 +946,11 @@ moniac은 [SDXorg test-models]({repo})의 모형을 실행하고, 각 모형 옆
 통과하지 못하면 실패한다.""",
         "how": "비교 방법",
         "how_body": """\
-- `.mdl` 파일을 하나씩 `mn.read_vensim`으로 읽고, 파일에 적힌 시간 설정과 오일러 방법으로
-  실행하며, 타임스텝마다 결과를 저장한다. `.mdl` 파일이 없는 폴더는 한 줄로 적는다.
+- `.mdl` 파일은 `mn.read_vensim`으로, XMILE 파일(`.xmile`, `.stmx`)은
+  `mn.read_xmile(path, strict=True)`로 하나씩 읽고, 파일에 적힌 시간 설정으로 실행하며,
+  타임스텝마다 결과를 저장한다. `strict=True`이면 moniac이 나타낼 수 없는 부분(배열, 모듈,
+  음수가 될 수 없는 저량)이 있는 파일을 그 부분만 빼고 읽지 않고, 지원하지 않는 모형으로
+  센다. 모형 파일이 없는 폴더는 한 줄로 적는다.
 - 폴더의 `output.csv`나 `output.tab`에 있는 모든 시각에서, 변수 이름이 붙은 모든 열을
   비교한다. 기준 결과와 다르면 폴더의 다른 결과 파일(`output_stella.csv` 등)과도 비교한다.
 - `|moniac − 기준| ≤ rtol·|기준| + atol`이면 일치로 본다. `rtol`은 `1e-6`이고, `atol`은

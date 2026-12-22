@@ -25,3 +25,9 @@ Models come from the library, from files or from text, and are saved as Markdown
       heading: "mn.read_vensim"
       toc_label: "mn.read_vensim"
       heading_level: 2
+
+::: moniac.io.xmile.read_xmile
+    options:
+      heading: "mn.read_xmile"
+      toc_label: "mn.read_xmile"
+      heading_level: 2

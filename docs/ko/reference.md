@@ -134,12 +134,15 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 
 | 이름 | 설명 |
 |---|---|
-| [`mn.load`][moniac.load] | Load a model file (`.md`/`.sd`/`.mdl`/`.json`) or a model from the built-in library. |
+| [`mn.load`][moniac.load] | Load a model file (`.md`/`.sd`/`.mdl`/`.xmile`/`.stmx`/`.json`) or a model from the built-in library. |
 | [`mn.parse`][moniac.parse] | Read a model from moniac text or a Markdown document. |
 | [`mn.parse_file`][moniac.parse_file] | Read a model from a `.md` / `.sd` file. |
 | [`mn.read_vensim`][moniac.io.vensim.read_vensim] | Convert a Vensim `.mdl` file (path or text) into a `Model`. |
+| [`mn.read_xmile`][moniac.io.xmile.read_xmile] | Read an XMILE model (`.xmile`, or Stella's `.stmx`), from a path or from text. |
 | [`Model.save`][moniac.Model.save] | Save as a Markdown model file (`.md`), or as the model's IR in JSON (`.json`). |
 | [`Model.to_markdown`][moniac.Model.to_markdown] | A literate Markdown document with front matter and an `sd` block. |
+| [`Model.to_xmile`][moniac.Model.to_xmile] | The model as an XMILE 1.0 document, the interchange format of system dynamics tools; written to `path` when one is given. `moniac.read_xmile` reads it back. See `moniac.io.xmile_write` for what XMILE has no place for. |
+| [`Model.to_pysd`][moniac.Model.to_pysd] | The model as a PySD model, through XMILE (needs `moniac[interop]`). |
 | [`Model.to_text`][moniac.Model.to_text] | The model in the moniac language (equations only). |
 | [`Model.from_text`][moniac.Model.from_text] | Same as `moniac.parse`. |
 | [`Model.from_file`][moniac.Model.from_file] | Same as `moniac.parse_file`. |
