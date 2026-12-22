@@ -36,6 +36,9 @@ only while XMILE is the interchange format.
 - Item 23, decided on 22 December 2026: `mn.data.fred` reads FRED through its API with a
   key that each person gets for themselves, as ECOS and KOSIS work. moniac ships no key
   of any service.
+- Item 24, decided on 22 December 2026: the release of 0.2.0 is on hold, and phase 2
+  starts before it. Version 0.2.0 stays on the branch `phase-1`, which takes nothing but
+  fixes for the release. Phase 2 is collected on the branch `phase-2`.
 
 ## Dependency graph
 
@@ -118,11 +121,16 @@ flowchart LR
 
 Phase 0 is done: T03 released 0.1.0 on 2026-12-15. Phase 1 is done: its ten tasks were
 merged on 16 and 17 December 2026, followed by two rounds of fixes, and make up version
-0.2.0. `CHANGELOG.md` lists what they added.
+0.2.0. `CHANGELOG.md` lists what they added. Version 0.2.0 is not published: it waits on
+the branch `phase-1` until the maintainer releases it (decision 24), and PyPI and `main`
+still have 0.1.0.
 
-Phase 2 is next. T10 and T11 both change the compiler, so they run one after the other;
+Phase 2 started on 22 December 2026 with T10, T12, T50 and T05, each in a worktree and
+branch of its own. A finished branch is merged into the working branch, one at a time and
+with all checks after each merge, and the result is pushed to `phase-2` on GitHub. T10
+and T11 both change the compiler, so they run one after the other;
 T17 builds on T11's modules, and T18 on T10's dimensions. T12, T05 and T50 depend only on
-finished tasks and can run beside T10. In phase 3 the model tasks (T20–T23, T54) only add
+finished tasks and run beside T10. In phase 3 the model tasks (T20–T23, T54) only add
 model files and tests and run in parallel. Track G (T30–T33) starts after phase 2. The
 analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
@@ -139,13 +147,13 @@ analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 | [T16](T16-method-forms.md) | Method forms, `m.with_params()` and one protocol for analysis results | 1, done | T04 | M |
 | [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1, done | T14 | L |
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
-| [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2 | T04 | M |
-| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2 | T14, T15 | L |
+| [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, started | T04 | M |
+| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, started | T14, T15 | L |
 | [T11](T11-modules-macros.md) | Modules and macros | 2 | T10 | L |
-| [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2 | T14 | M |
+| [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, started | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2 | T11 | L |
 | [T18](T18-builtins.md) | More built-in functions | 2 | T13, T10 | L |
-| [T50](T50-browser-practice.md) | Practice in the browser (JupyterLite) and Colab links | 2 | T01 | M |
+| [T50](T50-browser-practice.md) | Practice in the browser (JupyterLite) and Colab links | 2, started | T01 | M |
 | [T19](T19-validation-modes-archetypes.md) | Validation report, behaviour modes and system archetypes | 3 | T17 | L |
 | [T20](T20-cycle-growth-models.md) | Business-cycle and growth models | 3 | none | M |
 | [T21](T21-sfc-models.md) | Stock-flow consistent models, a transactions-matrix check, simultaneous equations | 3 | none | L |
