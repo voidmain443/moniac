@@ -249,7 +249,9 @@ everything before the tag.
 1. Set the version in `src/moniac/_version.py` and `CITATION.cff` (a test checks that they
    match) and move the "Unreleased" entries of `CHANGELOG.md` under the new version. Both
    files carry the day of the release; the phase table in `docs/{en,ko}/roadmap.md` carries
-   its month.
+   its month. After raising the minor version, run `python scripts/make_notebooks.py`: the
+   install cell of the practice notebooks names the version, and a test fails when it is
+   behind.
 2. Push the commit to a branch and run CI on it by hand, because some failures appear only
    on Windows or Linux: `gh workflow run ci.yml --ref <branch>`.
 3. Push the commit to `main`. The site is deployed, and CI runs again.
@@ -311,7 +313,8 @@ runs ruff and the link check before every commit.
   `python scripts/make_studio_screenshot.py`로 문서의 화면 그림을 새로 찍는다. 정지
   화면(`studio.png`)과 README의 움직이는 그림(`studio.gif`)을 함께 만들며, Chrome이 필요하다.
 - 배포할 때는 `_version.py`와 `CITATION.cff`의 버전을 함께 올리고(테스트가 두 값을 비교한다)
-  `CHANGELOG.md`에 새 버전 절을 만든다. 그 커밋을 브랜치에 올려 CI를 손으로 한 번 돌린 뒤 `main`에
+  `CHANGELOG.md`에 새 버전 절을 만든다. 부 버전을 올렸으면 `python scripts/make_notebooks.py`로
+  실습 노트북의 설치 셀도 새 버전에 맞춘다. 그 커밋을 브랜치에 올려 CI를 손으로 한 번 돌린 뒤 `main`에
   올리고, 문서 배포와 CI가 통과하면 `v0.2.0` 같은 태그를 올린다. `main`에 올리면 문서 사이트가, 태그를
   올리면 PyPI에 새 버전이 나간다. PyPI에 올린 버전은 같은 번호로 다시 올릴 수 없다.
 - 공개 함수를 더하거나 docstring의 첫 문단을 바꾸면 `python scripts/gen_api_docs.py`로 API

@@ -132,17 +132,22 @@ merged on 16 and 17 December 2026, followed by two rounds of fixes, and make up 
 security review of 22 December 2026 (decision 25) and is the release that follows 0.1.0.
 
 Phase 2 started on 22 December 2026 with T10, T12, T50 and T05, each in a worktree and
-branch of its own. The four branches are merged after the release of 0.2.0, one at a time
-and with all checks after each merge, and the result is pushed to `phase-2` on GitHub.
-The fixes of the security review touch files that T05, T12, T50 and T10 changed as well
-(the diagram code, the Vensim reader, the data functions, the compiler), so each merge
-keeps them: the tests in `tests/test_hardening.py`, `tests/test_data_sources.py` and
-`tests/spec/test_spec_semantics.py` fail if one is lost. T10
-and T11 both change the compiler, so they run one after the other;
-T17 builds on T11's modules, and T18 on T10's dimensions. T12, T05 and T50 depend only on
-finished tasks and run beside T10. In phase 3 the model tasks (T20–T23, T54) only add
-model files and tests and run in parallel. Track G (T30–T33) starts after phase 2. The
-analysis behind T03–T06 is `../architecture.ko.md` (Korean).
+branch of its own. The four branches were merged that day, after the release of 0.2.0,
+in the order T05, T12, T50, T10 and with all checks after each merge. The result is the
+branch `phase-2` on GitHub; `main` stays at 0.2.0 until 0.3 is released. The fixes of the
+security review touch files that the four tasks changed as well (the diagram code, the
+Vensim reader, the data functions, the compiler), so each merge kept them: the tests in
+`tests/test_hardening.py`, `tests/test_data_sources.py` and
+`tests/spec/test_spec_semantics.py` fail if one is lost. The new code was read with the
+questions of the review before it was merged; "Phase 2 after the first merges" below says
+what that changed and what is open.
+
+T10 and T11 both change the compiler, so they run one after the other; T17 builds on
+T11's modules, and T18 on T10's dimensions. The second round of phase 2 started on
+22 December 2026: T11, T18 and the rest of T10, which is dimensions in the importers.
+T17 follows T11. In phase 3 the model tasks
+(T20–T23, T54) only add model files and tests and run in parallel. Track G (T30–T33)
+starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
 | Task | Title | Phase | Depends on | Size |
 |---|---|---|---|---|
@@ -157,13 +162,13 @@ analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 | [T16](T16-method-forms.md) | Method forms, `m.with_params()` and one protocol for analysis results | 1, done | T04 | M |
 | [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1, done | T14 | L |
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
-| [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, started | T04 | M |
-| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, started | T14, T15 | L |
-| [T11](T11-modules-macros.md) | Modules and macros | 2 | T10 | L |
-| [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, started | T14 | M |
+| [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
+| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 started | T14, T15 | L |
+| [T11](T11-modules-macros.md) | Modules and macros | 2, started | T10 | L |
+| [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2 | T11 | L |
-| [T18](T18-builtins.md) | More built-in functions | 2 | T13, T10 | L |
-| [T50](T50-browser-practice.md) | Practice in the browser (JupyterLite) and Colab links | 2, started | T01 | M |
+| [T18](T18-builtins.md) | More built-in functions | 2, started | T13, T10 | L |
+| [T50](T50-browser-practice.md) | Practice in the browser (JupyterLite) and Colab links | 2, done | T01 | M |
 | [T19](T19-validation-modes-archetypes.md) | Validation report, behaviour modes and system archetypes | 3 | T17 | L |
 | [T20](T20-cycle-growth-models.md) | Business-cycle and growth models | 3 | none | M |
 | [T21](T21-sfc-models.md) | Stock-flow consistent models, a transactions-matrix check, simultaneous equations | 3 | none | L |
@@ -183,6 +188,44 @@ analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 | [T33](T33-guides-4-8.md) | Practice guides 4–8 | G | T01, T11, T32 | L |
 | [T40](T40-api-1-0.md) | API stabilisation and the 1.0 release | 4 | all of phases 1–3 | L |
 
+## Phase 2 after the first merges
+
+What the merges changed in the four tasks beyond keeping the fixes of the review. Each
+change has tests, and `CHANGELOG.md` describes it under `[Unreleased]`.
+
+- T12. A document type that its encoding hides (UTF-16) is refused like any other. One
+  rule decides whether `read_xmile` and `read_vensim` were given a path or text, so text
+  from somewhere else cannot ask which files exist. `to_pysd()` gives PySD a copy of the
+  model without descriptions, labels and title: PySD 3.15 writes them into the Python
+  file that it generates and runs, without escaping.
+- T50. The data functions are the reviewed ones, with one question added: whether they
+  run in a browser kernel.
+- T10. A model with dimensions computes with IEEE doubles and with truth values of 1 and
+  0 (SEM-VAL-1, SEM-VAL-3), as a model without them does since the review. One rule says
+  what an element may be called in Python, SD-Markdown and JSON (LANG-DIM-1), and names
+  of dimensions and elements are what they are after NFKC. `to_xmile()` and `to_pysd()`
+  refuse a model with dimensions and say how to save it.
+
+Open, each for a branch of its own before 0.3:
+
+- T10, item 6: the Vensim reader refuses subscripts, and the XMILE reader and writer know
+  no arrays. `T10-subscripts.md` describes the item as it stands now, with XMILE.
+- The studio draws no chart and no slider for a variable with dimensions. Lookups and
+  data variables cannot have dimensions. Subranges and mappings between dimensions have
+  no form in the IR.
+- T12: non-negative stocks of XMILE are not implemented. Stella marks stocks this way by
+  default, so a typical `.stmx` file loads with entries marked "skipped" in its import
+  report and fails `strict=True`.
+- T50: nothing was run in Google Colab, and the `Lite` workflow runs for the first time
+  when it is on `main`. The guides run in the JupyterLite site that `build_docs.py` writes
+  (`tests/test_lite.py`, with a browser).
+- Phase 2 gets a security review of its own before 0.3 is released, as 0.2.0 did: over
+  the XMILE reader and writer, the PySD bridge, dimensions, modules, the new functions
+  and the Lite site.
+
+The workers and the merges took decisions that the maintainer has not confirmed. The
+status page of the wiki lists them.
+
 ## Small follow-ups
 
 Too small for a specification of their own; take one beside a related task.
@@ -201,6 +244,15 @@ Too small for a specification of their own; take one beside a related task.
   `CHANGELOG.md` instead.
 - The weekly conformance workflow (`conformance.yml`) runs once it is on `main`; check its
   first run.
+- Two faults of the studio that were there before T05 split its page: a double click on
+  a slider does not restore the default value, and the server answers `/favicon.ico` with
+  404.
+- `DecisionGame.widget()` draws an empty axes above its chart (seen in T50).
+- matplotlib reads a pair of `$` in a label or a unit as mathematics, and text that is no
+  valid mathematics (`$x^$`) ends a chart in matplotlib's `ValueError`.
+- A model can ask for more than a computer gives: very deep brackets, an equation of
+  megabytes, a `DELAYN` of the order 10 ** 9. These end in Python's own errors, or in no
+  answer, where a `MoniacError` belongs.
 
 ## Rules for every task
 

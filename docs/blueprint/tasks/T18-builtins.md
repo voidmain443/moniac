@@ -13,8 +13,14 @@ the importers. The list is section 6.1 of `docs/blueprint/design-1.0.ko.md`.
 
 53 built-ins in `src/moniac/core/functions.py`; stateful ones expand into hidden stocks in
 the compiler, one expander per function after T04. T13 gives every function group a test
-module, T51 holds the definitions, and T10 adds `SUM`, `PROD`, `VMIN`, `VMAX` and
-`ELMCOUNT`.
+module, T51 holds the definitions, and T10 added `SUM`, `PROD`, `VMIN`, `VMAX` and
+`ELMCOUNT` (rules FN-DIM-1 to FN-DIM-4). T12 added the XMILE reader and writer, whose
+function tables are `src/moniac/io/xmile_functions.py`.
+
+Since the security review, every value is an IEEE double and a truth value is 1 or 0
+(SEM-VAL-1, SEM-VAL-3), in the scalar code generator and in the one for dimensions
+(`_DimCodeGen`), and a division by zero follows the specification instead of stopping the
+run. `tests/spec/test_spec_semantics.py` holds the cases; a new function joins them.
 
 ## Scope
 
@@ -40,3 +46,9 @@ choice and the reason in the specification and test against it.
 - Adaptive integrators reject functions that need a fixed step, with a clear message, as
   they do for `DELAY_FIXED` today.
 - Models that do not use the new functions are not slower by more than 10%.
+- A function that keeps a buffer (a conveyor, a queue) takes its size from the model. A
+  size past a limit that the specification names (a transit time of 10 ** 12 steps) is
+  an error with the function's name before the buffer exists.
+- A random function with a parameter outside its range (a negative rate) gives the value
+  that its rule in the specification names, in one run and in an ensemble, and never an
+  error of NumPy.

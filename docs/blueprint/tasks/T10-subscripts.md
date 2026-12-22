@@ -67,3 +67,88 @@ T18. Section 5.2 of `docs/blueprint/design-1.0.ko.md` shows the intended code.
   variable name, and the line number in SD-Markdown.
 - The existing library models are not slower by more than 10%. Report the run time of a
   model with 10,000 elements in the PR, as input for T29.
+
+## State after the merge of 22 December 2026
+
+Items 1–5 and 7 are merged. The merge also settled what a model with dimensions computes
+and what an element may be called:
+
+- Every value is an IEEE double, and a truth value is 1 or 0, with dimensions as without
+  (SEM-VAL-1, SEM-VAL-3). The code generator for arrays is `_DimCodeGen` in
+  `src/moniac/core/compiler.py`.
+- The name of an element is words of visible characters with one blank between them,
+  without a comma, a square bracket, a quote, a backslash or one of `! # ; : =`. Names of
+  dimensions and elements are what they are after NFKC (LANG-DIM-1, IR-DIM-1). The
+  functions are `label_text` and `is_label` in `src/moniac/ir/nodes.py` and `clean_label`
+  in `src/moniac/core/dims.py`; the writer refuses a name that breaks the rule.
+- `to_xmile()` and `to_pysd()` raise a `ModelError` for a model with dimensions.
+- A 10,000-element model runs 200 steps in about 30 ms, and the library models without
+  dimensions run as fast as before.
+
+Not done, besides item 6: a variable with dimensions has no chart and no slider in the
+studio, lookups and data variables cannot have dimensions, and subranges and mappings
+between dimensions have no form in the IR.
+
+## Item 6 as it stands: dimensions in the importers
+
+Size: M. T12 moved the Vensim reader onto the IR and added the XMILE reader and writer and
+the PySD bridge. All four stop at a model with dimensions, so the item now covers what is
+left of T10 and of T12 ("arrays if T10 is merged").
+
+### What exists
+
+- `src/moniac/io/vensim.py` reads a `.mdl` file into the IR. A subscript range or a
+  subscripted equation is a `ParseError` (message `vensim_subscript`). What a reader
+  leaves out or changes is an entry of the import report (`model.meta["import"]`,
+  `src/moniac/io/report.py`).
+- `src/moniac/io/xmile.py` reports `<dimensions>` and arrayed variables as skipped.
+  `src/moniac/io/xmile_write.py` writes a model without dimensions, and `to_xmile()`
+  refuses one with them (message `xmile_dims`). `to_pysd()` writes through the same code
+  after `xmile_for_pysd` has taken every text of people out of the model.
+- The IR holds a dimension as `ir.Dimension(name, elements)` in `ir.Model.dims`, the
+  dimensions of a variable in `Element.dims`, its numbers in `Element.values` (the last
+  dimension fastest), an equation for a part in `Element.cases` and a subscript as
+  `ir.Subscript(value, subs, reduce)`. `moniac.core.dims.check_dims` refuses what does
+  not fit.
+- `scripts/conformance.py` lists the subscript models of the SDXorg collection as not
+  supported.
+
+### Scope
+
+1. Vensim: subscript ranges (`region: seoul, busan`), numbered ranges (`(a1-a5)`),
+   subscripted constants (lists with `,` and `;`) and equations, equations for single
+   elements, `x[a, b!]` in `SUM`, `PROD`, `VMIN` and `VMAX`, and `ELMCOUNT`. Of subranges
+   and mappings between dimensions, read what can be written as parts over elements
+   without a change to the IR, and report the rest as skipped.
+2. XMILE: `<dimensions>`, arrayed stocks, flows and auxiliaries (one equation for all
+   elements, and `<element>` for single ones), subscripts and the array functions in
+   equations.
+3. `to_xmile()` writes dimensions and arrayed variables, and a model with dimensions
+   reads back from its XMILE with the same IR.
+4. `to_pysd()` for a model with dimensions, if PySD can be given the names safely (see
+   the constraints). Otherwise the error stays, and the report says why.
+5. The import guide in both languages, the conformance page and the changelog.
+
+### Constraints
+
+- A name from a file names an element only if it passes LANG-DIM-1 after NFKC
+  (`clean_label`). A name that does not is an entry of the import report or a
+  `ParseError` that shows it, never another name without a word.
+- A file decides how many elements a model has. A numbered range or a `size` that asks
+  for more elements than a limit that the reader documents is an error before a list of
+  that length exists.
+- PySD writes text of the model into Python code that it runs. Find out how PySD 3.15
+  writes the names of dimensions and elements into that code before it gets any, and
+  give it nothing that it does not escape. Generated names with a table back to the
+  model's names are a way out.
+
+### Acceptance criteria
+
+- The subscript models of the SDXorg collection that use what the scope names pass in
+  `scripts/conformance.py`, and no model that passed before stops passing.
+- `regional_migration` → XMILE → model gives the same IR and the same run.
+- A `.mdl` file and an XMILE file with an element name that holds a line break, a quote,
+  a backslash or a bracket, and one of each with a range of 10 ** 9 elements, end in a
+  `ParseError` or an entry of the report within a second.
+- With PySD installed, a model with dimensions agrees with PySD within 1e-6 relative, or
+  `to_pysd()` raises its error as before.

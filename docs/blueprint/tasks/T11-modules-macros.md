@@ -20,6 +20,38 @@ module, and macros define functions with their own stocks. This covers textbook 
 - The Python guide reuses a structure through a plain function (`pipeline` in
   `docs/en/python.md`). It works, but names must be made unique by hand and nothing
   declares the inputs and outputs.
+- T10 is merged: a variable can have dimensions, and the compiler has a second code
+  generator for them (`_DimCodeGen`). A module and a macro work with dimensions as a
+  built-in function with state does.
+
+## Constraints from the security review
+
+Model text is untrusted, and modules and macros give it new ways to name things and to
+grow. `CHANGELOG.md` (0.2.0, Security) and `tests/test_hardening.py` show the rules that
+hold today.
+
+- Nothing builds a file path from model text. In SD-Markdown, `module x from "name"`
+  takes the id of a library model, which `moniac.library` checks against its own list,
+  or a module defined in the same document. A path comes from a program only
+  (`m.module("labour", "labour.md")`), and such a module is saved in the block form, so
+  the saved text names no file. Whether a model file may include a file beside it is the
+  maintainer's decision; list it in the report and do not build it.
+- The whitelist in `src/moniac/core/expr.py` stays the only way from text to code. A
+  dotted name (`labour.population`) becomes a plain name before code is generated; an
+  attribute of anything else, and a name with two underscores at its start
+  (`x.__class__`), stay errors, and no attribute access reaches generated code.
+- A flat name (`retailer__orders`) cannot be defined a second time by a variable of the
+  model that is called that, before or after NFKC (`tests/test_hardening.py` has the
+  tests for duplicate names).
+- A macro is expanded on the syntax tree, never by putting text into text. A macro that
+  calls itself, modules that include each other and an expansion that grows past a limit
+  that the specification names (a macro that calls another twice, ten levels deep) are
+  errors with the path in the message, reached within a second.
+- The writer keeps every definition on its line (`src/moniac/dsl/writer.py`); a module's
+  name, its arguments and the lines of a block follow the same rule. Names of modules and
+  ports in diagrams are escaped as labels are.
+- Every value is an IEEE double and a truth value is 1 or 0 (SEM-VAL-1, SEM-VAL-3) in
+  the code of a module and of a macro, with and without dimensions.
 
 ## Scope
 
