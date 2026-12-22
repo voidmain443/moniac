@@ -316,7 +316,7 @@ def _check_constant(e: ir.Element, tree: ir.Expr, scope: _Scope) -> None:
         if up is not None and F.BUILTINS[up].kind == "time":
             # a time function changes with the time, which a constant does not see (FN-CALL-3)
             raise EquationError(msg("time_function_const", name=up, owner=e.name))
-    counted = _counted(tree, scope)
+    counted = _counted(tree, scope) | (_read_tables(tree, scope) & scope.lookups)
     for nm in ir.names(tree):
         rk = reserved_kind(nm)
         if rk in CONST_RESERVED or nm in counted:

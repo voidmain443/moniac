@@ -218,3 +218,19 @@ def test_python_functions_build_the_same_equations():
         mn.get_data_at_time(3, 1)
     # an adaptive method runs them: they keep nothing from step to step
     assert np.isfinite(m.run(method="rk45").to_numpy()).all()
+
+
+@covers("LOOKUP_FORWARD", "LOOKUP_BACKWARD", "LOOKUP_INVERT", "LOOKUP_AREA")
+@pytest.mark.spec("FN-CALL-3", "LANG-DEF-6")
+def test_lookup_functions_in_computed_constants_and_initial_values():
+    text = HAT + (
+        "const c = LOOKUP_AREA(hat, 0, k) + LOOKUP_INVERT(hat, k) + LOOKUP_FORWARD(hat, 0.5)"
+        " + LOOKUP_BACKWARD(hat, 0.5)\nstock s = LOOKUP_AREA(hat, 0, c)\nflow f: -> s = 0\n"
+    )
+    m = model(text, stop=1)
+    assert m.params["c"] == 3.5  # 1 + 0.5 + 2 + 0
+    assert m.run()["s"].iloc[0] == _hat_area(3.5)
+    ens = m.run({"k": [0.5, 1.0]})
+    close(ens["s"].iloc[0], _hat_area([2.5, 3.5]))
+    with pytest.raises(mn.ModelError, match="may only use numbers and other constants"):
+        run("data d = 3\nconst c = GET_DATA_AT_TIME(d, 1)\naux y = c", stop=1)

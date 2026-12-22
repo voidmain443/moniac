@@ -68,12 +68,21 @@
 | `RAMP(slope, ...)` | `slope`의 단위에 시간 단위를 곱한 것 |
 | `SMOOTH...`, `DELAY...` | 입력의 단위. 초기값과 맞아야 하고, 지연 시간은 시간이다 |
 | `DELAY_FIXED(x, τ, init)` | `x`의 단위. `init`과 맞아야 하고, `τ`는 시간이다 |
+| `DELAY_CONVEYOR(x, τ, init[, capacity])` | `x`의 단위. `init`과 맞아야 하고, `τ`는 시간이다. 수용량은 검사하지 않는다 |
+| `QUEUE_FIFO(x, rate[, init])` | `x`의 단위. `rate`와 맞아야 한다. `init`은 검사하지 않는다 |
+| `ACTIVE_INITIAL(active, initial)` | 인수의 단위. 서로 맞아야 한다 |
 | `TREND(x, τ, g0)` | 시간 단위당 1. `τ`는 시간이다 |
 | `FORECAST(x, τ, h)` | `x`의 단위. `τ`는 시간이다 |
 | `NPV(stream, r, init, factor)` | `stream`의 단위에 시간 단위를 곱한 것. `init`과 맞아야 한다 |
 | `RANDOM_UNIFORM`, `RANDOM_NORMAL`, `PINK_NOISE` | 경계나 평균의 단위. 서로 맞아야 한다 |
+| 나머지 `RANDOM_` 함수 | 경계 `lo`와 `hi`의 단위. 서로 맞아야 한다. 다른 인수는 검사하지 않는다 |
 | `SAMPLE_IF_TRUE(c, x, init)` | `x`의 단위. `init`과 맞아야 한다 |
-| 표 함수 호출 | 표 함수에 선언한 단위 |
+| 표 함수 호출, `LOOKUP_FORWARD`, `LOOKUP_BACKWARD` | 표 함수에 선언한 단위 |
+| `LOOKUP_INVERT`, `LOOKUP_AREA` | 알 수 없음 |
+| `GET_DATA_AT_TIME(data, t)` | 자료 변수의 단위. `t`는 시간이다 |
+| `VECTOR_SELECT(selection, x, missing, action)` | `x`의 단위. `missing`과 맞아야 한다 |
+| `VECTOR_SORT_ORDER`, `VECTOR_RANK` | 무차원 |
+| `ALLOCATE_BY_PRIORITY(request, priority, width, supply)` | `request`의 단위. `supply`와 맞아야 한다 |
 | 파이썬 함수 호출 | 알 수 없음 |
 
 단위가 없는 피연산자, 곧 단위를 선언하지 않은 요소가 있으면 결과의 단위는 알 수 없다. 알 수 없는

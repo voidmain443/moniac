@@ -13,10 +13,11 @@ moniac이 지금 하는 일을 기록한다. 이 페이지는 그 규칙을 선�
 | [SEM-TIME-3](semantics.md#SEM-TIME-3): 실행 길이가 타임스텝의 정수배가 아닌 실행 | 마지막 시각은 가장 가까운 정수배의 타임스텝이며, 종료 시각을 반 타임스텝까지 넘을 수 있다 | 종료 시각 전의 마지막 타임스텝에서 끝낸다. 종료 시각에서 끝나는 더 짧은 마지막 타임스텝을 더한다. 이런 설정을 거부한다 |
 | [FN-MATH-4](functions.md#FN-MATH-4): 음수의 `MODULO` | 나누는 수의 부호를 따른다. 파이썬의 `%`처럼 내림 나머지다 | C의 `fmod`와 Vensim처럼 나뉘는 수의 부호를 따른다. 그러면 모든 `a`에서 `a = b·INTEGER(a/b) + MODULO(a, b)`가 성립한다 |
 | [FN-MATH-5](functions.md#FN-MATH-5): 두 정수의 한가운데인 값의 `ROUND` | 짝수 쪽으로 간다. `ROUND(2.5)`는 2다 | 대부분의 스프레드시트처럼 0에서 먼 쪽으로 간다. `ROUND(2.5)`는 3, `ROUND(-2.5)`는 −3이다 |
-| [FN-RAND-5](functions.md#FN-RAND-5): 경계 밖의 `RANDOM_NORMAL` | 뽑은 값을 경계로 자른다 | Vensim처럼 경계에서 잘린 정규분포에서 뽑는다. 이때 평균과 퍼짐은 인수와 달라진다 |
+| [FN-RAND-5](functions.md#FN-RAND-5): 경계 밖의 `RANDOM_NORMAL`과 [FN-RAND-6](functions.md#FN-RAND-6)의 분포 | 뽑은 값을 경계로 자른다 | Vensim처럼 경계에서 잘린 분포에서 뽑는다. 이때 평균과 퍼짐은 인수와 달라진다 |
 | [FN-FIXED-2](functions.md#FN-FIXED-2): 지연 시간이 타임스텝의 정수배가 아닌 `DELAY_FIXED` | 저장한 입력 사이를 보간한다 | Vensim처럼 지연 시간을 타임스텝의 정수배로 반올림한다 |
 | [FN-FIXED-2](functions.md#FN-FIXED-2): 실행 중에 지연 시간이 바뀌는 `DELAY_FIXED` | 지연 시간을 매 타임스텝 읽는다 | Vensim처럼 시작할 때 한 번 읽는다. 또는 상수가 아닌 지연 시간을 거부한다 |
 | [FN-FIXED-2](functions.md#FN-FIXED-2), [FN-DELAY-2](functions.md#FN-DELAY-2): 0 이하인 지연 시간과 평활 시간 | `DELAY_FIXED`는 바로 앞 타임스텝의 입력을 낸다. 지수 평활과 물질 지연은 그 시간으로 나누므로 무한대가 나오거나 출력이 걷잡을 수 없이 커진다 | 오류로 거부한다. 또는 시간 0을 지연 없음, 곧 출력이 입력과 같은 것으로 정한다 |
+| [FN-CONVEYOR-2](functions.md#FN-CONVEYOR-2): `DELAY_CONVEYOR`의 통과 시간 | 시작할 때 한 번 읽고 타임스텝의 정수배로 반올림하며, 적어도 한 타임스텝으로 한다. 그래서 타임스텝의 정수배가 아닌 시간은 반올림되고, 0 이하인 시간은 한 타임스텝이 되며, 실행 중에 바뀌는 시간은 영향이 없다 | 타임스텝의 정수배가 아니거나 0 이하이거나 상수가 아닌 시간을 거부한다. 또는 버전 1.0에서 `DELAY_FIXED`에 정하는 것([FN-FIXED-2](functions.md#FN-FIXED-2))을 따라, 타임스텝의 정수배일 때만이 아니라([FN-CONVEYOR-4](functions.md#FN-CONVEYOR-4)) 모든 시간에서 두 함수가 같아지게 한다 |
 | [FN-NPV-1](functions.md#FN-NPV-1): `NPV`의 할인 계수 | 변화율이 `-r·D`인 저량이며, 오일러 방법에서는 `(1 - r·dt)^k`가 된다 | 타임스텝마다 복리로 `(1 + r·dt)^-k`를 쓴다. 또는 정확한 계수 `exp(-r·t)`를 쓴다. `dt`가 0으로 가면 셋 다 같아진다 |
 | [FN-TIME-4](functions.md#FN-TIME-4): 끝 무렵의 `PULSE_TRAIN` | 이미 시작한 펄스도 `end`에서 멈춘다 | `end`는 새 펄스가 시작하는 것만 막는다 |
 | [FN-TIME-6](functions.md#FN-TIME-6): `rk2`와 `rk4`에서의 시간 함수 | 단계마다 그 단계의 시각에서 계산하므로, 펄스가 더하는 양이 적분 방법에 따라 다르다. `dt = 0.25`, `rk4`에서 `100·PULSE(3, 1)`은 83.3을 더한다 | 난수 함수처럼 타임스텝마다 한 번 그 타임스텝의 시각에서 계산한다. 또는 바뀌는 시각을 타임스텝에 맞추어 모든 적분 방법이 같은 입력을 보게 한다 |
