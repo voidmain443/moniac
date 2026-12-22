@@ -174,7 +174,7 @@ tea.run()["Teacup_Temperature"].iloc[-1]           # 75.37...
 | 단위, 설명, 시뮬레이션 설정과 적분 방법 | 모듈, 파일 안의 다른 모형, 매크로 |
 | XMILE의 방정식 문법: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, 따옴표로 감싼 이름, 중괄호 주석 | 컨베이어, 대기열, 방정식이 없는 변수 |
 
-moniac에 없는 함수(`POISSON`, `LOGNORMAL`, `EXPRND`, `PREVIOUS`, 특정 도구만의 함수)를 만나면 함수와
+moniac에 없는 함수(`LOGNORMAL`, `PREVIOUS`, `SELF`, 특정 도구만의 함수)를 만나면 함수와
 변수를 밝힌 오류가 난다. 매크로를 호출해도 마찬가지다. 구조도(`<views>`)는 읽지 않는다.
 
 !!! warning "음수가 될 수 없는 저량"
@@ -194,6 +194,7 @@ XMILE의 함수는 moniac의 함수로 이렇게 옮긴다.
 | `FORCST(x, t, horizon)`, `TREND(x, t)`, `INIT(x)` | `FORECAST(x, t, horizon)`, `TREND(x, t, 0)`, `INITIAL(x)` |
 | `PULSE(volume, time)`, `PULSE(volume, time, interval)` | `volume / dt * PULSE(time, dt)`, `volume / dt * PULSE_TRAIN(time, dt, interval, INF)`. XMILE의 펄스는 한 스텝 안에 volume만큼을 내보낸다 |
 | `RANDOM(low, high)`, `NORMAL(mean, sd)` | `RANDOM_UNIFORM(low, high)`, `RANDOM_NORMAL(-INF, INF, mean, sd)` |
+| `EXPRND(mean)`, `POISSON(mean)` | `RANDOM_EXPONENTIAL(-INF, INF, 0, mean)`, `RANDOM_POISSON(-INF, INF, mean, 0, 1)` |
 | `INT(x)`, `a MOD b`, `SAFEDIV(a, b)` | `x // 1`(그 수보다 크지 않은 가장 큰 정수), `MODULO(a, b)`, `ZIDZ(a, b)` |
 | `TIME`, `DT`, `STARTTIME`, `STOPTIME`, `PI` | `time`, `dt`, `initial_time`, `final_time`, `PI` |
 

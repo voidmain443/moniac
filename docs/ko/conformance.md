@@ -42,9 +42,9 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 | 상태 | 모형 수 |
 |---|---:|
-| 통과 | 123 |
-| 차이 | 12 |
-| 지원 안 함 | 143 |
+| 통과 | 125 |
+| 차이 | 13 |
+| 지원 안 함 | 140 |
 | 기준 결과 없음 | 3 |
 | 모형 파일 없음 | 2 |
 | 합계 | 283 |
@@ -58,12 +58,10 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | 음수가 될 수 없는 저량 | 7 |
 | 데이터 방정식과 `GET` 함수 | 4 |
 | 모듈(T11) | 3 |
-| `ACTIVE INITIAL` 함수(T18) | 2 |
 | 방정식이 없는 변수 | 2 |
 | 실행 중에 바뀌는 시간 설정 | 2 |
 | 올바른 XML이 아닌 파일 | 2 |
 | XMILE 문법이 아닌 방정식 | 1 |
-| `RANDOM EXPONENTIAL`(T18) | 1 |
 | 결측값 `:NA:` | 1 |
 | 상수가 아닌 `DELAYN`의 차수 | 1 |
 | 상수가 아닌 `SMOOTHN`의 차수 | 1 |
@@ -152,6 +150,10 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 **도구 간 차이** (통과). 기준 결과는 `tests/exp`와 같이 Vensim 6.3 for Mac에서 나왔다. 가장 큰 차이인 5.8e-6은 단정밀도 반올림 오차 수준이다.
 
+### random/random_exponential
+
+**정의의 차이** (차이). Vensim은 지수분포를 범위에서 자르고, moniac은 범위 밖의 값을 경계값으로 바꾼다([FN-RAND-5](spec/functions.md#FN-RAND-5)). 경계가 분포에서 멀면 두 결과는 일치한다. `RANDOM EXPONENTIAL(0, 10000, 0, 1)`과 `RANDOM EXPONENTIAL(0, 100, 2, 0.5)`의 평균과 분산은 기준과 같다. `RANDOM EXPONENTIAL(2, 100, 0, 1)`의 평균은 Vensim에서 3이고 moniac에서 2.14다. moniac에서는 뽑은 값의 86%가 아래쪽 경계값이다.
+
 ### random/random_normal
 
 **정의의 차이** (차이). Vensim은 정규분포를 범위에서 자르고, moniac은 범위 밖의 값을 경계값으로 바꾼다. 경계가 평균에서 멀면 두 결과는 일치한다. `normal_vensim.tab`에는 Vensim PLE 10.1.4로 `RANDOM NORMAL(-100, 10, 5, 5)`를 50만 번 뽑은 표본이 있다. 그 가운데 경계값 10과 같은 표본은 3개뿐이지만, moniac에서는 15.8%가 경계값이다.
@@ -163,7 +165,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 1. `a`가 음수일 때의 `MODULO(a, b)`. moniac은 파이썬의 `%`처럼 내림 나머지를 돌려주므로 결과의 부호가 `b`를 따른다(`MODULO(-9.1, 3)`은 2.9). Vensim은 C의 `fmod`처럼 `a`의 부호를 유지한다(−0.1). 두 도구 모두 `INTEGER`는 0 쪽으로 버리므로, moniac에서는 `a`가 음수일 때 `a = b·INTEGER(a/b) + MODULO(a, b)`가 성립하지 않는다.
 2. 지연 시간이 타임스텝의 정수배가 아니거나 실행 중에 바뀌는 `DELAY_FIXED`. Vensim은 지연 시간을 시작할 때 한 번만 읽고 타임스텝의 정수배로 반올림한다(dt가 1이면 0.5, 1.2, 1.5, 3.7이 각각 1, 1, 2, 4간격이 된다). moniac은 매 간격마다 지연 시간을 다시 읽고, 저장한 입력값 사이를 선형 보간한다. 지연 시간이 0이면 두 도구 모두 한 간격 전의 입력값을 돌려준다.
-3. `RANDOM_NORMAL(lo, hi, mean, sd)`. Vensim은 `[lo, hi]`에서 잘린 정규분포에서 값을 뽑는다. moniac은 범위를 벗어난 값을 `lo`나 `hi`로 바꾸므로 양 끝에 확률이 몰리고 평균이 달라진다. `RANDOM NORMAL(-100, 10, 5, 5)`의 평균은 Vensim에서 3.56이고 moniac에서 4.58이다.
+3. `RANDOM_NORMAL(lo, hi, mean, sd)`. Vensim은 `[lo, hi]`에서 잘린 정규분포에서 값을 뽑는다. moniac은 범위를 벗어난 값을 `lo`나 `hi`로 바꾸므로 양 끝에 확률이 몰리고 평균이 달라진다. `RANDOM NORMAL(-100, 10, 5, 5)`의 평균은 Vensim에서 3.56이고 moniac에서 4.58이다. `RANDOM_EXPONENTIAL`처럼 경계가 있는 다른 분포도 같은 방식으로 값을 바꾼다.
 4. 반복 간격이 0 이하인 `PULSE_TRAIN`. 이제 moniac은 `Query_file`의 기준 결과처럼 `PULSE(start, width)`와 같은 펄스를 한 번 낸다. 이 점검 전에는 펄스가 전혀 나오지 않았다. 반복 간격이 양수이면 moniac은 마지막 펄스를 `end`에서 끊는다. `end`가 새 펄스의 시작만 막아야 하는지는 여기서 확인하지 않았다.
 5. 지연 시간이 0 이하인 평활과 물질 지연(`SMOOTH`, `DELAY1`, `DELAY3`, `DELAYN`과 그 변형). moniac은 지연 시간으로 나누므로 0이면 `SimulationWarning`과 함께 유한하지 않은 값이 나오고, 음수이면 출력이 발산한다. 이런 값을 오류로 거부할지, 지연 없음으로 정의할지 규칙이 필요하다.
 6. `STEP`, `PULSE`, `PULSE_TRAIN`은 `time + dt/2 > start`가 처음 참이 되는 간격에서 바뀐다. 그래서 시작 시각이 두 간격 사이에 있으면 가까운 간격에서 바뀌고, 펄스는 적어도 한 간격 동안 이어진다. `RAMP`는 `start`를 지난 뒤부터 오른다.
@@ -179,10 +181,10 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/abs/test_abs.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.mdl) | 통과 |  |
 | [tests/abs/test_abs.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.stmx) | 통과 |  |
 | [tests/abs/test_abs.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/abs/test_abs.xmile) | 통과 |  |
-| [tests/active_initial/test_active_initial.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.mdl) | 지원 안 함 | `ACTIVE INITIAL` 함수(T18) |
+| [tests/active_initial/test_active_initial.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.mdl) | 통과 |  |
 | [tests/active_initial/test_active_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.stmx) | 차이 | `Stock A` (t=0): 0, 기준 45(상대 오차 1.0e+00); 일치하는 다른 결과 `output_stella.csv`; 도구 간 차이 |
 | [tests/active_initial/test_active_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.xmile) | 차이 | `Stock A` (t=0): 0, 기준 45(상대 오차 1.0e+00); 일치하는 다른 결과 `output_stella.csv`; 도구 간 차이 |
-| [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | 지원 안 함 | `ACTIVE INITIAL` 함수(T18) |
+| [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | 통과 |  |
 | [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | 지원 안 함 | 첨자(T10) |
 | [tests/allocate_by_priority/test_allocate_by_priority.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_by_priority/test_allocate_by_priority.mdl) | 지원 안 함 | 첨자(T10) |
 | [tests/arguments/test_arguments.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl) | 통과 |  |
@@ -456,6 +458,6 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [samples/teacup/teacup_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_legacy.stmx) | 지원 안 함 | 음수가 될 수 없는 저량 |
 | [samples/teacup/teacup_mdl.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_mdl.mdl) | 통과 |  |
 | [samples/teacup/teacup_w_diagram.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_w_diagram.xmile) | 지원 안 함 | 음수가 될 수 없는 저량 |
-| [random/random_exponential/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_exponential) | 지원 안 함 | `RANDOM EXPONENTIAL`(T18) |
-| [random/random_normal/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_normal) | 차이 | `variance of RANDOM NORMAL(3, 6.9, 5, 5, 0)`: 3.02413, 기준 1.24198(상대 오차 1.4e+00); 호출 6개 비교. 지원하지 않음: `RANDOM EXPONENTIAL(0, 10000, 0, 1, 0)`, `RANDOM EXPONENTIAL(2, 100, 0, 1, 0)`, `RANDOM EXPONENTIAL(0, 100, 2, 0.5, 0)`, `RANDOM EXPONENTIAL(0, 7.2, 5, 5, 0)`; 정의의 차이 |
+| [random/random_exponential/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_exponential) | 차이 | `mean of RANDOM EXPONENTIAL(3, 6.9, 5, 5, 0)`: 6.58036, 기준 5.88998(상대 오차 1.2e-01); 호출 6개 비교; 정의의 차이 |
+| [random/random_normal/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_normal) | 차이 | `variance of RANDOM NORMAL(3, 6.9, 5, 5, 0)`: 3.02413, 기준 1.24198(상대 오차 1.4e+00); 호출 10개 비교; 정의의 차이 |
 | [random/random_uniform/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_uniform) | 통과 | 호출 3개 비교. 지원하지 않음: `RANDOM 0 1()` |

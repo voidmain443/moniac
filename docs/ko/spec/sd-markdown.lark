@@ -230,7 +230,7 @@ RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
 
 // A function: a name, or a Vensim function name written with blanks (LANG-EXPR-7).
 FUNCTION: NAME
-        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE)(?!\w)/
+        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE|DELAY[ \t]+CONVEYOR|QUEUE[ \t]+FIFO|ACTIVE[ \t]+INITIAL|LOOKUP[ \t]+FORWARD|LOOKUP[ \t]+BACKWARD|LOOKUP[ \t]+INVERT|LOOKUP[ \t]+AREA|ALLOCATE[ \t]+BY[ \t]+PRIORITY|RANDOM[ \t]+POISSON|RANDOM[ \t]+EXPONENTIAL|RANDOM[ \t]+GAMMA|RANDOM[ \t]+BETA|RANDOM[ \t]+TRIANGULAR|RANDOM[ \t]+BINOMIAL|RANDOM[ \t]+WEIBULL|VECTOR[ \t]+SELECT|VECTOR[ \t]+SORT[ \t]+ORDER|VECTOR[ \t]+RANK|GET[ \t]+DATA[ \t]+AT[ \t]+TIME)(?!\w)/
 WITH_LOOKUP: /(?i:WITH(?:[ \t]+|_)LOOKUP)(?!\w)/
 INTEG: /(?i:INTEG)(?!\w)/
 

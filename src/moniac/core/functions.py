@@ -8,7 +8,10 @@ Kinds of built-ins:
 
 ``pure``      ordinary math (``MIN``, ``EXP``, ``IF_THEN_ELSE`` ...)
 ``array``     over the elements of dimensions (``SUM``, ``PROD``, ``VMIN``, ``VMAX``,
-              ``ELMCOUNT``)
+              ``ELMCOUNT``, ``VECTOR_SELECT``, ``VECTOR_SORT_ORDER``, ``VECTOR_RANK``,
+              ``ALLOCATE_BY_PRIORITY``)
+``table``     read a lookup that their first argument names (``LOOKUP_INVERT``)
+``data``      read a data variable that their first argument names (``GET_DATA_AT_TIME``)
 ``time``      depend on the simulation clock (``STEP``, ``PULSE``, ``RAMP``)
 ``random``    draw a new number once per time step (``RANDOM_NORMAL``)
 ``stateful``  keep their own hidden stocks (``SMOOTH``, ``DELAY3``, ``TREND``);
@@ -149,13 +152,115 @@ def ELMCOUNT(n):
     return n
 
 
+#: What ``VECTOR_SELECT`` does with the selected values, by the number of its action.
+SELECT_ACTIONS = ("sum", "product", "min", "max", "mean")
+
+
+def VECTOR_SELECT(selection, x, axes, missing, action):
+    """The selected values of ``x`` over the dimensions at ``axes``, combined as
+    ``action`` says (an index of :data:`SELECT_ACTIONS`); ``missing`` where none is
+    selected. A value is selected where ``selection`` is not 0."""
+    on = np.asarray(selection) != 0
+    x = np.asarray(x, dtype=float)
+    n = np.sum(on, axis=axes)
+    if action == 1:
+        out = np.prod(np.where(on, x, 1.0), axis=axes)
+    elif action == 2:
+        out = np.min(np.where(on, x, np.inf), axis=axes)
+    elif action == 3:
+        out = np.max(np.where(on, x, -np.inf), axis=axes)
+    else:
+        out = np.sum(np.where(on, x, 0.0), axis=axes)
+        if action == 4:
+            out = out / np.where(n == 0, 1, n)
+    return np.where(n == 0, missing, out)
+
+
+def _sorted_positions(x, direction, axis):
+    """For every place in the sorted order along ``axis``, the position of the element
+    that stands there: ascending where ``direction`` is above 0, else descending. Equal
+    values keep the order of the elements, and NaN comes last either way."""
+    x = np.asarray(x, dtype=float)
+    up = np.argsort(x, axis=axis, kind="stable")
+    down = np.argsort(-x, axis=axis, kind="stable")
+    return np.where(np.asarray(direction) > 0, up, down)
+
+
+def VECTOR_SORT_ORDER(x, direction, axis):
+    """The positions of the elements of ``x`` in sorted order along ``axis``, counted
+    from 0; NaN where ``direction`` is NaN."""
+    order = _sorted_positions(x, direction, axis)
+    return np.where(np.isnan(direction), np.nan, order.astype(float))
+
+
+def VECTOR_RANK(x, direction, axis):
+    """The rank of every element of ``x`` in sorted order along ``axis``, counted from 1;
+    NaN where ``direction`` is NaN."""
+    order = _sorted_positions(x, direction, axis)
+    rank = np.argsort(order, axis=axis, kind="stable") + 1.0  # the inverse permutation
+    return np.where(np.isnan(direction), np.nan, rank)
+
+
+def _along(value, axis):
+    """``value`` with the dimension at ``axis`` last (a plain number as it is)."""
+    value = np.asarray(value, dtype=float)
+    return np.moveaxis(value, axis, -1) if value.ndim else value[None]
+
+
+def ALLOCATE_BY_PRIORITY(request, priority, width, supply, axis):
+    """``supply`` split over the requesters along ``axis`` (FN-ALLOC-1).
+
+    Requester ``i`` asks for ``request[i] * clip((priority[i] + width / 2 - v) / width,
+    0, 1)`` at the level ``v``, and ``v`` is where the requests add up to the supply. A
+    width of 0 serves the priorities strictly in order.
+    """
+    r, p = np.broadcast_arrays(_along(request, axis), _along(priority, axis))
+    w, s = _along(width, axis), _along(supply, axis)
+    n = r.shape[-1]
+    total = np.sum(r, axis=-1, keepdims=True)
+    s = np.minimum(np.maximum(s, 0.0), total)
+    # a width above 0: the requests fall in straight lines between the levels where one
+    # of them starts or is complete, so the level that clears the supply is exact
+    ws = np.where(w > 0, w, 1.0)
+    top = p + ws / 2.0
+    levels = np.sort(np.concatenate([top - ws, top], axis=-1), axis=-1)
+    share = np.clip((top[..., None, :] - levels[..., :, None]) / ws[..., None], 0.0, 1.0)
+    asked = np.sum(r[..., None, :] * share, axis=-1)  # falls along the levels
+    asked, s2 = np.broadcast_arrays(asked, s)
+    k = np.maximum(np.sum(asked >= s2, axis=-1, keepdims=True) - 1, 0)
+    k1 = np.minimum(k + 1, 2 * n - 1)
+    levels = np.broadcast_to(levels, asked.shape)
+    a0, a1 = np.take_along_axis(asked, k, -1), np.take_along_axis(asked, k1, -1)
+    v0, v1 = np.take_along_axis(levels, k, -1), np.take_along_axis(levels, k1, -1)
+    v = v0 + (a0 - s) / np.where(a0 == a1, 1.0, a0 - a1) * (v1 - v0)
+    soft = r * np.clip((top - v) / ws, 0.0, 1.0)
+    # a width of 0: a requester is served after all those of a higher priority, and
+    # requesters of one priority share in proportion to what they ask for
+    higher = np.sum(r[..., None, :] * (p[..., None, :] > p[..., :, None]), axis=-1)
+    same = np.sum(r[..., None, :] * (p[..., None, :] == p[..., :, None]), axis=-1)
+    part = (s - higher) / np.where(same == 0, 1.0, same)
+    strict = r * np.clip(np.where(same == 0, 0.0, part), 0.0, 1.0)
+    out = np.where(w > 0, soft, np.where(w == 0, strict, np.nan))
+    bad = np.any(~np.isfinite(r) | (r < 0) | ~np.isfinite(p), axis=-1, keepdims=True)
+    out = np.where(bad | np.isnan(s) | np.isinf(w), np.nan, out)
+    return np.moveaxis(out, -1, axis)
+
+
 _ARRAY = {
     "SUM": (SUM, 1, 1),
     "PROD": (PROD, 1, 1),
     "VMIN": (VMIN, 1, 1),
     "VMAX": (VMAX, 1, 1),
     "ELMCOUNT": (ELMCOUNT, 1, 1),
+    "VECTOR_SELECT": (VECTOR_SELECT, 4, 5),
+    "VECTOR_SORT_ORDER": (VECTOR_SORT_ORDER, 2, 2),
+    "VECTOR_RANK": (VECTOR_RANK, 2, 2),
+    "ALLOCATE_BY_PRIORITY": (ALLOCATE_BY_PRIORITY, 4, 5),
 }
+
+#: Array functions that work along one dimension and keep it: the one marked with ``!``
+#: in their first argument, or the only one it has.
+ALONG = ("VECTOR_SORT_ORDER", "VECTOR_RANK", "ALLOCATE_BY_PRIORITY")
 
 
 @functools.cache
@@ -343,11 +448,163 @@ def _PINK_WHITE(t, ctx, site, mean, sd, corr_time, seed=0):
     return ctx.draw(site, seed, lambda rng, size: mean + scale * rng.standard_normal(size))
 
 
+#: The largest mean of ``RANDOM_POISSON`` and the largest number of trials of
+#: ``RANDOM_BINOMIAL``: a draw is a whole number of 64 bits (FN-RAND-7).
+RANDOM_COUNT_LIMIT = 1e18
+
+
+def _draw(ctx, site, seed, bounds, shift, stretch, params, valid, sample):
+    """One draw per step of ``shift + stretch * X``, held inside ``bounds`` (FN-RAND-6).
+
+    ``X`` is ``sample(rng, size, *params)`` where ``valid(*params)`` holds and NaN
+    elsewhere (FN-RAND-7). The stream is asked with parameters inside the range for
+    every run and element, so NumPy raises nothing for the ones outside.
+    """
+    lo, hi = bounds
+
+    def sampler(rng, size):
+        ok = np.asarray(valid(*params))
+        safe = [np.where(ok, np.asarray(p, dtype=float), 1.0) for p in params]
+        x = np.where(ok, sample(rng, size, *safe), np.nan)
+        return np.minimum(np.maximum(shift + stretch * x, lo), hi)
+
+    return ctx.draw(site, seed, sampler)
+
+
+def _finite_above_zero(*xs):
+    out = True
+    for x in xs:
+        out = out & (np.asarray(x) > 0) & np.isfinite(x)
+    return out
+
+
+def RANDOM_EXPONENTIAL(t, ctx, site, lo, hi, shift, stretch, seed=0):
+    """``shift + stretch * E``, with ``E`` from the exponential distribution of mean 1."""
+    return _draw(
+        ctx, site, seed, (lo, hi), shift, stretch, (),
+        lambda: True, lambda rng, size: rng.standard_exponential(size),
+    )  # fmt: skip
+
+
+def RANDOM_POISSON(t, ctx, site, lo, hi, mean, shift, stretch, seed=0):
+    """``shift + stretch * K``, with ``K`` from the Poisson distribution of ``mean``."""
+    return _draw(
+        ctx, site, seed, (lo, hi), shift, stretch, (mean,),
+        lambda m: (np.asarray(m) >= 0) & (np.asarray(m) <= RANDOM_COUNT_LIMIT),
+        lambda rng, size, m: np.asarray(rng.poisson(m, size), dtype=float),
+    )  # fmt: skip
+
+
+def RANDOM_GAMMA(t, ctx, site, lo, hi, order, shift, stretch, seed=0):
+    """``shift + stretch * G``, with ``G`` from the gamma distribution of shape ``order``."""
+    return _draw(
+        ctx, site, seed, (lo, hi), shift, stretch, (order,),
+        _finite_above_zero, lambda rng, size, a: rng.standard_gamma(a, size),
+    )  # fmt: skip
+
+
+def RANDOM_BETA(t, ctx, site, lo, hi, alpha, beta, shift, stretch, seed=0):
+    """``shift + stretch * B``, with ``B`` from the beta distribution."""
+    return _draw(
+        ctx, site, seed, (lo, hi), shift, stretch, (alpha, beta),
+        _finite_above_zero, lambda rng, size, a, b: rng.beta(a, b, size),
+    )  # fmt: skip
+
+
+def RANDOM_BINOMIAL(t, ctx, site, lo, hi, prob, n, shift, stretch, seed=0):
+    """``shift + stretch * K``, with ``K`` the successes among ``n`` trials of ``prob``."""
+
+    def valid(p, trials):
+        p, trials = np.asarray(p), np.rint(trials)
+        return (p >= 0) & (p <= 1) & (trials >= 0) & (trials <= RANDOM_COUNT_LIMIT)
+
+    def sample(rng, size, p, trials):
+        return np.asarray(rng.binomial(np.rint(trials).astype(np.int64), p, size), dtype=float)
+
+    return _draw(ctx, site, seed, (lo, hi), shift, stretch, (prob, n), valid, sample)
+
+
+def RANDOM_WEIBULL(t, ctx, site, lo, hi, shape, shift, stretch, seed=0):
+    """``shift + stretch * W``, with ``W`` from the Weibull distribution of ``shape``."""
+    return _draw(
+        ctx, site, seed, (lo, hi), shift, stretch, (shape,),
+        _finite_above_zero, lambda rng, size, k: rng.weibull(k, size),
+    )  # fmt: skip
+
+
+def RANDOM_TRIANGULAR(t, ctx, site, lo, hi, start, peak, end, seed=0):
+    """A draw from the triangular distribution over ``[start, end]`` with its mode at
+    ``peak``; ``start`` itself where ``start`` equals ``end``."""
+
+    def valid(a, c, b):
+        a, c, b = np.asarray(a), np.asarray(c), np.asarray(b)
+        return (a <= c) & (c <= b) & np.isfinite(a) & np.isfinite(b)
+
+    def sample(rng, size, a, c, b):
+        flat = a == b  # NumPy refuses a triangle without width
+        x = rng.triangular(
+            np.where(flat, 0.0, a), np.where(flat, 0.5, c), np.where(flat, 1.0, b), size
+        )
+        return np.where(flat, a, x)
+
+    return _draw(ctx, site, seed, (lo, hi), 0.0, 1.0, (start, peak, end), valid, sample)
+
+
 _RANDOM = {
     "RANDOM_UNIFORM": (RANDOM_UNIFORM, 2, 3),
     "RANDOM_NORMAL": (RANDOM_NORMAL, 4, 5),
+    "RANDOM_EXPONENTIAL": (RANDOM_EXPONENTIAL, 4, 5),
+    "RANDOM_POISSON": (RANDOM_POISSON, 5, 6),
+    "RANDOM_GAMMA": (RANDOM_GAMMA, 5, 6),
+    "RANDOM_BETA": (RANDOM_BETA, 6, 7),
+    "RANDOM_BINOMIAL": (RANDOM_BINOMIAL, 6, 7),
+    "RANDOM_WEIBULL": (RANDOM_WEIBULL, 5, 6),
+    "RANDOM_TRIANGULAR": (RANDOM_TRIANGULAR, 5, 6),
     "_PINK_WHITE": (_PINK_WHITE, 3, 4),
 }
+
+# --------------------------------------------------------------------------
+# functions of a lookup or a data variable: called as f(table, *args)
+# --------------------------------------------------------------------------
+
+
+def LOOKUP_FORWARD(table, x):
+    """The ``y`` of the first point of ``table`` at or after ``x``."""
+    return table.forward(x)
+
+
+def LOOKUP_BACKWARD(table, x):
+    """The ``y`` of the last point of ``table`` at or before ``x``."""
+    return table.backward(x)
+
+
+def LOOKUP_INVERT(table, y):
+    """The smallest ``x`` at which ``table`` gives ``y``."""
+    return table.invert(y)
+
+
+def LOOKUP_AREA(table, a, b):
+    """The area under ``table`` from ``a`` to ``b``."""
+    return table.area(a, b)
+
+
+def GET_DATA_AT_TIME(series, t):
+    """The value of a data variable at the time ``t``."""
+    at = getattr(series, "at", None)
+    if at is not None:
+        return at(t)
+    if isinstance(t, _ARR) and t.ndim:  # a function of time that the run was given
+        return np.vectorize(series, otypes=[float])(t)
+    return series(t)
+
+
+_TABLE = {
+    "LOOKUP_FORWARD": (LOOKUP_FORWARD, 2, 2),
+    "LOOKUP_BACKWARD": (LOOKUP_BACKWARD, 2, 2),
+    "LOOKUP_INVERT": (LOOKUP_INVERT, 2, 2),
+    "LOOKUP_AREA": (LOOKUP_AREA, 3, 3),
+}
+_DATA = {"GET_DATA_AT_TIME": (GET_DATA_AT_TIME, 2, 2)}
 
 # --------------------------------------------------------------------------
 # stateful functions (expanded by the compiler into hidden stocks)
@@ -371,7 +628,13 @@ STATEFUL: dict[str, tuple[int, int]] = {
     "NPV": (4, 4),
     "PINK_NOISE": (3, 4),
     "SAMPLE_IF_TRUE": (3, 3),
+    "ACTIVE_INITIAL": (2, 2),
+    "DELAY_CONVEYOR": (3, 4),
+    "QUEUE_FIFO": (2, 3),
 }
+
+#: The most steps a ``DELAY_CONVEYOR`` may take from end to end (FN-CONVEYOR-2).
+CONVEYOR_LIMIT = 10**7
 
 SPECIAL: dict[str, tuple[int, int]] = {"WITH_LOOKUP": (2, 2), "INTEG": (2, 2)}
 
@@ -386,7 +649,14 @@ class Builtin:
 
 
 BUILTINS: dict[str, Builtin] = {}
-for _table, _kind in ((_PURE, "pure"), (_ARRAY, "array"), (_TIME, "time"), (_RANDOM, "random")):
+for _table, _kind in (
+    (_PURE, "pure"),
+    (_ARRAY, "array"),
+    (_TIME, "time"),
+    (_RANDOM, "random"),
+    (_TABLE, "table"),
+    (_DATA, "data"),
+):
     for _name, (_fn, _lo, _hi) in _table.items():
         BUILTINS[_name] = Builtin(_name, _fn, _kind, _lo, _hi)
 for _name, (_lo, _hi) in STATEFUL.items():
@@ -471,6 +741,50 @@ class LookupTable:
             out = np.where(value > self.x[-1], self.y[-1] + hi_slope * (value - self.x[-1]), out)
         return _scalar(out)
 
+    def forward(self, value):
+        """The ``y`` of the first point at or after ``value`` (FN-LOOKUP-5)."""
+        v = np.asarray(value, dtype=float)
+        i = np.minimum(np.searchsorted(self.x, v, side="left"), len(self.x) - 1)
+        return _scalar(np.where(np.isnan(v), np.nan, self.y[i]))
+
+    def backward(self, value):
+        """The ``y`` of the last point at or before ``value`` (FN-LOOKUP-5)."""
+        v = np.asarray(value, dtype=float)
+        i = np.maximum(np.searchsorted(self.x, v, side="right") - 1, 0)
+        return _scalar(np.where(np.isnan(v), np.nan, self.y[i]))
+
+    def invert(self, value):
+        """The smallest ``x`` at which the points and the lines between them give
+        ``value``; the ``x`` of the lowest or highest point outside them (FN-LOOKUP-6)."""
+        v = np.asarray(value, dtype=float)
+        x, y = self.x, self.y
+        out = np.where(v > y.max(), x[np.argmax(y)], x[np.argmin(y)])
+        if len(x) > 1:
+            y0, y1 = y[:-1], y[1:]
+            vv = v[..., None]
+            hit = (vv >= np.minimum(y0, y1)) & (vv <= np.maximum(y0, y1))
+            j = np.argmax(hit, axis=-1)  # the first segment that reaches the value
+            rise = y1[j] - y0[j]
+            at = x[j] + (v - y0[j]) * (x[j + 1] - x[j]) / np.where(rise == 0, 1.0, rise)
+            out = np.where(hit.any(axis=-1), at, out)
+        return _scalar(np.where(np.isnan(v), np.nan, out))
+
+    def _integral(self, v):
+        """The area under the lookup from its first point to ``v``."""
+        x, y = self.x, self.y
+        cum = np.concatenate(([0.0], np.cumsum(np.diff(x) * (y[1:] + y[:-1]) / 2.0)))
+        i = np.clip(np.searchsorted(x, v, side="right") - 1, 0, len(x) - 1)
+        height = y[i] + np.asarray(self(v))  # the lookup is a straight line from x[i] to v
+        # no height, no area, however far v is: the area under a table that ends at 0
+        # is finite up to infinity
+        return cum[i] + np.where(height == 0, 0.0, (v - x[i]) * height / 2.0)
+
+    def area(self, a, b):
+        """The area under the lookup from ``a`` to ``b`` (FN-LOOKUP-7)."""
+        a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+        out = self._integral(b) - self._integral(a)
+        return _scalar(np.where(np.isnan(a) | np.isnan(b), np.nan, out))
+
     def __repr__(self) -> str:
         return f"LookupTable({list(self.points)!r})"
 
@@ -492,10 +806,76 @@ class TimeSeriesInput:
     def __call__(self, t):
         return float(np.interp(t, self.t, self.v))
 
+    def at(self, t):
+        """The value at ``t``, which may be an array of times (``GET_DATA_AT_TIME``)."""
+        return _scalar(np.interp(t, self.t, self.v))
+
 
 # --------------------------------------------------------------------------
 # run context
 # --------------------------------------------------------------------------
+
+
+class _Waiting:
+    """An amount that changes once per step: its value at the start of ``step`` and,
+    once the step was computed, at the start of the next one. Computing a step again
+    (``Simulator.set``) starts from the same amount."""
+
+    __slots__ = ("after", "now", "step")
+
+    def __init__(self, amount):
+        self.step = 0
+        self.now = amount
+        self.after = None
+
+    def at(self, step: int):
+        """The amount at the start of ``step``."""
+        if step == self.step + 1 and self.after is not None:
+            self.step, self.now, self.after = step, self.after, None
+        return self.now
+
+
+class _Conveyor:
+    """The belt of one ``DELAY_CONVEYOR``: what it took in at each of the last steps."""
+
+    __slots__ = ("belt", "first", "init", "steps", "taken", "uniform", "waiting")
+
+    def __init__(self, steps, init, dt: float):
+        self.steps = steps  # from end to end, for every run and element
+        self.uniform = int(steps.flat[0]) if np.all(steps == steps.flat[0]) else None
+        self.init = init
+        self.taken: list = []  # what was taken in at the steps first, first + 1, ...
+        self.first = 0
+        self.belt = _Waiting(init * steps * dt)
+        self.waiting = _Waiting(np.float64(0.0))
+
+    def leaving(self, step: int):
+        """What leaves the belt at ``step``: what was taken in ``steps`` before."""
+        if self.uniform is not None:
+            k = step - self.uniform
+            return self.init if k < 0 else self.taken[k - self.first]
+        # belts of several lengths, by run or by element: one read for each length
+        out = None
+        for steps in np.unique(self.steps):
+            k = step - int(steps)
+            old = self.init if k < 0 else self.taken[k - self.first]
+            if out is None:
+                shape = np.broadcast_shapes(self.steps.shape, np.shape(old), np.shape(self.init))
+                out = np.empty(shape)
+            here = np.broadcast_to(self.steps == steps, shape)
+            out[here] = np.broadcast_to(old, shape)[here]
+        return out
+
+    def take(self, step: int, amount) -> None:
+        index = step - self.first
+        if index < len(self.taken):
+            self.taken[index] = amount  # the step was computed again
+        else:
+            self.taken.append(amount)
+        extra = len(self.taken) - int(self.steps.max()) - 1
+        if extra > 0:  # nothing older than the belt is long is read again
+            del self.taken[:extra]
+            self.first += extra
 
 
 class RunContext:
@@ -520,6 +900,8 @@ class RunContext:
         self._draws: dict[int, tuple[int, object]] = {}
         self._hist: dict[int, list] = {}
         self._held: dict[int, list[tuple[int, object]]] = {}
+        self._conveyors: dict[int, _Conveyor] = {}
+        self._queues: dict[int, _Waiting] = {}
 
     # random numbers -------------------------------------------------------
     def draw(self, site, seed, sampler):
@@ -537,7 +919,8 @@ class RunContext:
             return cached[1]
         rng = self._rngs.get(site)
         if rng is None:
-            s = 0 if (seed is None or _isarr(seed)) else int(seed)
+            # a seed that is no finite number counts as 0, as one that differs by run does
+            s = 0 if (seed is None or _isarr(seed) or not math.isfinite(seed)) else int(seed)
             rng = np.random.default_rng([abs(self.seed), site, abs(s)])
             self._rngs[site] = rng
         value = sampler(rng, size)
@@ -600,6 +983,62 @@ class RunContext:
             hist.append(value)
         elif len(hist) == self.step_index + 1:
             hist[-1] = value  # re-evaluated at the same step (Simulator.set): keep the latest input
+
+    # DELAY CONVEYOR -------------------------------------------------------
+    def conveyor_out(self, site: int, transit, init):
+        """The outflow of the conveyor at ``site`` at this step (FN-CONVEYOR-1).
+
+        The first call lays the belt: ``transit`` in whole steps and ``init`` on every
+        one of them. Raises ``ValueError`` for a belt of more than
+        :data:`CONVEYOR_LIMIT` steps, or one without a length, before it exists.
+        """
+        c = self._conveyors.get(site)
+        if c is None:
+            steps = np.rint(np.asarray(transit, dtype=float) / self.dt)
+            if not np.all(steps <= CONVEYOR_LIMIT):  # NaN is not below the limit either
+                from ..i18n import msg
+
+                raise ValueError(msg("conveyor_limit", limit=CONVEYOR_LIMIT))
+            steps = np.maximum(steps, 1.0).astype(np.int64)
+            c = self._conveyors[site] = _Conveyor(steps, np.copy(_as_float(init)), self.dt)
+        out = c.leaving(self.step_index)
+        return out
+
+    def conveyor_in(self, site: int, x, capacity, out) -> None:
+        """Take what fits of the input ``x`` and of what waits onto the belt at ``site``."""
+        c = self._conveyors[site]
+        step, dt = self.step_index, self.dt
+        belt, waiting = c.belt.at(step), c.waiting.at(step)
+        room = np.maximum((capacity - belt) / dt + out, 0.0)
+        taken = np.minimum(x + waiting / dt, room)
+        c.take(step, np.copy(taken))
+        c.belt.after = belt + dt * (taken - out)
+        # what waits is never below 0: a number of the size of a rounding error is 0
+        c.waiting.after = np.maximum(waiting + dt * (x - taken), 0.0)
+
+    def conveyor_state(self, site: int) -> tuple:
+        """What is on the belt at ``site`` and what waits in front of it, at this step."""
+        c = self._conveyors[site]
+        return c.belt.at(self.step_index), c.waiting.at(self.step_index)
+
+    # QUEUE FIFO -----------------------------------------------------------
+    def queue_out(self, site: int, x, rate, init):
+        """The outflow of the queue at ``site``: at most ``rate``, and no more than
+        waits and arrives in the step (FN-QUEUE-1)."""
+        q = self._queues.get(site)
+        if q is None:
+            q = self._queues[site] = _Waiting(np.copy(_as_float(init)))
+        waiting = q.at(self.step_index)
+        return np.minimum(np.maximum(rate, 0.0), waiting / self.dt + x)
+
+    def queue_in(self, site: int, x, out) -> None:
+        """Let ``out`` pass and keep the rest of ``x`` waiting at ``site``."""
+        q = self._queues[site]
+        q.after = q.at(self.step_index) + self.dt * (x - out)
+
+    def queue_state(self, site: int):
+        """What waits in the queue at ``site`` at this step."""
+        return self._queues[site].at(self.step_index)
 
     # SAMPLE IF TRUE -------------------------------------------------------
     def sample(self, site: int, cond, x, init):

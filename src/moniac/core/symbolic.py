@@ -1090,6 +1090,54 @@ def pink_noise(mean, sd, correlation_time, seed=0):
     return _call("PINK_NOISE", mean, sd, correlation_time, seed)
 
 
+def _bounded(fname: str, low, high, *args) -> Expr:
+    return _call(fname, low, high, *args)
+
+
+def random_exponential(mean=1, *, low=-math.inf, high=math.inf, seed=0):
+    """A new number from the exponential distribution every step, held inside
+    ``[low, high]`` (Vensim ``RANDOM EXPONENTIAL``)."""
+    return _bounded("RANDOM_EXPONENTIAL", low, high, 0, mean, seed)
+
+
+def random_poisson(mean, *, low=-math.inf, high=math.inf, seed=0):
+    """A new whole number from the Poisson distribution every step, held inside
+    ``[low, high]`` (Vensim ``RANDOM POISSON``). A ``mean`` below 0 gives NaN."""
+    return _bounded("RANDOM_POISSON", low, high, mean, 0, 1, seed)
+
+
+def random_gamma(shape, scale=1, *, low=-math.inf, high=math.inf, seed=0):
+    """A new number from the gamma distribution every step, held inside ``[low, high]``
+    (Vensim ``RANDOM GAMMA``). A ``shape`` that is not above 0 gives NaN."""
+    return _bounded("RANDOM_GAMMA", low, high, shape, 0, scale, seed)
+
+
+def random_beta(a, b, *, low=-math.inf, high=math.inf, seed=0):
+    """A new number from the beta distribution every step, held inside ``[low, high]``
+    (Vensim ``RANDOM BETA``). An ``a`` or ``b`` that is not above 0 gives NaN."""
+    return _bounded("RANDOM_BETA", low, high, a, b, 0, 1, seed)
+
+
+def random_triangular(left, mode, right, *, low=-math.inf, high=math.inf, seed=0):
+    """A new number from the triangular distribution over ``[left, right]`` with its
+    peak at ``mode`` every step (Vensim ``RANDOM TRIANGULAR``). NaN unless
+    ``left <= mode <= right``."""
+    return _bounded("RANDOM_TRIANGULAR", low, high, left, mode, right, seed)
+
+
+def random_binomial(n, p, *, low=-math.inf, high=math.inf, seed=0):
+    """The number of successes among ``n`` trials of probability ``p``, drawn anew every
+    step (Vensim ``RANDOM BINOMIAL``). NaN for a ``p`` outside ``[0, 1]`` or an ``n``
+    below 0."""
+    return _bounded("RANDOM_BINOMIAL", low, high, p, n, 0, 1, seed)
+
+
+def random_weibull(shape, scale=1, *, low=-math.inf, high=math.inf, seed=0):
+    """A new number from the Weibull distribution every step, held inside
+    ``[low, high]`` (Vensim ``RANDOM WEIBULL``). A ``shape`` that is not above 0 gives NaN."""
+    return _bounded("RANDOM_WEIBULL", low, high, shape, 0, scale, seed)
+
+
 # stateful functions (they add hidden stocks) ------------------------------
 
 
@@ -1157,6 +1205,143 @@ def npv(stream, rate, initial=0, factor=1):
 def sample_if_true(condition, x, initial):
     """``x`` sampled whenever ``condition`` holds, held otherwise (Vensim ``SAMPLE IF TRUE``)."""
     return _call("SAMPLE_IF_TRUE", condition, x, initial)
+
+
+def delay_conveyor(x, time, initial=0, capacity=None):
+    """The outflow of a conveyor: what it takes in comes out exactly ``time`` later.
+
+    ``initial`` is the outflow during the first ``time``. A belt with a ``capacity``,
+    an amount, takes in only what fits; the rest waits in front of it, in the order
+    it arrived, and nothing is lost. What is on the belt and in front of it is the
+    stock that ``x`` fills and the function drains::
+
+        m.flow("arriving", demand, to=in_transit)
+        m.flow("delivered", mn.delay_conveyor(arriving, 3), frm=in_transit)
+
+    The function needs a fixed time step (``euler``, ``rk2`` or ``rk4``).
+    """
+    if capacity is None:
+        return _call("DELAY_CONVEYOR", x, time, initial)
+    return _call("DELAY_CONVEYOR", x, time, initial, capacity)
+
+
+def queue_fifo(x, rate, initial=0):
+    """The outflow of a first-in-first-out queue that lets at most ``rate`` pass.
+
+    What arrives and cannot pass waits; ``initial`` is the amount that waits at the
+    start. The amount that waits is the stock that ``x`` fills and the function drains,
+    and the waiting time is that stock divided by the outflow. The function needs a
+    fixed time step (``euler``, ``rk2`` or ``rk4``).
+    """
+    return _call("QUEUE_FIFO", x, rate, initial)
+
+
+def active_initial(active, initial):
+    """``active`` at every step, and ``initial`` while the initial values are computed.
+
+    It breaks a cycle among initial values: a stock that starts at a value which
+    depends, through ``active``, on the stock itself (Vensim ``ACTIVE INITIAL``).
+    """
+    return _call("ACTIVE_INITIAL", active, initial)
+
+
+# functions of a lookup and of a data variable ------------------------------
+
+
+def _table_call(fname: str, table, *args) -> Expr:
+    if not isinstance(table, Lookup):
+        raise TypeError(msg("expr_table", name=fname.lower(), what=type(table).__name__))
+    out = _call(fname, 0, *args)
+    assert isinstance(out._node, ast.Call)
+    out._node.args[0] = ast.Name(id=table.name, ctx=ast.Load())
+    return Expr(out._node, out._funcs, out._model or table.model)
+
+
+def lookup_forward(table, x):
+    """The ``y`` of the first point of the lookup ``table`` at or after ``x``, without
+    interpolation (Vensim ``LOOKUP FORWARD``)."""
+    return _table_call("LOOKUP_FORWARD", table, x)
+
+
+def lookup_backward(table, x):
+    """The ``y`` of the last point of the lookup ``table`` at or before ``x``, without
+    interpolation (Vensim ``LOOKUP BACKWARD``)."""
+    return _table_call("LOOKUP_BACKWARD", table, x)
+
+
+def lookup_invert(table, y):
+    """The smallest ``x`` at which the lookup ``table`` gives ``y`` (Vensim ``LOOKUP INVERT``)."""
+    return _table_call("LOOKUP_INVERT", table, y)
+
+
+def lookup_area(table, start, end):
+    """The area under the lookup ``table`` from ``start`` to ``end`` (Vensim ``LOOKUP AREA``)."""
+    return _table_call("LOOKUP_AREA", table, start, end)
+
+
+def get_data_at_time(data, time):
+    """The value of the data variable ``data`` at ``time``, which may be another time
+    than the one being computed (Vensim ``GET DATA AT TIME``)."""
+    if not isinstance(data, Variable):
+        raise TypeError(msg("expr_data", what=type(data).__name__))
+    return _call("GET_DATA_AT_TIME", data, time)
+
+
+# functions over the elements of a dimension --------------------------------
+
+
+def _marked_call(fname: str, marked: tuple, rest: tuple, dim, *, one: bool) -> Expr:
+    out = _call(fname, *marked, *rest)
+    assert isinstance(out._node, ast.Call)
+    nodes = exprdims.mark(out._model, out._node.args[: len(marked)], dim, one=fname if one else "")
+    out._node.args[: len(marked)] = nodes
+    return out
+
+
+def vector_select(selection, x, dim=None, *, missing=0, action="sum"):
+    """The values of ``x`` at which ``selection`` is not 0, combined over ``dim``.
+
+    ``action`` is ``"sum"``, ``"product"``, ``"min"``, ``"max"`` or ``"mean"``;
+    ``missing`` is the result where nothing is selected. ``dim`` is a dimension, its
+    name or several of them, and every dimension when left out (Vensim
+    ``VECTOR SELECT``).
+    """
+    if action not in F.SELECT_ACTIONS:
+        raise ValueError(msg("expr_action", action=action, actions=", ".join(F.SELECT_ACTIONS)))
+    rest = (missing, F.SELECT_ACTIONS.index(action))
+    return _marked_call("VECTOR_SELECT", (selection, x), rest, dim, one=False)
+
+
+def vector_sort_order(x, dim=None, *, ascending=True):
+    """The positions of the elements of ``x`` along ``dim`` in sorted order, counted
+    from 0: the first value is the position of the smallest element.
+
+    ``dim`` may be left out when ``x`` has one dimension. Equal values keep the order
+    of the elements (Vensim ``VECTOR SORT ORDER``).
+    """
+    return _marked_call("VECTOR_SORT_ORDER", (x,), (1 if ascending else -1,), dim, one=True)
+
+
+def vector_rank(x, dim=None, *, ascending=True):
+    """The rank of every element of ``x`` along ``dim``, counted from 1: the smallest
+    element has rank 1, or the largest with ``ascending=False``.
+
+    ``dim`` may be left out when ``x`` has one dimension. Equal values get ranks in
+    the order of the elements (Vensim ``VECTOR RANK``).
+    """
+    return _marked_call("VECTOR_RANK", (x,), (1 if ascending else -1,), dim, one=True)
+
+
+def allocate_by_priority(request, priority, width, supply, dim=None):
+    """``supply`` split over the requesters along ``dim``, the higher priorities first.
+
+    Each requester gets at most its ``request``. ``width`` says how far apart two
+    priorities must be for the higher one to be served in full before the lower one
+    gets anything; closer priorities share. A ``width`` of 0 serves strictly in order
+    of priority. ``dim`` may be left out when ``request`` has one dimension (Vensim
+    ``ALLOCATE BY PRIORITY``).
+    """
+    return _marked_call("ALLOCATE_BY_PRIORITY", (request, priority), (width, supply), dim, one=True)
 
 
 # exported under the NumPy names
@@ -1335,4 +1520,23 @@ __all__ = [
     "initial",
     "npv",
     "sample_if_true",
+    "random_exponential",
+    "random_poisson",
+    "random_gamma",
+    "random_beta",
+    "random_triangular",
+    "random_binomial",
+    "random_weibull",
+    "delay_conveyor",
+    "queue_fifo",
+    "active_initial",
+    "lookup_forward",
+    "lookup_backward",
+    "lookup_invert",
+    "lookup_area",
+    "get_data_at_time",
+    "vector_select",
+    "vector_sort_order",
+    "vector_rank",
+    "allocate_by_priority",
 ]

@@ -19,7 +19,7 @@ from .. import ir
 from ..errors import DimensionError
 from ..i18n import msg
 from . import functions as F
-from .dims import REDUCERS, Space, did_you_mean, dim_name
+from .dims import MARKED, Space, did_you_mean, dim_name
 
 
 def space_of(model: Any, node: ast.AST) -> Space:
@@ -43,7 +43,7 @@ def _reducer(node: ast.AST, space: Space) -> str | None:
     if node.func.id in space.lookups:
         return None
     up = F.canonical(node.func.id)
-    return up if up in REDUCERS else None
+    return up if up in MARKED else None
 
 
 def _marks(node: ast.AST, space: Space) -> set[str]:
@@ -214,6 +214,50 @@ def _reduce(space: Space, node: ast.expr, func: str, dims: Sequence[str]) -> ast
     if nested:
         raise DimensionError(msg("expr_reduce_inside", dim=", ".join(dims), expr=ir.unparse(node)))
     return ast.Call(func=ast.Name(id=func, ctx=ast.Load()), args=[marked], keywords=[])
+
+
+def mark(
+    model: Any, nodes: Sequence[ast.expr], dims: Sequence[Any] | Any = None, *, one: str = ""
+) -> list[ast.expr]:
+    """``nodes`` with ``dims`` marked with ``!``, for a function that reads its marks.
+
+    Without ``dims`` every dimension of the nodes is marked. With ``one``, the name of
+    a function that works along one dimension, ``dims`` is that dimension; it may be
+    left out when the first node has just one, and then nothing is marked.
+    """
+    space = space_of(model, ast.Tuple(elts=list(nodes), ctx=ast.Load())) if model else Space((), {})
+    each = [space.infer(ir.from_ast(n), ir.unparse(n)) if space else () for n in nodes]
+    have = tuple(dict.fromkeys(d for dims_ in each for d in dims_))
+    if dims is None:
+        if one and len(each[0]) == 1:
+            return list(nodes)
+        if one or not have:
+            raise DimensionError(
+                msg("along_dim", func=one or "VECTOR_SELECT", owner=ir.unparse(nodes[0]))
+            )
+        wanted = list(have)
+    elif isinstance(dims, str) or not isinstance(dims, Sequence):
+        wanted = [dim_name(dims)]
+    else:
+        wanted = [dim_name(d) for d in dims]
+    if one and len(wanted) != 1:
+        raise DimensionError(msg("along_dim", func=one, owner=ir.unparse(nodes[0])))
+    for d in wanted:
+        if d not in have:
+            shown = ", ".join(have) or msg("dim_none")
+            raise DimensionError(
+                msg("expr_no_dim", expr=ir.unparse(nodes[0]), dim=d, dims=shown)
+                + did_you_mean(d, have)
+            )
+    out = []
+    for node in nodes:
+        marked, nested = _mark(space, node, wanted)
+        if nested:
+            raise DimensionError(
+                msg("expr_reduce_inside", dim=", ".join(wanted), expr=ir.unparse(node))
+            )
+        out.append(marked)
+    return out
 
 
 def count(dims: Sequence[str]) -> ast.expr:

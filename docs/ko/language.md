@@ -196,21 +196,53 @@ aux slow = ADJUST(customer_demand, 12)
 | `DELAY1(x, τ)`, `DELAY1I(x, τ, init)` | 1차 물질 지연 |
 | `DELAY3(x, τ)`, `DELAY3I(x, τ, init)`, `DELAYN(x, τ, init, n)` | 3차, n차 물질 지연 |
 | `DELAY_FIXED(x, τ, init)` | 파이프라인 지연. 정확히 `τ` 시간 전의 입력 |
+| `DELAY_CONVEYOR(x, τ, init[, capacity])` | 컨베이어의 유출. `τ` 시간 전에 들어온 양이고, 그 전에는 `init`이다. 수용량이 있으면 컨베이어에 들어가지 못한 양은 그 앞에서 기다린다 |
+| `QUEUE_FIFO(x, rate[, init])` | `rate`까지만 내보내는 대기열의 유출. 나머지는 기다리고, 처음에는 `init`이 기다린다 |
 | `TREND(x, τ, init_trend)` | 시간 단위당 `x`의 증가율 |
 | `FORECAST(x, τ, horizon)` | 추세를 `horizon` 시간 뒤까지 외삽한 예측값 |
 | `INITIAL(x)` | 실행을 시작할 때의 `x` 값 |
+| `ACTIVE_INITIAL(active, initial)` | 실행 중에는 `active`, 초기값을 계산하는 동안에는 `initial`. 초기값이 서로 물고 도는 순환을 끊는다 |
 | `SAMPLE_IF_TRUE(cond, x, init)` | `cond`가 참이면 `x`를 저장하고, 거짓이면 마지막으로 저장한 값을 유지 |
 | `NPV(stream, rate, init, factor)` | 흐름의 순현재가치(연속 할인) |
 | `RANDOM_UNIFORM(lo, hi[, seed])` | 타임스텝마다 한 번 추출하는 균등분포 난수 |
 | `RANDOM_NORMAL(lo, hi, mean, sd[, seed])` | 타임스텝마다 한 번 추출하는 정규분포 난수(`[lo, hi]` 범위로 제한) |
+| `RANDOM_EXPONENTIAL(lo, hi, shift, stretch[, seed])` | `shift + stretch * X`. `X`는 평균이 1인 지수분포를 따른다. 아래 함수와 함께 `[lo, hi]` 범위로 제한한다 |
+| `RANDOM_POISSON(lo, hi, mean, shift, stretch[, seed])` | `X`는 평균이 `mean`인 푸아송 분포의 횟수 |
+| `RANDOM_GAMMA(lo, hi, order, shift, stretch[, seed])`, `RANDOM_WEIBULL(lo, hi, shape, shift, stretch[, seed])` | `X`는 모양이 그 값이고 척도가 1인 감마분포나 베이불 분포를 따른다 |
+| `RANDOM_BETA(lo, hi, alpha, beta, shift, stretch[, seed])` | `X`는 베타분포를 따른다 |
+| `RANDOM_BINOMIAL(lo, hi, p, n, shift, stretch[, seed])` | `X`는 확률이 `p`인 시행 `n`번 가운데 성공한 횟수 |
+| `RANDOM_TRIANGULAR(lo, hi, start, peak, end[, seed])` | `[start, end]` 위에서 꼭대기가 `peak`인 삼각분포에서 뽑은 값 |
 | `PINK_NOISE(mean, sd, τ[, seed])` | 표준편차가 `sd`인 1차 자기상관 잡음 |
 | `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | 식 안에 바로 쓰는 표 함수 |
+| `LOOKUP_FORWARD(table, x)`, `LOOKUP_BACKWARD(table, x)` | 표 함수 `table`에서 다음 점이나 이전 점의 `y`. 보간하지 않는다 |
+| `LOOKUP_INVERT(table, y)` | 표 함수가 `y`가 되는 가장 작은 `x` |
+| `LOOKUP_AREA(table, a, b)` | `a`에서 `b`까지 표 함수 아래의 넓이 |
+| `GET_DATA_AT_TIME(data, t)` | 자료 변수 `data`의 지금이 아닌 시각 `t`에서의 값 |
 | `SUM(x[d!])`, `PROD(x[d!])`, `VMIN(x[d!])`, `VMAX(x[d!])`, `ELMCOUNT(d)` | `!`를 붙인 [차원](#dimensions)에 걸친 합, 곱, 최솟값, 최댓값과 차원의 원소 수 |
+| `VECTOR_SELECT(selection, x[d!], missing, action)` | `selection`이 0이 아닌 곳의 `x` 값의 합(동작 0), 곱(1), 최솟값(2), 최댓값(3), 평균(4). 고른 것이 없으면 `missing` |
+| `VECTOR_SORT_ORDER(x, direction)`, `VECTOR_RANK(x, direction)` | 차원 하나를 따라, 정렬한 순서로 늘어놓은 원소의 위치(0부터 센다)와 원소마다의 순위(1부터 센다). `direction`이 0보다 크면 오름차순 |
+| `ALLOCATE_BY_PRIORITY(request, priority, width, supply)` | `supply`를 차원의 원소들에게 우선순위가 높은 순서로 나눈다. 우선순위가 `width`보다 가까운 요청자는 나누어 받는다 |
 
 평활 함수, 지연 함수(`DELAY1`, `DELAY3`, `DELAYN`과 끝에 `I`가 붙은 형태), `TREND`, `FORECAST`, `INITIAL`, `NPV`,
 `PINK_NOISE`는 모형에 내부 저량을 더한다. 따라서 이 저량도 모형에 정의한 저량과 같은 적분 방법으로 계산한다.
 반면 `DELAY_FIXED`는 저량 대신 과거 입력값을 버퍼에 보관한다. `SAMPLE_IF_TRUE`는 마지막 값을 보관해 타임스텝마다
 한 번 갱신한다. 따라서 고정 타임스텝 방법(`euler`, `rk2`, `rk4`) 가운데 어느 것으로 계산해도 같은 값을 유지한다.
+`DELAY_CONVEYOR`와 `QUEUE_FIFO`는 컨베이어 위에 있는 양과 기다리는 양을 보관하고 타임스텝마다 한 번 옮긴다.
+
+컨베이어와 대기열은 유출을 낸다. 그 안에 있는 양은 직접 쓰는 저량이다. 입력이 이 저량을 채우고 함수가
+비운다. 기다리는 시간은 이 저량에서 나온다.
+
+```sd
+aux calls = 12 + STEP(6, 5)
+const capacity = 15
+stock waiting = 20
+flow arriving: -> waiting = calls
+flow served: waiting -> = QUEUE_FIFO(calls, capacity, 20)
+aux waiting_time = ZIDZ(waiting, served)
+```
+
+난수 함수의 매개변수가 범위를 벗어나면(예를 들어 푸아송 분포의 평균이 음수이면) 그 타임스텝의 값은
+NaN이다. 모든 함수의 정의와 경계 사례는 [명세](spec/functions.md)에 있다.
 전체 함수 이름은 `mn.functions`에 있다.
 
 ## 시뮬레이션 설정
@@ -225,7 +257,7 @@ Vensim 제어 줄(`INITIAL TIME = 0`, `FINAL TIME = 100`, `TIME STEP = 0.25`, `S
 | 적분 방법 | 종류 |
 |---|---|
 | `euler`(기본값), `rk2`, `rk4` | 고정 타임스텝. 모든 함수와 함께 쓸 수 있다. |
-| `rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda` | SciPy의 적응형 적분기. 결과는 `saveper` 간격으로 기록한다. 난수 함수, `DELAY_FIXED`, `SAMPLE_IF_TRUE`가 있거나 식에 `TIME_STEP`을 쓴 모형에는 쓸 수 없다. |
+| `rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda` | SciPy의 적응형 적분기. 결과는 `saveper` 간격으로 기록한다. 난수 함수, `DELAY_FIXED`, `DELAY_CONVEYOR`, `QUEUE_FIFO`, `SAMPLE_IF_TRUE`가 있거나 식에 `TIME_STEP`을 쓴 모형에는 쓸 수 없다. |
 
 ## 머리말
 

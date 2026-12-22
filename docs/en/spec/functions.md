@@ -1,6 +1,6 @@
 # Built-in functions
 
-This page defines every built-in function of version 0.2. Formulas use `t` for the time
+This page defines every built-in function. Formulas use `t` for the time
 being computed, `dt` for the time step and `start` for the start of the run. Functions with
 memory are defined by the hidden stocks they add to the model; those stocks are integrated
 with the model's method like any other stock.
@@ -14,21 +14,30 @@ model was given under the name `f`. Calling anything else is an error:
 an unknown name suggests close ones, and calling a variable that is not a lookup says so.
 
 **FN-CALL-2**{ #FN-CALL-2 } Each built-in function takes the number of arguments its entry
-below shows (`MIN`, `MAX`, `AND` and `OR` take any number from the one shown); another
-number is an error that names the function. A lookup takes one argument.
+below shows (`MIN`, `MAX`, `AND` and `OR` take any number from the one shown, and an argument in
+square brackets may be left out); another number is an error that names the function. A
+lookup takes one argument.
 
-**FN-CALL-3**{ #FN-CALL-3 } Pure functions and lookups may appear in every equation, initial
-value and computed constant. Time functions may appear in equations and initial values;
+**FN-CALL-3**{ #FN-CALL-3 } Pure functions, lookups, the functions of a lookup
+([FN-LOOKUP-5](#FN-LOOKUP-5) to [FN-LOOKUP-7](#FN-LOOKUP-7)) and the functions over
+dimensions may appear in every equation, initial value and computed constant. Time
+functions and `GET_DATA_AT_TIME` may appear in equations and initial values;
 random and stateful functions and `WITH_LOOKUP` only in the equations of auxiliaries and
 flows and in `INTEG` rates; `INTEG` only as a whole stock definition. Any other use is an
-error.
+error. The stateful functions are those of [FN-STATE-1](#FN-STATE-1).
 
-**FN-CALL-4**{ #FN-CALL-4 } The smoothing and delay functions, `DELAY_FIXED`, `TREND`,
-`FORECAST` and `NPV` take no comparison where they expect a time, an initial value, an
-order, a rate or a factor; a comparison there is an error that shows the arguments in
-order. Arguments have no names ([LANG-EXPR-4](language.md#LANG-EXPR-4)), so
+**FN-CALL-4**{ #FN-CALL-4 } The smoothing and delay functions, `DELAY_FIXED`,
+`DELAY_CONVEYOR`, `QUEUE_FIFO`, `TREND`, `FORECAST` and `NPV` take no comparison where
+they expect a time, an initial value, an order, a rate, a capacity or a factor; a
+comparison there is an error that shows the arguments in order. Arguments have no names ([LANG-EXPR-4](language.md#LANG-EXPR-4)), so
 `SMOOTH(x, time=3)` is `SMOOTH(x, time == 3)` and is refused. Comparisons remain arguments
 everywhere else: as conditions, as inputs and inside arithmetic.
+
+**FN-CALL-5**{ #FN-CALL-5 } The first argument of `LOOKUP_FORWARD`, `LOOKUP_BACKWARD`,
+`LOOKUP_INVERT` and `LOOKUP_AREA` is the name of a lookup, and the first argument of
+`GET_DATA_AT_TIME` is the name of a data variable. Anything else there is an error that
+names the function and shows the argument. These are the only places where the name of a
+lookup stands without an input.
 
 ## Pure functions
 
@@ -120,13 +129,50 @@ at `x`. Python: `mn.interp(x, xs, ys)`.
 **FN-LOOKUP-4**{ #FN-LOOKUP-4 } A run may give a lookup other points; the run then uses
 them instead of the model's ([SEM-RUN-2](semantics.md#SEM-RUN-2)).
 
+**FN-LOOKUP-5**{ #FN-LOOKUP-5 } `LOOKUP_FORWARD(table, x)` is the `y` of the first point of
+the lookup `table` at or after `x`, and the last `y` when `x` is after the last point.
+`LOOKUP_BACKWARD(table, x)` is the `y` of the last point at or before `x`, and the first
+`y` when `x` is before the first point. Neither interpolates: between two points the first
+gives the `y` of the later one and the second the `y` of the earlier one, and at a point
+both give its `y`. An `x` of infinity is past the last point, an `x` of minus infinity
+before the first, and an `x` of NaN gives NaN. Python: `mn.lookup_forward(table, x)`,
+`mn.lookup_backward(table, x)`.
+
+**FN-LOOKUP-6**{ #FN-LOOKUP-6 } `LOOKUP_INVERT(table, y)` is the smallest `x` at which the
+points of the lookup and the straight lines between them give `y`. Where a flat stretch
+gives `y`, it is the `x` at which the stretch starts. A `y` above the highest point gives
+the `x` of the first of the highest points, and a `y` below the lowest point the `x` of
+the first of the lowest points; infinity and minus infinity are such values. A `y` of NaN
+gives NaN. The function reads the points alone: `extrapolate`
+([FN-LOOKUP-2](#FN-LOOKUP-2)) does not change it. Python: `mn.lookup_invert(table, y)`.
+
+**FN-LOOKUP-7**{ #FN-LOOKUP-7 } `LOOKUP_AREA(table, a, b)` is the integral from `a` to `b`
+of the lookup as [FN-LOOKUP-1](#FN-LOOKUP-1) and [FN-LOOKUP-2](#FN-LOOKUP-2) define it:
+the area under the straight lines between the points, and under the held or extended
+ends outside them. It is 0 when `a` equals `b`, and minus the area from `b` to `a` when
+`b` is less than `a`. With a bound at infinity the area is infinite where the lookup ends
+at a height other than 0 and finite where it ends at 0; a bound of NaN gives NaN. Python:
+`mn.lookup_area(table, a, b)`.
+
+## Data
+
+**FN-DATA-1**{ #FN-DATA-1 } `GET_DATA_AT_TIME(data, t)` is the value of the data variable
+`data` at the time `t`, where the variable itself is its value at the time of the step: the
+linear interpolation between the two neighbouring times of its series, the first value
+before the first time and the last value after the last, which covers `t` of infinity and
+minus infinity. A `t` of NaN gives NaN. For a data variable that a run gives as a Python
+function of time, it is that function at `t`; for one given as a number, that number.
+Python: `mn.get_data_at_time(data, t)`.
+
 ## Functions with memory
 
 **FN-STATE-1**{ #FN-STATE-1 } Each call of `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`,
 `SMOOTHN`, `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN`, `TREND`, `FORECAST`,
 `INITIAL`, `NPV` and `PINK_NOISE` adds its own hidden stocks, defined below, and its value
-is computed from them. Each call of `DELAY_FIXED` and `SAMPLE_IF_TRUE` keeps its own
-stored values instead. Two calls never share state. An argument that is not a name or a
+is computed from them. Each call of `DELAY_FIXED`, `SAMPLE_IF_TRUE`, `DELAY_CONVEYOR` and
+`QUEUE_FIFO` keeps its own stored values instead, and `ACTIVE_INITIAL` keeps nothing: it
+stands with these functions because of where it may appear
+([FN-CALL-3](#FN-CALL-3)). Two calls never share state. An argument that is not a name or a
 number becomes a hidden auxiliary, computed at every step; an argument that gives an
 initial value is used at the start.
 
@@ -161,6 +207,89 @@ step. Python: `mn.delay_fixed`.
 value is the linear interpolation of the inputs stored at those steps; a `τ` that changes
 during the run is read at every step as it is; and a `τ` of 0 or less gives the input of
 the previous step.
+
+**FN-CONVEYOR-1**{ #FN-CONVEYOR-1 } `DELAY_CONVEYOR(x, τ, init[, capacity])` is a belt that
+material rides for a fixed time: its value is the outflow, what leaves the belt per unit
+of time. With `n` the length of the belt in steps ([FN-CONVEYOR-2](#FN-CONVEYOR-2)), the
+outflow at step `k` is `init` for `k < n` and otherwise what the belt took in per unit of
+time at step `k - n`. Without a capacity the belt takes in `x`. The belt takes in once
+per step (under `rk2` and `rk4`, from the first stage), so every stage of a step sees
+the same outflow, and a cycle through the function is not an algebraic loop
+([SEM-LOOP-1](semantics.md#SEM-LOOP-1)). An `x` below 0, infinite or NaN rides the belt as
+it is. Python: `mn.delay_conveyor(x, time, initial=0, capacity=None)`.
+
+The function gives the outflow, not what is on the belt. The amount on the belt and in
+front of it is a stock that the modeller writes, with the inflow `x` and the function as
+its outflow; it starts at `init * τ`, and the time that material waits follows from it:
+
+```
+stock in_transit = start_rate * transit_time
+flow arriving: -> in_transit = orders
+flow leaving: in_transit -> = DELAY_CONVEYOR(orders, transit_time, start_rate)
+aux time_in_transit = ZIDZ(in_transit, leaving)
+```
+
+**FN-CONVEYOR-2**{ #FN-CONVEYOR-2 } *Provisional.* The length of the belt is read once, at
+the start: `τ / dt` rounded to the nearest whole number, halfway cases to the even one,
+and at least 1. A `τ` that is no whole number of steps is therefore rounded, a `τ` of 0 or
+less gives one step, and a `τ` that changes during the run has no effect after the start.
+A length of more than 10,000,000 steps, an infinite `τ` and a `τ` of NaN are errors that
+name `DELAY_CONVEYOR`, raised before the belt is laid. In an ensemble, and with
+dimensions, every run and element has a belt of its own length.
+
+**FN-CONVEYOR-3**{ #FN-CONVEYOR-3 } With a `capacity`, the amount on the belt, in the unit
+of `x` times time, does not rise above it. The belt starts with `init * n * dt` on it and
+nothing waiting in front of it. At each step, with `out` the outflow of the step, the
+room is `max((capacity - belt) / dt + out, 0)`, the belt takes in
+`taken = min(x + waiting / dt, room)`, and then `belt` grows by `dt * (taken - out)` and
+`waiting` by `dt * (x - taken)`. What does not fit waits and is taken in first, before
+later input, as soon as there is room. A belt that starts above its capacity takes in
+only what brings it up to the capacity once the outflow has left. A capacity of 0 or less
+takes in nothing, so the outflow is 0 once the starting amount has left; an infinite
+capacity is no capacity; a capacity of NaN gives a NaN outflow from step `n` on. The
+capacity is read at every step.
+
+**FN-CONVEYOR-4**{ #FN-CONVEYOR-4 } Without a capacity and with a `τ` that is a whole
+number of steps, `DELAY_CONVEYOR(x, τ, init)` gives what `DELAY_FIXED(x, τ, init)` gives
+([FN-FIXED-1](#FN-FIXED-1)).
+
+**FN-QUEUE-1**{ #FN-QUEUE-1 } `QUEUE_FIFO(x, rate[, init])` is a queue that lets at most
+`rate` pass per unit of time: its value is the outflow. The queue starts with `init`
+waiting, 0 when left out. At each step the outflow is
+`min(max(rate, 0), waiting / dt + x)`, and then `waiting` grows by `dt * (x - outflow)`.
+An empty queue therefore passes on what arrives within the step, up to the rate, and a
+cycle through the function is an algebraic loop. The queue is updated once per step (under
+`rk2` and `rk4`, from the first stage; the later stages compute the outflow from the
+amount waiting at the start of the step). The rate is read at every step: a rate of 0
+or less lets nothing pass, an infinite rate lets everything that waits pass within one
+step, and a rate of NaN gives NaN. An `x` below 0 lowers what waits. Python:
+`mn.queue_fifo(x, rate, initial=0)`.
+
+The function gives the outflow, not what waits. The amount waiting is a stock that the
+modeller writes, with the inflow `x` and the function as its outflow, starting at `init`;
+the waiting time follows from it:
+
+```
+stock waiting = 20
+flow arriving: -> waiting = calls
+flow served: waiting -> = QUEUE_FIFO(calls, capacity, 20)
+aux waiting_time = ZIDZ(waiting, served)
+```
+
+**FN-CONSERVE-1**{ #FN-CONSERVE-1 } `DELAY_CONVEYOR`, with and without a capacity, and
+`QUEUE_FIFO` lose and add nothing: under `euler`, the stock that `x` fills and the
+function drains, started at `init * n * dt` for a conveyor and at `init` for a queue,
+equals what is on the belt and in front of it, or what waits in the queue, at every
+step, in one run and in every run of an ensemble.
+
+**FN-AINIT-1**{ #FN-AINIT-1 } `ACTIVE_INITIAL(active, initial)` is `initial` while the
+initial values are computed ([SEM-INIT-3](semantics.md#SEM-INIT-3)) and `active` in every
+step, the first included: the value recorded for the start is `active`. A variable defined
+with it depends on `initial` alone at the start, which breaks a cycle of initial values
+([SEM-INIT-5](semantics.md#SEM-INIT-5)); within a step it depends on `active`, so a cycle
+through `active` that passes no stock is still an algebraic loop. Both arguments are
+computed as written, NaN and infinity included. Python:
+`mn.active_initial(active, initial)`.
 
 **FN-TREND-1**{ #FN-TREND-1 } `TREND(x, τ, g0)` adds a stock `S` starting at
 `x / (1 + g0 * τ)`, with the rate `(x - S) / τ`. Its value is `ZIDZ(x - S, S * τ)`, the
@@ -212,8 +341,37 @@ draws `n` numbers per step from its stream, one for each run. The runs therefore
 different numbers, and a run of an ensemble does not repeat the single run with the same
 values.
 
-**FN-RAND-5**{ #FN-RAND-5 } *Provisional.* `RANDOM_NORMAL` clips a draw outside `[lo, hi]`
-to the nearer bound, so the bounds themselves have a probability.
+**FN-RAND-5**{ #FN-RAND-5 } *Provisional.* `RANDOM_NORMAL` and the functions of
+[FN-RAND-6](#FN-RAND-6) clip a draw outside `[lo, hi]` to the nearer bound, so the bounds
+themselves have a probability. The value is `min(max(draw, lo), hi)`: `hi` when `lo` is
+above `hi`, and NaN when a bound is NaN.
+
+**FN-RAND-6**{ #FN-RAND-6 } These functions draw `shift + stretch * X`, where `X` comes from
+the distribution in the table, and hold the result inside `[lo, hi]`
+([FN-RAND-5](#FN-RAND-5)); `-INF` and `INF` are bounds that hold nothing. The arguments
+follow Vensim's order, and the optional `seed` is the last, as in
+[FN-RAND-1](#FN-RAND-1); a seed that is no finite number counts as 0.
+[FN-RAND-2](#FN-RAND-2) to [FN-RAND-4](#FN-RAND-4) hold for them. A `stretch` of 0 gives
+`shift`, and a `stretch` below 0 mirrors the distribution.
+
+| Function | `X` | Parameters in range | Python API |
+|---|---|---|---|
+| `RANDOM_EXPONENTIAL(lo, hi, shift, stretch[, seed])` | exponential with mean 1 | | `mn.random_exponential(mean)` |
+| `RANDOM_POISSON(lo, hi, mean, shift, stretch[, seed])` | Poisson with mean `mean` | `0 <= mean <= 1e18` | `mn.random_poisson(mean)` |
+| `RANDOM_GAMMA(lo, hi, order, shift, stretch[, seed])` | gamma with shape `order` and scale 1 | `order > 0` and finite | `mn.random_gamma(shape, scale)` |
+| `RANDOM_BETA(lo, hi, alpha, beta, shift, stretch[, seed])` | beta with the shapes `alpha` and `beta` | both `> 0` and finite | `mn.random_beta(a, b)` |
+| `RANDOM_BINOMIAL(lo, hi, p, n, shift, stretch[, seed])` | the number of successes in `n` trials, each with the probability `p`; `n` is rounded to the nearest whole number | `0 <= p <= 1` and `0 <= n <= 1e18` | `mn.random_binomial(n, p)` |
+| `RANDOM_WEIBULL(lo, hi, shape, shift, stretch[, seed])` | Weibull with shape `shape` and scale 1 | `shape > 0` and finite | `mn.random_weibull(shape, scale)` |
+| `RANDOM_TRIANGULAR(lo, hi, start, peak, end[, seed])` | triangular over `[start, end]` with its mode at `peak`; it has no shift and no stretch | `start <= peak <= end`, `start` and `end` finite | `mn.random_triangular(left, mode, right)` |
+
+A Poisson mean of 0, a binomial `n` of 0 and a triangle with `start` equal to `end` are in
+range and give 0, 0 and `start`. The Python functions take the bounds as `low=` and
+`high=` and the seed as `seed=`.
+
+**FN-RAND-7**{ #FN-RAND-7 } A parameter of a function of [FN-RAND-6](#FN-RAND-6) outside the
+range of the table, NaN included, gives NaN at that step: for the run, and the element of
+a variable with dimensions, that has such a parameter, and for no other. It is never an
+error. A `shift`, a `stretch` or a bound of NaN gives NaN in the same way.
 
 **FN-NOISE-1**{ #FN-NOISE-1 } `PINK_NOISE(mean, sd, τ, seed)` adds a stock `P` starting at
 `mean`, with the rate `(W - P) / τ`, where `W` is drawn once per step as
@@ -248,3 +406,44 @@ the stream of the call ([FN-RAND-2](#FN-RAND-2)). The numbers therefore differ f
 of a model that writes every element out as its own variable, where each call has its
 own stream.
 
+**FN-DIM-5**{ #FN-DIM-5 } `VECTOR_SELECT(selection, x, missing, action[, error])` combines
+the values of `x` at the elements where `selection` is not 0, over the dimensions marked
+with `!` as for `SUM` ([FN-DIM-1](#FN-DIM-1)), and keeps the other dimensions. `action`
+is a number written in the call: 0 gives the sum, 1 the product, 2 the smallest, 3 the
+largest and 4 the mean of the selected values; any other action, and one that is not a
+written number, is an error. Where nothing is selected the value is `missing`, which may
+have only dimensions that remain. A selection of NaN selects, as NaN is not 0, and a
+selected NaN makes the result NaN. The fifth argument is Vensim's choice of what to do
+about several or no selected values; it is accepted and not used. A call without a mark
+is an error. Python: `mn.vector_select(selection, x, dim, missing=0, action="sum")`.
+
+**FN-DIM-6**{ #FN-DIM-6 } `VECTOR_SORT_ORDER(x, direction)` and `VECTOR_RANK(x, direction)`
+work along one dimension and keep it: the dimension marked with `!` in `x`, or the only
+dimension of `x`; more than one mark, or no mark on an `x` with several dimensions, is an
+error. The values are sorted ascending where `direction` is greater than 0 and descending
+otherwise; equal values keep the order of their elements, and NaN comes last in both
+directions. Element `i` of `VECTOR_SORT_ORDER` is the position, counted from 0, of the
+element that comes `i`-th in the sorted order; element `i` of `VECTOR_RANK` is the rank
+of element `i`, counted from 1. A `direction` of NaN gives NaN. The mark of these
+functions is theirs alone and does not reach a `SUM` around the call. Python:
+`mn.vector_sort_order(x, dim, ascending=True)`, `mn.vector_rank(x, dim, ascending=True)`.
+
+**FN-ALLOC-1**{ #FN-ALLOC-1 } `ALLOCATE_BY_PRIORITY(request, priority, width, supply)`
+divides `supply` among the requesters along one dimension, found as in
+[FN-DIM-6](#FN-DIM-6) from `request`. At a level `v`, requester `i` asks for
+`request[i] * clip((priority[i] + width / 2 - v) / width, 0, 1)`: all of its request
+below `priority[i] - width / 2`, nothing above `priority[i] + width / 2`. The result is
+what each requester asks for at the level where these amounts add up to the supply,
+after the supply was held between 0 and the sum of the requests. Requesters whose
+priorities differ by `width` or more are served one after the other, and closer ones
+share. Vensim's form with five arguments,
+`ALLOCATE_BY_PRIORITY(request, priority, size, width, supply)`, is accepted; `size` is
+not used. Python: `mn.allocate_by_priority(request, priority, width, supply, dim)`.
+
+**FN-ALLOC-2**{ #FN-ALLOC-2 } A `width` of 0 serves the requesters strictly in the order of
+their priorities, and requesters of one priority share in proportion to their requests.
+A `width` below 0, infinite or NaN, a `supply` of NaN, and a request below 0, a request
+or a priority that is no finite number give NaN for all requesters of the group. A
+supply below 0 gives everyone 0, and a supply above the sum of the requests, infinity
+included, gives everyone its request. `width` and `supply` are the same for all
+requesters: one that has the dimension of the requesters is an error.

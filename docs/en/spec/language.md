@@ -119,8 +119,9 @@ flow that names no stock. Both ends must be stocks of the model; anything else i
 
 **LANG-DEF-6**{ #LANG-DEF-6 } `const NAME = value` defines a constant. A number or `INF`
 gives its value. Any other expression makes it a computed constant, which may use numbers,
-other constants, `dt`, `initial_time`, `final_time`, `saveper`, `PI`, `INF`, lookups and
-pure functions, and nothing else; using `time` or any other element is an error.
+other constants, `dt`, `initial_time`, `final_time`, `saveper`, `PI`, `INF`, lookups,
+pure functions, the functions of a lookup and the functions over dimensions
+([FN-CALL-3](functions.md#FN-CALL-3)), and nothing else; using `time` or any other element is an error.
 
 **LANG-DEF-7**{ #LANG-DEF-7 } `aux NAME = expression` defines an auxiliary, computed at
 every step from the values it uses.
@@ -388,8 +389,9 @@ case; `PI`, the number π; and `INF`, infinity ([LANG-LEX-7](#LANG-LEX-7)).
 
 **LANG-EXPR-7**{ #LANG-EXPR-7 } Function names are case-insensitive. A Vensim name written
 with blanks is the same as the name with underscores: `IF THEN ELSE`, `DELAY FIXED`,
-`RANDOM NORMAL`, `RANDOM UNIFORM`, `PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE` and
-`WITH LOOKUP`. The names of the built-in functions are listed under
+`RANDOM NORMAL`, `RANDOM UNIFORM`, `PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE`,
+`WITH LOOKUP` and the other names with blanks in the table under
+[Function names](#function-names). The names of the built-in functions are listed under
 [Function names](#function-names).
 
 **LANG-EXPR-8**{ #LANG-EXPR-8 } Nothing else is an expression. Strings, attributes other
@@ -515,13 +517,32 @@ also be written in any case. [Built-in functions](functions.md) defines each one
 | `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN` | |
 | `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN` | |
 | `DELAY_FIXED` | `DELAY FIXED` |
+| `DELAY_CONVEYOR` | `DELAY CONVEYOR` |
+| `QUEUE_FIFO` | `QUEUE FIFO` |
+| `ACTIVE_INITIAL` | `ACTIVE INITIAL` |
 | `TREND`, `FORECAST`, `INITIAL`, `NPV` | |
 | `SAMPLE_IF_TRUE` | `SAMPLE IF TRUE` |
 | `RANDOM_UNIFORM` | `RANDOM UNIFORM` |
 | `RANDOM_NORMAL` | `RANDOM NORMAL` |
+| `RANDOM_POISSON` | `RANDOM POISSON` |
+| `RANDOM_EXPONENTIAL` | `RANDOM EXPONENTIAL` |
+| `RANDOM_GAMMA` | `RANDOM GAMMA` |
+| `RANDOM_BETA` | `RANDOM BETA` |
+| `RANDOM_TRIANGULAR` | `RANDOM TRIANGULAR` |
+| `RANDOM_BINOMIAL` | `RANDOM BINOMIAL` |
+| `RANDOM_WEIBULL` | `RANDOM WEIBULL` |
 | `PINK_NOISE` | `PINK NOISE` |
 | `WITH_LOOKUP` | `WITH LOOKUP` |
+| `LOOKUP_FORWARD` | `LOOKUP FORWARD` |
+| `LOOKUP_BACKWARD` | `LOOKUP BACKWARD` |
+| `LOOKUP_INVERT` | `LOOKUP INVERT` |
+| `LOOKUP_AREA` | `LOOKUP AREA` |
+| `GET_DATA_AT_TIME` | `GET DATA AT TIME` |
 | `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | |
+| `ALLOCATE_BY_PRIORITY` | `ALLOCATE BY PRIORITY` |
+| `VECTOR_SELECT` | `VECTOR SELECT` |
+| `VECTOR_SORT_ORDER` | `VECTOR SORT ORDER` |
+| `VECTOR_RANK` | `VECTOR RANK` |
 | `INTEG` | (only as a whole stock definition, [LANG-DEF-4](#LANG-DEF-4)) |
 
 ## Grammar
@@ -773,7 +794,7 @@ RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/
 
 // A function: a name, or a Vensim function name written with blanks (LANG-EXPR-7).
 FUNCTION: NAME
-        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE)(?!\w)/
+        | /(?i:IF[ \t]+THEN[ \t]+ELSE|DELAY[ \t]+FIXED|RANDOM[ \t]+NORMAL|RANDOM[ \t]+UNIFORM|PULSE[ \t]+TRAIN|SAMPLE[ \t]+IF[ \t]+TRUE|PINK[ \t]+NOISE|DELAY[ \t]+CONVEYOR|QUEUE[ \t]+FIFO|ACTIVE[ \t]+INITIAL|LOOKUP[ \t]+FORWARD|LOOKUP[ \t]+BACKWARD|LOOKUP[ \t]+INVERT|LOOKUP[ \t]+AREA|ALLOCATE[ \t]+BY[ \t]+PRIORITY|RANDOM[ \t]+POISSON|RANDOM[ \t]+EXPONENTIAL|RANDOM[ \t]+GAMMA|RANDOM[ \t]+BETA|RANDOM[ \t]+TRIANGULAR|RANDOM[ \t]+BINOMIAL|RANDOM[ \t]+WEIBULL|VECTOR[ \t]+SELECT|VECTOR[ \t]+SORT[ \t]+ORDER|VECTOR[ \t]+RANK|GET[ \t]+DATA[ \t]+AT[ \t]+TIME)(?!\w)/
 WITH_LOOKUP: /(?i:WITH(?:[ \t]+|_)LOOKUP)(?!\w)/
 INTEG: /(?i:INTEG)(?!\w)/
 

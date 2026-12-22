@@ -226,9 +226,10 @@ IR 버전 0.2.
 **IR-EXP-1**{ #IR-EXP-1 } 컴파일러는 모형을 실행하기 전에 IR을 확장한다. 상태 함수의 호출은 모두 숨은
 요소가 되며([FN-STATE-1](functions.md#FN-STATE-1)), 숨은 요소마다 자기를 만든 식의 주인인 요소가
 `owner`로 붙는다. 난수 함수와 `DELAY_FIXED`의 호출에는 난수 흐름이나 이력의 번호인 `site`가 1부터
-붙고, `SAMPLE_IF_TRUE`의 호출에도 붙잡아 둔 값을 위한 `site`가 붙는다. 모든 저량에는 `rate`가
-붙는다. 매크로의 호출도 같은 방식으로 숨은 요소가 되며([SEM-MACRO-1](semantics.md#SEM-MACRO-1)),
-확장된 IR에는 매크로가 없다. 숨은 이름은 밑줄 두 개로 시작한다.
+붙고, `SAMPLE_IF_TRUE`의 호출에도 붙잡아 둔 값을 위한 `site`가 붙는다. `DELAY_CONVEYOR`와
+`QUEUE_FIFO`의 호출에는 담고 있는 양을 위한 `site`가, `ACTIVE_INITIAL`의 호출에도 `site`가 붙는다.
+모든 저량에는 `rate`가 붙는다. 매크로의 호출도 같은 방식으로 숨은 요소가
+되며([SEM-MACRO-1](semantics.md#SEM-MACRO-1)), 확장된 IR에는 매크로가 없다. 숨은 이름은 밑줄 두 개로 시작한다.
 
 결과는 `m.explain(stage="expanded")`로 볼 수 있다. 확장된 IR은 컴파일한 모형 하나를 설명할 뿐 다시 읽을 모형이 아니며, `mn.from_ir`은 이를 거부한다.
 

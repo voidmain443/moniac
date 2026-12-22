@@ -194,6 +194,48 @@ The time step of the run (Vensim `TIME STEP`), for use in equations.
       toc_label: "mn.random_normal"
       heading_level: 2
 
+::: moniac.random_exponential
+    options:
+      heading: "mn.random_exponential"
+      toc_label: "mn.random_exponential"
+      heading_level: 2
+
+::: moniac.random_poisson
+    options:
+      heading: "mn.random_poisson"
+      toc_label: "mn.random_poisson"
+      heading_level: 2
+
+::: moniac.random_gamma
+    options:
+      heading: "mn.random_gamma"
+      toc_label: "mn.random_gamma"
+      heading_level: 2
+
+::: moniac.random_beta
+    options:
+      heading: "mn.random_beta"
+      toc_label: "mn.random_beta"
+      heading_level: 2
+
+::: moniac.random_binomial
+    options:
+      heading: "mn.random_binomial"
+      toc_label: "mn.random_binomial"
+      heading_level: 2
+
+::: moniac.random_weibull
+    options:
+      heading: "mn.random_weibull"
+      toc_label: "mn.random_weibull"
+      heading_level: 2
+
+::: moniac.random_triangular
+    options:
+      heading: "mn.random_triangular"
+      toc_label: "mn.random_triangular"
+      heading_level: 2
+
 ::: moniac.pink_noise
     options:
       heading: "mn.pink_noise"
@@ -216,6 +258,18 @@ The time step of the run (Vensim `TIME STEP`), for use in equations.
     options:
       heading: "mn.delay_fixed"
       toc_label: "mn.delay_fixed"
+      heading_level: 2
+
+::: moniac.delay_conveyor
+    options:
+      heading: "mn.delay_conveyor"
+      toc_label: "mn.delay_conveyor"
+      heading_level: 2
+
+::: moniac.queue_fifo
+    options:
+      heading: "mn.queue_fifo"
+      toc_label: "mn.queue_fifo"
       heading_level: 2
 
 ::: moniac.trend
@@ -246,4 +300,64 @@ The time step of the run (Vensim `TIME STEP`), for use in equations.
     options:
       heading: "mn.sample_if_true"
       toc_label: "mn.sample_if_true"
+      heading_level: 2
+
+::: moniac.active_initial
+    options:
+      heading: "mn.active_initial"
+      toc_label: "mn.active_initial"
+      heading_level: 2
+
+::: moniac.lookup_forward
+    options:
+      heading: "mn.lookup_forward"
+      toc_label: "mn.lookup_forward"
+      heading_level: 2
+
+::: moniac.lookup_backward
+    options:
+      heading: "mn.lookup_backward"
+      toc_label: "mn.lookup_backward"
+      heading_level: 2
+
+::: moniac.lookup_invert
+    options:
+      heading: "mn.lookup_invert"
+      toc_label: "mn.lookup_invert"
+      heading_level: 2
+
+::: moniac.lookup_area
+    options:
+      heading: "mn.lookup_area"
+      toc_label: "mn.lookup_area"
+      heading_level: 2
+
+::: moniac.get_data_at_time
+    options:
+      heading: "mn.get_data_at_time"
+      toc_label: "mn.get_data_at_time"
+      heading_level: 2
+
+::: moniac.vector_select
+    options:
+      heading: "mn.vector_select"
+      toc_label: "mn.vector_select"
+      heading_level: 2
+
+::: moniac.vector_sort_order
+    options:
+      heading: "mn.vector_sort_order"
+      toc_label: "mn.vector_sort_order"
+      heading_level: 2
+
+::: moniac.vector_rank
+    options:
+      heading: "mn.vector_rank"
+      toc_label: "mn.vector_rank"
+      heading_level: 2
+
+::: moniac.allocate_by_priority
+    options:
+      heading: "mn.allocate_by_priority"
+      toc_label: "mn.allocate_by_priority"
       heading_level: 2

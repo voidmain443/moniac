@@ -30,7 +30,7 @@ from types import CodeType
 import numpy as np
 
 from .. import ir
-from ..errors import EquationError, UndefinedNameError
+from ..errors import DimensionError, EquationError, UndefinedNameError
 from ..i18n import msg
 from ..ir.nodes import binary_op, chain, code_name, compare_op, number_ast
 from . import functions as F
@@ -73,8 +73,9 @@ _RESERVED_CODE = {
 class Node:
     """A compiled variable (user-defined or hidden), read from the expanded IR.
 
-    ``kind`` is one of ``stock flow aux data const cexpr hstock haux dfixed sample`` (see
-    :func:`moniac.core.passes.node_kind`); the trees are IR expressions.
+    ``kind`` is one of ``stock flow aux data const cexpr hstock haux dfixed sample ainit
+    conveyor queue`` (see :func:`moniac.core.passes.node_kind`); the trees are IR
+    expressions.
     """
 
     name: str
@@ -104,7 +105,7 @@ def _node(e: ir.Element, kind: str) -> Node:
         node.df_input, node.df_delay, node.df_init = e.equation.args
     else:
         node.expr = e.equation
-        if kind == "sample":
+        if kind in ("sample", "ainit", "conveyor", "queue"):
             assert isinstance(e.equation, ir.Call)
             node.site = e.equation.site
     return node
@@ -169,6 +170,8 @@ class CompiledModel:
         self.const_order = list(self.order.constants)
         self.dfixed = [n for n, v in self.nodes.items() if v.kind == "dfixed"]
         self.samples = [n for n, v in self.nodes.items() if v.kind == "sample"]
+        self.conveyors = [n for n, v in self.nodes.items() if v.kind == "conveyor"]
+        self.queues = [n for n, v in self.nodes.items() if v.kind == "queue"]
         self.columns: list[str] = list(self.record_names)
         self.state_names: list[str] = list(self.stock_names)
         if self.space:
@@ -283,9 +286,30 @@ class CompiledModel:
             return f"_F__CASES({shape}, ({', '.join(parts)},))"
         return self.value(tree if tree is not None else node.expr, node.dims, fill=bool(node.dims))
 
-    def _stmt(self, name: str) -> str:
+    def _kept(self, node: Node, method: str, args: list[ir.Expr]) -> str:
+        """The statement for a value that the run context keeps: ``_ctx.method(site, ...)``."""
+        codes = ", ".join(self.code(a, node.dims) for a in args)
+        value = f"_as_float(_ctx.{method}({node.site}, {codes}))"
+        if node.dims:
+            value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
+        return f"v_{code_name(node.name)} = {value}"
+
+    def _stmt(self, name: str, init: bool = False) -> str:
+        """The statement that computes ``name``: at a step, or with ``init`` while the
+        initial values are computed."""
         node = self.nodes[name]
         var = "v_" + code_name(name)
+        if node.kind == "ainit":
+            assert isinstance(node.expr, ir.Call)
+            active, initial = node.expr.args
+            tree = initial if init else active
+            return f"{var} = {self.value(tree, node.dims, fill=bool(node.dims))}"
+        if node.kind == "conveyor":
+            assert isinstance(node.expr, ir.Call)
+            return self._kept(node, "conveyor_out", list(node.expr.args[1:3]))
+        if node.kind == "queue":
+            assert isinstance(node.expr, ir.Call)
+            return self._kept(node, "queue_out", list(node.expr.args))
         if node.kind in STOCK_KINDS:
             if node.dims:
                 return f"{var} = {self.value_code(name, node.init)}"
@@ -294,8 +318,8 @@ class CompiledModel:
             return f"{var} = _as_float(_dy_{code_name(name)}(t))"
         if node.kind == "dfixed":
             delay = self.code(node.df_delay, node.dims)
-            init = self.code(node.df_init, node.dims)
-            value = f"_as_float(_ctx.df_get({node.site}, t, {delay}, {init}))"
+            before = self.code(node.df_init, node.dims)
+            value = f"_as_float(_ctx.df_get({node.site}, t, {delay}, {before}))"
             if node.dims:
                 value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
             return f"{var} = {value}"
@@ -353,7 +377,7 @@ class CompiledModel:
         L.append("    def __init(t):")
         L.append("        t = _as_float(t)")
         L.extend("        " + s for s in per_time)
-        L.extend("        " + self._stmt(n) for n in self.init_order)
+        L.extend("        " + self._stmt(n, init=True) for n in self.init_order)
         stocks = ", ".join("v_" + code_name(s) for s in self.stock_names)
         if packed:
             # one array for the state: a row for every element of every stock
@@ -380,6 +404,17 @@ class CompiledModel:
             L.append(f"        if _ctx.primary: _ctx.df_put({node.site}, {put})")
         for n in self.samples:
             L.append(f"        if _ctx.primary: _ctx.hold({self.nodes[n].site}, v_{code_name(n)})")
+        for n in self.conveyors + self.queues:
+            node = self.nodes[n]
+            assert isinstance(node.expr, ir.Call)
+            taken = [node.expr.args[0]]
+            if node.kind == "conveyor":
+                taken.append(node.expr.args[3])
+            codes = ", ".join(self.code(a, node.dims) for a in taken)
+            method = "conveyor_in" if node.kind == "conveyor" else "queue_in"
+            L.append(
+                f"        if _ctx.primary: _ctx.{method}({node.site}, {codes}, v_{code_name(n)})"
+            )
         rates = ", ".join(
             self.code(self.nodes[s].rate, self.nodes[s].dims) for s in self.stock_names
         )
@@ -407,6 +442,10 @@ class CompiledModel:
             found.append("random functions")
         if self.dfixed:
             found.append("DELAY_FIXED")
+        if self.conveyors:
+            found.append("DELAY_CONVEYOR")
+        if self.queues:
+            found.append("QUEUE_FIFO")
         return found
 
     def factory(self, dynamic: frozenset = frozenset()) -> Callable[..., tuple[Callable, Callable]]:
@@ -611,8 +650,21 @@ class _CodeGen:
             if expr.site is None:  # the passes number a random call wherever they allow one
                 raise EquationError(msg("random_here", name=up, owner="?"))
             args = [_name("t"), _name("_ctx"), ast.Constant(expr.site), *args]
+        elif b.kind in ("table", "data"):
+            args[0] = _table(expr)
+        elif b.kind == "array":  # check_dims refuses these in a model without dimensions
+            raise DimensionError(msg("array_no_dims", func=up, owner="?"))
         code = _call("_F_" + up, args)
         return code if up in _GIVES_DOUBLE or (tested and up in _LOGICAL) else _as_double(code)
+
+
+def _table(call: ir.Call) -> ast.expr:
+    """The lookup or the series of the data variable that the first argument of ``call``
+    names, as the generated code knows it (``_lk_<name>``, ``_dy_<name>``)."""
+    first = call.args[0]
+    assert isinstance(first, ir.Name)  # resolve_names checked it
+    kind = F.BUILTINS[call.func.upper()].kind
+    return _name(("_lk_" if kind == "table" else "_dy_") + code_name(first.id))
 
 
 def _truth(code: ast.expr, tested: bool) -> ast.expr:
@@ -760,6 +812,51 @@ class _DimCodeGen(_CodeGen):
         stay = tuple(d for d in dims if d not in marks)
         return _as_double(_call("_F_" + up, [code, _shape_ast(axes)])), stay
 
+    def filled(self, expr: ir.Expr, code: ast.expr, dims, target) -> ast.expr:
+        """``code`` with one value for every element of ``target``."""
+        code = self.align(code, dims, target, expr)
+        if self.full(expr, dims, target):
+            return code
+        return _call("_F__FILL", [code, _shape_ast(self.space.shape(target))])
+
+    def marked(self, parts: tuple[ir.Expr, ...]) -> tuple[list, set[str]]:
+        """The code and dimensions of the arguments in which a function reads its
+        marks, and the dimensions marked with ``!`` in them."""
+        outer, context = self.marks, self.context
+        self.marks, self.context = set(), ()
+        done = [self.dimmed(p) for p in parts]
+        marks, self.marks, self.context = self.marks, outer, context
+        return done, marks
+
+    def selection(self, expr: ir.Call) -> tuple[ast.expr, tuple[str, ...]]:
+        """``VECTOR_SELECT``: the selected values over the marked dimensions."""
+        done, marks = self.marked(expr.args[:2])
+        dims = union(*(d for _, d in done))
+        sel, x = (self.filled(p, c, d, dims) for (c, d), p in zip(done, expr.args[:2]))
+        axes = tuple(i - len(dims) for i, d in enumerate(dims) if d in marks)
+        stay = tuple(d for d in dims if d not in marks)
+        missing, have = self.dimmed(expr.args[2])
+        missing = self.align(missing, have, stay, expr.args[2])
+        action = ast.Constant(int(ir.literal_number(expr.args[3]) or 0))
+        code = _call("_F_VECTOR_SELECT", [sel, x, _shape_ast(axes), missing, action])
+        return _as_double(code), stay
+
+    def along(self, up: str, expr: ir.Call) -> tuple[ast.expr, tuple[str, ...]]:
+        """A function that works along one dimension and keeps it."""
+        axis_dim, _ = self.space.along(expr, "?", set())
+        if up == "ALLOCATE_BY_PRIORITY":
+            first = expr.args[:2]
+            rest = expr.args[-2:]  # the width and the supply; a size between is not used
+        else:
+            first, rest = expr.args[:1], expr.args[1:]
+        done, _ = self.marked(first)
+        others = [self.dimmed(p) for p in rest]
+        dims = union(*(d for _, d in done), *(d for _, d in others))
+        args = [self.filled(p, c, d, dims) for (c, d), p in zip(done, first)]
+        args += [self.align(c, d, dims, p) for (c, d), p in zip(others, rest)]
+        args.append(ast.Constant(dims.index(axis_dim) - len(dims)))
+        return _as_double(_call("_F_" + up, args)), dims
+
     def call_dimmed(self, expr: ir.Call, tested: bool = False) -> tuple[ast.expr, tuple[str, ...]]:
         """The code of a call and its dimensions; with ``tested`` its value is only tested
         for being true."""
@@ -771,11 +868,18 @@ class _DimCodeGen(_CodeGen):
             arg = expr.args[0]
             assert isinstance(arg, ir.Name)
             return _double(ast.Constant(len(self.space.labels[arg.id]))), ()
+        if up == "VECTOR_SELECT":
+            return self.selection(expr)
+        if up in F.ALONG:
+            return self.along(up, expr)
+        named = up is not None and F.BUILTINS[up].kind in ("table", "data")
         if up in _LOGICAL:
             flags = [True] * len(expr.args)
         else:
             flags = [up == "IF_THEN_ELSE" and i == 0 for i in range(len(expr.args))]
         done = [self.dimmed(p, t) for p, t in zip(expr.args, flags)]
+        if named:  # the first argument names a lookup or a data variable: no value
+            done[0] = (_table(expr), ())
         dims = union(*(d for _, d in done))
         random = up is not None and F.BUILTINS[up].kind == "random"
         if random:  # one draw for every element of the equation it is written in

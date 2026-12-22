@@ -140,9 +140,16 @@ one; the others take the Vensim name in lower case.
 | `Time`, `TIME STEP` | `mn.time`, `mn.time_step` | |
 | `STEP`, `PULSE`, `RAMP`, `PULSE TRAIN` | `mn.step(height, start)`, `mn.pulse(start, width)`, `mn.ramp(slope, start, end)`, `mn.pulse_train` | |
 | `RANDOM UNIFORM`, `RANDOM NORMAL`, `PINK NOISE` | `mn.random_uniform(low, high)`, `mn.random_normal(mean, sd)`, `mn.pink_noise` | |
+| `RANDOM EXPONENTIAL`, `RANDOM POISSON`, `RANDOM GAMMA`, `RANDOM BETA` | `mn.random_exponential(mean)`, `mn.random_poisson(mean)`, `mn.random_gamma(shape, scale)`, `mn.random_beta(a, b)`; bounds as `low=`, `high=` | `rng.exponential`, `rng.poisson`, ... |
+| `RANDOM BINOMIAL`, `RANDOM WEIBULL`, `RANDOM TRIANGULAR` | `mn.random_binomial(n, p)`, `mn.random_weibull(shape, scale)`, `mn.random_triangular(left, mode, right)` | |
 | `SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN` | `mn.smooth(x, time, order=1, initial=None)` | |
 | `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN` | `mn.delay(x, time, order=1, initial=None)` | |
 | `DELAY FIXED`, `TREND`, `FORECAST`, `INITIAL`, `NPV`, `SAMPLE IF TRUE` | `mn.delay_fixed`, `mn.trend`, `mn.forecast`, `mn.initial`, `mn.npv`, `mn.sample_if_true` | |
+| `DELAY CONVEYOR`, `QUEUE FIFO`, `ACTIVE INITIAL` | `mn.delay_conveyor(x, time, initial=0, capacity=None)`, `mn.queue_fifo(x, rate, initial=0)`, `mn.active_initial(active, initial)` | |
+| `LOOKUP FORWARD`, `LOOKUP BACKWARD`, `LOOKUP INVERT`, `LOOKUP AREA` | `mn.lookup_forward(table, x)`, `mn.lookup_backward(table, x)`, `mn.lookup_invert(table, y)`, `mn.lookup_area(table, a, b)`; `table` is what `m.lookup(...)` returns | |
+| `GET DATA AT TIME` | `mn.get_data_at_time(data, time)`; `data` is what `m.data(...)` returns | |
+| `VECTOR SELECT`, `VECTOR SORT ORDER`, `VECTOR RANK` | `mn.vector_select(selection, x, dim, missing=0, action="sum")`, `mn.vector_sort_order(x, dim)`, `mn.vector_rank(x, dim)` | `np.argsort` |
+| `ALLOCATE BY PRIORITY` | `mn.allocate_by_priority(request, priority, width, supply, dim)` | |
 
 `str()` of an expression is the equation moniac stores, spelled as in Vensim:
 
