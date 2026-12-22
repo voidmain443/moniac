@@ -92,7 +92,7 @@ def _tokens(text: str) -> list[tuple[str, str]]:
 #: The most levels that an XMILE equation may be nested: parentheses, the operators in
 #: front of a value, IF inside IF. The parser counts them, so the depth of the text is
 #: never the depth of Python's own stack.
-MAX_NESTING = 100
+MAX_NESTING = 80
 #: The most digits of a whole number in an equation.
 MAX_DIGITS = 300
 

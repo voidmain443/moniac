@@ -1804,7 +1804,7 @@ def test_the_limits_of_the_readers_are_the_numbers_of_the_guide():
     assert (arrays.MAX_FILE_ELEMENTS, arrays.MAX_WRITTEN) == (200_000, 2_000_000)
     assert (arrays.MAX_RANGE_DIGITS, arrays.MAX_RANGE_DEPTH) == (11, 100)
     assert (arrays.MAX_NESTED, arrays.MAX_ROW) == (80, 250)
-    assert (xmile.MAX_WHOLE_PARTS, xmile_expr.MAX_NESTING) == (1000, 100)
+    assert (xmile.MAX_WHOLE_PARTS, xmile_expr.MAX_NESTING) == (1000, 80)
     assert (dims.MAX_NUMBERS, integrator.MAX_SAVED) == (10_000_000, 100_000_000)
     for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
         text = (ROOT / page).read_text(encoding="utf-8")
