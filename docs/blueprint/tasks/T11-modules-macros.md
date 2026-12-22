@@ -128,8 +128,6 @@ criteria are tests in `tests/spec/test_spec_modules.py`.
 
 Not done:
 
-- Item 5, the import of Vensim's `:MACRO:`. It follows after the rest of T10 is merged,
-  because both change `src/moniac/io/vensim.py`.
 - XMILE: `to_xmile()` refuses a model with modules or macros, and the reader reads none.
 - The studio draws the variables of a module one by one, without the module's box.
 - The prompt of `mn.llm` does not mention modules and macros.
@@ -308,3 +306,42 @@ Left as it is, and for the maintainer to confirm:
   (LANG-MOD-7). A copy of a module of the document behaves the same way.
 - A later block may add ports to a module made with `from`.
 - `m.diagram("cld", expand=...)` ignores `expand` without a word.
+
+## Item 5: Vensim's `:MACRO:`, 23 December 2026
+
+`mn.read_vensim` reads the macros of a file (`src/moniac/io/vensim_macros.py`, with the
+text of a header in `io/vensim_text.py`). The six `macro_*` models of the test suite in
+Vensim's format pass. The guide `docs/en/howto/import-vensim.md` lists what is read, what
+is left out and the limits. The rules of the language did not change.
+
+The decisions:
+
+- **Outputs after the colon.** A macro of moniac for each output, with the same elements
+  and another result. The reader writes `y = NAME(a, b : x)` as the two equations
+  `y = NAME(a, b)` and `x = NAME_out(a, b)` before it reads any equation, so `x` may have
+  subscripts and be a flow as any variable may. The copies compute the same numbers,
+  at the cost of a copy of the macro's stocks for each output. A random function would draw
+  other numbers in each copy, so such a macro, and a call with one in an argument, is left
+  out. A call names all outputs; another number is an error.
+- **`name$`.** The time settings are moniac's reserved names. A variable or a table of the
+  model becomes one more parameter, also of every macro that calls the macro. A variable
+  with subscripts is not handed on: the macro is left out. A bare `Time` in a macro is read
+  as the time too, since it can mean nothing else.
+- **A table function inside a macro** becomes a table of the model and a parameter, because
+  LANG-MACRO-1 allows no lookup in a macro.
+- **Names.** A name before a parenthesis is the macro of the file, then a function. A macro
+  never gets a function's name, and a macro and a table of one name are an error. An input
+  with the name of a function that its macro calls leaves the macro out, since the call may
+  mean either. A macro and a variable that is no table may share a name.
+- **A name that means nothing in a macro** is an error when the file is read, not at the
+  first run as in an equation of the model: left as written it could be the identifier that
+  the reader gave something else.
+- **Subscripts.** A call takes subscripted arguments; a macro with subscripts of its own is
+  left out, and so is a call with a marked subscript (`SUM(NAME(x[r!]))`), which the engine
+  refuses.
+- **Limits** on the macros of a file, their parameters, the nesting of their calls and what
+  the reader writes beyond the file, asked before the work. SEM-MACRO-3 is checked when the
+  file is read, so that the error has a line. The numbers are the maintainer's to confirm.
+
+One case of an older test had a file with a macro as a thing that the reader cannot read
+(`tests/test_vensim_report.py`). It now has a macro that never ends.

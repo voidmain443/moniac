@@ -47,9 +47,9 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 | 상태 | 모형 수 |
 |---|---:|
-| 통과 | 175 |
+| 통과 | 181 |
 | 차이 | 15 |
-| 지원 안 함 | 85 |
+| 지원 안 함 | 79 |
 | 기준 결과 없음 | 6 |
 | 모형 파일 없음 | 2 |
 | 합계 | 283 |
@@ -59,8 +59,8 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | 요소 | 모형 수 |
 |---|---:|
 | 데이터 방정식과 `GET` 함수 | 15 |
-| 매크로(T11) | 14 |
 | 변환기가 비워 둔 방정식(`???`) | 14 |
+| 매크로(T11) | 8 |
 | 음수가 될 수 없는 저량 | 7 |
 | XMILE 밖의 형식으로 쓴 배열(한 변수에 방정식 여러 개, 차원이 있는 표, 차원에 없는 원소) | 4 |
 | 모듈(T11) | 3 |
@@ -341,20 +341,20 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/lookups_inline_spaces/test_lookups_inline_spaces.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_inline_spaces/test_lookups_inline_spaces.mdl) | 통과 |  |
 | [tests/lookups_with_expr/test_lookups_with_expr.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_with_expr/test_lookups_with_expr.mdl) | 통과 | 상대 허용 오차 2e-05; 도구 간 차이 |
 | [tests/lookups_without_range/test_lookups_without_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_without_range/test_lookups_without_range.mdl) | 통과 |  |
-| [tests/macro_cross_reference/test_macro_cross_reference.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_cross_reference/test_macro_cross_reference.mdl) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_expression/test_macro_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.mdl) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_cross_reference/test_macro_cross_reference.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_cross_reference/test_macro_cross_reference.mdl) | 통과 |  |
+| [tests/macro_expression/test_macro_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.mdl) | 통과 |  |
 | [tests/macro_expression/test_macro_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.stmx) | 지원 안 함 | 매크로(T11) |
 | [tests/macro_expression/test_macro_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.xmile) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_multi_expression/test_macro_multi_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.mdl) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_multi_expression/test_macro_multi_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.mdl) | 통과 |  |
 | [tests/macro_multi_expression/test_macro_multi_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.stmx) | 지원 안 함 | 매크로(T11) |
 | [tests/macro_multi_expression/test_macro_multi_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.xmile) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_multi_macros/test_macro_multi_macros.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.mdl) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_multi_macros/test_macro_multi_macros.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.mdl) | 통과 |  |
 | [tests/macro_multi_macros/test_macro_multi_macros.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.stmx) | 지원 안 함 | 매크로(T11) |
 | [tests/macro_multi_macros/test_macro_multi_macros.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.xmile) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_stock/test_macro_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.mdl) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_stock/test_macro_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.mdl) | 통과 |  |
 | [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | 지원 안 함 | 매크로(T11) |
 | [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | 통과 |  |
 | [tests/min_max_1arg/test_min_max_1arg.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg/test_min_max_1arg.xmile) | 통과 |  |
 | [tests/model_doc/model_doc.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.mdl) | 통과 |  |
 | [tests/model_doc/model_doc.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.stmx) | 통과 |  |

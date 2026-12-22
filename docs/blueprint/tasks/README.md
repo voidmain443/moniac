@@ -267,8 +267,8 @@ Open, each for a branch of its own before 0.3:
   small files that cost hundreds of megabytes, exceptions that are not moniac's and
   passes whose time grows with the square of the file. The task file lists them. In
   progress on the branch of T10 since 23 December 2026.
-- T11, item 5: the import of Vensim's `:MACRO:`. In progress on the branch of T11 since
-  23 December 2026, at the same time: both change the Vensim reader, so the branch of T10
+- T11, item 5: the import of Vensim's `:MACRO:`. Done on the branch of T11 since
+  23 December 2026 and not merged yet: both change the Vensim reader, so the branch of T10
   is merged first.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.

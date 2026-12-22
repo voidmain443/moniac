@@ -210,7 +210,7 @@ def _cost(macro: ir.Macro, costs: Mapping[str, Cost]) -> Cost:
     return cost
 
 
-def _check_growth(macros: Mapping[str, ir.Macro]) -> dict[str, Cost]:
+def _check_growth(macros: Mapping[str, ir.Macro], checked: list[str]) -> dict[str, Cost]:
     """No macro calls itself, and none grows past the limits (SEM-MACRO-3). Gives what
     one call of each macro copies, the macros it calls included.
 
@@ -237,6 +237,7 @@ def _check_growth(macros: Mapping[str, ir.Macro]) -> dict[str, Cost]:
         path: list[str] = []
         while stack:
             name, state = stack.pop()
+            checked[:] = [name]
             if state == 0:
                 if name in bodies:
                     continue
@@ -268,7 +269,7 @@ def _check_growth(macros: Mapping[str, ir.Macro]) -> dict[str, Cost]:
     return added
 
 
-def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
+def check_macros(model: ir.Model, checked: list[str] | None = None) -> dict[str, ir.Macro]:
     """The macros of ``model`` by name, after checking their definitions.
 
     Raises :class:`~moniac.ModelError` for a name that is no name, is defined twice or
@@ -278,21 +279,25 @@ def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
     model has a lookup; and for a model whose calls of macros would add more than
     :data:`MAX_ELEMENTS` hidden elements, equations of more than :data:`MAX_NODES` nodes
     or names of more than :data:`MAX_CHARS` characters. An error in an equation of a macro names the
-    macro.
+    macro. ``checked`` is a list that then holds the name of the macro, or of the
+    variable whose call passes a limit, for a reader that knows its line.
     """
     macros: dict[str, ir.Macro] = {}
     elements = {e.name for e in model.elements}
+    checked = [] if checked is None else checked
     for macro in model.macros:
+        checked[:] = [macro.name]
         _check_name(macro, elements)
         if macro.name in macros:
             raise ModelError(msg("macro_twice", name=macro.name))
         macros[macro.name] = macro
     if not macros:
         return macros
-    added = _check_growth(macros)
+    added = _check_growth(macros, checked)
     kinds = param_kinds(macros)
     lookups = {e.name for e in model.elements if e.kind == "lookup"}
     for macro in macros.values():
+        checked[:] = [macro.name]
         _check_body(macro, macros, kinds, lookups)
     # what all the calls of the model copy, counted before any copy is made: the call
     # that passes a limit is named by its variable
@@ -309,8 +314,9 @@ def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
                     if asked[k] > limits[k] and first[k] is None:
                         first[k] = e.name
     for k, key in enumerate(("macro_total", "macro_nodes", "macro_chars")):
-        if first[k] is not None:
-            raise ModelError(msg(key, limit=limits[k], asked=asked[k], owner=first[k]))
+        if (owner := first[k]) is not None:
+            checked[:] = [owner]
+            raise ModelError(msg(key, limit=limits[k], asked=asked[k], owner=owner))
     return macros
 
 

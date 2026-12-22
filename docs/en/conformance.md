@@ -52,9 +52,9 @@ Wider tolerances, each explained under Differences:
 
 | Status | Models |
 |---|---:|
-| passed | 175 |
+| passed | 181 |
 | differs | 15 |
-| not supported | 85 |
+| not supported | 79 |
 | no reference output | 6 |
 | no model file | 2 |
 | total | 283 |
@@ -65,7 +65,7 @@ Not supported, by construct:
 |---|---:|
 | data equations and `GET` functions | 15 |
 | an equation that the converter left empty (`???`) | 14 |
-| macros (T11) | 14 |
+| macros (T11) | 8 |
 | non-negative stocks | 7 |
 | an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) | 4 |
 | an element that two dimensions of one variable share | 3 |
@@ -346,20 +346,20 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/lookups_inline_spaces/test_lookups_inline_spaces.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_inline_spaces/test_lookups_inline_spaces.mdl) | passed |  |
 | [tests/lookups_with_expr/test_lookups_with_expr.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_with_expr/test_lookups_with_expr.mdl) | passed | relative tolerance 2e-05; difference between tools |
 | [tests/lookups_without_range/test_lookups_without_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_without_range/test_lookups_without_range.mdl) | passed |  |
-| [tests/macro_cross_reference/test_macro_cross_reference.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_cross_reference/test_macro_cross_reference.mdl) | not supported | macros (T11) |
-| [tests/macro_expression/test_macro_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.mdl) | not supported | macros (T11) |
+| [tests/macro_cross_reference/test_macro_cross_reference.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_cross_reference/test_macro_cross_reference.mdl) | passed |  |
+| [tests/macro_expression/test_macro_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.mdl) | passed |  |
 | [tests/macro_expression/test_macro_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.stmx) | not supported | macros (T11) |
 | [tests/macro_expression/test_macro_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.xmile) | not supported | macros (T11) |
-| [tests/macro_multi_expression/test_macro_multi_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.mdl) | not supported | macros (T11) |
+| [tests/macro_multi_expression/test_macro_multi_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.mdl) | passed |  |
 | [tests/macro_multi_expression/test_macro_multi_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.stmx) | not supported | macros (T11) |
 | [tests/macro_multi_expression/test_macro_multi_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.xmile) | not supported | macros (T11) |
-| [tests/macro_multi_macros/test_macro_multi_macros.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.mdl) | not supported | macros (T11) |
+| [tests/macro_multi_macros/test_macro_multi_macros.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.mdl) | passed |  |
 | [tests/macro_multi_macros/test_macro_multi_macros.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.stmx) | not supported | macros (T11) |
 | [tests/macro_multi_macros/test_macro_multi_macros.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.xmile) | not supported | macros (T11) |
-| [tests/macro_stock/test_macro_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.mdl) | not supported | macros (T11) |
+| [tests/macro_stock/test_macro_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.mdl) | passed |  |
 | [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | not supported | macros (T11) |
 | [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | not supported | macros (T11) |
-| [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | not supported | macros (T11) |
+| [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | passed |  |
 | [tests/min_max_1arg/test_min_max_1arg.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg/test_min_max_1arg.xmile) | passed |  |
 | [tests/model_doc/model_doc.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.mdl) | passed |  |
 | [tests/model_doc/model_doc.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.stmx) | passed |  |

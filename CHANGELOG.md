@@ -31,6 +31,16 @@ All notable changes are listed here. The format follows
   Vensim's conveyor and queue variables, a `VECTOR SELECT` with action 5, a computed
   action or an error action, and a call with another number of arguments than Vensim's
   leave the variable out with an entry in the import report.
+- `mn.read_vensim` reads macros. A block `:MACRO: NAME(in : out)` becomes a macro of the
+  model, and every call of it a call of that macro. A macro of moniac returns one value, so
+  each output after the colon becomes a macro of its own, and the variable that a call
+  names for it a variable that calls that macro. `Time$` and the other time settings are
+  the reserved names of moniac; another `name$` and a table function of the macro become
+  parameters that every call fills. A macro with subscripts, a call in the initial value of
+  a stock and random numbers in a macro with outputs are left out with entries in the
+  import report, and so is what calls them. A file may define 1000 macros with 100
+  parameters each, nested 20 deep, and what the reader writes for outputs and parameters
+  is counted before it is written.
 - A name from a Vensim or XMILE file is never the path of a variable of a module: a name
   with a dot becomes an identifier (`a.b` is `a_b`), also where the dot comes from
   another character under NFKC, and an equation that still holds a dotted name is left out
