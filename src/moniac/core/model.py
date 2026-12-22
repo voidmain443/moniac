@@ -20,6 +20,7 @@ import pandas as pd
 from ..errors import DimensionError, ModelError, SimulationError, SimulationWarning
 from ..i18n import get_lang, label, msg, pick
 from ..ir.model import subscript_text
+from ..ir.nodes import code_name
 from . import functions as F
 from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
@@ -654,7 +655,7 @@ class Model(ModelFacade):
                 code = comp.code(comp.nodes[name].expr)
                 ns = self._constant_namespace(comp)
                 # doubles, as in a run: 1 / c is an infinity for c = 0 (SEM-VAL-1)
-                ns.update({"v_" + k: np.float64(v) for k, v in env.items()})
+                ns.update({"v_" + code_name(k): np.float64(v) for k, v in env.items()})
                 with np.errstate(all="ignore"):  # IEEE arithmetic (SEM-VAL-1)
                     env[name] = float(eval(code, ns))  # noqa: S307 - code generated from a checked AST
                 out[name] = env[name]
@@ -662,7 +663,7 @@ class Model(ModelFacade):
 
     def _constant_namespace(self, comp: CompiledModel) -> dict:
         ns = comp.namespace()
-        ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
+        ns.update({"_lk_" + code_name(k): table for k, table in comp.lookups.items()})
         reserved = (self.dt, self.start, self.stop, math.pi, math.inf, self.saveper or self.dt)
         for key, value in zip(("_DT", "_T0", "_T1", "_PI", "_INF", "_SAVEPER"), reserved):
             ns[key] = np.float64(value)
@@ -681,12 +682,12 @@ class Model(ModelFacade):
         env = dict(values)
         ns = self._constant_namespace(comp)
         # doubles, as in a run: 1 / c is an infinity for c = 0 (SEM-VAL-1)
-        ns.update({"v_" + k: F._as_float(v) for k, v in env.items()})
+        ns.update({"v_" + code_name(k): F._as_float(v) for k, v in env.items()})
         for name in comp.const_order:
             if name not in env:
                 with np.errstate(all="ignore"):
                     env[name] = eval(comp.value_code(name), ns)  # noqa: S307 - generated from a checked AST
-            ns["v_" + name] = F._as_float(env[name])
+            ns["v_" + code_name(name)] = F._as_float(env[name])
         return env
 
     def element_values(self, name: str | Variable) -> pd.Series:

@@ -22,6 +22,7 @@ from ..core.expr import call_name, names_and_calls, reserved_kind
 from ..core.frames import output
 from ..core.model import prepare_inputs
 from ..i18n import label
+from ..ir.nodes import code_name
 from .graph import loop_polarity, simple_cycles
 
 if TYPE_CHECKING:
@@ -116,7 +117,7 @@ class _Evaluator:
         self.comp = model.compiled
         self.ns_base = self.comp.namespace()
         for name, table in self.comp.lookups.items():
-            self.ns_base["_lk_" + name] = table
+            self.ns_base["_lk_" + code_name(name)] = table
 
     def compile(self, tree, dims=()):
         return self.comp.compile_expr(tree, "<moniac link>", dims)
@@ -127,11 +128,11 @@ class _Evaluator:
         row = df.iloc[i]
         # doubles, as in a run (SEM-VAL-1): a value with dimensions is an array of them
         env = {
-            "v_" + k: np.float64(v) if np.ndim(v) == 0 else np.asarray(v, dtype=float)
+            "v_" + code_name(k): np.float64(v) if np.ndim(v) == 0 else np.asarray(v, dtype=float)
             for k, v in constants.items()
         }
         if not self.comp.space:
-            env.update({"v_" + c: np.float64(row[c]) for c in df.columns})
+            env.update({"v_" + code_name(c): np.float64(row[c]) for c in df.columns})
             return env
         flat = row.to_numpy(dtype=float)
         position = {c: j for j, c in enumerate(df.columns)}
@@ -141,7 +142,9 @@ class _Evaluator:
             if not all(c in position for c in columns):
                 continue
             block = flat[[position[c] for c in columns]]
-            env["v_" + name] = block.reshape(self.comp.space.shape(dims)) if dims else block[0]
+            env["v_" + code_name(name)] = (
+                block.reshape(self.comp.space.shape(dims)) if dims else block[0]
+            )
         return env
 
 
@@ -225,17 +228,17 @@ def links(
                 }
                 env.update({k: np.float64(v) for k, v in reserved.items()})
                 env["_ctx"] = ctx
-                x0 = env.get("v_" + src)
+                x0 = env.get("v_" + code_name(src))
                 if x0 is None:
                     continue
                 h = 1e-6 * max(float(np.max(np.abs(x0))), 1.0)
                 for code in parts:
                     with np.errstate(all="ignore"):
-                        env["v_" + src] = x0 + h
+                        env["v_" + code_name(src)] = x0 + h
                         up = np.asarray(eval(code, env), dtype=float)  # noqa: S307 - generated from a checked AST
-                        env["v_" + src] = x0 - h
+                        env["v_" + code_name(src)] = x0 - h
                         down = np.asarray(eval(code, env), dtype=float)  # noqa: S307
-                    env["v_" + src] = x0
+                    env["v_" + code_name(src)] = x0
                     signs.extend(_signs(up, down))
             nonzero = {s for s in signs if s != 0}
             if not nonzero:

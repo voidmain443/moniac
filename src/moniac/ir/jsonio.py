@@ -13,13 +13,23 @@ from __future__ import annotations
 
 import json
 import math
-import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
 from ..errors import ModelError
 from ..i18n import msg
-from .model import IR_VERSION, Case, DataRef, Dimension, Element, Model, Settings
+from .model import (
+    IR_VERSION,
+    Case,
+    DataRef,
+    Dimension,
+    Element,
+    Macro,
+    Model,
+    Module,
+    Settings,
+    name_clash,
+)
 from .nodes import (
     NODE_TYPES,
     Binary,
@@ -192,6 +202,35 @@ def document(model: Model) -> dict[str, Any]:
     }
     if model.dims:
         out["dims"] = [_Inline({"name": d.name, "elements": list(d.elements)}) for d in model.dims]
+    if model.modules:
+        out["modules"] = [module_json(m) for m in model.modules]
+    if model.macros:
+        out["macros"] = [macro_json(m) for m in model.macros]
+    return out
+
+
+def module_json(m: Module) -> dict[str, Any]:
+    """The JSON object of a module, without the fields at their default value."""
+    out: dict[str, Any] = {"name": m.name}
+    for key in ("inputs", "outputs"):
+        if getattr(m, key):
+            out[key] = _Inline(list(getattr(m, key)))
+    if m.doc is not None:
+        out["doc"] = _text(m.doc)
+    return out
+
+
+def macro_json(m: Macro) -> dict[str, Any]:
+    """The JSON object of a macro."""
+    assert m.result is not None, "a macro without a result"
+    out: dict[str, Any] = {
+        "name": m.name,
+        "params": _Inline(list(m.params)),
+        "elements": [element_json(e) for e in m.elements],
+        "result": _Inline(expr_json(m.result)),
+    }
+    if m.doc is not None:
+        out["doc"] = _text(m.doc)
     return out
 
 
@@ -377,14 +416,12 @@ def loads(text: str) -> Model:
         elements = tuple(element_from_json(e) for e in raw.get("elements", ()))
     except KeyError as exc:
         raise ModelError(msg("ir_bad", what=f"element without {exc.args[0]!r}")) from None
-    seen: set[str] = set()
-    for e in elements:
-        # A name is what it is after NFKC (LANG-LEX-5): "a" and a full-width "a" are one
-        # name, and the second of two such elements would silently replace the first
-        name = unicodedata.normalize("NFKC", str(e.name).strip())
-        if name in seen:  # IR-ELEM-2
-            raise ModelError(msg("ir_duplicate", name=e.name))
-        seen.add(name)
+    # A name is what it is after NFKC (LANG-LEX-5): "a" and a full-width "a" are one
+    # name, and the second of two such elements would silently replace the first. So are
+    # a member of a module and the name that code gives it (IR-MOD-2)
+    clash = name_clash([e.name for e in elements])
+    if clash is not None:  # IR-ELEM-2
+        raise ModelError(msg("ir_duplicate", name=clash[1]))
     try:
         dims = tuple(
             Dimension(label_text(d["name"]), _labels(d["elements"])) for d in raw.get("dims", ())
@@ -400,4 +437,43 @@ def loads(text: str) -> Model:
         elements=elements,
         meta=dict(raw.get("meta") or {}),
         dims=dims,
+        modules=_modules(raw.get("modules", ())),
+        macros=_macros(raw.get("macros", ())),
     )
+
+
+def _names(raw) -> tuple[str, ...]:
+    if isinstance(raw, (str, Mapping)):
+        raise ModelError(msg("ir_bad", what=f"a list of names expected, got {raw!r}"))
+    return tuple(str(n) for n in raw)
+
+
+def _modules(raw) -> tuple[Module, ...]:
+    try:
+        return tuple(
+            Module(
+                str(m["name"]),
+                _names(m.get("inputs", ())),
+                _names(m.get("outputs", ())),
+                _text_from(m.get("doc")),
+            )
+            for m in raw
+        )
+    except (KeyError, TypeError, AttributeError):
+        raise ModelError(msg("ir_bad", what="a module without a name")) from None
+
+
+def _macros(raw) -> tuple[Macro, ...]:
+    try:
+        return tuple(
+            Macro(
+                str(m["name"]),
+                _names(m.get("params", ())),
+                tuple(element_from_json(e) for e in m.get("elements", ())),
+                expr_from_json(m["result"]),
+                _text_from(m.get("doc")),
+            )
+            for m in raw
+        )
+    except (KeyError, TypeError, AttributeError):
+        raise ModelError(msg("ir_bad", what="a macro without name or result")) from None

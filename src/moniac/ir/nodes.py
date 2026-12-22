@@ -482,6 +482,39 @@ def to_ast(expr: Expr) -> ast.expr:
     raise TypeError(f"not an IR expression: {expr!r}")
 
 
+def code_name(name: str) -> str:
+    """The name that generated code uses for the element ``name``.
+
+    A member of a module is named by a path with dots, ``retailer.orders``; code holds
+    no attribute, so the path is written with two underscores, ``retailer__orders``. Any
+    other name stays as it is.
+    """
+    return name.replace(".", "__")
+
+
+def split_path(name: str) -> tuple[str, str]:
+    """``("plant.line1", "buffer")`` for ``plant.line1.buffer``: the module of a name and
+    the name inside it. The module is empty for a name of the model itself."""
+    module, _, local = name.rpartition(".")
+    return module, local
+
+
+def dotted_name(node: ast.AST) -> str | None:
+    """``"labour.population"`` for the syntax tree of that text: a name, a dot and a
+    name, any number of times. None for an attribute of anything else (a call, a
+    number) and for a part that starts with two underscores (``x.__class__``)."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+        parts.append(node.attr)
+        node = node.value
+    if not parts or not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+        return None
+    parts.append(node.id)
+    if any(part.startswith("__") for part in parts):
+        return None
+    return ".".join(reversed(parts))
+
+
 def _points(node: ast.Tuple | ast.List, owner: str) -> Points:
     points = []
     for item in node.elts:
@@ -495,7 +528,8 @@ def _points(node: ast.Tuple | ast.List, owner: str) -> Points:
 
 
 def _subscript(node: ast.Subscript, owner: str) -> Subscript:
-    if not isinstance(node.value, ast.Name):
+    value = node.value.id if isinstance(node.value, ast.Name) else dotted_name(node.value)
+    if value is None:
         raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
     items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
     subs: list[str] = []
@@ -515,7 +549,7 @@ def _subscript(node: ast.Subscript, owner: str) -> Subscript:
             raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
     if not subs:
         raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
-    return Subscript(Name(node.value.id), tuple(subs), tuple(marked))
+    return Subscript(Name(value), tuple(subs), tuple(marked))
 
 
 def from_ast(node: ast.AST, owner: str = "?") -> Expr:
@@ -530,10 +564,14 @@ def from_ast(node: ast.AST, owner: str = "?") -> Expr:
         return Number(node.value)
     if isinstance(node, ast.Name):
         return Name(node.id)
+    if isinstance(node, ast.Attribute) and (path := dotted_name(node)) is not None:
+        return Name(path)  # a member of a module: one name (LANG-MOD-4)
     if isinstance(node, ast.Subscript):
         return _subscript(node, owner)
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
-        return Call(node.func.id, tuple(from_ast(a, owner) for a in node.args))
+    if isinstance(node, ast.Call) and not node.keywords:
+        func = node.func.id if isinstance(node.func, ast.Name) else dotted_name(node.func)
+        if func is not None:
+            return Call(func, tuple(from_ast(a, owner) for a in node.args))
     if isinstance(node, ast.UnaryOp):
         return Unary(_AST_OP[type(node.op)], from_ast(node.operand, owner))
     if isinstance(node, ast.BinOp):
