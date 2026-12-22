@@ -16,6 +16,7 @@
     "tests/abs/test_abs.xmile",
     "tests/active_initial/test_active_initial.mdl",
     "tests/active_initial_circular/test_active_initial_circular.mdl",
+    "tests/allocate_by_priority/test_allocate_by_priority.mdl",
     "tests/arguments/test_arguments.mdl",
     "tests/arithmetics/test_arithmetics.mdl",
     "tests/arithmetics_exp/test_arithmetics_exp.mdl",
