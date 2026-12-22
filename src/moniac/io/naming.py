@@ -12,7 +12,27 @@ import re
 import unicodedata
 
 from .. import ir
+from ..core import functions as F
 from ..core.expr import reserved_kind
+
+_FUNCTIONS = frozenset(name.upper() for name in (*F.BUILTINS, *F.PUBLIC_FUNCTIONS))
+
+
+def is_function(name: str, translated: frozenset[str] = frozenset()) -> bool:
+    """Whether ``name`` is, in any case, the name of a function of moniac or one of
+    ``translated``, the functions that a reader translates. A call of such a name in a
+    file means the function, so no table function that a reader names may have it
+    (FN-CALL-1)."""
+    return name.upper() in _FUNCTIONS or name.upper() in translated
+
+
+class Used(set):
+    """The identifiers given so far, in lower case, with the next number to try for each
+    name: many names of one file can ask for the same identifier."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.next: dict[str, int] = {}
 
 
 def canonical(name: str) -> str:
@@ -28,12 +48,16 @@ def canonical(name: str) -> str:
     return re.sub(r"[\s_]+", " ", text).strip().casefold()
 
 
-def identifier(name: str, used: set[str]) -> str:
+def identifier(name: str, used: set[str], translated: frozenset[str] | None = None) -> str:
     """A moniac identifier for ``name`` that is not in ``used`` (compared without case).
 
     Characters that an identifier cannot hold become underscores; a name that starts with
-    a digit gets ``v_`` in front; a Python keyword or a reserved name of moniac
-    (``time``, ``dt``) gets an underscore at the end. The result is added to ``used``.
+    a digit gets ``v_`` in front; a Python keyword or a reserved name of moniac (``time``,
+    ``dt``) gets an underscore at the end. With ``translated``, the names of the functions
+    that the reader translates, the identifier is for a table function: a model calls
+    its table before the function of the same name (FN-CALL-1), so the name of a function
+    of moniac or of ``translated``, in any case, gets an underscore at the end as well.
+    The result is added to ``used``.
     """
     text = name.strip().strip('"').replace("\\n", " ")
     base = re.sub(r"\W+", "_", unicodedata.normalize("NFKC", text)).strip("_") or "var"
@@ -43,9 +67,13 @@ def identifier(name: str, used: set[str]) -> str:
         base = base.lstrip("_") or "var"
     if keyword.iskeyword(base) or reserved_kind(base) is not None or not base.isidentifier():
         base = base + "_"
-    ident, i = base, 2
+    if translated is not None and is_function(base, translated):
+        base = base + "_"
+    counts = used.next if isinstance(used, Used) else {}
+    ident, i = base, counts.get(base.lower(), 2)
     while ident.lower() in used:
         ident, i = f"{base}_{i}", i + 1
+    counts[base.lower()] = i
     used.add(ident.lower())
     return ident
 

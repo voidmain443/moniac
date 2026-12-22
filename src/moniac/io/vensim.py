@@ -28,13 +28,15 @@ from pathlib import Path
 from typing import Any
 
 from .. import ir
+from ..core.dims import shown_text
 from ..core.expr import is_number, join_multiword, number_value, parse_ir, read_points
 from ..core.lowering import from_ir
 from ..core.model import Model
 from ..dsl.parser import split_top_level
 from ..errors import MoniacError, ParseError
 from ..i18n import msg
-from .naming import canonical, dotted, identifier
+from .arrays import check_depth
+from .naming import Used, canonical, dotted, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
 from .vensim_arrays import Arrays, Skip, check_names, range_head, read_numbers, split_name
@@ -50,7 +52,27 @@ _CONTROL = {"initial time": "start", "final time": "stop", "time step": "dt", "s
 # neither changes the table, so both go, with the comma after the brackets
 _POINT = r"\(\s*[^()\[\]]*?\s*\)"
 _RANGE = re.compile(rf"\[\s*{_POINT}\s*-\s*{_POINT}(?:\s*,\s*{_POINT})*\s*\]\s*,?")
-_UNIT_RANGE = re.compile(r"\s*\[[^\]]*\]\s*$")
+# A name that Vensim reads without quotes: words of letters, digits, $ and ', the first
+# of them not a number, with one blank between them (in the form of canonical())
+_PLAIN_NAME = re.compile(r"[^\W\d][\w$']*(?: [\w$']+)*")
+# A run of words in an equation: in Vensim one name, whatever blanks and underscores
+# stand between its words
+_WORDS = re.compile(r"[\w$']+(?:[ \t]+[\w$']+)*")
+
+
+# The characters at which the text of a file is cut into equations and fields
+_MARK = re.compile(r'["{}~|]')
+
+
+def _without_range(unit: str) -> str | None:
+    """``unit`` without the range ``[0, 10]`` at its end, or None when it has none."""
+    text = unit.rstrip()
+    start = text.rfind("[")
+    if not text.endswith("]") or start < 0 or "]" in text[start:-1]:
+        return None
+    return text[:start].strip()
+
+
 _QUOTED = re.compile(r'"(?:\\.|[^"\\])*"')
 # Vensim writes these two with a blank before the N; moniac's names are DELAYN and SMOOTHN
 _ORDER_N = re.compile(r"(?<![\w\"])(DELAY|SMOOTH)[ \t]+N(?=[ \t]*\()", re.IGNORECASE)
@@ -100,37 +122,54 @@ def _fields(text: str) -> Iterator[tuple[list[str], int]]:
     itself (quotes in a unit or a description are plain text), and comments in braces
     are dropped.
     """
-    fields: list[str] = [""]
-    line, start, i, depth = 1, None, 0, 0
-    while i < len(text):
-        ch = text[i]
+    # the text is cut at the characters that mean something; what lies between two of
+    # them is taken as one piece, so the time grows with the length of the text
+    fields: list[list[str]] = [[]]
+    line, start, pos, depth, n = 1, None, 0, 0, len(text)
+
+    def take(piece: str) -> None:
+        nonlocal line, start
+        if depth == 0:
+            fields[-1].append(piece)
+            if start is None:
+                lead = len(piece) - len(piece.lstrip())
+                if lead < len(piece):
+                    start = line + piece.count("\n", 0, lead)
+        line += piece.count("\n")
+
+    def done() -> list[str]:
+        return ["".join(pieces) for pieces in fields]
+
+    while pos < n:
+        m = _MARK.search(text, pos)
+        if m is None:
+            take(text[pos:])
+            break
+        if m.start() > pos:
+            take(text[pos : m.start()])
+        ch, pos = m.group(), m.end()
         if ch == '"' and depth == 0 and len(fields) == 1:
-            m = _QUOTED.match(text, i)
-            end = m.end() if m else len(text)
-            fields[-1] += text[i:end]
+            quoted = _QUOTED.match(text, m.start())
+            end = quoted.end() if quoted else n
+            fields[-1].append(text[m.start() : end])
             start = start or line
-            line += text.count("\n", i, end)
-            i = end
-            continue
-        if ch == "{":
+            line += text.count("\n", m.start(), end)
+            pos = end
+        elif ch == "{":
             depth += 1
         elif ch == "}" and depth:
             depth -= 1
         elif depth:
             pass
         elif ch == "~":
-            fields.append("")
+            fields.append([])
         elif ch == "|":
-            yield fields, start or line
-            fields, start = [""], None
-        else:
-            fields[-1] += ch
-            if start is None and not ch.isspace():
-                start = line
-        line += ch == "\n"
-        i += 1
-    if any(f.strip() for f in fields):
-        yield fields, start or line
+            yield done(), start or line
+            fields, start = [[]], None
+        else:  # a quote in a unit or a description, or a brace that closes nothing
+            take(ch)
+    if any(f.strip() for f in done()):
+        yield done(), start or line
 
 
 def _plain(name: str) -> str:
@@ -178,8 +217,9 @@ class _Reader:
             self.arrays.define(*head, line)
             return
         name, rhs = self.split(body, line)
-        if _UNIT_RANGE.search(unit):
-            unit = _UNIT_RANGE.sub("", unit).strip()
+        bare = _without_range(unit)
+        if bare is not None:
+            unit = bare
             self.report.ignored("unit_range", where, name)
         for flag in fields[3:]:
             if flag.strip():
@@ -216,19 +256,27 @@ class _Reader:
 
     # ---- names ----------------------------------------------------------
     def names(self) -> None:
-        used: set[str] = set()
+        used = Used()
         self.used = used
         self.idents: dict[str, str] = {}
         self.groups: dict[str, list[_Definition]] = {}  # the definitions of each variable
         for d in self.defs:
             key = canonical(d.name)
+            if not d.name.startswith('"') and not _PLAIN_NAME.fullmatch(key):
+                # no equation could name it: Vensim reads its characters as something else
+                raise ParseError(
+                    msg("vensim_name_quotes", line=d.line, name=shown_text(d.name)), d.line
+                )
             group = self.groups.setdefault(key, [])
             group.append(d)
             # only a variable with subscripts may have an equation for each of its parts
             if key in self.arrays.ranges or (len(group) > 1 and any(x.subs is None for x in group)):
                 raise ParseError(msg("vensim_duplicate", line=d.line, name=d.name), d.line)
             if key not in self.idents:
-                self.idents[key] = identifier(d.name, used)
+                # a table of moniac is called before a function of its name (FN-CALL-1),
+                # so no table gets the name of a function; another variable may have it
+                table = frozenset() if d.kind == "lookup" else None
+                self.idents[key] = identifier(d.name, used, table)
         self.arrays.variables = set(self.idents.values())
         labels = set(self.arrays.labels.values())
         for r in self.arrays.ranges.values():
@@ -237,11 +285,8 @@ class _Reader:
                 r.ident = identifier(r.ident + "_dim", used)
             self.idents[r.key] = r.ident
             self.arrays.by_ident[r.ident] = r
-        self.patterns = []
-        for key in sorted(self.idents, key=len, reverse=True):
-            words = key.split(" ")
-            rx = r"(?<![\w\"])" + r"[\s_]+".join(re.escape(w) for w in words) + r"(?![\w\"])"
-            self.patterns.append((re.compile(rx, re.IGNORECASE), self.idents[key]))
+        # the names that an equation may write without quotes
+        self.plain_names = {k: v for k, v in self.idents.items() if _PLAIN_NAME.fullmatch(k)}
 
     def rename(self, expr: str) -> str:
         """``expr`` with every name of the model written as its identifier."""
@@ -254,10 +299,18 @@ class _Reader:
         return "".join(out)
 
     def plain(self, expr: str) -> str:
+        """``expr``, which has no name in quotes, with its names as identifiers.
+
+        In Vensim a run of words is one name, so a name is replaced only where it is the
+        whole run: ``x-y`` is ``x`` minus ``y`` also when the file has a variable
+        ``"x-y"``, which an equation writes in quotes, and ``2`` is the number.
+        """
         expr = join_multiword(_ORDER_N.sub(lambda m: m.group(1) + "N", expr))
-        for rx, ident in self.patterns:
-            expr = rx.sub(ident, expr)
-        return expr
+
+        def name(m: re.Match) -> str:
+            return self.plain_names.get(canonical(m.group()), m.group())
+
+        return _WORDS.sub(name, expr)
 
     # ---- settings -------------------------------------------------------
     def settings(self) -> ir.Settings:
@@ -277,7 +330,7 @@ class _Reader:
         return ir.Settings(
             start=values.get("start") or 0.0,
             stop=100.0 if values.get("stop") is None else float(values["stop"] or 0.0),
-            dt=values.get("dt") or 1.0,
+            dt=1.0 if values.get("dt") is None else float(values["dt"] or 0.0),
             saveper=values.get("saveper"),
             method="euler",
             time_unit=unit,
@@ -304,6 +357,7 @@ class _Reader:
         text = self.text(d)
         integ = self.integ(text, ident, d)
         self.arrays.left = set()
+        self.arrays.budget.variable()
         if integ:
             rate, initial = (self.arrays.write(tree, {}, d.line, d.name) for tree in integ)
             return ir.Element(ident, "stock", equation=initial, rate=rate, **common)
@@ -335,6 +389,7 @@ class _Reader:
         where, name = f"line {first.line}", _plain(first.name)
         if a.family[ident] is None:
             return []
+        a.budget.variable()
         dims = a.dims(ident)
         common: dict[str, Any] = {
             "unit": next((d.unit for d in defs if d.unit), None),
@@ -360,7 +415,8 @@ class _Reader:
             subs = d.subs or ()
             if listed_numbers is not None:  # numbers beside equations: one for each part
                 every = {s: s for s in subs if s in a.ranges}
-                parts = a.parts(ident, subs, d.excepts, every, d.line)
+                parts = a.parts(ident, subs, d.excepts, every, d.line, name)
+                a.budget.write(2 * len(parts), f"line {d.line}")
                 if len(listed_numbers) not in (1, len(parts)):
                     raise ParseError(
                         msg(
@@ -385,7 +441,10 @@ class _Reader:
             bound: dict[str, str] = {}
             for tree in trees:
                 bound.update(a.needs(tree, subs, d.line, name))
-            for case, binding in a.parts(ident, subs, d.excepts, bound, d.line):
+            parts = a.parts(ident, subs, d.excepts, bound, d.line, name)
+            size = sum(1 for tree in trees for _ in ir.walk(tree))
+            a.budget.write(len(parts) * size, f"line {d.line}")
+            for case, binding in parts:
                 a.left = {s for s in case if s in a.by_ident}
                 cases.append(ir.Case(case, a.write(trees[0], binding, d.line, name)))
                 if integ:
@@ -417,6 +476,7 @@ class _Reader:
         except MoniacError as exc:  # show the subscripts as the file has them
             exc.args = (self.arrays.shown(str(exc)), *exc.args[1:])
             raise
+        check_depth(tree, f"line {d.line}", _plain(d.name))
 
         def game(node: ir.Expr) -> ir.Expr:
             if isinstance(node, ir.Call) and node.func.upper() == "GAME" and len(node.args) == 1:

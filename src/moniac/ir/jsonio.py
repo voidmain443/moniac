@@ -488,9 +488,11 @@ def _loads(text: str) -> Model:
         )
     except (KeyError, TypeError):
         raise ModelError(msg("ir_bad", what="a dimension without name or elements")) from None
-    for i, d in enumerate(dims):  # a dimension is defined once (LANG-DIM-1)
-        if d.name in {other.name for other in dims[:i]}:
+    names: set[str] = set()
+    for d in dims:  # a dimension is defined once (LANG-DIM-1)
+        if d.name in names:
             raise ModelError(msg("ir_duplicate_dim", name=d.name))
+        names.add(d.name)
     return Model(
         name=str(raw.get("name", "model")),
         settings=settings,

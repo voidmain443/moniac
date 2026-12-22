@@ -165,6 +165,8 @@ _READ: dict[str, tuple[int, int | None, Callable[[Args], ir.Expr]]] = {
 
 #: Functions of XMILE 1.0 that moniac has no function for.
 MISSING = ("LOGNORMAL", "PREVIOUS", "SELF")
+#: The names that the reader takes for functions of XMILE, in upper case.
+READ_NAMES = frozenset({*_READ, *MISSING})
 #: The names of the functions of XMILE 1.0, in lower case. XMILE reserves them, so a
 #: variable with such a name is written in double quotes.
 STANDARD_NAMES = frozenset(

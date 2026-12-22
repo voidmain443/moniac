@@ -294,6 +294,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "'{owner}'에 원소별 값이나 식을 주려면 차원을 지정해야 합니다(dims= 또는 이름 뒤의 [차원])",
     },
     "dim_none": {"en": "none", "ko": "없음"},
+    "numbers_too_many": {
+        "en": "equation of '{owner}' computes {count} numbers at a time, one for each combination of {dims}; an expression may compute at most {limit}",
+        "ko": "'{owner}' 식은 한 번에 숫자를 {count}개 계산합니다({dims}의 조합마다 하나). 식 하나가 한 번에 계산할 수 있는 숫자는 {limit}개까지입니다",
+    },
     "dim_mismatch": {
         "en": "the equation of '{owner}' has the dimension {extra}, which '{owner}' does not have (its dimensions: {have}). Give '{owner}' that dimension, select one element (x[element]), or remove the dimension with SUM(x[dimension!])",
         "ko": "'{owner}'의 식에 차원 {extra}가 있지만 '{owner}'에는 그 차원이 없습니다('{owner}'의 차원: {have}). '{owner}'에 그 차원을 주거나, 원소 하나를 고르거나(x[원소]), SUM(x[차원!])으로 차원을 없애십시오",
@@ -771,6 +775,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "parameter arrays must all have the same length (got {sizes})",
         "ko": "배열로 넘긴 매개변수의 길이가 모두 같아야 합니다 (받은 길이: {sizes})",
     },
+    "bad_setting": {
+        "en": "the time setting {setting} is {value}: a run needs a number with which it can count its steps and the times it saves",
+        "ko": "시간 설정 {setting}이(가) {value}입니다. 실행하려면 단계 수와 저장 시점을 셀 수 있는 숫자여야 합니다",
+    },
+    "run_too_large": {
+        "en": "the run would save {count} values ({rows} rows, {columns} columns, {members} member(s)), more than the {limit} that a run saves; with start={start}, stop={stop}, dt={dt} and saveper={saveper}, raise saveper to save fewer rows",
+        "ko": "이 실행은 값을 {count}개 저장하게 됩니다({rows}행, {columns}열, 앙상블 {members}개). 한 번의 실행이 저장하는 한도 {limit}개를 넘습니다. 지금 설정은 start={start}, stop={stop}, dt={dt}, saveper={saveper}입니다. saveper를 키워 저장하는 행을 줄이십시오",
+    },
     "bad_time": {
         "en": "time settings are invalid: start={start}, stop={stop}, dt={dt}",
         "ko": "시간 설정이 올바르지 않습니다: start={start}, stop={stop}, dt={dt}",
@@ -1179,6 +1191,34 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' calls {text}, which works along the last subscript of its first argument in Vensim. moniac reads the call where that argument is a variable whose last subscript is a whole range that the left side has too; the variable was left out",
         "ko": "'{name}'이(가) {text}을(를) 호출합니다. Vensim에서 이 함수는 첫 인수의 마지막 첨자를 따라 계산합니다. moniac은 첫 인수가 변수이고 그 마지막 첨자가 좌변에도 있는 범위 전체일 때만 이 호출을 읽으므로 이 변수를 뺐습니다",
     },
+    "import_too_many_file_elements": {
+        "en": "{where}: the dimensions of the file have {count} elements together, more than the {limit} that moniac reads from one file",
+        "ko": "{where}: 파일의 차원들에 원소가 모두 {count}개 있습니다. moniac이 파일 하나에서 읽는 한도 {limit}개를 넘습니다",
+    },
+    "import_too_much_written": {
+        "en": "{where}: the file asks moniac to write out more than {limit} terms and numbers for single elements; moniac reads no file that takes more",
+        "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 항과 숫자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
+    },
+    "import_element_reserved": {
+        "en": "'{name}' uses '{text}', which is an element of the file and a name with a meaning of its own in moniac; in the equation it keeps that meaning and is not the number of the element",
+        "ko": "'{name}'이(가) '{text}'을(를) 씁니다. 이 이름은 파일의 원소이면서 moniac에서 따로 뜻이 있는 이름입니다. 방정식에서는 그 뜻으로 읽고 원소의 번호로 읽지 않습니다",
+    },
+    "vensim_name_quotes": {
+        "en": "line {line}: the name '{name}' has a character that Vensim reads as something else than part of a name; write the name in double quotes",
+        "ko": "{line}번째 줄: 이름 '{name}'에 Vensim이 이름의 일부로 읽지 않는 문자가 있습니다. 이름을 큰따옴표로 감싸 쓰십시오",
+    },
+    "vensim_range_depth": {
+        "en": "line {line}: the subscript range '{name}' stands inside itself, or inside more than {limit} ranges",
+        "ko": "{line}번째 줄: 첨자 범위 '{name}'이(가) 자기 자신 안에 있거나, {limit}개가 넘는 범위 안에 겹쳐 있습니다",
+    },
+    "vensim_range_digits": {
+        "en": "line {line}: a number of the numbered range {text} has more than {limit} digits, and a dimension has at most {most} elements",
+        "ko": "{line}번째 줄: 번호 범위 {text}의 숫자가 {limit}자리를 넘습니다. 차원 하나의 원소는 {most}개까지입니다",
+    },
+    "vensim_except": {
+        "en": "line {line}: the exception [{text}] of '{name}' does not fit its subscripts: it has one subscript for each of them, each inside the one on the left side",
+        "ko": "{line}번째 줄: '{name}'의 예외 [{text}]이(가) 첨자와 맞지 않습니다. 예외에는 좌변의 첨자마다 하나씩, 그 첨자 안에 드는 첨자를 씁니다",
+    },
     "import_dotted_name": {
         "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and a file of another tool has none, so the variable was left out",
         "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 다른 도구의 파일에는 모듈이 없으므로 이 변수를 뺐습니다",
@@ -1266,6 +1306,26 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_no_file": {
         "en": "no XMILE file at {path}. A string without a tag is read as the path of a file: pass the text of a model as text=",
         "ko": "{path}에 XMILE 파일이 없습니다. 태그가 없는 문자열은 파일 경로로 읽습니다. 모형의 텍스트는 text=로 넘기십시오",
+    },
+    "xmile_unknown_name": {
+        "en": "{where}: the equation '{text}' uses '{name}', and the file has no variable of that name",
+        "ko": "{where}: 방정식 '{text}'이(가) '{name}'을(를) 쓰는데, 파일에 그런 이름의 변수가 없습니다",
+    },
+    "import_moniac_part": {
+        "en": "the attributes moniac:part of '{name}' do not say what its elements say, so they were not used: each element was read with its own equation",
+        "ko": "'{name}'의 moniac:part 속성이 원소별 방정식과 맞지 않아 쓰지 않았습니다. 원소마다 그 원소의 방정식으로 읽었습니다",
+    },
+    "import_equation_deep": {
+        "en": "{where}: the equation of '{name}' is nested more than {nested} levels deep, or has a row of more than {row} terms: split it into several variables",
+        "ko": "{where}: '{name}'의 방정식이 {nested}단계보다 깊게 중첩되었거나 한 줄로 이은 항이 {row}개를 넘습니다. 변수 여러 개로 나누십시오",
+    },
+    "xmile_encoding": {
+        "en": "the XMILE file is in {encoding} and its first line names the encoding '{declared}'; moniac reads XMILE in UTF-8, UTF-16 and UTF-32, named as it is",
+        "ko": "XMILE 파일은 {encoding}인데 첫 줄에는 인코딩이 '{declared}'(이)라고 적혀 있습니다. moniac은 UTF-8, UTF-16, UTF-32로 된 XMILE을 읽으며, 첫 줄의 이름도 그 인코딩이어야 합니다",
+    },
+    "xmile_not_text": {
+        "en": "the XMILE file is not text in {encoding}; moniac reads XMILE in UTF-8, UTF-16 and UTF-32",
+        "ko": "XMILE 파일이 {encoding} 텍스트가 아닙니다. moniac은 UTF-8, UTF-16, UTF-32로 된 XMILE을 읽습니다",
     },
     "xmile_doctype": {
         "en": "the XMILE file has a document type or an entity declaration; moniac does not read such files",

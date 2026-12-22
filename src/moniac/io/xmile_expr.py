@@ -11,6 +11,7 @@ as XMILE text.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable
 from typing import Protocol
@@ -38,8 +39,9 @@ class Scope(Protocol):
         """The expression for a name as written."""
         ...
 
-    def call(self, text: str, args: tuple[ir.Expr, ...]) -> ir.Expr:
-        """The expression for a call of ``text`` with ``args``."""
+    def call(self, text: str, args: tuple[ir.Expr, ...], quoted: bool = False) -> ir.Expr:
+        """The expression for a call of ``text`` with ``args``. A name in quotes is the
+        name of a variable, never of a function."""
         ...
 
     def subscript(self, text: str, items: list[tuple[str, str]]) -> ir.Expr:
@@ -52,7 +54,7 @@ class Scope(Protocol):
 _TOKEN = re.compile(
     r"""
     (?P<space>\s+|\{[^{}]*\})
-  | (?P<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)
+  | (?P<number>(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)
   | (?P<quoted>"(?:\\.|[^"\\])*")
   | (?P<ident>\.?[^\W\d][\w$]*(?:\.[^\W\d][\w$]*)*)
   | (?P<op><=|>=|<>|!=|==|&&|\|\||[-+*/^(),<>=\[\]!&|])
@@ -87,6 +89,14 @@ def _tokens(text: str) -> list[tuple[str, str]]:
     return out
 
 
+#: The most levels that an XMILE equation may be nested: parentheses, the operators in
+#: front of a value, IF inside IF. The parser counts them, so the depth of the text is
+#: never the depth of Python's own stack.
+MAX_NESTING = 200
+#: The most digits of a whole number in an equation.
+MAX_DIGITS = 300
+
+
 class _Parser:
     """Recursive descent over the tokens, lowest precedence first."""
 
@@ -94,6 +104,12 @@ class _Parser:
         self.tokens = _tokens(text)
         self.scope = scope
         self.i = 0
+        self.depth = 0
+
+    def deeper(self) -> None:
+        self.depth += 1
+        if self.depth > MAX_NESTING:
+            raise XmileSyntaxError(f"nested more than {MAX_NESTING} levels deep")
 
     def peek(self) -> tuple[str, str]:
         return self.tokens[self.i] if self.i < len(self.tokens) else ("end", "")
@@ -110,13 +126,17 @@ class _Parser:
             raise XmileSyntaxError(f"{value!r} expected before {self.peek()[1]!r}")
 
     def expression(self) -> ir.Expr:
+        self.deeper()
         if self.take("kw", "if"):
             test = self.expression()
             self.expect("kw", "then")
             then = self.expression()
             self.expect("kw", "else")
-            return ir.Call("IF_THEN_ELSE", (test, then, self.expression()))
-        return self.binary(0)
+            out: ir.Expr = ir.Call("IF_THEN_ELSE", (test, then, self.expression()))
+        else:
+            out = self.binary(1)
+        self.depth -= 1
+        return out
 
     # operators from the lowest precedence to the highest
     LEVELS: tuple[tuple[str, ...], ...] = (
@@ -127,41 +147,58 @@ class _Parser:
         ("+", "-"),
         ("*", "/", "mod"),
     )
+    PRECEDENCE = {op: level for level, ops in enumerate(LEVELS, start=1) for op in ops}
 
     def binary(self, level: int) -> ir.Expr:
-        if level == len(self.LEVELS):
-            return self.unary()
-        ops = self.LEVELS[level]
-        left = self.binary(level + 1)
-        while self.peek()[0] in ("kw", "op") and self.peek()[1] in ops:
-            op = self.peek()[1]
+        """Operators of ``level`` and above, each joining to the left. One call reads a
+        whole row of operators, so a sum of many terms is no deeper than a sum of two."""
+        left = self.unary()
+        while True:
+            kind, op = self.peek()
+            found = self.PRECEDENCE.get(op, 0) if kind in ("kw", "op") else 0
+            if found < level:
+                return left
             self.i += 1
-            right = self.binary(level + 1)
+            right = self.binary(found + 1)
             if op in _COMPARE:
                 left = ir.Compare((_COMPARE[op],), (left, right))
             elif op == "mod":
                 left = ir.Call("MODULO", (left, right))
             else:
                 left = ir.Binary(op, left, right)
-        return left
 
     def unary(self) -> ir.Expr:
-        if self.take("op", "-"):
-            return ir.Unary("-", self.unary())
-        if self.take("op", "+"):
-            return ir.Unary("+", self.unary())
-        if self.take("kw", "not"):
-            return ir.Unary("not", self.unary())
+        # the operators in front of a value are read in a row and applied from the last
+        ops: list[str] = []
+        while True:
+            if self.take("op", "-"):
+                ops.append("-")
+            elif self.take("op", "+"):
+                ops.append("+")
+            elif self.take("kw", "not"):
+                ops.append("not")
+            else:
+                break
         base = self.primary()
         if self.take("op", "^"):  # right to left, and above the unary operators
-            return ir.Binary("**", base, self.unary())
+            self.deeper()
+            base = ir.Binary("**", base, self.unary())
+            self.depth -= 1
+        for op in reversed(ops):
+            base = ir.Unary(op, base)
         return base
 
     def primary(self) -> ir.Expr:
         kind, value = self.peek()
         if kind == "number":
             self.i += 1
-            return ir.Number(int(value) if value.isdigit() else float(value))
+            if value.isdigit() and len(value) <= 15:
+                return ir.Number(int(value))
+            digits = len(value.split("e")[0].split("E")[0])
+            number = float(value) if digits <= MAX_DIGITS else math.inf
+            if math.isinf(number):
+                raise XmileSyntaxError(f"the number {value[:20]}... is too large")
+            return ir.Number(number)
         if kind == "op" and value == "(":
             self.i += 1
             inner = self.expression()
@@ -173,14 +210,14 @@ class _Parser:
             self.i += 1
             if self.peek() == ("op", "["):
                 return self.scope.subscript(value, self.subscripts(value))
-            if kind == "ident" and self.take("op", "("):
+            if self.take("op", "("):
                 args: list[ir.Expr] = []
                 if not self.take("op", ")"):
                     args.append(self.expression())
                     while self.take("op", ","):
                         args.append(self.expression())
                     self.expect("op", ")")
-                return self.scope.call(value, tuple(args))
+                return self.scope.call(value, tuple(args), kind == "quoted")
             return self.scope.name(value, kind == "quoted")
         raise XmileSyntaxError(f"unexpected {value!r}" if value else "the equation ends early")
 

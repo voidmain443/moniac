@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import difflib
 import itertools
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, cast
 
@@ -39,6 +40,39 @@ from .expr import reserved_kind
 
 #: The functions that remove the dimensions marked with ``!`` in their argument.
 REDUCERS = ("SUM", "PROD", "VMIN", "VMAX")
+#: The most numbers that one expression may compute at a time: the product of the sizes
+#: of the dimensions that meet in it, those that ``!`` marks included (SEM-DIM-7).
+MAX_NUMBERS = 10_000_000
+
+
+class Labels(tuple):
+    """The elements of a dimension, in order: a tuple that finds an element in one step,
+    however many elements the dimension has."""
+
+    def _places(self) -> dict[Any, int]:
+        places = self.__dict__.get("places")
+        if places is None:
+            places = {}
+            for place, label in enumerate(self):
+                places.setdefault(label, place)
+            self.__dict__["places"] = places
+        return places
+
+    def __contains__(self, label: object) -> bool:
+        try:
+            return label in self._places()
+        except TypeError:  # a value that no table can hold is no element
+            return False
+
+    def index(self, label: Any, *span: Any) -> int:
+        if span:
+            return super().index(label, *span)
+        try:
+            return self._places()[label]
+        except (KeyError, TypeError):
+            raise ValueError(f"{label!r} is not an element") from None
+
+
 #: Every function that reads the dimensions marked with ``!`` in its arguments.
 MARKED = (*REDUCERS, "VECTOR_SELECT", *F.ALONG)
 
@@ -104,7 +138,7 @@ class Dim:
             if label in seen:
                 raise DimensionError(msg("dim_label_twice", dim=self.name, label=label))
             seen.add(label)
-        self.elements = labels
+        self.elements = Labels(labels)
 
     def __len__(self) -> int:
         return len(self.elements)
@@ -359,7 +393,7 @@ class Space:
         of: Mapping[str, tuple[str, ...]],
         lookups: Iterable[str] = (),
     ):
-        self.labels: dict[str, tuple[str, ...]] = {d.name: tuple(d.elements) for d in dims}
+        self.labels: dict[str, tuple[str, ...]] = {d.name: Labels(d.elements) for d in dims}
         self.of: dict[str, tuple[str, ...]] = dict(of)
         self.lookups = set(lookups)
 
@@ -495,6 +529,7 @@ class Space:
             dims = union(*(self._infer(a, owner, inner, ()) for a in call.args))
             if not inner:
                 raise DimensionError(msg("reduce_no_mark", func=up, owner=owner), name=owner)
+            self.check_numbers(dims, owner)
             return tuple(d for d in dims if d not in inner)
         if up == "ELMCOUNT":
             arg = call.args[0] if len(call.args) == 1 else None
@@ -526,6 +561,7 @@ class Space:
             raise DimensionError(
                 msg("reduce_no_mark", func="VECTOR_SELECT", owner=owner), name=owner
             )
+        self.check_numbers(dims, owner)
         stay = tuple(d for d in dims if d not in inner)
         for arg in call.args[2:]:
             extra = [d for d in self._infer(arg, owner, marks, context) if d not in stay]
@@ -569,7 +605,24 @@ class Space:
                 raise DimensionError(
                     msg("allocate_dims", owner=owner, arg=str(arg), dim=dim), name=owner
                 )
+        self.check_numbers(union(*first, *others, (dim,)), owner)
         return dim, union(*first, *others)
+
+    def check_numbers(self, dims: Sequence[str], owner: str) -> None:
+        """Refuse an expression that computes more than :data:`MAX_NUMBERS` numbers at a
+        time. The count comes from the sizes of ``dims``, before any array is made."""
+        count = math.prod(len(self.labels[d]) for d in dims if d in self.labels)
+        if count > MAX_NUMBERS:
+            raise DimensionError(
+                msg(
+                    "numbers_too_many",
+                    owner=owner,
+                    dims=subscript_text(dims),
+                    count=count,
+                    limit=MAX_NUMBERS,
+                ),
+                name=owner,
+            )
 
     # ------------------------------------------------------------------
     def case_index(self, name: str, subs: Sequence[str]) -> tuple:
@@ -646,6 +699,7 @@ def _fits(
     expr: ir.Expr, owner: str, have: Sequence[str], space: Space, full: Sequence[str]
 ) -> None:
     got = space.infer(expr, owner, full)
+    space.check_numbers(union(got, full), owner)
     extra = [d for d in got if d not in have]
     if extra:
         raise DimensionError(

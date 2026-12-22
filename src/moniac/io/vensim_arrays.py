@@ -37,19 +37,31 @@ from dataclasses import dataclass, field, replace
 
 from .. import ir
 from ..core.dims import REDUCERS, shown_text
-from ..core.expr import is_number, number_value
+from ..core.expr import is_number, number_value, reserved_kind
 from ..core.functions import ALONG
 from ..dsl.parser import split_top_level
 from ..errors import ParseError
 from ..i18n import msg
 from ..ir.nodes import is_label, label_text
-from .arrays import MAX_CELLS, MAX_ELEMENTS, MAX_PARTS, check_count, element_label, numbered
+from .arrays import (
+    MAX_CELLS,
+    MAX_ELEMENTS,
+    MAX_PARTS,
+    MAX_RANGE_DEPTH,
+    MAX_RANGE_DIGITS,
+    Budget,
+    check_count,
+    element_label,
+    numbered,
+)
 from .naming import canonical
 from .report import ImportReport
 
 _QUOTED = r'"(?:\\.|[^"\\])*"'
-_GROUP = re.compile(rf"{_QUOTED}|\s*\[([^\[\]()]*)\]")
-_NUMBERED = re.compile(r"\(\s*(.*?)(\d+)\s*-\s*(.*?)(\d+)\s*\)")
+# A name in quotes, or the subscripts of a variable: text in quotes or anything but a
+# bracket, up to the closing bracket
+_GROUP = re.compile(rf'{_QUOTED}|\s*\[((?:{_QUOTED}|[^\[\]"])*)\]')
+_ITEM = re.compile(rf'(?:{_QUOTED}|[^,"])+')
 _OPERATOR = re.compile(r":\s*[A-Za-z ]+\s*:")  # :EXCEPT:, :AND:, :NA: and the like
 _EXCEPT = re.compile(r":\s*EXCEPT\s*:", re.IGNORECASE)
 _SEPARATOR = re.compile(r"[,;]")
@@ -189,16 +201,53 @@ def _own_subscripts(node: ir.Expr) -> Iterator[ir.Subscript]:
             yield from _own_subscripts(child)
 
 
+# A sum or a product written out has at most this many terms in a row; more of them
+# become a tree of such rows, whose depth does not grow with the number of terms
+_ROW = 16
+
+
 def _combine(func: str, terms: list[ir.Expr]) -> ir.Expr:
     if len(terms) == 1:
         return terms[0]
     name = func.upper()
     if name in ("VMIN", "VMAX"):
         return ir.Call(name[1:], tuple(terms))
-    out = terms[0]
-    for term in terms[1:]:
-        out = ir.Binary("+" if name == "SUM" else "*", out, term)
-    return out
+    op = "+" if name == "SUM" else "*"
+    while len(terms) > 1:
+        rows = []
+        for start in range(0, len(terms), _ROW):
+            out = terms[start]
+            for term in terms[start + 1 : start + _ROW]:
+                out = ir.Binary(op, out, term)
+            rows.append(out)
+        terms = rows
+    return terms[0]
+
+
+def numbered_range(item: str) -> tuple[str, str, str, str] | None:
+    """The parts of a numbered range ``(a1-a5)``: the name and the digits of its first
+    and of its last element; None when ``item`` is no such range.
+
+    Both names are the same name, so they hold as many hyphens: the hyphen between the
+    two elements is the middle one of the text before the last number. The text is read
+    once, whatever it holds.
+    """
+    text = item.strip()
+    if len(text) < 2 or text[0] != "(" or text[-1] != ")":
+        return None
+    text = text[1:-1].strip()
+    head = text.rstrip("0123456789")
+    last = text[len(head) :]
+    hyphens = [i for i, c in enumerate(head) if c == "-"]
+    if not last or not last.isascii() or len(hyphens) % 2 == 0:
+        return None
+    middle = hyphens[len(hyphens) // 2]
+    left, name_last = head[:middle].rstrip(), head[middle + 1 :].strip()
+    name_first = left.rstrip("0123456789")
+    first = left[len(name_first) :]
+    if not first or not first.isascii():
+        return None
+    return name_first.strip(), first, name_last, last
 
 
 class Arrays:
@@ -216,6 +265,9 @@ class Arrays:
         self.places: dict[str, dict[str, int]] = {}  # range -> element -> its number
         self.numbers: dict[str, int] = {}  # element -> its number as a value
         self.sets: dict[str, frozenset[str]] = {}  # range -> its elements
+        self.holders: dict[str, list[Range]] | None = None  # element -> ranges, largest first
+        self.reserved: set[str] = set()  # the reserved names reported as elements
+        self.budget = Budget()
         #: The dimensions that the part being written has as a whole (set by the reader).
         self.left: set[str] = set()
 
@@ -259,25 +311,41 @@ class Arrays:
         if r.elements is not None:
             return r.elements
         where = f"line {r.line}"
-        if key in stack:
-            raise ParseError(msg("vensim_equation", line=r.line, text=r.name[:80]), r.line)
+        if key in stack or len(stack) >= MAX_RANGE_DEPTH:  # inside itself, or too deep
+            raise ParseError(
+                msg("vensim_range_depth", line=r.line, name=r.name[:80], limit=MAX_RANGE_DEPTH),
+                r.line,
+            )
         out: list[str] = []
         for item in [self.ranges[r.source].name] if r.source else r.items:
-            m = _NUMBERED.fullmatch(item.strip())
-            if m and len(m.group(2)) < 12 and len(m.group(4)) < 12:
-                if canonical(m.group(1)) != canonical(m.group(3)):
+            m = numbered_range(item)
+            if m is not None:
+                name, first, name_last, last = m
+                if canonical(name) != canonical(name_last):
                     raise ParseError(msg("vensim_equation", line=r.line, text=item[:80]), r.line)
-                new = numbered(m.group(1).strip(), int(m.group(2)), int(m.group(4)), where)
+                if max(len(first), len(last)) > MAX_RANGE_DIGITS:
+                    raise ParseError(
+                        msg(
+                            "vensim_range_digits",
+                            line=r.line,
+                            text=item.strip()[:40],
+                            limit=MAX_RANGE_DIGITS,
+                            most=MAX_ELEMENTS,
+                        ),
+                        r.line,
+                    )
+                # Vensim keeps the zeros in front of a number: (a01-a03) is a01, a02, a03
+                width = len(first) if len(first) == len(last) and first[0] == "0" else 0
+                self.budget.dimension(len(out) + max(int(last) - int(first) + 1, 0), where)
+                new = numbered(name, int(first), int(last), where, width)
                 new = [self.label(n, where) for n in new]
-            elif m:
-                check_count(10**12, MAX_ELEMENTS, where, "elements")
-                new = []
             elif canonical(item) in self.ranges:
                 new = list(self.elements(canonical(item), (*stack, key)))
             else:
                 new = [self.label(item, where)]
-            check_count(len(out) + len(new), MAX_ELEMENTS, where, "elements")
+            self.budget.dimension(len(out) + len(new), where)
             out += new
+        self.budget.add_dimension(len(out), where)
         if len(set(out)) != len(out):
             seen: set[str] = set()
             twice = next(x for x in out if x in seen or seen.add(x))
@@ -318,10 +386,14 @@ class Arrays:
             if len(set(keys)) == 1 and keys[0] in self.ranges:
                 family.append(keys[0])
                 continue
-            covered: list[str] = []
+            covered: set[str] = set()
             for key, (_, at) in zip(keys, lhs):
-                covered += [x for x in self.members(key, at) if x not in covered]
-            same = [r.key for r in self.ranges.values() if set(r.elements or ()) == set(covered)]
+                covered.update(self.members(key, at))
+            same = [
+                r.key
+                for r in self.ranges.values()
+                if len(r.elements or ()) == len(covered) and self.set_of(r) == covered
+            ]
             named = [k for k in same if k in keys]
             if not same:
                 self.family[ident] = None
@@ -376,7 +448,10 @@ class Arrays:
                 continue  # a quoted name: part of the text around it
             out.append(rename(text[pos : m.start()]))
             codes = []
-            for item in m.group(1).split(","):
+            items = _ITEM.findall(m.group(1))
+            if m.group(1).count(",") + 1 != len(items):  # nothing between two commas
+                raise ParseError(msg("vensim_equation", line=line, text=text[:80]), line)
+            for item in items:
                 item = item.strip()
                 marked = item.endswith("!")
                 key = canonical(item[:-1] if marked else item)
@@ -396,6 +471,16 @@ class Arrays:
         family = self.family.get(var, ())
         if family is None:
             raise Skip("subscript_use", text=var)  # the variable itself was left out
+        # a subscript is the code that encode() gave it, never text of the file
+        codes = [re.fullmatch(rf"{_CODE}(\d{{1,9}})", s) for s in node.subs]
+        strange = next((s for s, c in zip(node.subs, codes) if c is None), None)
+        if strange is None:
+            strange = next(
+                (s for s, c in zip(node.subs, codes) if c and int(c.group(1)) >= len(self.table)),
+                None,
+            )
+        if strange is not None:
+            raise ParseError(msg("vensim_subscript_unknown", line=line, text=strange), line)
         items = [self.table[int(s[len(_CODE) :])] for s in node.subs]
         if not family or len(items) != len(family):
             raise ParseError(msg("vensim_subscript_use", line=line, name=name, var=var), line)
@@ -432,11 +517,25 @@ class Arrays:
                     bound[key] = onto[0]
         return bound
 
-    def holds(self, r: Range, label: str) -> bool:
-        """Whether ``label`` is an element of ``r`` (asked once for each part)."""
+    def set_of(self, r: Range) -> frozenset[str]:
+        """The elements of ``r`` as a set, made once."""
         if r.key not in self.sets:
             self.sets[r.key] = frozenset(r.elements or ())
-        return label in self.sets[r.key]
+        return self.sets[r.key]
+
+    def holds(self, r: Range, label: str) -> bool:
+        """Whether ``label`` is an element of ``r`` (asked once for each part)."""
+        return label in self.set_of(r)
+
+    def holding(self, label: str) -> list[Range]:
+        """The ranges that hold the element ``label``, the largest first and those of one
+        size in the order of the file. The table is made once."""
+        if self.holders is None:
+            self.holders = {}
+            for r in sorted(self.ranges.values(), key=self._size, reverse=True):
+                for x in r.elements or ():
+                    self.holders.setdefault(x, []).append(r)
+        return self.holders.get(label, [])
 
     @staticmethod
     def _size(r: Range) -> int:
@@ -448,11 +547,11 @@ class Arrays:
         first of them in the file when several are as large)."""
         places = self.places.get(r.key)
         if places is None:
-            own = frozenset(r.elements or ())
-            sets = {k: frozenset(o.elements or ()) for k, o in self.ranges.items()}
-            size = max(len(x) for x in sets.values() if own <= x)
-            first = next(k for k, x in sets.items() if own <= x and len(x) == size)
-            places = {x: n for n, x in enumerate(self.ranges[first].elements or (), start=1)}
+            own = self.set_of(r)
+            # the ranges that hold one element of r are the only ones that can hold r
+            around = self.holding((r.elements or ("",))[0])
+            first = next((o for o in around if own <= self.set_of(o)), r)
+            places = {x: n for n, x in enumerate(first.elements or (), start=1)}
             self.places[r.key] = places
         return places[label]
 
@@ -468,11 +567,18 @@ class Arrays:
             return ir.Number(float(self.place(r, binding[r.key])))
         if isinstance(node, ir.Name) and node.id not in self.variables:
             key = canonical(node.id)
+            if key in self.labels and reserved_kind(node.id.replace(" ", "_")) is not None:
+                # Time, FINAL TIME, PI and the like keep their meaning in an equation
+                if key not in self.reserved:
+                    self.reserved.add(key)
+                    self.report.skipped(
+                        "element_reserved", f"line {line}", name, text=self.labels[key]
+                    )
+                return node
             if key in self.labels:  # an element as a value: its number
                 if key not in self.numbers:
                     label = self.labels[key]
-                    holders = [r for r in self.ranges.values() if label in (r.elements or ())]
-                    self.numbers[key] = self.place(max(holders, key=self._size), label)
+                    self.numbers[key] = self.place(self.holding(label)[0], label)
                 return ir.Number(float(self.numbers[key]))
         if isinstance(node, ir.Call) and node.func.upper() == "ELMCOUNT" and len(node.args) == 1:
             arg = node.args[0]
@@ -497,7 +603,9 @@ class Arrays:
             if not loose:
                 return ir.Call(node.func, (self.write(node.args[0], binding, line, name),))
             lists = [self.ranges[k].elements or () for k in loose]
-            check_count(math.prod(len(x) for x in lists), MAX_PARTS, f"line {line}", "parts")
+            count = math.prod(len(x) for x in lists)
+            self.budget.part(count, f"line {line}")
+            self.budget.write(count * sum(1 for _ in ir.walk(node.args[0])), f"line {line}")
             terms = [
                 self.write(node.args[0], {**binding, **dict(zip(loose, combo))}, line, name)
                 for combo in itertools.product(*lists)
@@ -563,6 +671,7 @@ class Arrays:
         excepts: Sequence[tuple[str, ...]],
         needs: dict[str, str],
         line: int,
+        name: str = "",
     ) -> list[tuple[tuple[str, ...], dict[str, str]]]:
         """The parts that one definition gives: for each the subscripts of the part and
         the element of every range that is written out (``needs``, from :meth:`needs`)."""
@@ -573,8 +682,19 @@ class Arrays:
             bound |= {s for s in subs if s in self.ranges}
         order = [s for s in subs if s in bound]
         lists = [self.ranges[k].elements or () for k in order]
-        check_count(math.prod(len(x) for x in lists), MAX_PARTS, f"line {line}", "parts")
-        left_out = [[set(self.members(k, line)) for k in group] for group in excepts]
+        self.budget.part(math.prod(len(x) for x in lists), f"line {line}")
+        left_out = []
+        for group in excepts:
+            # an exception has a subscript for each one of the left side, inside it
+            fits = len(group) == len(subs)
+            sets = [set(self.members(k, line)) for k in group]
+            if fits:
+                fits = all(x <= set(self.members(s, line)) for x, s in zip(sets, subs))
+            if not fits:
+                raise ParseError(
+                    msg("vensim_except", line=line, name=name, text=", ".join(group)), line
+                )
+            left_out.append(sets)
         at = {
             target: {x: n for n, x in enumerate(self.ranges[target].elements or ())}
             for key, target in needs.items()
@@ -621,6 +741,7 @@ class Arrays:
         family = [self.ranges[k] for k in self.family[ident] or ()]
         shape = [len(r.elements or ()) for r in family]
         check_count(math.prod(shape), MAX_PARTS, f"line {defs[0][2]}", "numbers")
+        self.budget.write(math.prod(shape), f"line {defs[0][2]}")
         cells: dict[tuple[int, ...], float] = {}
         at = [{x: i for i, x in enumerate(own.elements or ())} for own in family]
         for subs, numbers, line in defs:
