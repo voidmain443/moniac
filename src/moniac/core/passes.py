@@ -25,7 +25,7 @@ from __future__ import annotations
 import heapq
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .. import ir
@@ -162,10 +162,14 @@ def wiring(model: ir.Model) -> tuple[dict[str, list[str]], dict[str, list[str]]]
     return inflows, outflows
 
 
-def _no_stateful(tree: ir.Expr, owner: str, lookups: set[str]) -> None:
-    """Computed constants and initial values take no stateful function."""
+def _no_stateful(
+    tree: ir.Expr, owner: str, lookups: set[str], macros: Mapping[str, Any] | None = None
+) -> None:
+    """Computed constants and initial values take no stateful function and no macro."""
     for node in postorder(tree):
         if isinstance(node, ir.Call) and node.func not in lookups:
+            if macros and node.func in macros:
+                raise EquationError(msg("stateful_here", name=node.func, owner=owner))
             up = F.canonical(node.func)
             if up and F.BUILTINS[up].kind in ("stateful", "special"):
                 raise EquationError(msg("stateful_here", name=up, owner=owner))
@@ -188,6 +192,52 @@ def _shape(tree: ir.Expr, owner: str, lookups: set[str]) -> None:
             raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
 
 
+def _is_path(name: str) -> bool:
+    """True for names with dots between them, none starting with two underscores."""
+    parts = name.split(".")
+    return all(p.isidentifier() and not p.startswith("__") for p in parts)
+
+
+def check_modules(model: ir.Model) -> None:
+    """Check the modules of ``model`` and the names of its elements (IR-MOD-1 to IR-MOD-3).
+
+    Raises :class:`ModelError` for a module that is listed twice or before the module
+    it is in, a name that an element and a module share, an element named under a
+    module that the model does not list, a port that is no element of its module, an
+    input port that is no auxiliary, and two elements that generated code would give
+    one name (``retailer.orders`` and ``retailer__orders``).
+    """
+    clash = ir.model.name_clash([e.name for e in model.elements])
+    if clash is not None:
+        raise ModelError(msg("name_clash", first=clash[0], second=clash[1]))
+    if not model.modules and not any("." in e.name for e in model.elements):
+        return
+    elements = {e.name: e for e in model.elements}
+    modules: dict[str, ir.Module] = {}
+    for m in model.modules:
+        parent = ir.split_path(m.name)[0]
+        if not _is_path(m.name) or (parent and parent not in modules):
+            raise ModelError(msg("module_bad_name", name=m.name))
+        if m.name in modules:
+            raise ModelError(msg("module_twice", name=m.name))
+        if m.name in elements:
+            raise ModelError(msg("module_name_taken", name=m.name))
+        modules[m.name] = m
+    for name in elements:
+        module = ir.split_path(name)[0]
+        if module and module not in modules:
+            raise ModelError(msg("module_unknown", name=name, module=module))
+    for m in modules.values():
+        for port in (*m.inputs, *m.outputs):
+            e = elements.get(f"{m.name}.{port}") if port.isidentifier() else None
+            if e is None:
+                raise ModelError(msg("module_port", module=m.name, port=port))
+            if port in m.inputs and e.kind != "aux":
+                raise ModelError(msg("module_input_kind", module=m.name, port=port, kind=e.kind))
+        if len(set(m.inputs)) < len(m.inputs) or len(set(m.outputs)) < len(m.outputs):
+            raise ModelError(msg("module_port_twice", module=m.name))
+
+
 @dataclass
 class _Scope:
     elements: dict[str, ir.Element]
@@ -195,6 +245,7 @@ class _Scope:
     functions: Mapping[str, Any]
     visible: list[str]
     dims: frozenset[str] = frozenset()
+    macros: Mapping[str, ir.Macro] = field(default_factory=dict)
 
 
 def _counted(tree: ir.Expr, scope: _Scope) -> set[str]:
@@ -237,6 +288,13 @@ def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) ->
                 )
             continue
         up = F.canonical(fname)
+        if up is None and fname in scope.macros:
+            n, expected = len(call.args), len(scope.macros[fname].params)
+            if n != expected:
+                raise EquationError(msg("arity", name=fname, expected=expected, got=n, owner=owner))
+            if not equation:  # a macro has stocks of its own, as SMOOTH has
+                raise EquationError(msg("stateful_here", name=fname, owner=owner))
+            continue
         if up is None and fname in scope.functions:
             lo, hi = scope.functions[fname].arity
             n = len(call.args)
@@ -288,6 +346,8 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
     values and computed constants that depend on variables.
     """
     functions = functions or {}
+    check_modules(model)
+    macros = {m.name: m for m in model.macros}
     elements = {e.name: e for e in model.elements if e.kind != "lookup"}
     lookups = {e.name for e in model.elements if e.kind == "lookup"}
     computed = [e for e in model.elements if e.kind == "const" and e.value is None and not e.values]
@@ -306,24 +366,26 @@ def resolve_names(model: ir.Model, functions: Mapping[str, Any] | None = None) -
 
     for e in computed:
         for tree in written(e):
-            _no_stateful(tree, e.name, lookups)
+            _no_stateful(tree, e.name, lookups, macros)
     for e in equations:
         for tree in written(e):
             _shape(tree, e.name, lookups)
     for e in stocks:
         for tree in written(e):
-            _no_stateful(tree, e.name, lookups)
+            _no_stateful(tree, e.name, lookups, macros)
     wiring(model)
     for e in stocks:
         if e.rate is not None:
             _shape(e.rate, e.name, lookups)
     for fname in functions:
-        if fname in elements or fname in lookups:
+        if fname in elements or fname in lookups or fname in macros:
             raise ModelError(msg("function_clash", name=fname))
     visible = [e.name for e in model.elements if e.kind in ("const", "data")]
     visible += [e.name for e in equations] + [e.name for e in stocks]
     visible += [e.name for e in model.elements if e.kind == "lookup"]
-    scope = _Scope(elements, lookups, functions, visible, frozenset(d.name for d in model.dims))
+    scope = _Scope(
+        elements, lookups, functions, visible, frozenset(d.name for d in model.dims), macros
+    )
     for e in computed:
         for tree in written(e):
             _check_names(tree, e.name, scope)
