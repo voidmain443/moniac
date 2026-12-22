@@ -148,7 +148,9 @@ T11's modules, and T18 on T10's dimensions. The second round of phase 2 started 
 T18 and T11 were merged that day, in that order; T17 started from the merge of T11
 and was merged that night. The worker of the rest of T10 merged both into its branch,
 because the three tasks meet in the readers and writers of files, and that branch was
-merged on 23 December 2026; "Phase 2 after the first merges" below has the details. In phase 3 the model tasks
+merged on 23 December 2026. The import of Vensim's macros, item 5 of T11, was built on
+the branch of T11 and merged on 23 December 2026 as well, as the last task of the round;
+"Phase 2 after the first merges" below has the details. In phase 3 the model tasks
 (T20–T23, T54) only add model files and tests and run in parallel. Track G (T30–T33)
 starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
@@ -167,7 +169,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
 | [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, merged, with item 6, the fixes of its review and the second follow-up | T14, T15 | L |
-| [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review and the limits on the size of copies; item 5 open | T10 | L |
+| [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review and the limits on the size of copies; item 5, the import of Vensim's macros, merged with the fixes of its review | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, done | T11 | L |
 | [T18](T18-builtins.md) | More built-in functions | 2, done | T13, T10 | L |
@@ -271,22 +273,28 @@ Merged on 23 December 2026:
   what happens now. The read of the merge found one thing more: a definition without
   exceptions made a set of every range on its left side, 2 ms for a range of 100,000
   elements on every line of a file, and it looks at no element now.
+- T11, item 5: the import of Vensim's `:MACRO:`, with the fixes of its review, merged on
+  23 December 2026. The Vensim reader reads the macros of a file and the calls of them,
+  and 181 of the 283 test models pass. An independent review of the first build confirmed
+  seventeen findings (M01 to M17): a macro named `GAME` that was never called, a table
+  or an input of a macro with the name of another macro, a call in the reader's own form
+  that a file could write, and lesser ones. Five were older than the macro reader, in
+  whole or in part: the check of macros took the square of the document when a large
+  macro was called often, a document at the limits of SEM-MACRO-3 takes 2 s and 490 MB
+  at its first run, a `#` in an equation of a Vensim file started a comment, and two
+  messages held as much text as the document has. The follow-up answers them, and the
+  task file has the list with what happens now. What a call in a macro means is decided
+  where its name is read, text that only Python reads is a `ParseError` that says what
+  Vensim writes, what the reader writes for macros counts against the limits of a file
+  before it is written, and SD-Markdown refuses a dimension whose line does not read
+  back (LANG-LIMIT-1). The limits of SEM-MACRO-3 are as they were, and the guide has the
+  measured cost of a file at each limit, up to 5.0 s and 910 MB at a first run. The read
+  of the merge found one thing more: in a macro, a function whose name has several words
+  was refused as text of Python when the file wrote it in lower case
+  (`if then else(...)`), and it is read now as in an equation of the model.
 
 Open, each for a branch of its own before 0.3:
 
-- T11, item 5: the import of Vensim's `:MACRO:`. Built on the branch of T11 on
-  23 December 2026 and not merged. An independent review of the branch confirmed
-  seventeen findings (M01 to M17): a macro named `GAME` that is never called, a table
-  or an input of a macro with the name of another macro, a call in the reader's own form
-  that a file can write, and lesser ones. Five are older than the macro reader, in whole
-  or in part, and show on the working branch too: the check of macros takes the square
-  of the document when a large macro is called often, a document at the limits of
-  SEM-MACRO-3 takes 2 s and 490 MB at its first run, a `#` in an equation of a Vensim
-  file starts a comment, and two messages hold as much text as the document has. A
-  follow-up of 23 December 2026 on the branch merged the second follow-up of T10 into it
-  and answers the findings; the branch waits to be merged. The task file has the list with
-  what happens now. The limits of SEM-MACRO-3, and so the cost of a first run at them,
-  are as they were.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.
 - The studio draws no chart and no slider for a variable with dimensions, and it draws

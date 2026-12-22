@@ -456,3 +456,26 @@ list says what was found and, after "Now:", what happens since the follow-up.
   characters for 200 macros.
   Now: The first five names, each shortened, and the number of the rest. The same for the
   lists of a dimension's elements and for the names that `to_pysd()` refuses.
+
+## After the merge of item 5
+
+Item 5 was merged on 23 December 2026 with the follow-up. On the tree of the merge the
+reviewer's reproductions show none of the seventeen findings but M05, M06 and M14, which
+are a measurement, a size inside its limit and the refusal that the finding asked for.
+The reviewer's mutation script changed a handful of files with macros some 324,000 times:
+no exception that is not moniac's in reading and running, and no saved model with other
+numbers.
+
+The read of the merge found one thing more. 69 expressions were read as an equation of
+the model and as the equation of a macro, and three of them differed, for one cause: in a
+macro, a function whose name has several words was refused as text of Python when the
+file wrote it in lower case. `M = if then else(a > 1, a, 0)` and `sample if true(...)`
+ended in "has 'if', which is no text of Vensim", where the same equation of the model was
+read. The check looked at the words as the file has them, and an equation of the model is
+checked after the names of functions are joined. The name is checked in the joined form
+in a macro too; `test_a_function_of_several_words_is_read_in_any_case_in_a_macro_too`
+compares the two places, and `not (x)`, `if (x)` and `or (x)` are still errors.
+
+Left as it is: the entries of the import report hold names whole, in both languages, so
+a file of 15 KB with a macro named in 5,000 characters has entries of 50 KB. The entries
+grow with the file and no faster.
