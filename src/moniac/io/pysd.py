@@ -8,8 +8,13 @@ same equations::
     ours = m.run()
 
 PySD is optional: ``pip install "moniac[interop]"``. Functions that the XMILE writer puts
-into moniac's own namespace (``moniac.TANH`` and the like) are unknown to PySD, so a model
-that uses one raises :class:`~moniac.ModelError`, which names the functions.
+into moniac's own namespace (``moniac.TANH`` and the like) are unknown to PySD, and so
+are some functions of XMILE itself (:data:`PYSD_LACKS`). A model that uses one raises
+:class:`~moniac.ModelError`, which names the functions, before PySD is called.
+
+PySD's reader of XMILE has no ``DT``, ``STARTTIME``, ``STOPTIME`` and ``PI``. It calls the
+settings of time ``time_step``, ``initial_time``, ``final_time`` and ``saveper``, so its
+document has these names (:data:`PYSD_NAMES`), and pi as a number.
 
 PySD translates the document into a Python module. A model is text that people share,
 and its text must stay out of any program, so PySD gets the structure and the numbers
@@ -35,6 +40,7 @@ the end.
 
 from __future__ import annotations
 
+import math
 import re
 import shutil
 import tempfile
@@ -58,6 +64,31 @@ _UNIT = re.compile(r"[\w /*^.,%$()\[\]+\-°·:]*")
 
 # What PySD may get as the name of a dimension or of an element
 _SAFE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+#: The names of PySD 3.15 for what XMILE calls ``DT``, ``STARTTIME`` and ``STOPTIME``, for
+#: the save interval, and pi as a number: PySD's reader of XMILE has none of XMILE's names.
+PYSD_NAMES = {
+    "dt": "time_step",
+    "t0": "initial_time",
+    "t1": "final_time",
+    "saveper": "saveper",
+    "pi": repr(math.pi),
+}
+#: Functions of moniac that are written as functions of XMILE 1.0 (``LOG10``, ``MOD``,
+#: ``RANDOM``, ``NORMAL``, ``EXPRND``, ``POISSON``) which PySD 3.15 cannot run: it stops
+#: with "Not implemented function", and with a ParseError of its own at ``MOD``.
+#: ``tests/test_pysd_bridge.py`` checks each against PySD, and fails when PySD learns one.
+PYSD_LACKS = (
+    "LOG10",
+    "MODULO",
+    "RANDOM_UNIFORM",
+    "RANDOM_NORMAL",
+    "RANDOM_EXPONENTIAL",
+    "RANDOM_POISSON",
+)
+# Infinity in an equation of the document; PySD 3.15 has no name for it. Names of the
+# model are never INF in capitals, which is reserved.
+_INFINITY = re.compile(r"(?<![\w.\"])INF(?![\w\"])")
 
 
 def _unit(unit: str | None) -> str | None:
@@ -97,7 +128,30 @@ def xmile_for_pysd(model: Model) -> str:
         elements.append(e)
     settings = replace(tree.settings, time_unit=_unit(tree.settings.time_unit))
     plain = replace(tree, name="model", settings=settings, elements=tuple(elements), meta={})
-    return document(from_ir(plain), mark="{dim}!")
+    return document(from_ir(plain), mark="{dim}!", reserved=PYSD_NAMES)
+
+
+def lacking(model: Model) -> list[str]:
+    """The functions of ``model`` that PySD cannot run, by moniac's names, in order.
+
+    They are the functions that XMILE has no place for, which the writer puts into
+    moniac's namespace, and those of :data:`PYSD_LACKS`; the operator ``%`` is
+    ``MODULO``, and ``INF`` is a name that PySD lacks.
+    """
+    tree = model.to_ir()
+    own = {e.name for e in tree.elements}  # a lookup is called by its name
+    text = xmile_for_pysd(model)
+    found = set(re.findall(r"moniac\.([A-Z_0-9]+)\(", text))
+    if _INFINITY.search(text):  # written only where the equation keeps it
+        found.add("INF")
+    for e in tree.elements:
+        for expr in (e.equation, e.rate, *(case.equation for case in e.cases)):
+            for node in ir.walk(expr) if expr is not None else ():
+                if isinstance(node, ir.Call) and node.func not in own:
+                    found |= {node.func.upper()} & set(PYSD_LACKS)
+                elif isinstance(node, ir.Binary) and node.op == "%":
+                    found.add("MODULO")
+    return sorted(found)
 
 
 def to_pysd(model: Model, **kwargs: Any):
@@ -113,9 +167,9 @@ def to_pysd(model: Model, **kwargs: Any):
     except ImportError:
         raise MoniacError(msg("pysd_missing")) from None
     text = xmile_for_pysd(model)
-    own = sorted(set(re.findall(r"moniac\.([A-Z_0-9]+)\(", text)))
-    if own:
-        raise ModelError(msg("pysd_functions", names=", ".join(own)))
+    names = lacking(model)
+    if names:
+        raise ModelError(msg("pysd_functions", names=", ".join(names)))
     folder = Path(tempfile.mkdtemp(prefix="moniac-pysd-"))
     try:
         path = folder / "model.xmile"

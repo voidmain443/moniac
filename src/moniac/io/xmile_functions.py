@@ -243,12 +243,12 @@ def _group(text: str) -> str:
     return text if re.fullmatch(r"[\w.]+", text) else f"({text})"
 
 
-def write_call(call: ir.Call, args: list[str], *, fixed_step: bool) -> str:
+def write_call(call: ir.Call, args: list[str], *, fixed_step: bool, dt: str = "DT") -> str:
     """A call of a built-in function of moniac as XMILE text.
 
     ``args`` are the arguments, already written. ``fixed_step`` says that the model's
     integration method has a fixed step, where ``PULSE`` can be written out as the
-    comparison of times that defines it.
+    comparison of times that defines it; ``dt`` is the name of the time step in it.
     """
     name = call.func.upper()
     if name == "GET_DATA_AT_TIME":  # a data variable becomes an auxiliary in XMILE
@@ -279,8 +279,8 @@ def write_call(call: ir.Call, args: list[str], *, fixed_step: bool) -> str:
     if name == "RAMP" and len(args) == 2:
         return f"RAMP({joined})"
     if name == "PULSE" and len(args) == 2 and fixed_step and not _draws(call):
-        at = "TIME + DT / 2"
-        return f"(IF {at} > {g[0]} AND {at} < {g[0]} + MAX({args[1]}, DT) THEN 1 ELSE 0)"
+        at = f"TIME + {dt} / 2"
+        return f"(IF {at} > {g[0]} AND {at} < {g[0]} + MAX({args[1]}, {dt}) THEN 1 ELSE 0)"
     if name == "RANDOM_NORMAL" and len(args) in (4, 5):
         if _is_infinity(call.args[0], -1.0) and _is_infinity(call.args[1], 1.0):
             return f"NORMAL({', '.join(args[2:])})"

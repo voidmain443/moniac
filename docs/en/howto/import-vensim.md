@@ -372,8 +372,14 @@ ours = m.run(method="euler")            # PySD integrates with Euler's method
 (theirs[ours.columns] - ours).abs().max().max()    # 0.0
 ```
 
-PySD knows the functions of XMILE, not the ones in moniac's namespace; a model that uses
-one of those raises a `ModelError` that names them.
+PySD's reader of XMILE runs a part of XMILE's functions. It has none of the functions in
+moniac's namespace, and PySD 3.15 lacks these functions of XMILE as well: `LOG10`, `MOD`
+(`MODULO` and `%`), `RANDOM` (`RANDOM_UNIFORM`), `NORMAL` (`RANDOM_NORMAL`), `EXPRND`
+(`RANDOM_EXPONENTIAL`) and `POISSON` (`RANDOM_POISSON`), and the name `INF`. A model that
+uses one of them raises a `ModelError` that names them, before PySD is called. PySD calls
+the time step `time_step`, the first time `initial_time` and the last `final_time` where
+XMILE has `DT`, `STARTTIME` and `STOPTIME`, so `m.to_pysd()` writes PySD's names, and pi
+as a number.
 
 A model with dimensions goes to PySD as well, with the same names for its columns
 (`population[north]`). PySD writes the names of dimensions and elements into the Python

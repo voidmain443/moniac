@@ -94,7 +94,8 @@ class _Document:
     and the name of the dimension with ``!`` for PySD, whose reader knows no ``*``.
     """
 
-    def __init__(self, model: Model, mark: str = "*"):
+    def __init__(self, model: Model, mark: str = "*", reserved: dict[str, str] | None = None):
+        self.reserved = {**_RESERVED_TEXT, **(reserved or {})}
         self.model = model
         self.mark = mark
         self.ir = model.to_ir()
@@ -177,7 +178,7 @@ class _Document:
         if name not in self.names:
             kind = reserved_kind(name)
             if kind is not None:
-                return _RESERVED_TEXT[kind]
+                return self.reserved[kind]
         reserved = name.lower() in RESERVED_WORDS or name.lower() in STANDARD_NAMES
         return f'"{name}"' if reserved else name
 
@@ -194,7 +195,7 @@ class _Document:
         if call.func in ("SUM", "PROD", "VMIN", "VMAX") and len(args) == 1:
             # the array functions of XMILE (3.7.1): MIN and MAX of one array are VMIN, VMAX
             return f"{call.func.removeprefix('V')}({args[0]})"
-        return write_call(call, args, fixed_step=self.fixed_step)
+        return write_call(call, args, fixed_step=self.fixed_step, dt=self.reserved["dt"])
 
     def equation(self, owner: str, expr: ir.Expr) -> str:
         self.owner = owner
@@ -382,7 +383,7 @@ class _Document:
         return "\n".join(lines) + "\n"
 
 
-def document(model: Model, mark: str = "*") -> str:
+def document(model: Model, mark: str = "*", reserved: dict[str, str] | None = None) -> str:
     """The text of the XMILE document of ``model``. ``mark`` is how a subscript that a
     function runs over is written: ``*`` in XMILE; ``{dim}!``, the name of the dimension
     with ``!``, is the form that PySD reads."""
@@ -391,7 +392,7 @@ def document(model: Model, mark: str = "*") -> str:
     if model.module_records or model.macro_records:  # modules and macros are not written yet
         names = ", ".join([*model.module_records, *model.macro_records])
         raise ModelError(msg("xmile_modules", names=names))
-    return _Document(model, mark).text()
+    return _Document(model, mark, reserved).text()
 
 
 def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:

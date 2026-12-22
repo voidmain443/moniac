@@ -1268,8 +1268,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "PySD는 차원과 원소의 이름을 파이썬 코드에 써 넣습니다. 그래서 ASCII 영문자, 숫자, 밑줄로만 되어 있고 숫자로 시작하지 않는 이름만 넘깁니다. 다음 이름을 바꿔 주십시오: {names}",
     },
     "pysd_functions": {
-        "en": "PySD does not have the function(s) {names}, which XMILE lacks as well; the model cannot be given to PySD",
-        "ko": "PySD에는 {names} 함수가 없고 XMILE에도 없습니다. 이 모형은 PySD로 넘길 수 없습니다",
+        "en": "PySD's reader of XMILE cannot run {names}, which this model uses; the model cannot be given to PySD",
+        "ko": "PySD의 XMILE 리더는 이 모형이 쓰는 {names}을(를) 실행하지 못합니다. 이 모형은 PySD로 넘길 수 없습니다",
     },
     "vensim_macro": {
         "en": "line {line}: Vensim macros are not supported yet",

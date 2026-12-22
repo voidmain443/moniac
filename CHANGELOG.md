@@ -23,6 +23,23 @@ All notable changes are listed here. The format follows
   gives PySD a model with dimensions when the names of its dimensions and elements are
   ASCII letters, digits and underscores, and raises a `ModelError` that lists the names
   otherwise: PySD writes these names into Python code.
+- `mn.read_vensim` gives a function that moniac shares with Vensim the meaning it has in
+  Vensim, or reports it. `VECTOR SORT ORDER`, `VECTOR RANK` and `ALLOCATE BY PRIORITY`
+  work along the last subscript of their first argument. `VECTOR SELECT` is read with an
+  action written as a number: Vensim's actions 0 to 4 weight every selected value with
+  its selection, and 6 to 10 do not. `DELAY CONVEYOR` and `QUEUE FIFO`, which belong to
+  Vensim's conveyor and queue variables, a `VECTOR SELECT` with action 5, a computed
+  action or an error action, and a call with another number of arguments than Vensim's
+  leave the variable out with an entry in the import report.
+- A name from a Vensim or XMILE file is never the path of a variable of a module: a name
+  with a dot becomes an identifier (`a.b` is `a_b`), also where the dot comes from
+  another character under NFKC, and an equation that still holds a dotted name is left out
+  with an entry in the report.
+- `m.to_pysd()` names what PySD cannot run before PySD is called: besides the functions in
+  moniac's namespace, the functions of XMILE that PySD 3.15 lacks (`LOG10`, `MOD`,
+  `RANDOM`, `NORMAL`, `EXPRND`, `POISSON`) and `INF`. A model that uses `dt`,
+  `initial_time`, `final_time`, `PI` or `PULSE` now runs in PySD: its document has PySD's
+  names `time_step`, `initial_time` and `final_time`, and pi as a number.
 - Modules and macros. `mn.Module` describes a part of a model with input and output ports
   once (`class StockManagement(mn.Module)`), and each use adds it under a name, so its
   variables are `retailer.orders`, also inside another module (`plant.line1.buffer`).

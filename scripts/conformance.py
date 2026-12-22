@@ -449,6 +449,16 @@ TOLERANCES: dict[str, float] = {
 # Constructs moniac cannot read yet: (pattern on the error message, English, Korean).
 CONSTRUCTS = [
     (
+        r"calls VECTOR SELECT with an action",
+        "`VECTOR SELECT` with action 5 or an action that is computed",
+        "동작이 5이거나 계산으로 정해지는 `VECTOR SELECT`",
+    ),
+    (
+        r"Vensim's function of this name belongs",
+        "Vensim's functions of conveyor and queue variables",
+        "Vensim의 컨베이어·대기열 변수 함수",
+    ),
+    (
         r"(ALLOCATE AVAILABLE|ALLOCATE BY PRIORITY|INVERT MATRIX|VECTOR SELECT|TABBED ARRAY)",
         "the function `{0}`",
         "`{0}` 함수",

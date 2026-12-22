@@ -352,8 +352,12 @@ ours = m.run(method="euler")            # PySD는 오일러 방법으로 적분�
 (theirs[ours.columns] - ours).abs().max().max()    # 0.0
 ```
 
-PySD는 XMILE의 함수는 알지만 moniac 이름 공간의 함수는 모른다. 그런 함수를 쓰는 모형에서는 그 함수들을
-밝힌 `ModelError`가 난다.
+PySD의 XMILE 리더는 XMILE 함수 가운데 일부만 실행한다. moniac 이름 공간의 함수는 모두 모르고, PySD
+3.15에는 XMILE 함수인 `LOG10`, `MOD`(`MODULO`와 `%`), `RANDOM`(`RANDOM_UNIFORM`), `NORMAL`(`RANDOM_NORMAL`),
+`EXPRND`(`RANDOM_EXPONENTIAL`), `POISSON`(`RANDOM_POISSON`)과 이름 `INF`도 없다. 이런 함수를 쓰는 모형은
+PySD를 부르기 전에 그 이름을 밝힌 `ModelError`가 난다. XMILE의 `DT`, `STARTTIME`, `STOPTIME`을 PySD는
+`time_step`, `initial_time`, `final_time`이라고 부르므로 `m.to_pysd()`는 PySD의 이름을 쓰고, 원주율은
+숫자로 쓴다.
 
 차원이 있는 모형도 PySD로 넘길 수 있고, 결과의 열 이름(`population[north]`)도 같다. PySD는 차원과 원소의
 이름을 자신이 만드는 파이썬 프로그램에 써 넣는데, 차원 이름은 이스케이프하지 않는다. 그래서 moniac은 ASCII
