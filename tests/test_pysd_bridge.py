@@ -132,6 +132,62 @@ def test_pysd_computes_what_moniac_computes(name):
         )
 
 
+def with_dimensions() -> mn.Model:
+    """Parts for single elements, a table, every array function and two dimensions."""
+    m = mn.Model("arrays", stop=5, dt=0.5)
+    m.dim("region", ["north", "south"])
+    m.dim("age", ["young", "adult", "old"])
+    m.const("growth", [0.03, 0.01, -0.02], dims="age")
+    m.const("weight", np.arange(1.0, 7.0).reshape(2, 3), dims=["region", "age"])
+    m.stock("people", np.arange(10.0, 70.0, 10.0).reshape(2, 3), dims=["region", "age"])
+    m.flow("change", "people * growth", target="people", dims=["region", "age"])
+    m.aux("by_region", "SUM(people[region, age!])", dims="region")
+    m.aux("total", "SUM(people[region!, age!])")
+    m.aux("largest", "VMAX(people[region!, old]) - VMIN(people[north, age!])")
+    m.aux("product", "PROD(growth[age!] + 1)")
+    m.aux(
+        "share",
+        {"north": "by_region[north] / total", "south": "1 - by_region[north] / total"},
+        dims="region",
+    )
+    m.aux("weighted", "people * weight / total", dims=["region", "age"])
+    m.aux("one", "people[south, adult] + weight[north, young]")
+    return m
+
+
+@pytest.mark.parametrize("name", ["regional_migration", "arrays"])
+def test_pysd_computes_what_moniac_computes_for_a_model_with_dimensions(name):
+    pytest.importorskip("pysd")
+    m = mn.load(name) if name != "arrays" else with_dimensions()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        theirs = m.to_pysd().run()
+        ours = m.run(method="euler")  # PySD integrates with Euler's method
+    assert len(theirs) == len(ours) and len(ours.columns) > 10
+    np.testing.assert_allclose(theirs.index.to_numpy(), ours.index.to_numpy(), rtol=1e-12)
+    assert set(ours.columns) <= set(theirs.columns)  # the same names for every element
+    for column in ours.columns:
+        np.testing.assert_allclose(
+            theirs[column].to_numpy(dtype=float), ours[column].to_numpy(), rtol=1e-6, err_msg=column
+        )
+
+
+def test_names_of_dimensions_and_elements_that_pysd_would_not_escape_are_refused():
+    # needs no PySD: the names are checked before PySD is called
+    for dim, labels in (("region", ["north east", "south"]), ("age", ["0-14", "15+"])):
+        m = mn.Model("t", stop=1)
+        m.dim(dim, labels)
+        m.const("x", 1, dims=dim)
+        with pytest.raises(mn.ModelError, match=f"PySD.*'{labels[0]}'"):
+            xmile_for_pysd(m)
+        with pytest.raises(mn.MoniacError):
+            m.to_pysd()
+        assert f'<elem name="{labels[0]}"/>' in m.to_xmile()  # the file for people has them
+    mn.set_lang("ko")
+    with pytest.raises(mn.ModelError, match="PySD는 차원과 원소의 이름을"):
+        xmile_for_pysd(m)
+
+
 def test_functions_pysd_lacks_are_named_before_pysd_is_called():
     pytest.importorskip("pysd")
     with pytest.raises(mn.ModelError, match="TANH"):

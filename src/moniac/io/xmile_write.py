@@ -263,7 +263,9 @@ class _Document:
         lines: list[str] = []
 
         def element(subs: tuple[str, ...], text: str, hint: str = "") -> None:
-            lines.append(f"        <element subscript={quoteattr(', '.join(subs))}{hint}>")
+            # PySD splits the attribute at each comma and keeps a blank after it
+            written = (", " if self.mark == "*" else ",").join(subs)
+            lines.append(f"        <element subscript={quoteattr(written)}{hint}>")
             lines.append(f"          <eqn>{escape(text)}</eqn>")
             lines.append("        </element>")
 
