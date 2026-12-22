@@ -236,7 +236,7 @@ class Module:
         prefix = self.path + "."
         local = [n[len(prefix) :] for n in (*self.model.elements, *self.model.module_records)]
         options = difflib.get_close_matches(name, local, n=3, cutoff=0.6)
-        hint = " " + msg("did_you_mean", options=", ".join(map(repr, options))) if options else ""
+        hint = msg("did_you_mean", options=", ".join(map(repr, options))) if options else ""
         raise KeyError(msg("module_no_member", module=self.path, name=name, hint=hint))
 
     def __getattr__(self, name: str):
@@ -246,6 +246,8 @@ class Module:
             return self[name]
         except KeyError as exc:
             raise AttributeError(exc.args[0]) from None
+
+    __iter__ = None  # a module is no sequence, though it has members by name
 
     def __contains__(self, name: object) -> bool:
         full = f"{self.path}.{name}"
@@ -389,7 +391,7 @@ def _bound(module: str, bindings: Mapping[str, Any] | None, kind_of: Callable) -
         kind, names = kind_of(name)
         if kind is None:
             options = difflib.get_close_matches(name, names, n=3, cutoff=0.6)
-            hint = " " + msg("did_you_mean", options=", ".join(map(repr, options)))
+            hint = msg("did_you_mean", options=", ".join(map(repr, options)))
             raise ModelError(
                 msg("module_no_member", module=module, name=name, hint=hint if options else "")
             )

@@ -109,7 +109,8 @@ _rhs{body}: UNIT? "=" body
           | "=" body UNIT_AFTER
 
 // A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
-ends: ":" NAME? ARROW NAME?
+ends: ":" end? ARROW end?
+?end: NAME | path
 
 // A stock written in Vensim's style: INTEG(rate, initial value).
 integ: INTEG "(" expr "," expr ")"

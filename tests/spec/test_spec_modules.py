@@ -281,6 +281,28 @@ def test_a_path_names_one_variable():
     assert "plant.line1" not in source.replace('"plant.line1', "").replace("'plant.line1", "")
 
 
+@pytest.mark.spec("LANG-MOD-4", "LANG-MOD-7")
+def test_a_flow_names_a_stock_of_a_module_by_its_path():
+    text = """
+    stock warehouse = 10
+    module shop:
+      stock shelf = 1
+      module back:
+        stock store = 0
+        flow restock: store -> shelf = 0.5
+      end
+    end
+    flow delivery: warehouse -> shop . back.store = 2
+    """
+    m = mn.parse(text)
+    assert m.elements["delivery"].target == "shop.back.store"
+    assert m.elements["shop.back.restock"].target == "shop.shelf"
+    row = m.run(stop=2).iloc[-1]
+    assert (row["warehouse"], row["shop.back.store"], row["shop.shelf"]) == (6, 3, 2)
+    assert mn.parse(m.to_text()).to_ir() == m.to_ir()
+    assert "  flow restock: store -> shelf = 0.5" in m.to_text()
+
+
 @pytest.mark.spec("LANG-MOD-4", "LANG-EXPR-8")
 @pytest.mark.parametrize(
     "expr",

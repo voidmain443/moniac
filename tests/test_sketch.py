@@ -39,7 +39,7 @@ def intersect(a, b) -> bool:
 @pytest.mark.parametrize("name", names())
 def test_every_library_model_draws_without_overlaps(name):
     m = mn.load(name)
-    sk = m.diagram(positions={})
+    sk = m.diagram(positions={}, expand=True)  # every variable, those of modules too
     assert isinstance(sk, Sketch)
     root = ET.fromstring(sk.svg)
     assert root.tag == f"{SVG}svg"

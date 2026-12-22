@@ -9,7 +9,7 @@ import numpy as np
 
 from ..style import INK, PALETTE
 from .geometry import direction as _dir
-from .parts import LINE, SLIDER_W, SPARK_H, SPARK_W, STOCK_SPARK, Link, Node, Pipe
+from .parts import LINE, PORT_LINE, SLIDER_W, SPARK_H, SPARK_W, STOCK_SPARK, Link, Node, Pipe
 from .text import esc as _esc
 from .text import num as _f
 
@@ -113,8 +113,11 @@ def render(
     out.append('</g><g class="nodes">')
     sparks = _Sparks(run, baseline, interactive)
     for name, n in lay.nodes.items():
-        out.append(f'<g class="node {n.kind}" data-var="{_esc(name)}">')
-        if n.kind == "stock":
+        css = "module" if n.ports is not None else n.kind
+        out.append(f'<g class="node {css}" data-var="{_esc(name)}">')
+        if n.ports is not None:
+            _module(out, n)
+        elif n.kind == "stock":
             _stock(out, lay, name, n, sparks)
         elif n.kind == "flow":
             _flow(out, lay, name, n, sparks)
@@ -223,6 +226,35 @@ class _Sparks:
             parts.append('<circle class="sp-dot" r="2.6" cx="-99" cy="-99"/>')
         parts.append("</g>")
         return "".join(parts)
+
+
+def _module(out: list[str], n: Node) -> None:
+    """A module: a box with a second frame, its label, the input ports on the left edge
+    and the output ports on the right edge."""
+    bx0, by0, bx1, _ = n.block()
+    out.append(
+        f'<rect x="{_f(bx0)}" y="{_f(by0)}" width="{_f(n.w)}" height="{_f(n.h)}" rx="7" '
+        f'fill="#ffffff" stroke="{INK}" stroke-width="1.6"/>'
+        f'<rect x="{_f(bx0 + 3.5)}" y="{_f(by0 + 3.5)}" width="{_f(n.w - 7)}" '
+        f'height="{_f(n.h - 7)}" rx="4.5" fill="none" stroke="{FAINT}" stroke-width="0.9"/>'
+    )
+    for i, line in enumerate(n.lines):
+        out.append(
+            f'<text x="{_f(n.x)}" y="{_f(by0 + 20 + LINE * i)}" font-size="13" font-weight="600" '
+            f'text-anchor="middle" fill="{INK}">{_esc(line)}</text>'
+        )
+    top = by0 + 16 + LINE * len(n.lines) + 10
+    inputs, outputs = n.ports or ((), ())
+    for ports, x, anchor, side in ((inputs, bx0, "start", 1), (outputs, bx1, "end", -1)):
+        for i, port in enumerate(ports):
+            y = top + PORT_LINE * i
+            out.append(
+                f'<g class="port" data-port="{_esc(port)}">'
+                f'<rect x="{_f(x - 3.5)}" y="{_f(y - 7.5)}" width="7" height="7" fill="#ffffff" '
+                f'stroke="{INK}" stroke-width="1.2"/>'
+                f'<text x="{_f(x + 9 * side)}" y="{_f(y)}" font-size="11" text-anchor="{anchor}" '
+                f'fill="{MUTED}">{_esc(port)}</text></g>'
+            )
 
 
 def _stock(out: list[str], lay: Layout, name: str, n: Node, sparks: _Sparks) -> None:

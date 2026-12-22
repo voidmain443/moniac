@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 LINE = 15.0  # label line height
+PORT_LINE = 14.0  # line height of the ports of a module
 SPARK_W, SPARK_H = 68.0, 20.0
 STOCK_SPARK = 30.0
 SLIDER_W = 96.0
@@ -30,6 +31,8 @@ class Node:
     placed: bool = False
     value: str | None = None  # constants: the value shown in a static diagram
     changed: bool = False  # constants: the value differs from the model's own
+    #: a module drawn as one box: its input and its output ports (None for a variable)
+    ports: tuple[tuple[str, ...], tuple[str, ...]] | None = None
 
     @property
     def size(self) -> float:

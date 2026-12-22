@@ -267,7 +267,7 @@ is read as written, and is an error when the model is compiled.
 **LANG-MOD-4**{ #LANG-MOD-4 } In an expression, names with dots between them are the path
 of one variable: `labour.population` is the element `population` of the module
 `labour`, and `plant.line1.buffer` one of a module in a module. A lookup of a module is
-called by its path. Blanks may stand around a dot. A dot after anything but a name, and
+called by its path, and a flow names a stock of a module by its path. Blanks may stand around a dot. A dot after anything but a name, and
 a part that starts with two underscores (`x.__class__`), are errors
 ([LANG-EXPR-8](#LANG-EXPR-8)): a path names a variable and reads no attribute of
 anything.
@@ -652,7 +652,8 @@ _rhs{body}: UNIT? "=" body
           | "=" body UNIT_AFTER
 
 // A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
-ends: ":" NAME? ARROW NAME?
+ends: ":" end? ARROW end?
+?end: NAME | path
 
 // A stock written in Vensim's style: INTEG(rate, initial value).
 integ: INTEG "(" expr "," expr ")"

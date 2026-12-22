@@ -519,8 +519,8 @@ class Model(ModelFacade):
         old = self._modules.get(norm)
         self._modules[norm] = ir.Module(
             norm,
-            tuple(inputs),
-            tuple(outputs),
+            tuple(normalize_name(p) for p in inputs),  # a port is a name, as a variable is
+            tuple(normalize_name(p) for p in outputs),
             text_value(doc) if doc is not None or old is None else old.doc,
         )
         self.invalidate()

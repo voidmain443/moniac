@@ -136,6 +136,10 @@ class ModelFacade:
         into the diagram and ``baseline=`` adds a second run in grey. A layout saved
         from :meth:`studio` is used when there is one. ``style="mermaid"`` gives the
         Mermaid text diagram (``direction=``, ``constants=``, ``polarity=``).
+
+        A module is drawn as one box with its input and output ports.
+        ``expand="retailer"`` shows the inside of that module, a list several, and
+        ``expand=True`` every variable of every module.
         """
         from ..viz.diagram import draw_model
 

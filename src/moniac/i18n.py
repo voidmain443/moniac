@@ -497,6 +497,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is named as a member of the module '{module}', which the model does not have",
         "ko": "'{name}'은 모듈 '{module}'의 변수로 이름 붙었는데 모형에 그 모듈이 없습니다",
     },
+    "module_unknown_expand": {
+        "en": "expand: this model has no module '{name}'.{hint}",
+        "ko": "expand: 이 모형에는 '{name}' 모듈이 없습니다.{hint}",
+    },
     "module_port": {
         "en": "the module '{module}' has no variable '{port}' for its port of that name",
         "ko": "모듈 '{module}'에 포트 '{port}'에 해당하는 변수가 없습니다",
@@ -518,8 +522,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "모듈 '{module}'의 build()가 출력 '{port}'에 해당하는 변수를 만들지 않았습니다",
     },
     "module_no_member": {
-        "en": "the module '{module}' has no variable or module '{name}'{hint}",
-        "ko": "모듈 '{module}'에 '{name}'이라는 변수나 모듈이 없습니다{hint}",
+        "en": "the module '{module}' has no variable or module '{name}'.{hint}",
+        "ko": "모듈 '{module}'에 '{name}'이라는 변수나 모듈이 없습니다.{hint}",
     },
     "module_bind": {
         "en": "'{name}' of the module '{module}' is a {kind}; an argument replaces a constant or an auxiliary",
@@ -530,8 +534,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "{source!r}로 모듈 '{module}'을 만들 수 없습니다. 모형, 라이브러리 모형의 id, 모형 파일의 경로 가운데 하나를 주십시오",
     },
     "module_from_unknown": {
-        "en": "line {line}: module '{module}' from \"{source}\": no module of this document and no library model has that name{hint}",
-        "ko": "{line}번째 줄: 모듈 '{module}'이 가져오려는 \"{source}\"라는 이름의 모듈이 이 문서에 없고, 그런 라이브러리 모형도 없습니다{hint}",
+        "en": "line {line}: module '{module}' from \"{source}\": no module of this document and no library model has that name.{hint}",
+        "ko": "{line}번째 줄: 모듈 '{module}'이 가져오려는 \"{source}\"라는 이름의 모듈이 이 문서에 없고, 그런 라이브러리 모형도 없습니다.{hint}",
     },
     "module_cycle": {
         "en": "modules include each other: {path}",

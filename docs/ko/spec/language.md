@@ -229,7 +229,7 @@ aux total_inventory = retailer.inventory + wholesaler.inventory [cases]
 
 **LANG-MOD-4**{ #LANG-MOD-4 } 식에서 점으로 이은 이름들은 변수 하나의 경로다. `labour.population`은
 모듈 `labour`의 요소 `population`이고, `plant.line1.buffer`는 모듈 안 모듈의 요소다. 모듈의 표 함수는
-경로로 호출한다. 점 앞뒤에는 공백을 둘 수 있다. 이름이 아닌 것 뒤의 점과 밑줄 두 개로 시작하는
+경로로 호출하고, 유량은 모듈의 저량을 경로로 가리킨다. 점 앞뒤에는 공백을 둘 수 있다. 이름이 아닌 것 뒤의 점과 밑줄 두 개로 시작하는
 부분(`x.__class__`)은 오류다([LANG-EXPR-8](#LANG-EXPR-8)). 경로는 변수의 이름일 뿐이고 어떤 것의
 속성도 읽지 않는다.
 
@@ -602,7 +602,8 @@ _rhs{body}: UNIT? "=" body
           | "=" body UNIT_AFTER
 
 // A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
-ends: ":" NAME? ARROW NAME?
+ends: ":" end? ARROW end?
+?end: NAME | path
 
 // A stock written in Vensim's style: INTEG(rate, initial value).
 integ: INTEG "(" expr "," expr ")"

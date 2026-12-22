@@ -423,7 +423,7 @@ def library_model(item: _From, model: Model) -> Model:
         options = difflib.get_close_matches(
             item.source, [*names, *model.module_records], n=3, cutoff=0.5
         )
-        hint = " " + msg("did_you_mean", options=", ".join(map(repr, options))) if options else ""
+        hint = msg("did_you_mean", options=", ".join(map(repr, options))) if options else ""
         shown = item.source[:60].encode("unicode_escape").decode("ascii")
         raise ParseError(
             msg("module_from_unknown", line=item.line, module=item.path, source=shown, hint=hint),

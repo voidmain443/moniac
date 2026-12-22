@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from .geometry import direction as _dir
-from .parts import LINE, SLIDER_W, SPARK_H, SPARK_W, STOCK_SPARK, Link, Node, Pipe
+from .parts import LINE, PORT_LINE, SLIDER_W, SPARK_H, SPARK_W, STOCK_SPARK, Link, Node, Pipe
 from .routing import Routing
 from .skeleton import Skeleton
 from .text import display_label, text_width, wrap
@@ -29,6 +29,7 @@ class Layout(Skeleton, Routing):
         lang: str | None = None,
         values=None,
         center=None,
+        boxes=None,
     ):
         self.model = model
         self.sparks = sparks
@@ -47,6 +48,8 @@ class Layout(Skeleton, Routing):
             label = display_label(model, e.name, lang)
             size = 13.0 if e.kind == "stock" else 12.0
             node = Node(e.name, e.kind, wrap(label, 118.0, size))
+            if boxes and e.name in boxes:  # a module: one box with its ports
+                node.ports = boxes[e.name]
             if e.kind == "const":
                 v = values.get(e.name, e.value)
                 if v is not None and np.ndim(v) > 0:  # a constant with dimensions: its range
@@ -77,7 +80,13 @@ class Layout(Skeleton, Routing):
     def _size(self, n: Node) -> None:
         label_w = max(text_width(s, n.size) for s in n.lines)
         lines_h = LINE * len(n.lines)
-        if n.kind == "stock":
+        if n.ports is not None:
+            inputs, outputs = n.ports
+            left = max((text_width(p, 11) for p in inputs), default=0.0)
+            right = max((text_width(p, 11) for p in outputs), default=0.0)
+            n.w = max(140.0, label_w + 28, left + right + 44)
+            n.h = 16 + lines_h + PORT_LINE * max(len(inputs), len(outputs)) + 10
+        elif n.kind == "stock":
             n.w = max(120.0, label_w + 28)
             n.h = 12 + lines_h + (STOCK_SPARK + 22 if self.sparks else 12)
         elif n.kind == "flow":
