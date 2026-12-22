@@ -8,8 +8,8 @@
 모형과 그 기준 결과, 또는 moniac의 테스트로 확인했다. 비교 전체는 [적합성 점검](../conformance.md)
 페이지에 있다. 이 페이지를 쓰면서 두 도구를 실행하지는 않았고, 확인하지 않은 차이는 적지 않았다.
 
-Stella와의 차이는 아직 확인하지 못했다. Stella용 테스트 모형은 XMILE 파일인데, moniac 0.2는 아직
-XMILE을 읽지 못한다.
+테스트 모형의 XMILE 파일도 읽는다. 대부분 Vensim 모형을 옮긴 것이고 기준 결과도 Vensim에서 나왔다.
+XMILE과 Vensim 사이의 차이 하나를 확인해 아래에 적었다. Stella의 실행 결과와는 비교하지 않았다.
 
 ## 명세가 고른 의미 { #semantic-choices }
 
@@ -37,5 +37,14 @@ XMILE을 읽지 못한다.
 Vensim은 일부 함수 이름을 `DELAY FIXED`, `IF THEN ELSE`처럼 공백을 넣어 쓰며, SD-Markdown도 이런
 이름을 읽는다([LANG-EXPR-7](language.md#LANG-EXPR-7)). 테스트 모형
 [`tests/arguments/test_arguments.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl)은
-`SMOOTHN`을 `SMOOTH N`으로 쓰는데, SD-Markdown 0.1은 이 이름을 읽지 못한다. `SMOOTHN`으로 고쳐
-쓰면 모든 열이 Vensim과 일치한다.
+`SMOOTHN`을 `SMOOTH N`으로 쓰는데, SD-Markdown 0.1은 이 이름을 읽지 못한다. Vensim 리더가
+`SMOOTH N`과 `DELAY N`을 `SMOOTHN`과 `DELAYN`으로 바꾸며, 그러면 모든 열이 Vensim과 일치한다.
+
+## XMILE
+
+XMILE 1.0은 `INT`를 그 수보다 크지 않은 가장 큰 정수로, `MOD`를 내림 나머지로 정의한다(표준 3.3.1절).
+Vensim의 `INTEGER`는 소수부를 버리고 `MODULO`는 나뉘는 수의 부호를 따른다. moniac은 XMILE 파일을
+표준대로 읽는다. `INT(x)`는 `x // 1`이 되고 `a MOD b`는 `MODULO(a, b)`가 된다. 그래서 반올림 테스트의
+XMILE 번역본
+[`tests/rounding/test_rounding.xmile`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile)은
+Vensim이 계산한 기준 결과와 다르다.

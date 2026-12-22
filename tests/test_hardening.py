@@ -107,6 +107,71 @@ def test_vensim_text_never_names_a_file_to_read(tmp_path, monkeypatch):
         mn.read_vensim(tmp_path)
 
 
+XMILE = (
+    '<?xml version="1.0" encoding="{encoding}"?>\n{doctype}'
+    '<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+    "<header><name>{name}</name></header>"
+    "<sim_specs><start>0</start><stop>2</stop><dt>1</dt></sim_specs>"
+    '<model><variables><aux name="x"><eqn>5</eqn></aux></variables></model></xmile>'
+)
+
+
+def test_xmile_text_never_names_a_file_to_read(tmp_path, monkeypatch):
+    """A string with a tag is a document and any other string is a path, whatever exists."""
+    monkeypatch.chdir(tmp_path)
+    document = XMILE.format(encoding="utf-8", doctype="", name="one")
+    (tmp_path / "secret.xmile").write_text(document, encoding="utf-8")
+    assert mn.read_xmile("secret.xmile").path == (tmp_path / "secret.xmile").resolve()
+    # as text, the name of a file that exists is a document that is not XML
+    with pytest.raises(mn.ParseError, match="not well-formed"):
+        mn.read_xmile(text="secret.xmile")
+    assert mn.read_xmile(text=document).path is None
+    assert mn.read_xmile(document).path is None  # a tag: text, on one line as well
+    assert mn.read_xmile(document.replace("\n", "")).name == "xmile_model"
+    assert mn.read_xmile(document.encode("utf-8")).path is None  # bytes are contents
+    # without a tag a string is a path: here no such file, and the message says what to do
+    with pytest.raises(FileNotFoundError, match="pass the text of a model as text="):
+        mn.read_xmile("missing.xmile")
+    with pytest.raises(FileNotFoundError, match="text="):
+        mn.read_xmile("x" * 5000)
+    monkeypatch.setattr(i18n, "_lang", "ko")
+    with pytest.raises(FileNotFoundError, match="text=로 넘기십시오"):
+        mn.read_xmile("missing.xmile")
+    with pytest.raises(TypeError):
+        mn.read_xmile()
+    with pytest.raises(TypeError):
+        mn.read_xmile("secret.xmile", text=document)
+    with pytest.raises((IsADirectoryError, PermissionError)):
+        mn.read_xmile(tmp_path)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be"])
+def test_xmile_refuses_a_document_type_in_every_encoding(encoding, tmp_path):
+    """The XML parser reads UTF-16 too, where a search of the bytes finds no ``<!DOCTYPE``."""
+    declared = "utf-8" if encoding == "utf-8-sig" else encoding
+    hostile = XMILE.format(
+        encoding=declared, doctype='<!DOCTYPE xmile [<!ENTITY a "expanded">]>\n', name="&a;"
+    )
+    with pytest.raises(mn.ParseError, match="document type"):
+        mn.read_xmile(hostile.encode(encoding))
+    path = tmp_path / "hostile.xmile"
+    path.write_bytes(hostile.encode(encoding))
+    with pytest.raises(mn.ParseError, match="document type"):
+        mn.load(path)
+    # the same document without the document type is a model, in each encoding
+    plain = XMILE.format(encoding=declared, doctype="", name="plain")
+    path.write_bytes(plain.encode(encoding))
+    model = mn.load(path)
+    assert model["x"].value == 5 and model.meta.get("title") == "plain"
+
+
+def test_xmile_bytes_that_are_no_text_are_a_parse_error():
+    with pytest.raises(mn.ParseError):
+        mn.read_xmile(b"\xff\xfe\x00")  # the mark of UTF-16 and half a character
+    with pytest.raises(mn.ParseError):
+        mn.read_xmile(b"\x00\x00\xfe\xff<xmile/>")
+
+
 HOSTILE = "<img src=x onerror='window.PWNED=1'>"
 
 

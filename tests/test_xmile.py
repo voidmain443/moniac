@@ -1,0 +1,651 @@
+"""XMILE: reading (mn.read_xmile), writing (m.to_xmile) and the import report.
+
+The XMILE documents here were written for these tests.
+"""
+
+import html
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import moniac as mn
+from moniac import ir
+from moniac.io import xmile_expr
+from moniac.io.xmile_functions import BadArguments, UnknownFunction, read_call
+
+ROOT = Path(__file__).resolve().parents[1]
+LIBRARY = sorted(p.stem for p in (ROOT / "src" / "moniac" / "library" / "models").glob("*.md"))
+NS = 'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"'
+
+
+def document(variables: str, specs: str = "", extra: str = "", header: str = "") -> str:
+    specs = (
+        specs
+        or '<sim_specs method="Euler" time_units="Month"><start>0</start><stop>4</stop><dt>1</dt></sim_specs>'
+    )
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" {NS}>
+  <header><vendor>tests</vendor><product version="1.0">hand written</product>{header}</header>
+  {specs}
+  {extra}
+  <model>
+    <variables>
+{variables}
+    </variables>
+  </model>
+</xmile>
+"""
+
+
+TEACUP = document(
+    """
+      <stock name="Teacup Temperature">
+        <doc>The temperature of the tea.</doc>
+        <eqn>180</eqn>
+        <outflow>Heat_Loss_to_Room</outflow>
+        <units>degrees</units>
+      </stock>
+      <flow name="Heat Loss to Room">
+        <eqn>("Teacup Temperature" - Room_Temperature) / characteristic_time</eqn>
+        <units>degrees/minute</units>
+      </flow>
+      <aux name="Room Temperature"><eqn>70</eqn></aux>
+      <aux name="Characteristic Time"><eqn>10</eqn></aux>
+    """,
+    '<sim_specs method="Euler" time_units="minute"><start>0</start><stop>30</stop><dt>0.125</dt></sim_specs>',
+    header="<name>Teacup</name>",
+)
+
+
+def run(model, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        return model.run(**kwargs)
+
+
+def read(variables: str, **kwargs):
+    return mn.read_xmile(document(variables), **kwargs)
+
+
+def entries(model, action=None):
+    found = model.meta["import"]["entries"]
+    return [e for e in found if action is None or e["action"] == action]
+
+
+# --------------------------------------------------------------------------
+# reading
+# --------------------------------------------------------------------------
+
+
+def test_reads_stocks_flows_units_docs_and_settings():
+    m = mn.read_xmile(TEACUP)
+    assert m.name == "xmile_model" and m.title == "Teacup"
+    assert (m.start, m.stop, m.dt, m.method, m.time_unit) == (0, 30, 0.125, "euler", "minute")
+    assert m.stocks == ["Teacup_Temperature"] and m.flows == ["Heat_Loss_to_Room"]
+    assert m.constants == ["Room_Temperature", "Characteristic_Time"]
+    flow = m.elements["Heat_Loss_to_Room"]
+    assert flow.source == "Teacup_Temperature" and flow.target is None
+    assert flow.unit == "degrees/minute"
+    assert m.elements["Teacup_Temperature"].doc == "The temperature of the tea."
+    df = m.run()
+    expected = 70 + 110 * (1 - 0.125 / 10) ** (30 / 0.125)  # Euler's method, in closed form
+    assert df["Teacup_Temperature"].iloc[-1] == pytest.approx(expected, rel=1e-12)
+
+
+def test_file_gives_the_name_and_load_reads_the_suffixes(tmp_path):
+    for suffix in (".xmile", ".stmx", ".itmx"):
+        path = tmp_path / f"teacup{suffix}"
+        path.write_text(TEACUP, encoding="utf-8")
+        m = mn.load(path)
+        assert m.name == "teacup" and m.path == path.resolve()
+        assert m.meta["import"]["format"] == "xmile"
+    assert mn.read_xmile(path, name="tea").name == "tea"
+    assert mn.read_xmile(TEACUP.encode("utf-8")).stocks == ["Teacup_Temperature"]
+    with pytest.raises(FileNotFoundError):
+        mn.load("no_such_model.xmile")
+
+
+def test_names_ignore_case_blanks_and_line_breaks():
+    m = read(
+        r"""
+      <aux name="Births\nper Year"><eqn>3</eqn></aux>
+      <aux name="a"><eqn>births_per_year + "BIRTHS PER YEAR" + Births_Per_Year</eqn></aux>
+      <aux name="import"><eqn>1</eqn></aux>
+      <aux name="2 fast"><eqn>import</eqn></aux>
+    """
+    )
+    assert list(m.elements) == ["Births_per_Year", "a", "import_", "v_2_fast"]
+    assert str(m.to_ir()["a"].equation) == "Births_per_Year + Births_per_Year + Births_per_Year"
+    renamed = {e["name"]: e["message"]["en"] for e in entries(m, "changed")}
+    assert "import_" in renamed["import"] and "Births_per_Year" in renamed["Births\\nper Year"]
+    with pytest.raises(mn.ParseError, match="defined twice"):
+        read('<aux name="A b"><eqn>1</eqn></aux><aux name="a_B"><eqn>2</eqn></aux>')
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("1 + 2 * 3 ^ 2", "1 + 2 * 3 ** 2"),
+        ("-2 ^ 2", "-2 ** 2"),
+        ("2 ^ -3 ^ 2", "2 ** (-3 ** 2)"),
+        ("7 MOD 3 * 2", "MODULO(7, 3) * 2"),
+        ("NOT a = b", "(not a) == b"),
+        ("a <> b AND c >= 1 OR a < b", "a != b and c >= 1 or a < b"),
+        ("a < b < c", "(a < b) < c"),
+        ("a && b || !c", "a and b or not c"),
+        (
+            "IF a > 1 THEN b ELSE IF c THEN 1 ELSE 2",
+            "IF_THEN_ELSE(a > 1, b, IF_THEN_ELSE(c, 1, 2))",
+        ),
+        ("1 + (IF a THEN b ELSE c) {a comment} * .5", "1 + IF_THEN_ELSE(a, b, c) * 0.5"),
+        ("Time + DT + STARTTIME + STOPTIME + PI", "time + dt + initial_time + final_time + PI"),
+        ("3e-05 + 1. + 007", "3e-05 + 1.0 + 7"),
+        ("std.ABS(a) + moniac.SIGN(b) + moniac.FLOORDIV(a, b)", "ABS(a) + SIGN(b) + a // b"),
+    ],
+)
+def test_equation_syntax(text, expected):
+    m = read(
+        f"""
+      <aux name="a"><eqn>2</eqn></aux><aux name="b"><eqn>3</eqn></aux>
+      <aux name="c"><eqn>4</eqn></aux>
+      <aux name="y"><eqn>{text.replace("&", "&amp;").replace("<", "&lt;")}</eqn></aux>
+    """
+    )
+    assert str(m.to_ir()["y"].equation) == expected
+    m.run()
+
+
+@pytest.mark.parametrize(
+    "call, expected",
+    [
+        ("INT(x)", "x // 1"),
+        ("LN(x) + LOG10(x) + ARCTAN(x)", "LN(x) + LOG10(x) + ARCTAN(x)"),
+        ("MAX(x, 1, 2) + MIN(x, 1)", "MAX(x, 1, 2) + MIN(x, 1)"),
+        ("SAFEDIV(x, 0) + SAFEDIV(x, 0, 5)", "ZIDZ(x, 0) + XIDZ(x, 0, 5)"),
+        ("RANDOM(0, 1) + RANDOM(0, 1, 7)", "RANDOM_UNIFORM(0, 1) + RANDOM_UNIFORM(0, 1, 7)"),
+        ("NORMAL(5, 2, 3)", "RANDOM_NORMAL(-INF, INF, 5, 2, 3)"),
+        ("DELAY(x, 2)", "DELAY_FIXED(x, 2, INITIAL(x))"),
+        ("DELAY(x, 2, 0)", "DELAY_FIXED(x, 2, 0)"),
+        ("DELAY1(x, 2) + DELAY1(x, 2, 0)", "DELAY1(x, 2) + DELAY1I(x, 2, 0)"),
+        ("DELAY3(x, 2) + DELAY3(x, 2, 0)", "DELAY3(x, 2) + DELAY3I(x, 2, 0)"),
+        ("DELAYN(x, 2, 4) + DELAYN(x, 2, 4, 9)", "DELAYN(x, 2, x, 4) + DELAYN(x, 2, 9, 4)"),
+        ("SMTH1(x, 2) + SMTH1(x, 2, 0)", "SMOOTH(x, 2) + SMOOTHI(x, 2, 0)"),
+        ("SMTH3(x, 2) + SMTH3(x, 2, 0)", "SMOOTH3(x, 2) + SMOOTH3I(x, 2, 0)"),
+        ("SMTHN(x, 2, 4) + SMTHN(x, 2, 4, 9)", "SMOOTHN(x, 2, x, 4) + SMOOTHN(x, 2, 9, 4)"),
+        ("TREND(x, 2) + TREND(x, 2, 0.1)", "TREND(x, 2, 0) + TREND(x, 2, 0.1)"),
+        ("FORCST(x, 2, 3) + FORCST(x, 2, 3, 0)", "FORECAST(x, 2, 3) + FORECAST(x, 2, 3)"),
+        ("INIT(x) + STEP(2, 1) + RAMP(2, 1)", "INITIAL(x) + STEP(2, 1) + RAMP(2, 1)"),
+        ("PULSE(6, 2)", "6 / dt * PULSE(2, dt)"),
+        ("PULSE(6)", "6 / dt * PULSE(initial_time, dt)"),
+        ("PULSE(6, 1, 2)", "6 / dt * PULSE_TRAIN(1, dt, 2, INF)"),
+        ("PI() + TANH(x)", "PI + TANH(x)"),
+    ],
+)
+def test_standard_functions_map_to_moniac(call, expected):
+    m = read(f'<aux name="x"><eqn>Time + 1</eqn></aux><aux name="y"><eqn>{call}</eqn></aux>')
+    assert str(m.to_ir()["y"].equation) == expected
+    run(m)
+
+
+def test_int_rounds_down_and_mod_follows_the_divisor():
+    # XMILE 1.0, section 3.3.1 and 3.5.1: INT is the next integer below, MOD the floored
+    # remainder
+    m = read(
+        """
+      <aux name="x"><eqn>Time - 2.5</eqn></aux>
+      <aux name="whole"><eqn>INT(x)</eqn></aux>
+      <aux name="rest"><eqn>x MOD 2</eqn></aux>
+    """
+    )
+    df = m.run()
+    assert df["whole"].tolist() == [-3, -2, -1, 0, 1]
+    assert df["rest"].tolist() == [1.5, 0.5, 1.5, 0.5, 1.5]
+
+
+def test_pulse_delivers_its_volume_once_or_every_interval():
+    m = mn.read_xmile(
+        document(
+            """
+      <stock name="once"><eqn>0</eqn><inflow>a</inflow></stock>
+      <stock name="often"><eqn>0</eqn><inflow>b</inflow></stock>
+      <flow name="a"><eqn>PULSE(6, 2)</eqn></flow>
+      <flow name="b"><eqn>PULSE(6, 1, 2)</eqn></flow>
+    """,
+            '<sim_specs><start>0</start><stop>6</stop><dt reciprocal="true">4</dt></sim_specs>',
+        )
+    )
+    assert m.dt == 0.25
+    df = m.run()
+    assert df["a"].max() == 24 and (df["a"] > 0).sum() == 1
+    assert df["once"].iloc[-1] == 6
+    assert df.loc[[0.75, 1.25, 3.25, 5.25, 6.0], "often"].tolist() == [0, 6, 12, 18, 18]
+
+
+def test_an_unknown_function_is_an_error_that_names_it():
+    with pytest.raises(mn.ParseError, match="no function 'POISSON'") as info:
+        read('<aux name="y"><eqn>1 + POISSON(3)</eqn></aux>')
+    assert "aux[@name='y']" in str(info.value)
+    for name in ("SINH", "PREVIOUS", "moniac.NOPE", "moniac.WITH_LOOKUP"):
+        with pytest.raises(UnknownFunction):
+            read_call(name, (ir.Number(1),))
+    with pytest.raises(BadArguments):
+        read_call("STEP", (ir.Number(1),))
+    with pytest.raises(mn.ParseError, match="initial trend"):
+        read('<aux name="y"><eqn>FORCST(Time, 2, 3, 0.5)</eqn></aux>')
+
+
+@pytest.mark.parametrize("text", ["1 +", "(1", "1 2", "a $ b", "IF 1 THEN 2", '"open', ""])
+def test_bad_equations_are_errors_with_their_place(text):
+    with pytest.raises(mn.ParseError, match=r"aux\[@name='y'\]"):
+        read(
+            f'<aux name="x"><eqn>1</eqn></aux><aux name="y"><eqn>{text}</eqn>\n</aux>', strict=True
+        )
+
+
+def test_graphical_functions():
+    m = read(
+        """
+      <gf name="table"><xscale min="0" max="4"/><ypts>0,10,20</ypts></gf>
+      <gf name="beyond" type="extrapolate"><xpts sep=";">0;1</xpts><ypts>0,2</ypts></gf>
+      <aux name="own"><eqn>Time</eqn><gf><xpts>0,2,4</xpts><ypts>5,5,9</ypts></gf></aux>
+      <aux name="called"><eqn>table(Time) + LOOKUP(table, 1)</eqn></aux>
+      <aux name="through"><eqn>LOOKUP(own, 3) + own(4)</eqn></aux>
+      <aux name="far"><eqn>beyond(Time)</eqn></aux>
+    """
+    )
+    assert m["table"].points == ((0, 0), (2, 10), (4, 20))
+    assert m.elements["beyond"].extrapolate and not m.elements["table"].extrapolate
+    df = m.run()
+    assert df["own"].tolist() == [5, 5, 5, 7, 9]
+    assert df["called"].tolist() == [5, 10, 15, 20, 25]
+    assert df["through"].tolist() == [16] * 5
+    assert df["far"].tolist() == [0, 2, 4, 6, 8]
+    for bad in (
+        '<gf name="t"><xpts>0,1</xpts></gf>',
+        '<gf name="t"><ypts>0,1</ypts></gf>',
+        '<gf name="t"><xpts>0,1,2</xpts><ypts>0,1</ypts></gf>',
+        '<gf name="t"><xpts>0,x</xpts><ypts>0,1</ypts></gf>',
+        '<gf name="t"><xscale min="a" max="1"/><ypts>0,1</ypts></gf>',
+    ):
+        with pytest.raises(mn.ParseError, match="graphical function"):
+            read(bad)
+    with pytest.raises(mn.ParseError, match="LOOKUP"):
+        read('<aux name="y"><eqn>LOOKUP(3, 1)</eqn></aux>')
+
+
+def test_flows_one_way_and_flows_on_several_stocks():
+    m = read(
+        """
+      <stock name="a"><eqn>10</eqn><outflow>drain</outflow></stock>
+      <stock name="b"><eqn>10</eqn><outflow>drain</outflow><inflow>fill</inflow></stock>
+      <flow name="drain"><eqn>2 - Time</eqn><non_negative/></flow>
+      <aux name="fill"><eqn>1</eqn></aux>
+    """
+    )
+    df = m.run()
+    assert df["drain"].tolist() == [2, 1, 0, 0, 0]  # MAX(2 - time, 0)
+    assert df["a"].tolist() == [10, 8, 7, 7, 7]
+    assert df["b"].tolist() == [10, 9, 9, 10, 11]
+    assert m.elements["a"].outflows == ["drain"] and m.elements["fill"].kind == "flow"
+    what = {e["what"] for e in entries(m, "changed")}
+    assert {"non_negative_flow", "aux_as_flow"} <= what and not entries(m, "skipped")
+
+
+def test_behavior_sets_the_default_and_an_element_overrides_it():
+    m = mn.read_xmile(
+        document(
+            """
+      <stock name="s"><eqn>1</eqn><inflow>one_way</inflow><inflow>both_ways</inflow></stock>
+      <flow name="one way"><eqn>-1</eqn></flow>
+      <flow name="both ways"><eqn>-1</eqn><non_negative>false</non_negative></flow>
+    """,
+            extra="<behavior><flow><non_negative/></flow></behavior>",
+        )
+    )
+    df = m.run()
+    assert df["one_way"].tolist() == [0] * 5 and df["both_ways"].tolist() == [-1] * 5
+
+
+def test_control_variables_of_converted_files_become_settings():
+    m = read(
+        """
+      <aux name="TIME STEP"><eqn>1</eqn></aux>
+      <aux name="FINAL TIME"><eqn>4</eqn></aux>
+      <aux name="SAVEPER"><eqn>TIME_STEP</eqn></aux>
+      <aux name="y"><eqn>FINAL_TIME - Time + TIME_STEP</eqn></aux>
+    """,
+        strict=True,
+    )
+    assert list(m.elements) == ["y"]
+    assert m.run()["y"].tolist() == [5, 4, 3, 2, 1]
+    assert [e["what"] for e in entries(m, "changed")] == ["control"] * 3
+    with pytest.raises(mn.ParseError, match="differs from the file's simulation settings"):
+        read('<aux name="FINAL TIME"><eqn>99</eqn></aux>', strict=True)
+
+
+def test_settings_method_saveper_and_their_places():
+    specs = '<sim_specs method="gear, rk4" isee:save_interval="2" xmlns:isee="x"><start>1</start><stop>5</stop></sim_specs>'
+    m = mn.read_xmile(document('<aux name="y"><eqn>1</eqn></aux>', specs))
+    assert (m.start, m.stop, m.dt, m.method, m.saveper, m.time_unit) == (1, 5, 1, "rk4", 2, None)
+    m = mn.read_xmile(document('<aux name="y"><eqn>1</eqn></aux>', '<sim_specs method="Gear"/>'))
+    assert m.method == "euler" and [e["what"] for e in entries(m, "changed")] == ["method"]
+    inside = document("", " ").replace(
+        "<variables>", "<sim_specs><stop>7</stop><dt>0.5</dt></sim_specs><variables>"
+    )
+    assert (mn.read_xmile(inside).stop, mn.read_xmile(inside).dt) == (7, 0.5)
+    with pytest.raises(mn.ParseError, match="not a number"):
+        mn.read_xmile(document("", "<sim_specs><stop>later</stop></sim_specs>"))
+
+
+def test_undeclared_vendor_prefixes_and_vendor_elements_are_tolerated():
+    text = document(
+        '<aux name="y"><eqn>1</eqn><isee:delay_aux/></aux><isee:dependencies/>',
+        '<sim_specs isee:simulation_delay="0"><start>0</start><stop>2</stop></sim_specs>',
+        extra='<isee:prefs layer="model"/><prefs xmlns="isee"/>',
+    )
+    assert "xmlns:isee" not in text
+    m = mn.read_xmile(text)
+    assert list(m.elements) == ["y"] and m.stop == 2
+
+
+def test_drafts_of_xmile_without_a_variables_element():
+    text = """<xmile version="1.0" xmlns="http://www.systemdynamics.org/XMILE">
+  <sim_specs><start>0</start><stop>2</stop><dt>1</dt></sim_specs>
+  <model>
+    <stock name="s"><eqn>1</eqn><inflow>f</inflow><display x="1" y="2"/></stock>
+    <flow name="f"><eqn>s</eqn></flow>
+    <display/>
+  </model>
+</xmile>"""
+    m = mn.read_xmile(text, strict=True)
+    assert m.run()["s"].tolist() == [1, 2, 4]
+
+
+# --------------------------------------------------------------------------
+# the import report and strict=True
+# --------------------------------------------------------------------------
+
+SKIPS = {
+    "array": '<aux name="x"><dimensions><dim name="d"/></dimensions><eqn>1</eqn></aux>',
+    "array ": '<aux name="x"><eqn>y[d] + 1</eqn></aux>',
+    "module": '<module name="x"><connect to="a" from="b"/></module>',
+    "module_reference": '<aux name="x"><eqn>hares.density * 2</eqn></aux>',
+    "conveyor": '<stock name="x"><eqn>1</eqn><conveyor><len>3</len></conveyor></stock>',
+    "non_negative_stock": '<stock name="x"><eqn>1</eqn><outflow>f</outflow><non_negative/></stock>'
+    '<flow name="f"><eqn>1</eqn></flow>',
+    "no_equation": '<aux name="x"><doc>nothing</doc></aux>',
+    "gf_type": '<gf name="x" type="discrete"><xpts>0,1</xpts><ypts>1,1</ypts></gf>',
+    "gf_type ": '<aux name="x"><eqn>Time</eqn><gf type="extrapolate"><xpts>0,1</xpts>'
+    "<ypts>1,2</ypts></gf></aux>",
+    "element": '<stream name="x"/>',
+    "flow_missing": '<stock name="x"><eqn>1</eqn><inflow>nowhere</inflow></stock>',
+}
+
+
+@pytest.mark.parametrize("what", SKIPS)
+def test_what_moniac_cannot_read_is_skipped_and_reported(what):
+    text = document(SKIPS[what] + '<aux name="kept"><eqn>2</eqn></aux>')
+    m = mn.read_xmile(text)
+    (entry,) = entries(m, "skipped")
+    assert entry["what"] == what.strip() and entry["name"] == "x"
+    assert entry["where"].startswith("/xmile/model/variables/") and "'x'" in entry["where"]
+    assert set(entry["message"]) == {"en", "ko"} and "x" in entry["message"]["ko"]
+    assert "kept" in m
+    if what.strip() not in ("non_negative_stock", "flow_missing"):
+        assert "x" not in m  # the element was left out
+    with pytest.raises(mn.ParseError, match=r"strict=True.*/xmile/model/variables/"):
+        mn.read_xmile(text, strict=True)
+
+
+def test_other_models_and_macros_are_skipped_and_calling_a_macro_is_an_error():
+    text = document('<aux name="kept"><eqn>2</eqn></aux>').replace(
+        "<model>",
+        '<macro name="double"><parm>x</parm><eqn>2 * x</eqn></macro>'
+        '<model name="sub"><variables/></model><model>',
+    )
+    m = mn.read_xmile(text)
+    assert [(e["what"], e["name"]) for e in entries(m, "skipped")] == [
+        ("module", "sub"),
+        ("macro", "double"),
+    ]
+    with pytest.raises(mn.ParseError, match="calls the macro 'double'"):
+        mn.read_xmile(text.replace("<eqn>2</eqn>", "<eqn>double(2)</eqn>"))
+
+
+def test_a_non_negative_stock_that_nothing_lowers_loses_nothing():
+    m = read(
+        """
+      <stock name="s"><eqn>1</eqn><inflow>f</inflow><non_negative/></stock>
+      <flow name="f"><eqn>1</eqn><non_negative/></flow>
+    """,
+        strict=True,
+    )
+    assert "non_negative_stock_free" in {e["what"] for e in entries(m, "changed")}
+    with pytest.raises(mn.ParseError, match="non-negative"):
+        read(
+            '<stock name="s"><eqn>1</eqn><inflow>f</inflow><non_negative/></stock>'
+            '<flow name="f"><eqn>-1</eqn></flow>',
+            strict=True,
+        )
+
+
+def test_the_diagram_is_ignored_and_the_report_is_plain_data():
+    text = TEACUP.replace("</variables>", "</variables><views><view/></views>")
+    m = mn.read_xmile(text, strict=True)
+    (layout,) = entries(m, "ignored")
+    assert layout["what"] == "layout" and layout["where"] == "/xmile/model/views"
+    again = mn.from_ir(ir.Model.from_json(m.to_ir().to_json()))
+    assert again.meta["import"] == m.meta["import"]
+    mn.set_lang("ko")
+    assert "구조도" in mn.io.report.msg_text(layout)
+
+
+def test_documents_that_are_not_xmile_or_not_safe_are_refused():
+    with pytest.raises(mn.ParseError, match="not well-formed"):
+        mn.read_xmile("<xmile><model>")
+    with pytest.raises(mn.ParseError, match="not well-formed"):
+        mn.read_xmile('<xmile><a:b c="1"></xmile>')
+    with pytest.raises(mn.ParseError, match="root element is <html>"):
+        mn.read_xmile("<html/>")
+    with pytest.raises(mn.ParseError, match="no <model>"):
+        mn.read_xmile(f"<xmile {NS}/>")
+    bomb = '<!DOCTYPE x [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]>\n' + TEACUP
+    with pytest.raises(mn.ParseError, match="document type"):
+        mn.read_xmile(bomb)
+
+
+def test_model_text_is_never_evaluated():
+    # an equation is parsed by the XMILE parser; Python syntax in it is a syntax error
+    for text in ("__import__('os').system('true')", "x.__class__", "[1 for a in b]", "lambda: 1"):
+        with pytest.raises(mn.ParseError):
+            read(
+                f'<aux name="x"><eqn>1</eqn></aux><aux name="y"><eqn>{text}</eqn></aux>',
+                strict=True,
+            )
+
+
+# --------------------------------------------------------------------------
+# writing
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", LIBRARY)
+def test_library_models_round_trip_with_identical_results(name, tmp_path):
+    m = mn.load(name)
+    path = tmp_path / f"{name}.xmile"
+    text = m.to_xmile(path)
+    assert path.read_text(encoding="utf-8") == text == m.to_xmile()  # deterministic
+    back = mn.read_xmile(path, strict=True)
+    assert back.name == m.name and back.title == mn.i18n.pick(m.meta.get("title"), "en")
+    assert list(back.elements) == list(m.elements)
+    assert back.to_ir().settings == m.to_ir().settings
+    assert {n: e.unit for n, e in back.elements.items()} == {
+        n: e.unit for n, e in m.elements.items()
+    }
+    ours, theirs = run(m, include_constants=True), run(back, include_constants=True)
+    assert list(ours.columns) == list(theirs.columns)
+    assert ours.index.equals(theirs.index)
+    np.testing.assert_allclose(theirs.to_numpy(), ours.to_numpy(), rtol=1e-9, atol=0)
+    again = mn.read_xmile(back.to_xmile(), name=back.name)
+    assert again.to_ir() == back.to_ir()  # stable from here on
+
+
+EVERYTHING = """
+@sim start=0 stop=4 dt=0.5 saveper=1 method=rk4 time_unit=year
+aux x = time - 2.2
+aux a = INTEGER(x) + x // 1 + x // 0.3 + x % 0.7 + MODULO(x, 0.7) + POWER(2, x) + 2 ** -x
+aux b = XIDZ(x, INTEGER(time) - 2, 7) + ZIDZ(1, x) + LOG(time + 1, 2) + QUANTUM(x, 0.4)
+aux c = IF_THEN_ELSE(x > 0 and not x > 1 or x == -2.2, 1, 2) + (3 if 0 <= x < 1 else 4)
+aux d = PULSE(1, 1) + PULSE_TRAIN(0, 0.5, 2, 10) + RAMP(2, 1, 3) + RAMP(1, 1) + STEP(3, 2)
+aux e = SMOOTHN(x, 2, 1, 3) + DELAYN(x, 2, 1, 2) + SMOOTHI(x, 2, 5) + DELAY3I(x, 2, 0)
+aux f = WITH_LOOKUP(time, ((0, 1), (4, 9))) * 2 + tab(time) - -x ** 2 + (-x) ** 2 - (x - (x - 1))
+aux g = FORECAST(time + 1, 2, 3) + INITIAL(x + 3) + NPV(1, 0.1, 0, 1) + TREND(time + 1, 2, 0)
+aux h = SIGN(x) + ROUND(x) + TANH(x) + AND(x > 0, x < 1) + OR(x > 1, NOT(x > 0)) + SQRT(time)
+aux step = SAMPLE_IF_TRUE(time > 2, x, 0) + saveper + time_step + initial_time + final_time + PI
+aux k = step + MIN(x, 1, 2) + MAX(-x, 0) + DELAY_FIXED(x, 1, 0) + SMOOTH(x, 2) + DELAY1(x, 2)
+aux noise = RANDOM_UNIFORM(0, 1, 3) + RANDOM_NORMAL(-INF, INF, 0, 1) + RANDOM_NORMAL(-1, 1, 0, 1)
+aux whole = WITH_LOOKUP(x * 2, ((-5, 0), (5, 10)))
+aux pink = PINK_NOISE(0, 1, 2) + XIDZ(1, RANDOM_UNIFORM(0, 1), 0) + INTEGER(RANDOM_UNIFORM(0, 9))
+lookup tab = (0, 0), (1, 5), (4, 6)
+stock s = 1 [widgets]  # A stock & its <doc>
+stock r = INTEG(x - s, 2)
+stock q = 0
+flow fl: s -> q = s / 3 [widgets/year]
+const big = INF
+const small = -0.5
+const computed = small * 2
+data dd = 3
+"""
+
+
+def test_every_construct_round_trips(tmp_path):
+    m = mn.parse(EVERYTHING, name="everything")
+    m.data("series", ([0, 2, 4], [1.0, 3.0, 2.0]))
+    text = m.to_xmile()
+    assert 'method="RK4" time_units="year" moniac:saveper="1.0"' in text
+    assert (
+        "<doc>A stock &amp; its &lt;doc&gt;</doc>" in text and "<units>widgets/year</units>" in text
+    )
+    assert '<aux name="step">' in text and '"step" + MIN' in text  # a reserved word, quoted
+    back = mn.read_xmile(text, name="everything", strict=True)
+    assert back.to_ir().settings == m.to_ir().settings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the rewritten equations warn no more than the model
+        ours, theirs = m.run(include_constants=True), back.run(include_constants=True)
+    assert ours.index.equals(theirs.index)
+    # XMILE has no data variable, no INTEG and no table inside an equation
+    assert sorted(set(theirs.columns) - set(ours.columns)) == ["r_net_flow"]
+    assert back.elements["dd"].kind == "const" and back.elements["series"].kind == "aux"
+    assert back.lookup_names == ["tab", "f_table"]
+    for column in ours.columns:
+        np.testing.assert_array_equal(theirs[column].to_numpy(), ours[column].to_numpy(), column)
+    flow = back.elements["fl"]
+    assert (flow.source, flow.target, flow.unit) == ("s", "q", "widgets/year")
+    assert back.elements["s"].doc == "A stock & its <doc>"
+
+
+def test_functions_xmile_lacks_go_into_the_moniac_namespace():
+    m = mn.parse(EVERYTHING)
+    text = m.to_xmile()
+    assert '<options namespace="std, moniac"/>' in text
+    for call in (
+        "moniac.TANH(x)",
+        "moniac.SIGN(x)",
+        "moniac.ROUND(x)",
+        "moniac.QUANTUM(x, 0.4)",
+        "moniac.PULSE_TRAIN(0, 0.5, 2, 10)",
+        "moniac.RAMP(2, 1, 3)",
+        "moniac.NPV(1, 0.1, 0, 1)",
+        "moniac.RANDOM_NORMAL(-1, 1, 0, 1)",
+        "moniac.FLOORDIV(x, 0.3)",
+        "moniac.XIDZ(1, RANDOM(0, 1), 0)",  # a draw must not be written twice
+        "moniac.INTEGER(RANDOM(0, 9))",
+        "moniac.saveper",
+    ):
+        assert call in text, call
+    # and what XMILE can say is said in XMILE
+    for standard in (
+        "NORMAL(0, 1)",
+        "RANDOM(0, 1, 3)",
+        "SMTHN(x, 2, 3, 1)",
+        "DELAYN(x, 2, 2, 1)",
+        "DELAY(x, 1, 0)",
+        "FORCST(TIME + 1, 2, 3)",
+        "INIT(x + 3)",
+        "(LN(TIME + 1) / LN(2))",
+        "INT(x)",
+        "x MOD 0.7",
+        "(IF x = 0 THEN 0 ELSE 1 / x)",
+        "STARTTIME + STOPTIME + PI",
+    ):
+        assert standard in text, standard
+    assert "moniac.PULSE(" not in text  # written as the comparison of times that defines it
+
+
+def test_pulse_is_written_out_only_for_fixed_steps():
+    m = mn.parse("aux p = PULSE(1, 0.5)\n@sim stop=3 dt=0.25")
+    written = "IF TIME + DT / 2 > 1 AND TIME + DT / 2 < 1 + MAX(0.5, DT) THEN 1 ELSE 0"
+    assert written in html.unescape(m.to_xmile())
+    m.method = "rk45"
+    assert "moniac.PULSE(1, 0.5)" in m.to_xmile() and 'method="RK45"' in m.to_xmile()
+    assert mn.read_xmile(m.to_xmile()).method == "rk45"
+
+
+def test_expression_writer_brackets():
+    scope = mn.parse(
+        "aux a = 1\naux b = 2\naux c = 3\n@sim stop=1"
+    )  # names for the equations below
+    for text in (
+        "(a + b) * c",
+        "a - (b - c)",
+        "a / (b * c)",
+        "a ** b ** c",
+        "(a ** b) ** c",
+        "(-a) ** b",
+        "-a ** b",
+        "a ** -b",
+        "-(a + b)",
+        "not (a and b)",
+        "(a or b) and c",
+        "(a < b) == (b < c)",
+        "a < b < c",
+        "a if b else c",
+        "a - -b",
+    ):
+        scope.aux("y", text)
+        back = mn.read_xmile(scope.to_xmile())
+        assert run(back)["y"].tolist() == run(scope)["y"].tolist(), text
+    writer = xmile_expr.Writer(str, lambda call, write: "f()")
+    assert writer.text(ir.Binary("**", ir.Number(-2), ir.Number(2))) == "(-2) ^ 2"
+    assert writer.text(ir.Number(float("-inf"))) == "-INF"
+    with pytest.raises(TypeError):
+        writer.text(ir.Points(((0.0, 1.0),)))
+
+
+def test_what_xmile_cannot_hold_is_an_error():
+    m = mn.Model("m")
+    m.const("Rate", 1)
+    m.const("rate", 2)
+    with pytest.raises(mn.ModelError, match="differ only in case"):
+        m.to_xmile()
+    m = mn.Model("m")
+    m.data("later")
+    with pytest.raises(mn.ModelError, match="at run time"):
+        m.to_xmile()
+    m = mn.Model("m")
+    m.aux("y", mn.vectorize(lambda t: t, name="python_function")(mn.time))
+    with pytest.raises(mn.ModelError, match="Python function"):
+        m.to_xmile()
+
+
+def test_stock_side_flow_lists_and_korean_names_are_written():
+    m = mn.Model("한글", stop=3)
+    m.stock("재고", 10, outflows=["출고"], unit="개")
+    m.stock("창고", 0, inflows=["출고"])
+    m.flow("출고", "재고 / 2")
+    back = mn.read_xmile(m.to_xmile(), strict=True)
+    assert back.elements["출고"].kind == "flow"
+    assert run(back)["창고"].tolist() == run(m)["창고"].tolist() == [0, 5, 7.5, 8.75]
+    assert not [e for e in entries(back, "changed") if e["what"] == "name"]

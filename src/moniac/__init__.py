@@ -216,7 +216,8 @@ __all__ = [
 
 
 def load(name_or_path: "str | PathLike[str]") -> Model:
-    """Load a model file (``.md``/``.sd``/``.mdl``/``.json``) or a model from the built-in library."""
+    """Load a model file (``.md``/``.sd``/``.mdl``/``.xmile``/``.stmx``/``.json``) or a model
+    from the built-in library."""
     from pathlib import Path
 
     p = Path(str(name_or_path))
@@ -225,10 +226,15 @@ def load(name_or_path: "str | PathLike[str]") -> Model:
             from .io.vensim import read_vensim
 
             return read_vensim(p)
+        if p.suffix.lower() in (".xmile", ".stmx", ".itmx"):
+            from .io.xmile import read_xmile
+
+            return read_xmile(p)
         if p.suffix.lower() == ".json":
             return read_json(p)
         return parse_file(p)
-    if p.suffix.lower() in (".md", ".sd", ".mdl", ".markdown", ".json") or len(p.parts) > 1:
+    suffixes = (".md", ".sd", ".mdl", ".markdown", ".json", ".xmile", ".stmx", ".itmx")
+    if p.suffix.lower() in suffixes or len(p.parts) > 1:
         raise FileNotFoundError(f"no model file {str(p)!r}")
     from . import library
 
@@ -272,6 +278,7 @@ _HELPERS = {
     "Simulator": ("experiment.simulator", "Simulator"),
     "DecisionGame": ("experiment.game", "DecisionGame"),
     "read_vensim": ("io.vensim", "read_vensim"),
+    "read_xmile": ("io.xmile", "read_xmile"),
     "glossary": ("terms", "glossary"),
 }
 
@@ -321,6 +328,7 @@ if _typing.TYPE_CHECKING:  # the lazy names, for editors and type checkers
     from .experiment.scenarios import Experiment as Experiment
     from .experiment.simulator import Simulator as Simulator
     from .io.vensim import read_vensim as read_vensim
+    from .io.xmile import read_xmile as read_xmile
     from .terms import glossary as glossary
     from .viz.plot import plot as plot
     from .viz.plot import plot_compare as plot_compare

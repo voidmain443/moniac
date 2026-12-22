@@ -70,6 +70,22 @@ class ModelFacade:
 
         return to_markdown(cast("Model", self))
 
+    def to_xmile(self, path: str | PathLike[str] | None = None) -> str:
+        """The model as an XMILE 1.0 document, the interchange format of system dynamics
+        tools; written to ``path`` when one is given. :func:`moniac.read_xmile` reads it
+        back. See :mod:`moniac.io.xmile_write` for what XMILE has no place for."""
+        from ..io.xmile_write import to_xmile
+
+        return to_xmile(cast("Model", self), path)
+
+    def to_pysd(self, **kwargs):
+        """The model as a PySD model, through XMILE (needs ``moniac[interop]``).
+
+        Keyword arguments go to ``pysd.read_xmile``."""
+        from ..io.pysd import to_pysd
+
+        return to_pysd(cast("Model", self), **kwargs)
+
     def loops(self, **kwargs) -> pd.DataFrame:
         """Feedback loops with their polarity (R = reinforcing, B = balancing)."""
         from ..analysis.loops import loops

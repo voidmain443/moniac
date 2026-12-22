@@ -48,7 +48,7 @@ Windows as well as Linux and macOS.
 | `src/moniac/analysis/` | Loops, equilibrium, sensitivity, calibration, optimisation, validation |
 | `src/moniac/experiment/` | Thought experiments, the step-by-step simulator, decision games |
 | `src/moniac/library/models/` | The model library, one Markdown file per model |
-| `src/moniac/data/`, `io/`, `viz/`, `llm.py` | Data connectors, Vensim import, charts and diagrams, Claude helpers |
+| `src/moniac/data/`, `io/`, `viz/`, `llm.py` | Data connectors, Vensim and XMILE import, XMILE export, charts and diagrams, Claude helpers |
 | `examples/en`, `examples/ko` | Practice notebooks in both languages, generated and run by `scripts/make_notebooks.py` |
 | `examples/household_debt.md` | A model file in both languages, used in the READMEs with `moniac studio` |
 | `docs/` | Documentation source, the development blueprint and task specifications |
@@ -63,7 +63,7 @@ below it, never from a layer above:
 |---|---|---|
 | 1 (top) | `cli`, `jupyter`, `llm` | The `moniac` command, notebook magics, LLM helpers |
 | 2 | `viz` | Charts, diagrams, sliders, the studio |
-| 3 | `dsl`, `io`, `data`, `library` | Model files, Vensim import, data connectors, the model library |
+| 3 | `dsl`, `io`, `data`, `library` | Model files, Vensim and XMILE import and export, data connectors, the model library |
 | 4 | `analysis`, `experiment` | Analyses of a model and experiments with it; neither imports the other |
 | 5 | `core` | The engine: elements, compiler, integrators, results |
 | 6 | `ir`, `terms` | The model IR, which `core` builds and runs and `dsl` and `io` read and write, and the glossary of SD terms (`mn.glossary`); neither imports the other |
@@ -313,7 +313,7 @@ moniac의 패키지는 일곱 계층으로 나뉜다. 모듈은 같은 계층과
 |---|---|---|
 | 1(맨 위) | `cli`, `jupyter`, `llm` | `moniac` 명령, 노트북 매직, LLM 도우미 |
 | 2 | `viz` | 그래프, 구조도, 슬라이더, 스튜디오 |
-| 3 | `dsl`, `io`, `data`, `library` | 모형 파일, Vensim 가져오기, 데이터 연결, 모형 라이브러리 |
+| 3 | `dsl`, `io`, `data`, `library` | 모형 파일, Vensim·XMILE 가져오기와 내보내기, 데이터 연결, 모형 라이브러리 |
 | 4 | `analysis`, `experiment` | 모형 분석과 실험. 둘은 서로 import하지 않는다 |
 | 5 | `core` | 모형 계산: 요소, 컴파일러, 적분기, 결과 |
 | 6 | `ir`, `terms` | 모형 IR과 SD 용어집(`mn.glossary`). `core`가 IR을 만들어 실행하고 `dsl`과 `io`가 읽고 쓴다. 둘은 서로 import하지 않는다 |

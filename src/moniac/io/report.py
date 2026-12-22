@@ -1,0 +1,88 @@
+"""The import report: what a reader skipped, changed or ignored.
+
+``mn.read_xmile`` and ``mn.read_vensim`` record every place where the model they return
+differs from the file, in ``model.meta["import"]``::
+
+    m = mn.read_xmile("model.stmx")
+    for entry in m.meta["import"]["entries"]:
+        print(entry["action"], entry["where"], mn.i18n.pick(entry["message"]))
+
+The report is plain data (it is saved with the model): ``format`` (``"xmile"`` or
+``"vensim"``) and ``entries``, a list of dictionaries with
+
+``action``
+    ``"skipped"``: a part of the model that moniac cannot represent was left out, so the
+    model may compute something else than the file, or may not run. ``"changed"``: the
+    part was rewritten with the same meaning (a name made into an identifier, a
+    non-negative flow written with ``MAX``). ``"ignored"``: presentation that is not part
+    of the model, such as the diagram layout.
+``what``
+    A short code for the construct (``"array"``, ``"module"``, ``"non_negative_stock"``).
+``where``
+    The place in the file: ``"line 12"`` for Vensim, an XML path for XMILE.
+``name``
+    The element concerned, as the file names it, or None.
+``message``
+    One sentence, in English and Korean.
+
+With ``strict=True`` a reader raises :class:`~moniac.ParseError` when the report has a
+``"skipped"`` entry.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..errors import ParseError
+from ..i18n import MESSAGES, msg, pick
+
+#: The actions of a report entry.
+ACTIONS = ("skipped", "changed", "ignored")
+
+
+class ImportReport:
+    """Collects the entries of one import (see the module's description)."""
+
+    def __init__(self, format: str, *, strict: bool = False):
+        self.format = format
+        self.strict = strict
+        self.entries: list[dict[str, Any]] = []
+
+    def add(self, action: str, what: str, where: str, name: str | None = None, **params) -> None:
+        """Record one entry; its message is ``import_<what>`` of :mod:`moniac.i18n`."""
+        key = f"import_{what}"
+        shown = "" if name is None else name
+        message = {lang: msg(key, language=lang, name=shown, **params) for lang in MESSAGES[key]}
+        self.entries.append(
+            {"action": action, "what": what, "where": where, "name": name, "message": message}
+        )
+
+    def skipped(self, what: str, where: str, name: str | None = None, **params) -> None:
+        """A part of the model that was left out."""
+        self.add("skipped", what, where, name, **params)
+
+    def changed(self, what: str, where: str, name: str | None = None, **params) -> None:
+        """A part that was rewritten with the same meaning."""
+        self.add("changed", what, where, name, **params)
+
+    def ignored(self, what: str, where: str, name: str | None = None, **params) -> None:
+        """Presentation that is not part of the model."""
+        self.add("ignored", what, where, name, **params)
+
+    def check(self) -> None:
+        """Raise :class:`~moniac.ParseError` when ``strict`` and something was skipped."""
+        if not self.strict:
+            return
+        lost = [e for e in self.entries if e["action"] == "skipped"]
+        if lost:
+            lines = "; ".join(f"{e['where']}: {msg_text(e)}" for e in lost)
+            raise ParseError(msg("import_strict", count=len(lost), details=lines))
+
+    def as_meta(self) -> dict[str, Any]:
+        """The report as the value of ``model.meta["import"]``."""
+        return {"format": self.format, "entries": [dict(e) for e in self.entries]}
+
+
+def msg_text(entry: dict[str, Any]) -> str:
+    """The message of a report entry in the current language."""
+    return pick(entry["message"]) or ""

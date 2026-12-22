@@ -63,7 +63,8 @@ The project is in alpha, so the API and the file format can still change before 
   models come with them.
 - **Models are documents too.** Any model saves as Markdown with YAML front matter and an
   `sd` code block: it reads well on GitHub, diffs cleanly in git and runs as it is. Vensim
-  `.mdl` files can be imported.
+  `.mdl` files and XMILE files (Stella) can be imported, and a model can be written as
+  XMILE.
 - **An open specification.** The SD-Markdown grammar, the model's intermediate
   representation with its JSON Schema, and the simulation rules are written down in a
   versioned specification of 134 numbered rules, each checked by a test. `m.explain()` shows
@@ -90,6 +91,7 @@ The project is in alpha, so the API and the file format can still change before 
 pip install moniac                # or, in a uv project: uv add moniac
 pip install "moniac[jupyter]"     # + ipywidgets for sliders and decision games
 pip install "moniac[all]"         # + polars, xarray and the Anthropic SDK (drafting models with Claude)
+pip install "moniac[interop]"     # + PySD, to run a model there as well (m.to_pysd())
 uvx moniac studio bathtub         # try the studio without installing anything
 ```
 
@@ -350,6 +352,8 @@ experiments in the style of the beer-game studies with LLM agents.
 
 ```python
 m = mn.load("model.mdl")      # Vensim import: equations, INTEG, lookups, control section
+m = mn.load("model.stmx")     # Stella and XMILE import; m.meta["import"] lists what was left out
+m.to_xmile("model.xmile")     # XMILE export, for Stella and other tools
 print(m.to_markdown())        # the same model as an SD-Markdown document
 ```
 

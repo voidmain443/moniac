@@ -194,6 +194,18 @@
       toc_label: "Model.to_markdown"
       heading_level: 3
 
+::: moniac.Model.to_xmile
+    options:
+      heading: "Model.to_xmile"
+      toc_label: "Model.to_xmile"
+      heading_level: 3
+
+::: moniac.Model.to_pysd
+    options:
+      heading: "Model.to_pysd"
+      toc_label: "Model.to_pysd"
+      heading_level: 3
+
 ::: moniac.Model.to_text
     options:
       heading: "Model.to_text"

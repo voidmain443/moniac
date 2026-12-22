@@ -281,8 +281,10 @@ const adjustment_time = 4 [week]
 stocks["production"].equation         # '(target - inventory) / adjustment_time'
 ```
 
-`mn.load("my_model.md")` reads a model file and `mn.load("model.mdl")` converts a Vensim
-file. Any model can be saved as a file:
+`mn.load("my_model.md")` reads a model file, and `mn.load("model.mdl")` or
+`mn.load("model.stmx")` converts a Vensim or XMILE file (see
+[Import a Vensim, Stella or XMILE model](howto/import-vensim.md)). Any model can be saved
+as a file:
 
 ```python
 m.save("bathtub.md")             # a Markdown document: front matter and an sd block

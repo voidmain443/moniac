@@ -6,6 +6,22 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- XMILE, the exchange format of Stella and other tools: `mn.read_xmile` (and `mn.load`)
+  reads `.xmile`, `.stmx` and `.itmx` files, and `m.to_xmile()` writes XMILE 1.0. Every
+  model of the library comes back from XMILE with the same results.
+  A string with a tag is the text of a model and any other string is the path of a
+  file, whatever files exist; `text=` is always text, as in `mn.read_vensim`. A file
+  with a document type or an entity declaration is refused, in UTF-16 as well.
+- An import report: both readers record what they left out, changed or ignored in
+  `m.meta["import"]`, with the line or the place in the document, and `strict=True` turns
+  anything left out into an error.
+- `m.to_pysd()` gives a model to PySD through XMILE, with the new extra `interop`. PySD
+  translates the document into a program, so it gets the variables, equations and units
+  of the model and none of the text that people wrote: no description, label or title.
+- The conformance report runs the XMILE files of the test models as well.
+
 ### Changed
 
 - The diagram code is the package `moniac.viz.sketch` instead of one module of 1,590
@@ -14,6 +30,9 @@ All notable changes are listed here. The format follows
   same byte for byte, and `moniac.viz.sketch` exports the same names. The page's pure
   functions are tested with `node --test`, and a test opens the page in headless Chrome;
   each is skipped where its program is not installed.
+- The Vensim reader builds the model IR. It reads `DELAY N` and `SMOOTH N`, `==`, `GAME`,
+  names and comments with odd quotes, and time settings given by a constant of the model.
+  A time setting that an equation computes is now an error; it was ignored before.
 
 ## [0.2.0] - 2026-12-22
 

@@ -7,8 +7,9 @@ and its reference output, or against a test of moniac. The [conformance](../conf
 page reports the whole comparison. Neither tool was run for this page, and a difference that
 was not checked is not listed.
 
-No difference with Stella has been checked: the test models written for Stella are XMILE
-files, which moniac 0.2 does not read yet.
+The XMILE files of the test models are read too. Most of them are translations of the
+Vensim models, and their reference output comes from Vensim. One difference between XMILE
+and Vensim was checked, and is listed below; no run of Stella was compared.
 
 ## Semantic choices
 
@@ -37,5 +38,16 @@ computes.
 Vensim writes some functions with blanks (`DELAY FIXED`, `IF THEN ELSE`), and SD-Markdown
 reads those names too ([LANG-EXPR-7](language.md#LANG-EXPR-7)). The test model
 [`tests/arguments/test_arguments.mdl`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl)
-writes `SMOOTH N` for `SMOOTHN`, which SD-Markdown 0.1 does not read; written as
-`SMOOTHN`, every column agrees with Vensim.
+writes `SMOOTH N` for `SMOOTHN`, which SD-Markdown 0.1 does not read. The Vensim reader
+turns `SMOOTH N` and `DELAY N` into `SMOOTHN` and `DELAYN`, and every column agrees with
+Vensim.
+
+## XMILE
+
+XMILE 1.0 defines `INT` as the next integer below and `MOD` as the floored remainder
+(section 3.3.1 of the standard), where Vensim's `INTEGER` drops the fraction and its
+`MODULO` keeps the sign of the dividend. moniac reads an XMILE file by the standard:
+`INT(x)` becomes `x // 1` and `a MOD b` becomes `MODULO(a, b)`. The XMILE translation of
+the rounding test,
+[`tests/rounding/test_rounding.xmile`](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile),
+therefore differs from its reference output, which Vensim computed.
