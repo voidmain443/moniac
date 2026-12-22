@@ -1385,11 +1385,11 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "import_gf_called": {
         "en": "the graphical function of '{name}' is called by an equation: its points are the lookup '{ident}', which the calls name",
-        "ko": "방정식이 '{name}'에 딸린 표를 호출합니다. 그 점들을 표 함수 '{ident}'(으)로 만들었고 호출은 이 이름을 씁니다",
+        "ko": "방정식이 '{name}'의 표 함수를 호출합니다. 그 점들을 표 함수 '{ident}'(으)로 만들었고 호출은 이 이름을 씁니다",
     },
     "import_comparison_row": {
         "en": "the equation of '{name}' compares a comparison without parentheses, as in a > b > c: it was read as XMILE groups its operators, (a > b) > c, and not as a chain",
-        "ko": "'{name}'의 방정식에 a > b > c처럼 괄호 없이 비교가 이어져 있습니다. 연쇄 비교가 아니라 XMILE이 연산자를 묶는 대로 (a > b) > c로 읽었습니다",
+        "ko": "'{name}'의 방정식에 a > b > c처럼 괄호 없이 비교가 이어져 있습니다. XMILE이 연산자를 묶는 대로 (a > b) > c로 읽었으며, 연쇄 비교로 읽지 않았습니다",
     },
     "import_game": {
         "en": "GAME in the equation of '{name}' was read as its argument; moniac has no gaming mode",
@@ -1489,7 +1489,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "xmile_too_much_again": {
         "en": "XMILE has no function that names the argument once for some functions of this model (a chain of comparisons, INTEGER, XIDZ, ZIDZ, PULSE), and written out they repeat more than {limit} characters: give the repeated argument a variable of its own, or save the model as the IR's JSON",
-        "ko": "XMILE에는 이 모형의 일부 함수(비교 연쇄, INTEGER, XIDZ, ZIDZ, PULSE)를 인수를 한 번만 적어 나타낼 함수가 없어서, 풀어 쓰면 {limit}자 넘게 되풀이해 적어야 합니다. 되풀이되는 인수를 별도 변수로 만들거나 모형을 IR의 JSON으로 저장하십시오",
+        "ko": "XMILE에는 이 모형의 일부 함수(연쇄 비교, INTEGER, XIDZ, ZIDZ, PULSE)를 인수를 한 번만 적어 나타낼 함수가 없어서, 풀어 쓰면 {limit}자 넘게 되풀이해 적어야 합니다. 되풀이되는 인수를 별도 변수로 만들거나 모형을 IR의 JSON으로 저장하십시오",
     },
     "xmile_get_data": {
         "en": "GET_DATA_AT_TIME reads a data variable, which XMILE does not have; write the series as a lookup and call it with the time",

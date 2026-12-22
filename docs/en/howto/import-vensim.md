@@ -97,9 +97,8 @@ report, and `ABS(x)` stays the function. Another variable may have the name of a
 and a call of that name is still the function.
 
 A character that an identifier cannot hold becomes an underscore, a character that only
-looks like a letter or a digit as well (the Tamil number `௰`, a superscript `²`). An
-equation that is no equation, such as `y = 1 +`, stops the import with a `ParseError`
-that names its line.
+looks like a letter or a digit as well (the Tamil number `௰`). An equation that is no
+equation, such as `y = 1 +`, stops the import with a `ParseError` that names its line.
 
 `DELAY N` and `SMOOTH N` are read as `DELAYN` and `SMOOTHN`. `GAME(x)` is read as `x`,
 because moniac has no gaming mode.
