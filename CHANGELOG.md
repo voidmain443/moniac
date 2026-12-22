@@ -8,6 +8,21 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The importers read dimensions. `mn.read_vensim` turns subscript ranges into dimensions
+  and subscripted variables into variables with `dims`: numbered ranges, constants as
+  lists, equations for single elements and subranges, `SUM`, `PROD`, `VMIN`, `VMAX` and
+  `ELMCOUNT`, mappings by position, `:EXCEPT:`, and a range or an element used as a
+  number. `mn.read_xmile` reads `<dimensions>`, arrayed stocks, flows and auxiliaries,
+  `<element>`, subscripts and the array functions `SUM`, `PROD`, `MIN`, `MAX`, `MEAN` and
+  `SIZE`. What a model cannot hold is left out with an entry in the import report. A name
+  of an element that the language does not accept is a `ParseError` that shows it, and so
+  is a file that asks for more than 100,000 elements in a dimension or 1,000,000 in a
+  variable.
+- `m.to_xmile()` writes dimensions and arrayed variables, and a model with dimensions
+  reads back from its XMILE with the same variables, equations and values. `m.to_pysd()`
+  gives PySD a model with dimensions when the names of its dimensions and elements are
+  ASCII letters, digits and underscores, and raises a `ModelError` that lists the names
+  otherwise: PySD writes these names into Python code.
 - Named dimensions (subscripts). `mn.Dim` and `Model.dim()` name a dimension and its
   elements, and `dims=` gives a stock, flow, auxiliary or constant one value for each
   element; values come as a number, a dictionary, a pandas Series or DataFrame, or an

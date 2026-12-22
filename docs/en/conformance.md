@@ -33,6 +33,11 @@ model that passed before no longer passes.
 
 Wider tolerances, each explained under Differences:
 
+- [tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl): `rtol = 2e-05`
+- [tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl): `rtol = 2e-05`
+- [tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl): `rtol = 2e-05`
+- [tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl): `rtol = 2e-05`
+- [tests/subscripted_trend/test_subscripted_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trend/test_subscripted_trend.mdl): `rtol = 2e-05`
 - [tests/exp/test_exp.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.mdl): `rtol = 2e-05`
 - [tests/exp/test_exp.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.stmx): `rtol = 2e-05`
 - [tests/exp/test_exp.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.xmile): `rtol = 2e-05`
@@ -47,10 +52,10 @@ Wider tolerances, each explained under Differences:
 
 | Status | Models |
 |---|---:|
-| passed | 123 |
-| differs | 12 |
-| not supported | 143 |
-| no reference output | 3 |
+| passed | 172 |
+| differs | 14 |
+| not supported | 89 |
+| no reference output | 6 |
 | no model file | 2 |
 | total | 283 |
 
@@ -58,19 +63,31 @@ Not supported, by construct:
 
 | Construct | Models |
 |---|---:|
-| subscripts (T10) | 102 |
+| data equations and `GET` functions | 15 |
+| an equation that the converter left empty (`???`) | 14 |
 | macros (T11) | 14 |
 | non-negative stocks | 7 |
-| data equations and `GET` functions | 4 |
+| an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) | 4 |
+| an element that two dimensions of one variable share | 3 |
+| lookups with subscripts | 3 |
 | modules (T11) | 3 |
 | a file that is not well-formed XML | 2 |
+| a subscript range twice on one variable | 2 |
+| an order of `SMOOTHN` that is not a constant | 2 |
+| reality checks and data variables with subscripts | 2 |
 | the function `ACTIVE INITIAL` (T18) | 2 |
+| the function `COSH` | 2 |
 | time settings that change during the run | 2 |
 | variables without an equation | 2 |
 | `RANDOM EXPONENTIAL` (T18) | 1 |
 | an equation that is not XMILE syntax | 1 |
 | an order of `DELAYN` that is not a constant | 1 |
-| an order of `SMOOTHN` that is not a constant | 1 |
+| line 10 | 1 |
+| the function `ALLOCATE BY PRIORITY` | 1 |
+| the function `ALLOCATE available` | 1 |
+| the function `INVERT MATRIX` | 1 |
+| the function `TABBED ARRAY` | 1 |
+| the function `VECTOR SELECT` | 1 |
 | the missing value `:NA:` | 1 |
 
 ## Differences
@@ -84,6 +101,10 @@ Every model that differs or needs a wider tolerance, with what was checked.
 ### tests/active_initial/test_active_initial.xmile
 
 **difference between tools** (differs). The XMILE file is a translation of the Vensim model without `ACTIVE INITIAL`, so the stock starts at another value than in the canonical output, which comes from Vensim. moniac agrees with `output_stella.csv`, the output of Stella for this file.
+
+### tests/data_from_other_model/model_to_generate_data.mdl
+
+**difference between tools** (differs). The output file of the folder belongs to its other model, `test_data_from_other_model.mdl`, which reads this model's run as data. The two models share the name `conflict var` and nothing else that the file lists.
 
 ### tests/delay_fixed/test_delay_fixed.mdl
 
@@ -124,6 +145,30 @@ Every model that differs or needs a wider tolerance, with what was checked.
 ### tests/smooth_and_stock/test_smooth_and_stock.xmile
 
 **difference between tools** (differs). The canonical output lists `Input`, `Smoothed Input` and `Smoothing Time`, which the XMILE file does not define. Every column the file does define agrees.
+
+### tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl
+
+**difference between tools** (passed). The reference was computed in single precision: a stock that grows by 0.1 a step reads 8.95002 where the double-precision sum is 8.95. The largest difference, 5.3e-6, is the size of single-precision rounding.
+
+### tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl
+
+**difference between tools** (passed). The reference was computed in single precision: a stock that grows by 0.1 a step reads 8.95002 where the double-precision sum is 8.95. The largest difference, 5.3e-6, is the size of single-precision rounding.
+
+### tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl
+
+**difference between tools** (passed). The reference was computed in single precision: a stock that grows by 0.1 a step reads 8.95002 where the double-precision sum is 8.95. The largest difference, 5.3e-6, is the size of single-precision rounding.
+
+### tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl
+
+**difference between tools** (passed). The reference was computed in single precision: a stock that grows by 0.1 a step reads 8.95002 where the double-precision sum is 8.95. The largest difference, 5.3e-6, is the size of single-precision rounding.
+
+### tests/subscripted_round/test_subscripted_round.mdl
+
+**semantic choice** (differs). As in `tests/rounding`: `MODULO` of a negative number keeps the dividend's sign in Vensim and the divisor's in moniac. Every other column agrees.
+
+### tests/subscripted_trend/test_subscripted_trend.mdl
+
+**difference between tools** (passed). The reference was computed in single precision: a stock that grows by 0.1 a step reads 8.95002 where the double-precision sum is 8.95. The largest difference, 5.3e-6, is the size of single-precision rounding.
 
 ### tests/zeroled_decimals/test_zeroled_decimals.xmile
 
@@ -188,13 +233,13 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/active_initial/test_active_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.stmx) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
 | [tests/active_initial/test_active_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial/test_active_initial.xmile) | differs | `Stock A` at t=0: 0 against 45 (relative error 1.0e+00); agrees with `output_stella.csv`; difference between tools |
 | [tests/active_initial_circular/test_active_initial_circular.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/active_initial_circular/test_active_initial_circular.mdl) | not supported | the function `ACTIVE INITIAL` (T18) |
-| [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | not supported | subscripts (T10) |
-| [tests/allocate_by_priority/test_allocate_by_priority.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_by_priority/test_allocate_by_priority.mdl) | not supported | subscripts (T10) |
+| [tests/allocate_available/test_allocate_available.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_available/test_allocate_available.mdl) | not supported | the function `ALLOCATE available` |
+| [tests/allocate_by_priority/test_allocate_by_priority.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/allocate_by_priority/test_allocate_by_priority.mdl) | not supported | the function `ALLOCATE BY PRIORITY` |
 | [tests/arguments/test_arguments.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arguments/test_arguments.mdl) | passed |  |
-| [tests/arithmetics/test_arithmetics.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics/test_arithmetics.mdl) | not supported | subscripts (T10) |
-| [tests/arithmetics_exp/test_arithmetics_exp.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics_exp/test_arithmetics_exp.mdl) | not supported | subscripts (T10) |
-| [tests/arithmetics_exp/test_arithmetics_exp.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics_exp/test_arithmetics_exp.xmile) | not supported | subscripts (T10) |
-| [tests/array_with_line_break/test_array_with_line_break.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/array_with_line_break/test_array_with_line_break.mdl) | not supported | subscripts (T10) |
+| [tests/arithmetics/test_arithmetics.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics/test_arithmetics.mdl) | passed |  |
+| [tests/arithmetics_exp/test_arithmetics_exp.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics_exp/test_arithmetics_exp.mdl) | passed |  |
+| [tests/arithmetics_exp/test_arithmetics_exp.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/arithmetics_exp/test_arithmetics_exp.xmile) | not supported | an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) |
+| [tests/array_with_line_break/test_array_with_line_break.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/array_with_line_break/test_array_with_line_break.mdl) | passed |  |
 | [tests/builtin_max/builtin_max.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_max/builtin_max.mdl) | passed |  |
 | [tests/builtin_max/builtin_max.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_max/builtin_max.stmx) | passed |  |
 | [tests/builtin_max/builtin_max.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/builtin_max/builtin_max.xmile) | passed |  |
@@ -207,13 +252,13 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/chained_initialization/test_chained_initialization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/chained_initialization/test_chained_initialization.xmile) | passed |  |
 | [tests/comparisons/comparisons.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/comparisons/comparisons.stmx) | passed |  |
 | [tests/comparisons/comparisons.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/comparisons/comparisons.xmile) | passed |  |
-| [tests/conditional_subscripts/test_conditional_subscripts.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/conditional_subscripts/test_conditional_subscripts.mdl) | not supported | subscripts (T10) |
+| [tests/conditional_subscripts/test_conditional_subscripts.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/conditional_subscripts/test_conditional_subscripts.mdl) | passed |  |
 | [tests/constant_expressions/test_constant_expressions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.mdl) | passed |  |
 | [tests/constant_expressions/test_constant_expressions.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.stmx) | passed |  |
 | [tests/constant_expressions/test_constant_expressions.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.xmile) | passed |  |
 | [tests/control_vars/test_control_vars.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/control_vars/test_control_vars.mdl) | not supported | time settings that change during the run |
-| [tests/data_from_other_model/model_to_generate_data.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/model_to_generate_data.mdl) | not supported | subscripts (T10) |
-| [tests/data_from_other_model/test_data_from_other_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/test_data_from_other_model.mdl) | not supported | subscripts (T10) |
+| [tests/data_from_other_model/model_to_generate_data.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/model_to_generate_data.mdl) | differs | `conflict var[A,D]` at t=0: 6 against 0 (relative error 6.0e+00); no value for out1[A], out1[B], out1[C]; difference between tools |
+| [tests/data_from_other_model/test_data_from_other_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/test_data_from_other_model.mdl) | not supported | reality checks and data variables with subscripts |
 | [tests/delay_fixed/test_delay_fixed.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_fixed/test_delay_fixed.mdl) | differs | `DT2` at t=50: 625 against 2401 (relative error 7.4e-01); semantic choice |
 | [tests/delay_numeric_error/test_delay_numeric_error.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_numeric_error/test_delay_numeric_error.mdl) | passed |  |
 | [tests/delay_parentheses/test_delay_parentheses.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_parentheses/test_delay_parentheses.mdl) | passed |  |
@@ -221,20 +266,20 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/delay_xmile/test_delay_xmile.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_xmile/test_delay_xmile.xmile) | passed |  |
 | [tests/delays/test_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delays/test_delays.mdl) | not supported | an order of `DELAYN` that is not a constant. With `DELAY N` taken out, `DELAY1`, `DELAY1I`, `DELAY3` and `DELAY3I` agree with Vensim, also after the delay time changes. The order of `DELAY N` here changes during the run, which moniac does not allow. |
 | [tests/dynamic_final_time/test_dynamic_final_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/dynamic_final_time/test_dynamic_final_time.mdl) | not supported | time settings that change during the run |
-| [tests/elm_count/test_elm_count.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/elm_count/test_elm_count.mdl) | not supported | subscripts (T10) |
+| [tests/elm_count/test_elm_count.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/elm_count/test_elm_count.mdl) | passed |  |
 | [tests/euler_step_vs_saveper/test_euler_step_vs_saveper.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/euler_step_vs_saveper/test_euler_step_vs_saveper.mdl) | passed |  |
 | [tests/eval_order/eval_order.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/eval_order/eval_order.stmx) | passed |  |
 | [tests/eval_order/eval_order.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/eval_order/eval_order.xmile) | passed |  |
-| [tests/except/test_except.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except/test_except.mdl) | not supported | subscripts (T10) |
-| [tests/except_multiple/test_except_multiple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except_multiple/test_except_multiple.mdl) | not supported | subscripts (T10) |
-| [tests/except_subranges/test_except_subranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except_subranges/test_except_subranges.mdl) | not supported | subscripts (T10) |
+| [tests/except/test_except.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except/test_except.mdl) | passed |  |
+| [tests/except_multiple/test_except_multiple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except_multiple/test_except_multiple.mdl) | passed |  |
+| [tests/except_subranges/test_except_subranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/except_subranges/test_except_subranges.mdl) | not supported | an element that two dimensions of one variable share |
 | [tests/exp/test_exp.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.mdl) | passed | relative tolerance 2e-05; difference between tools |
 | [tests/exp/test_exp.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.stmx) | passed | relative tolerance 2e-05; difference between tools |
 | [tests/exp/test_exp.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exp/test_exp.xmile) | passed | relative tolerance 2e-05; difference between tools |
 | [tests/exponentiation/exponentiation.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exponentiation/exponentiation.mdl) | passed |  |
 | [tests/exponentiation/exponentiation.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exponentiation/exponentiation.stmx) | passed |  |
 | [tests/exponentiation/exponentiation.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/exponentiation/exponentiation.xmile) | passed |  |
-| [tests/forecast/test_forecast.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/forecast/test_forecast.mdl) | not supported | subscripts (T10) |
+| [tests/forecast/test_forecast.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/forecast/test_forecast.mdl) | passed |  |
 | [tests/fully_invalid_names/test_fully_invalid_names.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/fully_invalid_names/test_fully_invalid_names.mdl) | passed |  |
 | [tests/function_capitalization/test_function_capitalization.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/function_capitalization/test_function_capitalization.mdl) | passed |  |
 | [tests/function_capitalization/test_function_capitalization.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/function_capitalization/test_function_capitalization.stmx) | passed |  |
@@ -243,19 +288,19 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/game/test_game.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/game/test_game.stmx) | passed |  |
 | [tests/game/test_game.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/game/test_game.xmile) | passed |  |
 | [tests/get_constants/test_get_constants.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants/test_get_constants.mdl) | not supported | data equations and `GET` functions |
-| [tests/get_constants_incomplete_subscript/test_get_constants_incomplete_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants_incomplete_subscript/test_get_constants_incomplete_subscript.mdl) | not supported | subscripts (T10) |
-| [tests/get_constants_subranges/test_get_constants_subranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants_subranges/test_get_constants_subranges.mdl) | not supported | subscripts (T10) |
+| [tests/get_constants_incomplete_subscript/test_get_constants_incomplete_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants_incomplete_subscript/test_get_constants_incomplete_subscript.mdl) | not supported | data equations and `GET` functions |
+| [tests/get_constants_subranges/test_get_constants_subranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_constants_subranges/test_get_constants_subranges.mdl) | not supported | data equations and `GET` functions |
 | [tests/get_data/test_get_data.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_data/test_get_data.mdl) | not supported | data equations and `GET` functions |
-| [tests/get_data_args_3d_xls/test_get_data_args_3d_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_data_args_3d_xls/test_get_data_args_3d_xls.mdl) | not supported | subscripts (T10) |
-| [tests/get_lookups_data_3d_xls/test_get_lookups_data_3d_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_data_3d_xls/test_get_lookups_data_3d_xls.mdl) | not supported | subscripts (T10) |
-| [tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl) | not supported | subscripts (T10) |
-| [tests/get_lookups_subset/test_get_lookups_subset.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subset/test_get_lookups_subset.mdl) | not supported | subscripts (T10) |
-| [tests/get_mixed_definitions/test_get_mixed_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_mixed_definitions/test_get_mixed_definitions.mdl) | not supported | subscripts (T10) |
-| [tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl) | not supported | subscripts (T10) |
-| [tests/get_time_value/test_get_time_value.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value.mdl) | not supported | subscripts (T10) |
-| [tests/get_time_value/test_get_time_value_simple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value_simple.mdl) | not supported | subscripts (T10) |
-| [tests/get_values_order/test_get_values_order.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_values_order/test_get_values_order.mdl) | not supported | subscripts (T10) |
-| [tests/get_with_missing_values_xlsx/test_get_with_missing_values_xlsx.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_with_missing_values_xlsx/test_get_with_missing_values_xlsx.mdl) | not supported | subscripts (T10) |
+| [tests/get_data_args_3d_xls/test_get_data_args_3d_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_data_args_3d_xls/test_get_data_args_3d_xls.mdl) | not supported | data equations and `GET` functions |
+| [tests/get_lookups_data_3d_xls/test_get_lookups_data_3d_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_data_3d_xls/test_get_lookups_data_3d_xls.mdl) | not supported | data equations and `GET` functions |
+| [tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl) | not supported | lookups with subscripts |
+| [tests/get_lookups_subset/test_get_lookups_subset.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subset/test_get_lookups_subset.mdl) | not supported | lookups with subscripts |
+| [tests/get_mixed_definitions/test_get_mixed_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_mixed_definitions/test_get_mixed_definitions.mdl) | not supported | data equations and `GET` functions |
+| [tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl) | not supported | line 10: ''input.xls'' cannot name an element of a dimension: an element is words of visible charact |
+| [tests/get_time_value/test_get_time_value.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value.mdl) | not supported | data equations and `GET` functions |
+| [tests/get_time_value/test_get_time_value_simple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value_simple.mdl) | not supported | data equations and `GET` functions |
+| [tests/get_values_order/test_get_values_order.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_values_order/test_get_values_order.mdl) | not supported | data equations and `GET` functions |
+| [tests/get_with_missing_values_xlsx/test_get_with_missing_values_xlsx.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_with_missing_values_xlsx/test_get_with_missing_values_xlsx.mdl) | not supported | data equations and `GET` functions |
 | [tests/get_xls_cellrange/test_get_xls_cellrange.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_xls_cellrange/test_get_xls_cellrange.mdl) | not supported | data equations and `GET` functions |
 | [tests/if_stmt/if_stmt.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/if_stmt/if_stmt.mdl) | passed |  |
 | [tests/if_stmt/if_stmt.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/if_stmt/if_stmt.stmx) | passed |  |
@@ -264,7 +309,7 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/initial_function/test_initial.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/initial_function/test_initial.stmx) | passed |  |
 | [tests/initial_function/test_initial.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/initial_function/test_initial.xmile) | passed |  |
 | [tests/input_functions/test_inputs.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/input_functions/test_inputs.mdl) | passed |  |
-| [tests/invert_matrix/test_invert_matrix.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/invert_matrix/test_invert_matrix.mdl) | not supported | subscripts (T10) |
+| [tests/invert_matrix/test_invert_matrix.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/invert_matrix/test_invert_matrix.mdl) | not supported | the function `INVERT MATRIX` |
 | [tests/limits/test_limits.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/limits/test_limits.mdl) | passed |  |
 | [tests/limits/test_limits.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/limits/test_limits.stmx) | passed |  |
 | [tests/limits/test_limits.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/limits/test_limits.xmile) | passed |  |
@@ -314,11 +359,11 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | not supported | macros (T11) |
 | [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | not supported | macros (T11) |
 | [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | not supported | macros (T11) |
-| [tests/min_max_1arg/test_min_max_1arg.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg/test_min_max_1arg.xmile) | not supported | subscripts (T10) |
+| [tests/min_max_1arg/test_min_max_1arg.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg/test_min_max_1arg.xmile) | passed |  |
 | [tests/model_doc/model_doc.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.mdl) | passed |  |
 | [tests/model_doc/model_doc.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.stmx) | passed |  |
 | [tests/model_doc/model_doc.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.xmile) | passed |  |
-| [tests/multiple_lines_def/test_multiple_lines_def.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/multiple_lines_def/test_multiple_lines_def.mdl) | not supported | subscripts (T10) |
+| [tests/multiple_lines_def/test_multiple_lines_def.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/multiple_lines_def/test_multiple_lines_def.mdl) | passed |  |
 | [tests/na/test_na.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/na/test_na.mdl) | not supported | the missing value `:NA:` |
 | [tests/nested_functions/test_nested_functions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/nested_functions/test_nested_functions.mdl) | passed |  |
 | [tests/non_negative_all/test_non_negative_all1.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all1.xmile) | not supported | non-negative stocks |
@@ -334,18 +379,18 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/parentheses/test_parens.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/parentheses/test_parens.mdl) | passed |  |
 | [tests/parentheses/test_parens.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/parentheses/test_parens.stmx) | passed |  |
 | [tests/parentheses/test_parens.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/parentheses/test_parens.xmile) | passed |  |
-| [tests/partial_range_definitions/test_partial_range_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/partial_range_definitions/test_partial_range_definitions.mdl) | not supported | subscripts (T10) |
+| [tests/partial_range_definitions/test_partial_range_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/partial_range_definitions/test_partial_range_definitions.mdl) | not supported | data equations and `GET` functions |
 | [tests/pi/test_pi.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/pi/test_pi.xmile) | passed |  |
-| [tests/power/power.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/power/power.mdl) | not supported | subscripts (T10) |
-| [tests/reality_checks/test_reality_checks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reality_checks/test_reality_checks.mdl) | not supported | subscripts (T10) |
+| [tests/power/power.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/power/power.mdl) | passed |  |
+| [tests/reality_checks/test_reality_checks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reality_checks/test_reality_checks.mdl) | not supported | reality checks and data variables with subscripts |
 | [tests/reference_capitalization/test_reference_capitalization.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.mdl) | passed |  |
 | [tests/reference_capitalization/test_reference_capitalization.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.stmx) | passed |  |
 | [tests/reference_capitalization/test_reference_capitalization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.xmile) | passed |  |
-| [tests/repeated_subscript/test_repeated_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/repeated_subscript/test_repeated_subscript.mdl) | not supported | subscripts (T10) |
+| [tests/repeated_subscript/test_repeated_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/repeated_subscript/test_repeated_subscript.mdl) | not supported | a subscript range twice on one variable |
 | [tests/rounding/test_rounding.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.mdl) | differs | `test modulo` at t=9: 2.9 against -0.1 (relative error 3.0e+01); semantic choice |
 | [tests/rounding/test_rounding.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile) | differs | `test modulo` at t=9: 2.9 against -0.1 (relative error 3.0e+01); difference between tools |
-| [tests/sample_if_true/test_sample_if_true.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sample_if_true/test_sample_if_true.mdl) | not supported | subscripts (T10) |
-| [tests/smaller_range/test_smaller_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smaller_range/test_smaller_range.mdl) | not supported | subscripts (T10) |
+| [tests/sample_if_true/test_sample_if_true.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sample_if_true/test_sample_if_true.mdl) | passed |  |
+| [tests/smaller_range/test_smaller_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smaller_range/test_smaller_range.mdl) | not supported | a subscript range twice on one variable |
 | [tests/smooth/test_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth/test_smooth.mdl) | not supported | an order of `SMOOTHN` that is not a constant. With a fixed order, every column agrees with Vensim. |
 | [tests/smooth_and_stock/test_smooth_and_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth_and_stock/test_smooth_and_stock.mdl) | passed |  |
 | [tests/smooth_and_stock/test_smooth_and_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth_and_stock/test_smooth_and_stock.stmx) | differs | no value for Input, Smoothed Input, Smoothing Time; difference between tools |
@@ -356,69 +401,69 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/sqrt/test_sqrt.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sqrt/test_sqrt.mdl) | passed |  |
 | [tests/sqrt/test_sqrt.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sqrt/test_sqrt.stmx) | passed |  |
 | [tests/sqrt/test_sqrt.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sqrt/test_sqrt.xmile) | passed |  |
-| [tests/subrange_merge/test_subrange_merge.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subrange_merge/test_subrange_merge.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_1d_arrays/test_subscript_1d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_1d_arrays/test_subscript_1d_arrays.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_1d_arrays/test_subscript_1d_arrays.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.xmile) | not supported | subscripts (T10) |
-| [tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_3d_arrays_lengthwise/test_subscript_3d_arrays_lengthwise.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays_lengthwise/test_subscript_3d_arrays_lengthwise.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_3d_arrays_widthwise/test_subscript_3d_arrays_widthwise.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays_widthwise/test_subscript_3d_arrays_widthwise.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_aggregation/test_subscript_aggregation.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_aggregation/test_subscript_aggregation.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_constant_call/test_subscript_constant_call.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_constant_call/test_subscript_constant_call.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_constant_call/test_subscript_constant_call.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.xmile) | not supported | subscripts (T10) |
-| [tests/subscript_copy/test_subscript_copy.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_copy/test_subscript_copy.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_copy/test_subscript_copy2.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_copy/test_subscript_copy2.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_definition/test_subscript_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_definition/test_subscript_definition.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_docs/subscript_docs.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_docs/subscript_docs.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_element_name/test_subscript_element_name.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_element_name/test_subscript_element_name.mdl) | not supported | subscripts (T10) |
+| [tests/subrange_merge/test_subrange_merge.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subrange_merge/test_subrange_merge.mdl) | passed |  |
+| [tests/subscript_1d_arrays/test_subscript_1d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.mdl) | passed |  |
+| [tests/subscript_1d_arrays/test_subscript_1d_arrays.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.stmx) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_1d_arrays/test_subscript_1d_arrays.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_1d_arrays/test_subscript_1d_arrays.xmile) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_2d_arrays/test_subscript_2d_arrays.mdl) | passed | relative tolerance 2e-05; difference between tools |
+| [tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays/test_subscript_3d_arrays.mdl) | passed | relative tolerance 2e-05; difference between tools |
+| [tests/subscript_3d_arrays_lengthwise/test_subscript_3d_arrays_lengthwise.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays_lengthwise/test_subscript_3d_arrays_lengthwise.mdl) | passed |  |
+| [tests/subscript_3d_arrays_widthwise/test_subscript_3d_arrays_widthwise.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_3d_arrays_widthwise/test_subscript_3d_arrays_widthwise.mdl) | passed |  |
+| [tests/subscript_aggregation/test_subscript_aggregation.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_aggregation/test_subscript_aggregation.mdl) | passed |  |
+| [tests/subscript_constant_call/test_subscript_constant_call.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.mdl) | passed |  |
+| [tests/subscript_constant_call/test_subscript_constant_call.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.stmx) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_constant_call/test_subscript_constant_call.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_constant_call/test_subscript_constant_call.xmile) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_copy/test_subscript_copy.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_copy/test_subscript_copy.mdl) | passed |  |
+| [tests/subscript_copy/test_subscript_copy2.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_copy/test_subscript_copy2.mdl) | passed |  |
+| [tests/subscript_definition/test_subscript_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_definition/test_subscript_definition.mdl) | passed |  |
+| [tests/subscript_docs/subscript_docs.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_docs/subscript_docs.mdl) | passed |  |
+| [tests/subscript_element_name/test_subscript_element_name.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_element_name/test_subscript_element_name.mdl) | passed |  |
 | [tests/subscript_exceptions/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_exceptions) | no model file | the folder has no model file |
-| [tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_individually_defined_1_of_2d_arrays_from_floats/subscript_individually_defined_1_of_2d_arrays_from_floats.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1_of_2d_arrays_from_floats/subscript_individually_defined_1_of_2d_arrays_from_floats.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.xmile) | not supported | subscripts (T10) |
-| [tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_logicals/test_subscript_logicals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_logicals/test_subscript_logicals.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_mapping_simple/test_subscript_mapping_simple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mapping_simple/test_subscript_mapping_simple.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_mapping_vensim/test_subscript_mapping_vensim.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mapping_vensim/test_subscript_mapping_vensim.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.xmile) | not supported | subscripts (T10) |
-| [tests/subscript_multiples/test_multiple_subscripts.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_multiples/test_multiple_subscripts.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_multiples/test_multiple_subscripts.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.xmile) | not supported | subscripts (T10) |
-| [tests/subscript_numeric_range/test_subscript_numeric_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_numeric_range/test_subscript_numeric_range.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_selection/subscript_selection.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_selection/subscript_selection.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_subranges/test_subscript_subrange.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_subranges/test_subscript_subrange.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_subranges/test_subscript_subrange.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.xmile) | not supported | subscripts (T10) |
-| [tests/subscript_subranges_equal/test_subscript_subrange_equal.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_subranges_equal/test_subscript_subrange_equal.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_subranges_equal/test_subscript_subrange_equal.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.xmile) | not supported | subscripts (T10) |
-| [tests/subscript_switching/subscript_switching.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_switching/subscript_switching.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_transposition/test_subscript_transposition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_transposition/test_subscript_transposition.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_updimensioning/test_subscript_updimensioning.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.mdl) | not supported | subscripts (T10) |
-| [tests/subscript_updimensioning/test_subscript_updimensioning.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.stmx) | not supported | subscripts (T10) |
-| [tests/subscript_updimensioning/test_subscript_updimensioning.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.xmile) | not supported | subscripts (T10) |
-| [tests/subscripted_delays/test_subscripted_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_delays/test_subscripted_delays.mdl) | not supported | subscripts (T10) |
+| [tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1_of_2d_arrays/subscript_individually_defined_1_of_2d_arrays.mdl) | passed | relative tolerance 2e-05; difference between tools |
+| [tests/subscript_individually_defined_1_of_2d_arrays_from_floats/subscript_individually_defined_1_of_2d_arrays_from_floats.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1_of_2d_arrays_from_floats/subscript_individually_defined_1_of_2d_arrays_from_floats.mdl) | passed |  |
+| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.mdl) | passed |  |
+| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.stmx) | passed |  |
+| [tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_1d_arrays/subscript_individually_defined_1d_arrays.xmile) | passed |  |
+| [tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_individually_defined_stocks/test_subscript_individually_defined_stocks.mdl) | passed | relative tolerance 2e-05; difference between tools |
+| [tests/subscript_logicals/test_subscript_logicals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_logicals/test_subscript_logicals.mdl) | passed |  |
+| [tests/subscript_mapping_simple/test_subscript_mapping_simple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mapping_simple/test_subscript_mapping_simple.mdl) | passed |  |
+| [tests/subscript_mapping_vensim/test_subscript_mapping_vensim.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mapping_vensim/test_subscript_mapping_vensim.mdl) | passed |  |
+| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.mdl) | passed |  |
+| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.stmx) | not supported | an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) |
+| [tests/subscript_mixed_assembly/test_subscript_mixed_assembly.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_mixed_assembly/test_subscript_mixed_assembly.xmile) | not supported | an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) |
+| [tests/subscript_multiples/test_multiple_subscripts.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.mdl) | passed |  |
+| [tests/subscript_multiples/test_multiple_subscripts.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.stmx) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_multiples/test_multiple_subscripts.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_multiples/test_multiple_subscripts.xmile) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_numeric_range/test_subscript_numeric_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_numeric_range/test_subscript_numeric_range.mdl) | passed |  |
+| [tests/subscript_selection/subscript_selection.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_selection/subscript_selection.mdl) | passed |  |
+| [tests/subscript_subranges/test_subscript_subrange.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.mdl) | passed |  |
+| [tests/subscript_subranges/test_subscript_subrange.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.stmx) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_subranges/test_subscript_subrange.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges/test_subscript_subrange.xmile) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_subranges_equal/test_subscript_subrange_equal.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.mdl) | passed |  |
+| [tests/subscript_subranges_equal/test_subscript_subrange_equal.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.stmx) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_subranges_equal/test_subscript_subrange_equal.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_subranges_equal/test_subscript_subrange_equal.xmile) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_switching/subscript_switching.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_switching/subscript_switching.mdl) | passed |  |
+| [tests/subscript_transposition/test_subscript_transposition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_transposition/test_subscript_transposition.mdl) | not supported | an element that two dimensions of one variable share |
+| [tests/subscript_updimensioning/test_subscript_updimensioning.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.mdl) | passed |  |
+| [tests/subscript_updimensioning/test_subscript_updimensioning.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.stmx) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscript_updimensioning/test_subscript_updimensioning.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscript_updimensioning/test_subscript_updimensioning.xmile) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscripted_delays/test_subscripted_delays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_delays/test_subscripted_delays.mdl) | passed |  |
 | [tests/subscripted_eqns/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_eqns) | no model file | the folder has no model file |
-| [tests/subscripted_flows/test_subscripted_flows.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_flows/test_subscripted_flows.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.stmx) | not supported | subscripts (T10) |
-| [tests/subscripted_flows/test_subscripted_flows.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.xmile) | not supported | subscripts (T10) |
-| [tests/subscripted_if_then_else/test_subscripted_if_then_else.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_if_then_else/test_subscripted_if_then_else.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_logicals/test_subscripted_logicals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_logicals/test_subscripted_logicals.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_lookups/test_subscripted_lookups.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_lookups/test_subscripted_lookups.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_ramp_step/test_subscripted_ramp_step.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_ramp_step/test_subscripted_ramp_step.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_round/test_subscripted_round.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_round/test_subscripted_round.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_smooth/test_subscripted_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_smooth/test_subscripted_smooth.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_trend/test_subscripted_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trend/test_subscripted_trend.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_trig/test_subscripted_trig.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.mdl) | not supported | subscripts (T10) |
-| [tests/subscripted_trig/test_subscripted_trig.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.xmile) | not supported | subscripts (T10) |
-| [tests/subscripted_xidz/test_subscripted_xidz.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_xidz/test_subscripted_xidz.mdl) | not supported | subscripts (T10) |
-| [tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl) | not supported | subscripts (T10) |
-| [tests/tabbed_arrays/tabbed_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/tabbed_arrays/tabbed_arrays.mdl) | not supported | subscripts (T10) |
+| [tests/subscripted_flows/test_subscripted_flows.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.mdl) | passed |  |
+| [tests/subscripted_flows/test_subscripted_flows.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.stmx) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscripted_flows/test_subscripted_flows.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_flows/test_subscripted_flows.xmile) | not supported | an equation that the converter left empty (`???`) |
+| [tests/subscripted_if_then_else/test_subscripted_if_then_else.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_if_then_else/test_subscripted_if_then_else.mdl) | passed |  |
+| [tests/subscripted_logicals/test_subscripted_logicals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_logicals/test_subscripted_logicals.mdl) | passed |  |
+| [tests/subscripted_lookups/test_subscripted_lookups.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_lookups/test_subscripted_lookups.mdl) | not supported | lookups with subscripts |
+| [tests/subscripted_ramp_step/test_subscripted_ramp_step.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_ramp_step/test_subscripted_ramp_step.mdl) | passed |  |
+| [tests/subscripted_round/test_subscripted_round.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_round/test_subscripted_round.mdl) | differs | `var modulo[A,E]` at t=99: 2.99 against -0.01 (relative error 3.0e+02); semantic choice |
+| [tests/subscripted_smooth/test_subscripted_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_smooth/test_subscripted_smooth.mdl) | not supported | an order of `SMOOTHN` that is not a constant |
+| [tests/subscripted_trend/test_subscripted_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trend/test_subscripted_trend.mdl) | passed | relative tolerance 2e-05; difference between tools |
+| [tests/subscripted_trig/test_subscripted_trig.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.mdl) | not supported | the function `COSH` |
+| [tests/subscripted_trig/test_subscripted_trig.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.xmile) | not supported | the function `COSH` |
+| [tests/subscripted_xidz/test_subscripted_xidz.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_xidz/test_subscripted_xidz.mdl) | passed |  |
+| [tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl) | not supported | an element that two dimensions of one variable share |
+| [tests/tabbed_arrays/tabbed_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/tabbed_arrays/tabbed_arrays.mdl) | not supported | the function `TABBED ARRAY` |
 | [tests/time/test_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/time/test_time.mdl) | passed |  |
 | [tests/trend/test_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trend/test_trend.mdl) | passed |  |
 | [tests/trig/test_trig.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trig/test_trig.mdl) | passed |  |
@@ -428,15 +473,15 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/unicode_characters/unicode_test_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/unicode_characters/unicode_test_model.mdl) | passed |  |
 | [tests/variable_ranges/test_variable_ranges.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/variable_ranges/test_variable_ranges.mdl) | passed |  |
 | [tests/vector_order/test_vector_order.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/vector_order/test_vector_order.mdl) | not supported | data equations and `GET` functions |
-| [tests/vector_select/test_vector_select.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/vector_select/test_vector_select.mdl) | not supported | subscripts (T10) |
-| [tests/with_lookup/test_with_lookup.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/with_lookup/test_with_lookup.mdl) | not supported | subscripts (T10) |
+| [tests/vector_select/test_vector_select.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/vector_select/test_vector_select.mdl) | not supported | the function `VECTOR SELECT` |
+| [tests/with_lookup/test_with_lookup.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/with_lookup/test_with_lookup.mdl) | not supported | data equations and `GET` functions |
 | [tests/xidz_zidz/xidz_zidz.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/xidz_zidz/xidz_zidz.mdl) | passed |  |
 | [tests/xidz_zidz/xidz_zidz.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/xidz_zidz/xidz_zidz.stmx) | passed |  |
 | [tests/xidz_zidz/xidz_zidz.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/xidz_zidz/xidz_zidz.xmile) | passed |  |
 | [tests/zeroled_decimals/test_zeroled_decimals.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/zeroled_decimals/test_zeroled_decimals.mdl) | passed |  |
 | [tests/zeroled_decimals/test_zeroled_decimals.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/zeroled_decimals/test_zeroled_decimals.xmile) | differs | `stockmixed` at t=9: -46.5993 against -42.0993 (relative error 1.1e-01); difference between tools |
 | [samples/Lotka_Volterra/Lotka_Volterra.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Lotka_Volterra/Lotka_Volterra.mdl) | no reference output | runs; the folder has no output file |
-| [samples/Population/Subscripted Population Model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Population/Subscripted%20Population%20Model.mdl) | not supported | subscripts (T10) |
+| [samples/Population/Subscripted Population Model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Population/Subscripted%20Population%20Model.mdl) | no reference output | runs; the folder has no output file |
 | [samples/Query_file/Query_file.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Query_file/Query_file.mdl) | differs | `kWhPerStovePerDay` at t=504: 0.529705 against 0.238384 (relative error 1.2e+00); difference between tools |
 | [samples/Roessler_Chaos/roessler_chaos.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Roessler_Chaos/roessler_chaos.mdl) | differs | `dzdt` at t=92.1562: 12.614 against 12.5759 (relative error 3.0e-03); difference between tools |
 | [samples/SIR/SIR.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR.mdl) | passed | relative tolerance 2e-05; difference between tools |
@@ -445,9 +490,9 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [samples/SIR/SIR_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR_legacy.stmx) | passed | relative tolerance 2e-05; difference between tools |
 | [samples/SIR/SIR_reciprocal-dt.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/SIR/SIR_reciprocal-dt.xmile) | passed | relative tolerance 2e-05; difference between tools |
 | [samples/Workforce/workforce.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/Workforce/workforce.mdl) | no reference output | runs; the folder has no output file |
-| [samples/arrays/a2a/a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/a2a/a2a.stmx) | not supported | subscripts (T10) |
-| [samples/arrays/non-a2a/non-a2a-gf.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a-gf.stmx) | not supported | subscripts (T10) |
-| [samples/arrays/non-a2a/non-a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a.stmx) | not supported | subscripts (T10) |
+| [samples/arrays/a2a/a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/a2a/a2a.stmx) | no reference output | runs; the folder has no output file |
+| [samples/arrays/non-a2a/non-a2a-gf.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a-gf.stmx) | not supported | an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) |
+| [samples/arrays/non-a2a/non-a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a.stmx) | no reference output | runs; the folder has no output file |
 | [samples/bpowers-hares_and_lynxes_modules/model.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.stmx) | not supported | modules (T11) |
 | [samples/bpowers-hares_and_lynxes_modules/model.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.xmile) | not supported | modules (T11) |
 | [samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx) | not supported | modules (T11) |

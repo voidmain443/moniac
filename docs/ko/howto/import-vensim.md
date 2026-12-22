@@ -75,8 +75,9 @@ df = m.run()
 
 | 읽는 것 | 읽지 않는 것 |
 |---|---|
-| 저량(`INTEG`), 상수, 보조변수 | 첨자(배열) |
-| 표 함수. 따로 정의한 것과 `WITH LOOKUP`, 범위가 있든 없든 | 매크로 |
+| 저량(`INTEG`), 상수, 보조변수 | 매크로 |
+| 표 함수. 따로 정의한 것과 `WITH LOOKUP`, 범위가 있든 없든 | 첨자가 있는 표 함수 |
+| [첨자](#subscripts): 첨자 범위, 첨자가 있는 상수와 방정식, `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | moniac 모형에 담을 수 없는 첨자 용법. 보고서에 적는다 |
 | [파이썬 가이드](../python.md)의 함수 표에 있는 함수, Vensim 이름 그대로 | 자료 방정식(`:=`, `GET XLS DATA` 같은 `GET` 함수) |
 | 공백이나 따옴표가 든 이름, 한글 이름 | moniac에 없는 함수. `ACTIVE INITIAL`, `ALLOCATE BY PRIORITY` 등 |
 | 단위, 그리고 설명으로 쓰이는 주석 | 그림 정보: 위치, 화면, 색 |
@@ -89,11 +90,72 @@ df = m.run()
 `DELAY N`과 `SMOOTH N`은 `DELAYN`과 `SMOOTHN`으로 읽는다. moniac에는 게임 모드가 없으므로 `GAME(x)`는
 `x`로 읽는다.
 
-첨자, 매크로, 자료 방정식, 상수가 아닌 시간 설정을 만나면 가져오기가 멈추고 해당 줄을 밝힌 `ParseError`가
+매크로, 자료 방정식, 상수가 아닌 시간 설정을 만나면 가져오기가 멈추고 해당 줄을 밝힌 `ParseError`가
 난다. 모르는 함수는 가져오기를 통과하지만, 첫 실행에서 함수와 변수를 밝힌 오류가 난다. 이런 기능이 필요한
-모형이라면 별도 패키지인 PySD가 Vensim 언어 전체를 실행한다. moniac에도
-[이름 붙은 차원](../language.md#dimensions)이 있지만, Vensim이나 XMILE 파일의 첨자를 차원으로 읽어 오지는
-못한다. 이 기능과 모듈은 추가할 계획이다.
+모형이라면 별도 패키지인 PySD가 Vensim 언어 전체를 실행한다. 모듈은 추가할 계획이다.
+
+## 첨자는 차원이 된다 { #subscripts }
+
+Vensim 파일의 첨자 범위는 모형의 [차원](../language.md#dimensions)이 되고, 첨자가 붙은 변수는 `dims`가
+있는 변수 하나가 된다.
+
+```python
+regions = mn.read_vensim(text="""
+region: north, south ~~|
+age: (age1-age3) ~~|
+grown: age2, age3 ~~|
+population[region, age] = INTEG(growth[region, age], 100) ~ people ~ |
+growth[region, age1] = 3 ~ people/Year ~ |
+growth[region, grown] = population[region, grown] * rate[grown] ~ people/Year ~ |
+rate[age] = 0, 0.01, -0.02 ~ 1/Year ~ |
+total = SUM(population[region!, age!]) ~ people ~ |
+INITIAL TIME = 0 ~ Year ~ |
+FINAL TIME = 10 ~ Year ~ |
+TIME STEP = 1 ~ Year ~ |
+SAVEPER = TIME STEP ~ Year ~ |
+""")
+regions.dims["age"].elements             # ('age1', 'age2', 'age3')
+regions["population"].dims               # ('region', 'age')
+regions.run()["population[north,age3]"].iloc[-1]    # 81.7...
+```
+
+| Vensim 파일 | 모형 |
+|---|---|
+| `region: north, south`, 번호 범위 `(age1-age3)`, 범위 안의 범위 | 차원. 그 범위를 첨자로 가진 변수가 있을 때만 만든다. 차원 이름은 식별자로 바뀌고 원소 이름은 그대로 둔다 |
+| `rate[age] = 0, 0.01, -0.02`. 표는 행 사이에 `;`를 쓴다 | 원소마다 값이 하나씩 있는 상수 |
+| 첨자가 변수의 범위 그대로인 방정식 `births[region] = population[region] * rate` | 모든 원소에 쓰는 방정식 하나. 첨자는 적지 않는다 |
+| 원소 하나나 부분 범위에 대한 방정식 `growth[region, grown] = …` | 그 방정식이 가리키는 원소마다 변수의 부분 하나 |
+| `SUM`, `PROD`, `VMIN`, `VMAX` 안의 `x[region!]`, `ELMCOUNT(region)` | moniac에서도 같다. 부분 범위에 대한 함수는 풀어 쓴다. `SUM(x[grown!])`은 `x[age2] + x[age3]`이 된다 |
+| 자리 순서로 짝짓는 대응 `from: f1, f2 -> to`, `a <-> b` | 부분마다 같은 자리의 원소 |
+| `:EXCEPT:` | 제외하고 남은 부분 |
+| 숫자로 쓴 범위나 원소 `IF THEN ELSE(region = south, 1, 0)` | 원소의 번호. 그 원소가 든 가장 큰 범위에서 몇 번째인지다 |
+| 부분별로 정의한 저량 | 저량 하나와, 변화율을 담은 `<저량>_net_flow` 유량 하나 |
+
+moniac 모형에서는 변수가 차원의 모든 원소에 정의돼 있어야 하고, 원소는 이름으로 고른다. 여기에 맞지 않는
+것은 빼고 보고서에 적는다. `strict=True`이면 가져오기가 멈춘다.
+
+| 항목 | 파일에 있는 것 |
+|---|---|
+| `subscript_cover` | 범위의 일부에만 정의된 변수 |
+| `subscript_twice` | 한 변수에 같은 범위를 두 번 쓴 것 `matrix[dim, dim]` |
+| `subscript_shared` | 변수의 두 차원에 함께 있는 이름으로 고른 원소 |
+| `subscript_use` | 방정식 왼쪽에 없는 차원을 가리키는 첨자, 또는 빠진 변수를 쓰는 식 |
+| `subscript_value` | 어느 원소인지 정해지지 않은 곳에서 숫자로 쓴 범위 |
+| `subscript_lookup` | 첨자가 있는 표 함수 |
+| `mapping` | 원소를 하나씩 나열한 대응 `from: f1, f2 -> (to: t2, t1)` |
+
+원소 이름은 moniac 언어가 받는 이름이어야 한다. 낱말을 빈칸 하나로 이은 이름이고, 쉼표, 대괄호, 따옴표,
+역슬래시와 `! # ; : =`는 쓸 수 없다. 파일에 그 밖의 이름이 있거나 범위에 적은 이름 안에 줄바꿈이나 탭이
+있으면 그 이름을 보여 주는 `ParseError`가 난다. 리더가 다른 이름으로 바꿔 넣는 일은 없다.
+
+크기에는 한도가 있다. 차원 하나의
+원소는 100,000개까지, 변수 하나의 부분별 방정식이나 숫자도 100,000개까지 읽는다. 변수 하나의 원소 수는
+모든 차원을 곱해 1,000,000개까지다. 파일이 그보다 많이 요구하면 그 크기의 목록을 만들기 전에
+`ParseError`가 난다.
+
+moniac은 계산 순서를 변수 단위로 정하고 원소 단위로는 정하지 않는다. 그래서 원소끼리 의존하는 변수
+(`x[south] = 2 * x[north]`)는 읽기는 하지만, 실행하면 저량 없는 순환이라는 오류가 난다. 이런 부분은 별도
+변수로 옮겨 적는다.
 
 ## 가져오기 보고서 { #report }
 
@@ -168,7 +230,8 @@ tea.run()["Teacup_Temperature"].iloc[-1]           # 75.37...
 
 | 읽는 것 | 빼고 보고서에 적는 것 |
 |---|---|
-| 저량과 그 유입·유출, 유량, 보조변수 | 배열(`<dimensions>`, 방정식 안의 첨자) |
+| 저량과 그 유입·유출, 유량, 보조변수 | 차원이 있는 표 함수, 식으로 쓴 첨자(`x[i + 1]`) |
+| [배열](#xmile-arrays): `<dimensions>`, 배열 변수, `<element>`, 첨자와 배열 함수 | 파일이 정의하지 않은 차원을 가진 변수, `<eqn>`이 여러 개인 변수 |
 | 표 함수(`<gf>`). 따로 정의한 것과 변수 안에 든 것, `<xpts>`나 `<xscale>`. 종류는 `continuous`, 그리고 따로 정의한 `extrapolate` | 종류가 `discrete`인 표 함수 |
 | 한 방향 유량(`<non_negative/>`). `MAX(방정식, 0)`으로 읽는다 | 음수가 될 수 없는 저량. 저량은 읽지만 0 아래로 내려가는 것을 막지 않는다 |
 | 단위, 설명, 시뮬레이션 설정과 적분 방법 | 모듈, 파일 안의 다른 모형, 매크로 |
@@ -201,6 +264,25 @@ XMILE의 함수는 moniac의 함수로 이렇게 옮긴다.
 XMILE로 내보낸 파일에는 시간 설정이 변수(`TIME STEP`, `FINAL TIME`)로 한 번 더 들어 있는 일이 많다.
 리더는 이 변수를 빼고, 방정식에서 그 이름을 시간 설정으로 읽는다.
 
+### 배열 { #xmile-arrays }
+
+차원은 문서 맨 위의 `<dimensions>`에 있다. `<dim name="region">` 안에 원소마다 `<elem name="…"/>`를
+적거나, `<dim name="age" size="3"/>`으로 원소 `1`, `2`, `3`을 만든다. `<dimensions>`가 있는 저량, 유량,
+보조변수는 `dims`가 있는 변수가 된다. 방정식은 모든 원소에 쓰는 `<eqn>` 하나이거나, 원소마다 따로 적은
+`<element subscript="north, 2">`다. 모든 원소의 값이 숫자인 보조변수는 상수로 읽는다.
+
+방정식 안의 첨자는 변수의 차원 순서대로 적는다. 차원 이름을 적으면 그 차원이 그대로 남고, 원소 이름을
+적으면 그 원소를 고른다. `*`나 `!`를 붙인 이름은 배열 함수가 계산할 차원을 표시한다.
+
+| XMILE | moniac |
+|---|---|
+| `SUM(x[*])`, `SUM(x)`, `PROD(x[*])` | `SUM(x[region!])`, `PROD(x[region!])` |
+| 인수가 하나인 `MIN(x[*])`, `MAX(x[*])` | `VMIN(x[region!])`, `VMAX(x[region!])` |
+| `MEAN(x[*])`, `SIZE(x[*])` | `SUM(x[region!]) / ELMCOUNT(region)`, `ELMCOUNT(region)` |
+
+원소 이름의 규칙과 크기 한도는 [Vensim 리더](#subscripts)와 같다. 한 변수의 두 차원에 함께 있는 원소는
+이름으로 고를 수 없으므로, 그런 식을 쓴 변수는 빼고 `subscript_shared` 항목으로 적는다.
+
 아래의 [확인 단계](#checklist)는 XMILE 모형에도 그대로 쓴다. 숫자는 Stella가 CSV 파일로 내보낸 실행
 결과와 비교한다.
 
@@ -216,8 +298,8 @@ back = mn.read_xmile("population.xmile", strict=True)
 (back.run() - df).abs().max().max()     # 0.0
 ```
 
-같은 모형은 언제나 같은 텍스트가 되므로 파일을 버전 관리에 넣을 수 있다. 라이브러리의 모형 가운데 차원이
-없는 것은 모두 XMILE을 거쳐 돌아와도 결과가 같다. XMILE에 담을 수 있는 것은 moniac 모형보다 적다.
+같은 모형은 언제나 같은 텍스트가 되므로 파일을 버전 관리에 넣을 수 있다. 라이브러리의 모형은 모두
+XMILE을 거쳐 돌아와도 결과가 같고, 차원이 있는 모형은 변수와 방정식, 값까지 같다. XMILE에 담을 수 있는 것은 moniac 모형보다 적다.
 나머지는 다음과 같이 된다.
 
 | 모형에 있는 것 | XMILE 파일에서 |
@@ -231,8 +313,10 @@ back = mn.read_xmile("population.xmile", strict=True)
 | 저장 간격 | `<sim_specs>`의 `moniac:saveper` 속성 |
 | 라벨, 참고 문헌, 사고실험, 구조도 배치 | 쓰지 않는다. XMILE에는 둘 자리가 없고, 파일에 `<views>`도 없다. 다른 도구가 구조도를 새로 그린다 |
 | 파이썬 함수(`mn.vectorize`) | 오류. SD-Markdown 언어로 쓴 것만 내보낸다 |
-| [차원](../language.md#dimensions) | 오류. moniac은 아직 XMILE의 배열을 쓰지 못한다. `m.save("model.md")`와 `m.to_ir().to_json()`은 차원을 그대로 담는다 |
-| 대소문자만 다른 두 이름 | 오류. XMILE은 둘을 구별하지 않는다 |
+| [차원](../language.md#dimensions) | `<dimensions>`와 배열 변수. 차원이 있는 변수에는 `population[region]`처럼 첨자를 적고, 표시한 첨자는 `SUM(population[*])`처럼 `*`로 쓴다. `VMIN`과 `VMAX`는 인수가 하나인 `MIN`과 `MAX`가 된다 |
+| 변수의 부분별 값과 방정식 | 원소마다 `<element>` 하나. 차원 전체에 대한 부분은 원소마다 풀어 쓰고, 그 첫 원소에 moniac이 가진 형태를 `moniac:part`와 `moniac:eqn` 속성으로 적는다. 다른 도구는 이 속성을 무시한다 |
+| `ELMCOUNT` | `moniac.ELMCOUNT(region)` |
+| 대소문자만 다른 두 이름. 한 차원 안에서 대소문자만 다르거나 빈칸과 밑줄만 다른 두 원소 | 오류. XMILE은 둘을 구별하지 않는다 |
 
 ## 모형을 PySD로 넘기기 { #pysd }
 
@@ -252,6 +336,12 @@ ours = m.run(method="euler")            # PySD는 오일러 방법으로 적분�
 
 PySD는 XMILE의 함수는 알지만 moniac 이름 공간의 함수는 모른다. 그런 함수를 쓰는 모형에서는 그 함수들을
 밝힌 `ModelError`가 난다.
+
+차원이 있는 모형도 PySD로 넘길 수 있고, 결과의 열 이름(`population[north]`)도 같다. PySD는 차원과 원소의
+이름을 자신이 만드는 파이썬 프로그램에 써 넣는데, 차원 이름은 이스케이프하지 않는다. 그래서 moniac은 ASCII
+영문자, 숫자, 밑줄로만 되어 있고 숫자로 시작하지 않는 이름만 넘긴다. 원소 `0-14`처럼 그 밖의 이름이 있는
+모형에서는 `m.to_pysd()`가 그 이름들을 밝힌 `ModelError`를 낸다. PySD는 배열 저량의 방정식을 저량 자체에서
+읽으므로, 그런 저량의 초기값은 `<저량>_initial`이라는 변수에 담아 넘긴다.
 
 PySD는 문서를 파이썬 프로그램으로 옮긴다. 모형은 사람들이 주고받는 텍스트이므로, moniac은 PySD에 변수와
 방정식, 단위만 넘기고 설명과 레이블, 제목은 넘기지 않는다. 사람이 적은 글이 프로그램에 들어가지 않게

@@ -1040,10 +1040,6 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: cannot read this dimension or subscript ({detail})",
         "ko": "{where}: 차원이나 첨자를 읽을 수 없습니다({detail})",
     },
-    "xmile_dims": {
-        "en": 'moniac does not write dimensions to XMILE yet, and this model has {dims}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
-        "ko": '차원이 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형의 차원은 {dims}입니다. 차원을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
-    },
     "xmile_case": {
         "en": "'{first}' and '{second}' differ only in case, and XMILE names ignore case; rename one before writing XMILE",
         "ko": "'{first}'와(과) '{second}'은(는) 대소문자만 다른데, XMILE 이름은 대소문자를 구별하지 않습니다. XMILE로 쓰기 전에 한쪽 이름을 바꾸십시오",
@@ -1071,10 +1067,6 @@ MESSAGES: dict[str, dict[str, str]] = {
     "vensim_data": {
         "en": "line {line}: Vensim data equations are not supported yet: {text}",
         "ko": "{line}번째 줄: Vensim 데이터 방정식은 아직 지원하지 않습니다: {text}",
-    },
-    "vensim_subscript": {
-        "en": "line {line}: subscripted variables are not supported yet: {text}",
-        "ko": "{line}번째 줄: 첨자가 있는 변수는 아직 지원하지 않습니다: {text}",
     },
     "vensim_subscript_use": {
         "en": "line {line}: '{name}' writes '{var}' with subscripts that '{var}' does not have",
