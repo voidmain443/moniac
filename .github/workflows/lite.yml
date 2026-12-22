@@ -1,0 +1,37 @@
+name: Lite
+
+# Runs the practice notebooks in the JupyterLite site with a browser (tests/test_lite.py):
+# the site is built as docs.yml builds it, and nothing is deployed. The browser loads
+# Pyodide from a CDN, so this is kept out of the documentation build: it runs on main,
+# every week and by hand.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 3" # Wednesdays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notebooks:
+    name: notebooks in the browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build the sites
+        run: uv run --python 3.13 --extra docs python scripts/build_docs.py
+      - name: Install the browser
+        run: uv run --python 3.13 --extra dev --extra docs --with playwright playwright install --with-deps chromium
+      - name: Run every notebook in the Lite site
+        env:
+          MONIAC_LITE_TESTS: "1"
+        run: uv run --python 3.13 --extra dev --extra docs --with playwright pytest tests/test_lite.py -v

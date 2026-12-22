@@ -6,6 +6,27 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The practice guides run in the browser with nothing installed. The documentation site
+  has a JupyterLite site under `lite/`, built by `scripts/build_docs.py` with a wheel of
+  moniac from the repository, the notebooks of both languages and the data they read;
+  sliders and the decision game work there. Every notebook page, the overview of the
+  guides and the READMEs link each notebook as "Run in the browser" and "Open in Colab".
+- The first code cell of every practice notebook installs moniac in Google Colab and in
+  JupyterLite and does nothing on a computer where moniac is installed. On Colab it also
+  downloads the data the guide reads and, in the Korean notebooks, a Korean font.
+- In a kernel that runs in the browser (`sys.platform == "emscripten"`), the data
+  connectors, `m.studio()` and the Claude client of `moniac.llm` raise a `MoniacError`
+  that says what to use instead, in English or Korean.
+- Fonts in `moniac/viz/fonts/` are registered with matplotlib and used for Korean text
+  where no Korean font is installed. The wheel of the JupyterLite site carries Nanum
+  Gothic there (SIL Open Font License 1.1); the wheel on PyPI carries no font.
+- `tests/test_lite.py` runs every practice notebook in the built JupyterLite site with a
+  browser (opt-in with `MONIAC_LITE_TESTS=1`; the `Lite` workflow runs it on `main` and
+  weekly). `scripts/check_links.py` checks that an address in the JupyterLite site or in
+  Colab names a notebook that exists.
+
 ## [0.2.0] - 2026-12-22
 
 The foundation for 1.0: a public model representation, a first specification of what a
