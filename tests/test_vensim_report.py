@@ -116,7 +116,7 @@ def test_time_settings_are_numbers_or_constants():
 @pytest.mark.parametrize(
     "text, message",
     [
-        (":MACRO: DOUBLE(x)\nDOUBLE = 2 * x ~~|\n:END OF MACRO:\ny = 1 ~~|", "macro"),
+        (":MACRO: DOUBLE(x)\nDOUBLE = 2 * x ~~|\ny = 1 ~~|", "macro"),  # it never ends
         ("x[region] = 1 ~~|", "subscript"),
         ("region: north, south ~~|\nx[region, age] = 1 ~~|", "subscript"),
         ("x := GET XLS DATA('a.xls', 's', 'A', 'B2') ~~|", "data"),

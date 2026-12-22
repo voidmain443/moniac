@@ -142,6 +142,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is not defined (used in '{owner}').{hint}",
         "ko": "정의되지 않은 이름 '{name}' (사용 위치: '{owner}').{hint}",
     },
+    "names_more": {"en": "{names} and {count} more", "ko": "{names} 외 {count}개"},
     "did_you_mean": {"en": " Did you mean {options}?", "ko": " 혹시 {options}?"},
     "unknown_function": {
         "en": "unknown function '{name}' in '{owner}'.{hint}",
@@ -1355,6 +1356,54 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the variable '{name}' repeats a simulation setting; equations read it as {setting}",
         "ko": "변수 '{name}'은(는) 시뮬레이션 설정을 되풀이합니다. 방정식에서는 {setting}(으)로 읽습니다",
     },
+    "import_macro_left_out": {
+        "en": "the macro '{name}' was left out, because moniac cannot hold its variable '{text}'",
+        "ko": "매크로 '{name}'을(를) 뺐습니다. moniac이 매크로의 변수 '{text}'을(를) 담지 못합니다",
+    },
+    "import_macro_call": {
+        "en": "'{name}' calls the macro '{text}', which was left out, so it was left out as well",
+        "ko": "'{name}'이(가) 호출하는 매크로 '{text}'이(가) 빠져서 함께 뺐습니다",
+    },
+    "import_macro_subscript": {
+        "en": "'{name}' has subscripts or a function over subscripts, which a macro of moniac does not take; it was left out",
+        "ko": "'{name}'에 첨자나 첨자에 대한 함수가 있습니다. moniac의 매크로에는 첨자를 쓸 수 없으므로 뺐습니다",
+    },
+    "import_macro_outside": {
+        "en": "'{name}' reads '{text}$', and a macro of moniac reads no subscripted variable, subscript range or element of the model; it was left out",
+        "ko": "'{name}'이(가) '{text}$'을(를) 읽습니다. moniac의 매크로는 모형의 첨자 변수, 첨자 범위, 원소를 읽지 못하므로 뺐습니다",
+    },
+    "import_macro_parameter_function": {
+        "en": "'{name}' calls {text}, which is an input of the macro and also a function, so its meaning is not clear; it was left out",
+        "ko": "'{name}'이(가) 호출하는 {text}은(는) 매크로의 입력이면서 함수 이름이기도 해서 뜻이 분명하지 않습니다. 그래서 뺐습니다",
+    },
+    "import_macro_initial": {
+        "en": "'{name}' calls a macro in the initial value of a stock, where moniac allows none; it was left out",
+        "ko": "'{name}'이(가) 저량의 초기값에서 매크로를 호출합니다. moniac에서는 초기값에 매크로를 쓸 수 없으므로 뺐습니다",
+    },
+    "import_macro_sum": {
+        "en": "'{name}' calls the macro '{text}' with a subscript marked with '!', which moniac does not read; it was left out",
+        "ko": "'{name}'이(가) '!'를 붙인 첨자를 매크로 '{text}'의 인수에 씁니다. moniac은 이를 읽지 못하므로 뺐습니다",
+    },
+    "import_macro_random": {
+        "en": "the macro '{name}' has outputs after the colon and calls a random function. moniac computes every output in a copy of its own, which would draw other numbers, so the macro was left out",
+        "ko": "매크로 '{name}'에는 콜론 뒤의 출력이 있고 난수 함수도 호출합니다. moniac은 출력마다 사본을 따로 계산하므로 사본마다 다른 난수를 뽑습니다. 그래서 이 매크로를 뺐습니다",
+    },
+    "import_macro_random_argument": {
+        "en": "'{name}' calls a random function in an argument of the macro '{text}', which has outputs after the colon. moniac computes every output in a copy of its own, which would draw other numbers, so it was left out",
+        "ko": "'{name}'이(가) 콜론 뒤의 출력이 있는 매크로 '{text}'의 인수에서 난수 함수를 호출합니다. moniac은 출력마다 사본을 따로 계산하므로 사본마다 다른 난수를 뽑습니다. 그래서 뺐습니다",
+    },
+    "import_macro_outputs": {
+        "en": "the macro '{name}' has outputs after the colon. A macro of moniac returns one value, so every output has a macro of its own: {text}",
+        "ko": "매크로 '{name}'에는 콜론 뒤의 출력이 있습니다. moniac의 매크로는 값 하나를 돌려주므로 출력마다 매크로를 따로 만들었습니다: {text}",
+    },
+    "import_macro_parameter": {
+        "en": "the macro '{name}' reads variables of the model, each of which became one more parameter of the macro: {text}",
+        "ko": "매크로 '{name}'이(가) 읽는 모형의 변수를 매크로의 매개변수로 더했습니다: {text}",
+    },
+    "import_macro_table": {
+        "en": "the lookup '{name}' of a macro became the lookup {ident} of the model",
+        "ko": "매크로의 표 함수 '{name}'을(를) 모형의 표 함수 {ident}(으)로 옮겼습니다",
+    },
     "import_name": {
         "en": "'{name}' is called {ident} in moniac",
         "ko": "'{name}'은(는) moniac에서 {ident}(으)로 부릅니다",
@@ -1515,9 +1564,101 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "PySD's reader of XMILE cannot run {names}, which this model uses; the model cannot be given to PySD",
         "ko": "PySD의 XMILE 리더는 이 모형이 쓰는 {names}을(를) 실행하지 못합니다. 이 모형은 PySD로 넘길 수 없습니다",
     },
-    "vensim_macro": {
-        "en": "line {line}: Vensim macros are not supported yet",
-        "ko": "{line}번째 줄: Vensim 매크로는 아직 지원하지 않습니다",
+    "vensim_null": {
+        "en": "line {line}: the text has the character U+0000, which no Vensim file has",
+        "ko": "{line}번째 줄: Vensim 파일에 있을 수 없는 문자 U+0000이 있습니다",
+    },
+    "vensim_not_vensim": {
+        "en": "line {line}: the equation of '{name}' has '{text}', which is no text of Vensim. Vensim writes {instead}",
+        "ko": "{line}번째 줄: '{name}'의 방정식에 Vensim의 표기가 아닌 '{text}'이(가) 있습니다. Vensim에서는 {instead}(으)로 씁니다",
+    },
+    "vensim_hash": {
+        "en": "line {line}: the equation of '{name}' has a '#' outside quotes, which means nothing in Vensim. A comment stands in braces, {{comment}}",
+        "ko": "{line}번째 줄: '{name}'의 방정식에 따옴표 밖의 '#'가 있습니다. Vensim에서 이 문자는 아무 뜻도 없습니다. 주석은 {{주석}}처럼 중괄호 안에 씁니다",
+    },
+    "vensim_comma": {
+        "en": "line {line}: the equation of '{name}' has a comma with nothing after it in front of ')'",
+        "ko": "{line}번째 줄: '{name}'의 방정식에서 ')' 바로 앞에 쉼표가 있습니다. 쉼표 뒤의 값이 빠졌습니다",
+    },
+    "vensim_macro_input": {
+        "en": "line {line}: '{name}' is defined twice: it is an input of the macro '{macro}', which calls it, and also a macro of the file, and the call could mean either. Give the input another name",
+        "ko": "{line}번째 줄: '{name}' 정의가 두 번 나옵니다. 매크로 '{macro}'의 입력이면서 파일의 매크로이기도 한데, '{macro}'에서 이 이름을 호출하므로 어느 쪽인지 알 수 없습니다. 입력의 이름을 바꿔 주십시오",
+    },
+    "vensim_macro_setting": {
+        "en": "line {line}: a call of a macro names '{name}' as an output, which is the time or a setting of the time. Give the output another name",
+        "ko": "{line}번째 줄: 매크로를 호출하면서 출력의 이름을 '{name}'(으)로 적었는데, 이 이름은 시간이나 시간 설정을 가리킵니다. 출력의 이름을 바꿔 주십시오",
+    },
+    "write_dimension": {
+        "en": "cannot write the model as SD-Markdown: the line of the dimension '{dim}' does not read back, because of its element '{element}'. The parentheses in the name of an element must close. Change the name, or save the model as the IR's JSON, which keeps it: save() to a file that ends in .json",
+        "ko": "모형을 SD-Markdown으로 적을 수 없습니다. 차원 '{dim}'의 줄은 원소 '{element}' 때문에 다시 읽을 수 없습니다. 원소 이름의 괄호는 닫혀야 합니다. 이름을 바꾸거나, 이를 그대로 담는 IR의 JSON으로 저장하십시오. .json으로 끝나는 파일에 save()를 쓰면 됩니다",
+    },
+    "vensim_macro_header": {
+        "en": "line {line}: cannot read this line of a macro: {text}. It is written ':MACRO: NAME(input, input : output)'",
+        "ko": "{line}번째 줄: 매크로를 여는 줄을 읽을 수 없습니다: {text}. ':MACRO: 이름(입력, 입력 : 출력)' 꼴로 씁니다",
+    },
+    "vensim_macro_open": {
+        "en": "line {line}: the macro '{name}' has no ':END OF MACRO:'",
+        "ko": "{line}번째 줄: 매크로 '{name}'에 ':END OF MACRO:'가 없습니다",
+    },
+    "vensim_macro_no_start": {
+        "en": "line {line}: ':END OF MACRO:' ends no macro",
+        "ko": "{line}번째 줄: ':END OF MACRO:'가 있지만 열린 매크로가 없습니다",
+    },
+    "vensim_macro_nested": {
+        "en": "line {line}: a macro starts inside the macro '{name}'",
+        "ko": "{line}번째 줄: 매크로 '{name}' 안에서 다른 매크로를 정의합니다",
+    },
+    "vensim_macro_undefined": {
+        "en": "line {line}: the macro '{macro}' has no equation for '{name}', whose value it returns",
+        "ko": "{line}번째 줄: 매크로 '{macro}'에 '{name}'의 방정식이 없습니다. 이 변수의 값이 매크로의 결과입니다",
+    },
+    "vensim_macro_name": {
+        "en": "line {line}: '{name}' is no variable of the macro and no function. A macro reads a variable of the model only as 'name$'",
+        "ko": "{line}번째 줄: '{name}'은(는) 매크로의 변수도 함수도 아닙니다. 매크로에서 모형의 변수를 읽으려면 '이름$'으로 씁니다",
+    },
+    "vensim_macro_call": {
+        "en": "line {line}: '{name}' is called here, and the file has no macro, table or function of this name",
+        "ko": "{line}번째 줄: 여기서 '{name}'을(를) 호출하는데, 파일에 이런 이름의 매크로나 표 함수가 없고 함수도 아닙니다",
+    },
+    "vensim_macro_arity": {
+        "en": "line {line}: the macro '{name}' takes {expected} inputs and is called with {got}",
+        "ko": "{line}번째 줄: 매크로 '{name}'의 입력은 {expected}개인데 {got}개로 호출했습니다",
+    },
+    "vensim_macro_outputs": {
+        "en": "line {line}: the macro '{name}' has {expected} outputs after the colon and this call names {got}",
+        "ko": "{line}번째 줄: 매크로 '{name}'의 출력(콜론 뒤의 이름)은 {expected}개인데 이 호출에는 {got}개가 있습니다",
+    },
+    "vensim_macro_error": {
+        "en": "line {line}: macro '{macro}': {error}",
+        "ko": "{line}번째 줄: 매크로 '{macro}': {error}",
+    },
+    "vensim_macro_check": {
+        "en": "line {line}: {error}",
+        "ko": "{line}번째 줄: {error}",
+    },
+    "vensim_macro_cycle": {
+        "en": "line {line}: the macro '{name}' calls itself, directly or through other macros",
+        "ko": "{line}번째 줄: 매크로 '{name}'이(가) 자기 자신을 직접 또는 다른 매크로를 거쳐 호출합니다",
+    },
+    "vensim_macro_depth": {
+        "en": "line {line}: the macro '{name}' calls macros more than {limit} levels deep",
+        "ko": "{line}번째 줄: 매크로 '{name}'에서 매크로 호출이 {limit}단계보다 깊게 이어집니다",
+    },
+    "vensim_macro_count": {
+        "en": "line {line}: the file has more than {limit} macros, where every output after a colon counts as one more",
+        "ko": "{line}번째 줄: 파일의 매크로가 {limit}개를 넘습니다. 콜론 뒤의 출력도 하나씩 셉니다",
+    },
+    "vensim_macro_params": {
+        "en": "line {line}: the macro '{name}' has more than {limit} inputs and outputs, the variables of the model that it reads included",
+        "ko": "{line}번째 줄: 매크로 '{name}'의 입력과 출력이 {limit}개를 넘습니다. 매크로가 읽는 모형의 변수도 셉니다",
+    },
+    "vensim_macro_nodes": {
+        "en": "line {line}: for the outputs of macros and the variables that macros read, more than {limit} variables, names, numbers and operators would be written beyond the text of the file. The macro '{name}' passes the limit: give it fewer outputs, or a call shorter arguments",
+        "ko": "{line}번째 줄: 매크로의 출력과 매크로가 읽는 변수 때문에 파일에 없는 변수, 이름, 수, 연산자를 {limit}개 넘게 써야 합니다. 매크로 '{name}'에서 한도를 넘습니다. 이 매크로의 출력을 줄이거나 호출의 인수를 짧게 해 주십시오",
+    },
+    "vensim_macro_text": {
+        "en": "line {line}: the file asks moniac to write more than {limit} characters beyond its own text: long names, and for each output of a macro the arguments of the call and the units and descriptions of the macro once more. Shorten the name, the description or the unit, or give the macro fewer outputs",
+        "ko": "{line}번째 줄: 이 파일을 읽으려면 파일에 없는 글자를 {limit}자 넘게 써야 합니다. 긴 이름을 다시 쓰고, 매크로의 출력마다 호출의 인수와 매크로의 단위, 설명을 한 번씩 더 쓰기 때문입니다. 이름, 설명, 단위를 짧게 하거나 매크로의 출력을 줄여 주십시오",
     },
     "vensim_data": {
         "en": "line {line}: Vensim data equations are not supported yet: {text}",

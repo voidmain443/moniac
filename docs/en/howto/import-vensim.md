@@ -75,7 +75,7 @@ be in UTF-8 or in CP949, the encoding that Korean Windows uses.
 
 | Read | Not read |
 |---|---|
-| Stocks (`INTEG`), constants and auxiliaries | Macros |
+| Stocks (`INTEG`), constants and auxiliaries; [macros](#macros) with the calls of them | Macros with subscripts, and calls of a macro in the initial value of a stock |
 | Table functions, on their own or as `WITH LOOKUP`, with or without a range | Table functions with subscripts |
 | [Subscripts](#subscripts): ranges, subscripted constants and equations, `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | Subscripts that a model of moniac cannot hold; the report lists them |
 | The functions in the [function table](../python.md#equations-are-expressions), with their Vensim names | Data equations (`:=`, `GET XLS DATA` and the other `GET` functions) |
@@ -135,11 +135,95 @@ Each of these is an entry in the import report. A variable of the file that has 
 of one of these functions changes nothing of this: only a table function of the file is
 called in place of a function, and a table never gets a function's name.
 
-Macros, data equations and time settings that are not constants stop the import with a
+Data equations and time settings that are not constants stop the import with a
 `ParseError` that names the line. An unknown function passes the import and stops the
 first run with an error that names the function and the variable. For a model that needs
 these features, PySD, a separate package, runs the full Vensim language. Modules are
 planned.
+
+## Macros { #macros }
+
+A block `:MACRO: NAME(in1, in2 : out1)` … `:END OF MACRO:` becomes a
+[macro](../python.md#modules-and-macros) of the model, wherever the block stands in the
+file, and every call of it gets its own copy of the macro's stocks, as in Vensim:
+
+```python
+macros = mn.read_vensim(text="""
+:MACRO: ADJUST(goal, tau : gap)
+ADJUST = INTEG(gap / tau, 0) ~~|
+gap = goal - ADJUST + shift$ ~~|
+:END OF MACRO:
+shift = 2 ~~|
+level = ADJUST(10, 4 : distance) ~~|
+INITIAL TIME = 0 ~~|
+FINAL TIME = 8 ~~|
+TIME STEP = 1 ~~|
+SAVEPER = TIME STEP ~~|
+""")
+list(macros.macros)                          # ['ADJUST', 'ADJUST_gap']
+str(macros["level"].equation)                # 'ADJUST(10, 4, shift)'
+str(macros["distance"].equation)             # 'ADJUST_gap(10, 4, shift)'
+```
+
+| In the Vensim file | In the model |
+|---|---|
+| The equation of the variable with the macro's name | The element `result` of the macro, which is the value of a call |
+| Outputs after the colon, `ADJUST(goal, tau : gap)` | A macro of moniac returns one value, so there is one macro more for each output (`ADJUST_gap`), and the variable that the call names is a variable with a call of that macro |
+| `Time$`, `TIME STEP$`, `INITIAL TIME$`, `FINAL TIME$`, `SAVEPER$` | The time and its settings. Inside a macro, moniac reads them without the `$` too |
+| Another name with `$`, a variable of the model | One more parameter of the macro, which every call fills with that variable |
+| A table function defined in the macro | A table function of the model, handed to the macro in the same way |
+
+A name followed by a parenthesis means the macro of the file, also where a function or a
+variable has the same name; the macro then gets another name in the model
+(`SMOOTH` becomes `SMOOTH_`), and the report says so. `GAME(x)` is `x`, except in a file
+that has a macro or a table function named `GAME`.
+
+Two things that a macro can call may have one name. A call then means one of them by this
+table, or it is an error or an entry in the report; it never changes its meaning without
+a word. Vensim's names ignore case, blanks and underscores, so `my tab` and `MY_TAB` are
+one name.
+
+| One name for | A call `name(…)` in the macro |
+|---|---|
+| A macro of the file and a function | The macro |
+| A macro of the file and a variable or an output of the macro | The macro. Without a parenthesis the name is the variable |
+| A macro of the file and an input of the macro | A `ParseError` with the line of the header. An input that the macro does not call may have the name of a macro |
+| A macro of the file and a table function, of the macro or of the model | A `ParseError`, whether something calls it or not |
+| A function and a table function of the macro | The table function |
+| A function and a variable or an output of the macro | The function. Without a parenthesis the name is the variable |
+| A function and an input of the macro | The macro is left out, with the entry `macro_parameter_function` |
+| Two of the inputs, outputs, table functions and variables of the macro | A `ParseError`: the name is defined twice |
+| A name in the macro and a variable or a table function of the model | What the macro has. The one of the model is `name$` |
+
+An output that a call names becomes a variable of the model, so it cannot be `Time` or a
+setting of the time (`INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`), and it takes
+no `:EXCEPT:`. Both are a `ParseError`.
+
+What moniac's macros cannot hold is left out with an entry in the report, together with
+every macro and variable that calls it:
+
+| Entry | What the file has |
+|---|---|
+| `macro_subscript` | A macro with subscripts, with a function over subscripts such as `SUM`, or with the name of a subscript range or of an element of the model. A call with subscripted arguments, `y[region] = ADJUST(x[region], 4 : gap[region])`, is read |
+| `macro_outside` | `name$` for a variable with subscripts, for a subscript range or for an element |
+| `macro_initial` | A call of a macro in the initial value of a stock |
+| `macro_sum` | A call of a macro with a marked subscript, `SUM(ADJUST(x[region!], 4))` |
+| `macro_random`, `macro_random_argument` | A random function in a macro with outputs, or in an argument of one. Each output is computed in a copy, which would draw other numbers |
+| `macro_parameter_function` | An input of the macro with the name of a function that the macro calls |
+| `macro_left_out`, `macro_call` | The macro that holds, or the macro or variable that calls, what was left out |
+
+A macro that is defined twice or inside another, a block without an end, a name in it that
+means nothing there, a macro that calls itself, and a call with another number of inputs or
+outputs are a `ParseError` with the line.
+
+## Text that is not Vensim { #not-vensim }
+
+moniac's own equations take some text that Vensim does not, and a file that holds it is a
+`ParseError` with the line and with what Vensim writes instead: `#` outside quotes, a
+comma in front of `)`, `1_000`, `**` (`^` in Vensim), `//`, `%`, `==` (`=`), `!=` (`<>`),
+and the words `if`, `else`, `and`, `or` and `not` where they name no variable of the file
+(`IF THEN ELSE`, `:AND:`, `:OR:`, `:NOT:`). The character U+0000 is an error wherever it
+stands in the file.
 
 ## Subscripts become dimensions { #subscripts }
 
@@ -384,9 +468,13 @@ file that asks for more than one of them is refused before anything of that size
 | 1,000,000 | The elements of one variable over all its dimensions |
 | 16 | The dimensions of one variable, and the subscripts that an equation writes on one variable |
 | 2,000,000 | The terms and numbers that the reader writes out for single elements, over the whole file |
-| 5,000,000 | The characters of long names that the reader writes beyond what the file holds, over the whole file: the characters of a name after its first 32, each time that the reader writes the name for one more element or a second time (the last row). A name of up to 32 characters costs nothing here. Give a longer name a shorter one |
+| 5,000,000 | The characters that the reader writes beyond what the file holds, over the whole file. Of a name, the characters after its first 32 count, each time that the reader writes the name for one more element, a second time (the last row) or for a macro; a name of up to 32 characters costs nothing here. For macros the reader also counts the arguments of a call once more for each output, and, for each output of a macro, the units and descriptions in the macro and the digits of a number after the first 32. The description of the variable with the macro's name counts twice, since it is the macro's as well: with 99 outputs it may have 25,000 characters. Shorten the name, the unit or the description, or give the macro fewer outputs |
 | 11 | The digits of a number in a numbered range, `(a1-a99999999999)` |
 | 100 | Ranges inside one another. A range inside itself is an error as well |
+| 1000 | The macros of a Vensim file. Every output after a colon counts as one more macro |
+| 100 | The inputs and outputs in the header of a macro, and the parameters of a macro together with those that the reader adds |
+| 20 | Macros that call one another, one inside the other |
+| 300,000 | The variables, names, numbers and operators that the reader writes for macros beyond those of the file: in the macros that it makes for outputs, in the arguments of a call once more for each output, and the variables of the model that it adds to calls |
 | 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. The levels and the terms on the way from the whole equation to any one name or number are together no more than 250, where a level inside a function counts as two terms and one inside a function over a dimension (`SUM`, `VECTOR SELECT`) as five. Split a longer equation into several variables |
 | 20,000 | The terms that the reader writes a second time, over the whole file, for a function that moniac writes with an argument twice: `DELAY`, `DELAYN` and `SMTHN` of XMILE without an initial value (`DELAY(x, t)` is `DELAY_FIXED(x, t, INITIAL(x))`), and `VECTOR SELECT` of Vensim that weights its values. An argument of up to seven terms is not counted. Give a long argument a variable of its own |
 
@@ -401,6 +489,28 @@ a model ends in an error of moniac's that says so, and never in Python's
 argument once, so each is written with an argument twice or three times. A document
 repeats at most 1,000,000 characters in this way; above that `to_xmile()` raises a
 `ModelError`. Give the repeated argument a variable of its own, or save the model as JSON.
+
+The macros themselves have the limits of the model on what their calls copy
+([SEM-MACRO-3](../spec/semantics.md#SEM-MACRO-3)), and a Vensim file that passes one is a
+`ParseError` when it is read.
+
+A small file can reach these limits, and reading it is then the smaller part of the work.
+Measured on an Apple laptop, with a file of 2 to 50 KB at one limit each:
+
+| At the limit | Reading | First run |
+|---|---|---|
+| 300,000 names, numbers and operators that calls copy (SEM-MACRO-3), in 58,000 small equations | 0.01 s | 1.8 s and 500 MB |
+| The same in 620 long equations | 0.04 s | 5.0 s and 280 MB |
+| 100,000 variables that calls copy (SEM-MACRO-3) | 0.03 s | 2.4 s and 910 MB |
+| 300,000 in the macros for outputs | 0.6 s and 1 MB | nothing more; the model is 12 MB of JSON |
+| 300,000 in repeated arguments | 2.9 s and 20 MB | 4.9 s and 300 MB |
+| 300,000 in arguments added to calls | 0.3 s and 3 MB | 2.5 s and 190 MB |
+| 1000 macros with 99 added parameters each | 0.7 s and 50 MB | nothing more |
+| 5,000,000 characters of descriptions | 0.06 s and 1 MB | nothing more; the model is 5 MB of SD-Markdown and 6 MB of JSON |
+
+Most of the memory of a first run belongs to Python's compiler and is free again after it.
+A server that runs models of strangers should give each run a process with a limit of its
+own on memory.
 
 The model itself has four more limits, whatever it was read from. Its variables with
 dimensions hold at most 2,000,000 values in all, one for each element of each variable

@@ -476,8 +476,9 @@ Open for the maintainer after these:
 - An equation of SD-Markdown has no limit of length. One name with 300,000 dots in an
   equation of 600 KB is refused, after Python's own parser took 120 MB for it. This is
   the parser of equations in `core/expr.py` and no pattern.
-- The limit of G2 and `MAX_MACRO_TEXT` of T11 count the same kind of thing and are to be
-  put together when both branches are on the working branch.
+- The limit of G2 and `MAX_MACRO_TEXT` of T11 counted the same kind of thing. They are one
+  budget of 5,000,000 characters since the review of the macros
+  ([T11](T11-modules-macros.md)).
 
 ## The second follow-up: 23 December 2026
 

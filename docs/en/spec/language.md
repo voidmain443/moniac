@@ -914,6 +914,10 @@ Python API can hold. The IR's JSON form keeps all of them.
   to save the model, for a flow that two stocks name on the same side, for a lookup that
   extends its end segments (`extrapolate`), and for a variable defined for an element
   that more than one dimension holds.
+- A dimension whose line does not read back is refused in the same way, with an error
+  that names the dimension and the element. A parenthesis in the name of an element must
+  close within that name: after `dim r = north, sou(th` the next line would belong to the
+  dimension ([LANG-LEX-2](#LANG-LEX-2)). A Vensim or XMILE file can hold such an element.
 - A unit that does not read back as the same unit ([UNIT-4](units.md#UNIT-4)) is refused
   in the same way. Inside the brackets of a unit the language has no form for `[`, `]`
   and `#`, and the parentheses of a unit must close. A line break or a run of blanks in a

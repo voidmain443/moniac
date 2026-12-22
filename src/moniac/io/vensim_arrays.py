@@ -167,11 +167,17 @@ def split_name(
     return name, keys(groups[0][0]), tuple(keys(g) for g in (groups[1] if len(parts) == 2 else []))
 
 
+def is_vensim_number(text: str) -> bool:
+    """Whether ``text`` is one number as Vensim writes it: as moniac does, without an
+    underscore between the digits."""
+    return "_" not in text and is_number(text)
+
+
 def read_numbers(text: str) -> tuple[float, ...] | None:
     """The numbers of a list ``1, 2; 3, 4;``, or None when ``text`` is not such a list."""
     cells = [c.strip() for c in _SEPARATOR.split(text)]
     cells = [c for c in cells if c]
-    if not cells or not all(is_number(c) for c in cells):
+    if not cells or not all(is_vensim_number(c) for c in cells):
         return None
     return tuple(number_value(c) for c in cells)
 
@@ -461,7 +467,9 @@ class Arrays:
         return re.sub(
             rf"\b{_CODE}([0-9]+)\b",
             lambda m: (
-                self.table[int(m.group(1))][1] if int(m.group(1)) < len(self.table) else m.group()
+                shown_text(self.table[int(m.group(1))][1])
+                if len(m.group(1)) < 10 and int(m.group(1)) < len(self.table)
+                else m.group()
             ),
             text,
         )

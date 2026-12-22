@@ -4,7 +4,7 @@ The text reads back to the same model: definitions keep their order (a blank lin
 separates kinds) and numbers keep every digit, so ``mn.parse(m.to_markdown())`` has the
 same IR as ``m``. Python functions, data series and element labels have no SD-Markdown
 form yet, and what would change the model is refused (LANG-LIMIT-1): a lookup that
-extrapolates, a unit that does not read back as the same unit. A model with
+extrapolates, a unit or a dimension that does not read back as the same one. A model with
 named dimensions starts with its ``dim`` lines, and every variable is written with its
 dimensions: ``stock population[region, age] = ...``.
 
@@ -23,7 +23,7 @@ import re
 
 import yaml
 
-from ..core.dims import not_too_deep, shown_text
+from ..core.dims import not_too_deep, shown_names, shown_text
 from ..core.modules import rename_element, resolve, scopes, shorten
 from ..core.units import same_unit
 from ..errors import DimensionError, ModelError
@@ -207,6 +207,43 @@ def dimension_line(dim) -> str:
     return f"dim {dim.name}: " + elements[1:-1]
 
 
+# An element of these characters reads back whatever stands beside it
+_SAFE_LABEL = re.compile(r"[\w .+-]++")
+
+
+def _elements_read_back(elements) -> bool:
+    """Whether each of ``elements``, on the line of a dimension of its own, reads back as
+    the same element. The parser itself decides, as for a unit (:func:`check_unit`). Each
+    has its own line, because an equation can name each of them alone: two parentheses
+    that close each other over two names do not help there."""
+    from ..core.dims import Dim
+    from ..errors import MoniacError
+    from .parser import parse
+
+    lines = [dimension_line(Dim(f"d{i}", [x])) for i, x in enumerate(elements)]
+    try:
+        back = parse("\n".join([*lines, "const dim_after = 1", ""]))
+    except (MoniacError, RecursionError):
+        return False
+    return list(back.elements) == ["dim_after"] and [d.elements for d in back.dims.values()] == [
+        (x,) for x in elements
+    ]
+
+
+def check_dimension(dim) -> None:
+    """Refuse a dimension whose line does not read back as the same dimension
+    (LANG-LIMIT-1): a parenthesis that does not close in the name of an element takes the
+    next line into this one (LANG-LEX-2)."""
+    dimension_line(dim)  # an element that is no label is an error of its own
+    asked = [x for x in dim.elements if not _SAFE_LABEL.fullmatch(x)]
+    if not asked or _elements_read_back(asked):
+        return
+    while len(asked) > 1:  # the half that does not read back holds the element to name
+        half = asked[: len(asked) // 2]
+        asked = asked[len(half) :] if _elements_read_back(half) else half
+    raise ModelError(msg("write_dimension", dim=shown_text(dim.name), element=shown_text(asked[0])))
+
+
 def flow_ends(elements) -> dict[str, tuple[str | None, str | None]]:
     """``(source, target)`` of every flow of ``elements``, whichever side named the link:
     the flow (``source``, ``target``) or the stock (``outflows``, ``inflows``).
@@ -259,7 +296,7 @@ def macro_lines(macro) -> list[str]:
     for e in macro.elements:
         if e.kind == "lookup" and e.extrapolate:
             raise ModelError(msg("write_extrapolate", name=f"{macro.name}.{e.name}"))
-        check_unit(f"{macro.name}.{e.name}", e.unit)
+        check_unit(shown_text(f"{macro.name}.{e.name}"), e.unit)
     out += ["  " + definition_line(element_from_ir(e)) for e in macro.elements]
     out += [f"  return {_equation(macro.result)}", "end"]
     return out
@@ -378,7 +415,7 @@ class _Blocks:
         for subs in e.cases or ():
             for i, label in enumerate(subs):
                 if label in self.shared and (i >= len(own) or label != own[i]):
-                    held = ", ".join(self.shared[label])
+                    held = shown_names(list(self.shared[label]))
                     raise ModelError(
                         msg("write_shared_element", name=e.name, element=label, dims=held)
                     )
@@ -411,7 +448,9 @@ def to_text(model, settings: bool = True) -> str:
     if registry:
         if out:
             out.append("")
-        out.extend(dimension_line(d) for d in registry.values())
+        for dim in registry.values():
+            check_dimension(dim)
+            out.append(dimension_line(dim))
     for macro in model.macro_records.values():
         if out:
             out.append("")

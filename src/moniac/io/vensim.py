@@ -8,7 +8,9 @@ outflow, ...)`` so diagrams show proper stocks and flows.
 
 Subscript ranges and subscripted variables become dimensions (:mod:`moniac.io.vensim_arrays`).
 
-Not supported yet: macros, data equations
+Macros (``:MACRO:``) become macros of the model (:mod:`moniac.io.vensim_macros`).
+
+Not supported yet: data equations
 (``:=``, ``GET XLS DATA``), time settings that change during a run, and the sketch
 (diagram layout). For complete Vensim coverage run the model with PySD; this importer
 is for moving models into the moniac text format.
@@ -22,14 +24,14 @@ out is in ``model.meta["import"]``, with line numbers (:mod:`moniac.io.report`).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from .. import ir
 from ..core.dims import not_too_deep, shown_text
-from ..core.expr import is_number, join_multiword, number_value, parse_ir, read_points
+from ..core.expr import number_value, parse_ir, read_points
 from ..core.lowering import from_ir
 from ..core.model import Model
 from ..dsl.parser import split_top_level
@@ -39,8 +41,27 @@ from .arrays import check_depth, name_size
 from .naming import Used, canonical, dotted, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
-from .vensim_arrays import Arrays, Skip, check_names, range_head, read_numbers, split_name
+from .vensim_arrays import (
+    Arrays,
+    Skip,
+    check_names,
+    is_vensim_number,
+    range_head,
+    read_numbers,
+    split_name,
+)
 from .vensim_functions import vensim_call
+from .vensim_macros import Macro, Macros
+from .vensim_text import (
+    OPERATOR,
+    PLAIN_NAME,
+    QUOTED,
+    READER_FUNCTIONS,
+    WORDS,
+    Directive,
+    read_directive,
+    spelled,
+)
 
 # The line that starts the sketch: three backslashes, or two in files that passed through
 # a tool that read the backslash as an escape
@@ -58,16 +79,15 @@ _CONTROL = {"initial time": "start", "final time": "stop", "time step": "dt", "s
 # neither changes the table, so both go, with the comma after the brackets
 _POINT = r"\(\s*[^()\[\]]*?\s*\)"
 _RANGE = re.compile(rf"\[\s*{_POINT}\s*-\s*{_POINT}(?:\s*,\s*{_POINT})*+\s*\]\s*,?")
-# A name that Vensim reads without quotes: words of letters, digits, $ and ', the first
-# of them not a number, with one blank between them (in the form of canonical())
-_PLAIN_NAME = re.compile(r"[^\W\d][\w$']*+(?: [\w$']++)*+")
 # A run of words in an equation: in Vensim one name, whatever blanks and underscores
 # stand between its words
-_WORDS = re.compile(r"[\w$']++(?:[ \t]++[\w$']++)*+")
+_WORDS = re.compile(WORDS)
+_PLAIN = re.compile(rf"(?i:{OPERATOR})|{WORDS}")
 
 
-# The characters at which the text of a file is cut into equations and fields
-_MARK = re.compile(r'["{}~|]')
+# The characters at which the text of a file is cut into equations and fields, and the
+# marks of a macro
+_MARK = re.compile(r'["{}~|]|:\s*(?:MACRO|END\s+OF\s+MACRO)\s*:', re.IGNORECASE)
 
 
 # a decimal digit of a script other than the digits 0 to 9
@@ -85,9 +105,28 @@ def _without_range(unit: str) -> str | None:
     return text[:start].strip()
 
 
-_QUOTED = re.compile(r'"[^"\\]*+(?:\\.[^"\\]*+)*+"')
-# Vensim writes these two with a blank before the N; moniac's names are DELAYN and SMOOTHN
-_ORDER_N = re.compile(r"(?<![\w\"])(DELAY|SMOOTH)[ \t]+N(?=[ \t]*\()", re.IGNORECASE)
+_QUOTED = re.compile(QUOTED)
+
+
+# What Python's parser of equations takes and Vensim does not write, outside quotes. The
+# names of the file are identifiers where this is asked, so a word here is no name; the
+# operators between colons, in any case, are those of Vensim
+_FOREIGN = re.compile(
+    rf"{QUOTED}|(?i:{OPERATOR})|(?P<mark>#|\*\*|//|==|!=|%)|(?P<comma>,\s*\))"
+    r"|(?<![\w.$'])(?:(?P<number>\.?[0-9][\w.]*_[\w.]*)|(?P<word>if|else|and|or|not)(?![\w$']))"
+)
+_INSTEAD = {
+    "**": "^",
+    "//": "INTEGER(a / b)",
+    "==": "=",
+    "!=": "<>",
+    "%": "MODULO(a, b)",
+    "if": "IF THEN ELSE(c, a, b)",
+    "else": "IF THEN ELSE(c, a, b)",
+    "and": ":AND:",
+    "or": ":OR:",
+    "not": ":NOT:",
+}
 
 
 def _several_lines(text: str) -> bool:
@@ -114,7 +153,7 @@ def _source(path_or_text, text) -> tuple[str, Path | None]:
 
 
 @dataclass
-class _Definition:
+class Definition:
     """One equation of the file, split into its parts."""
 
     kind: str  # "eq" or "lookup"
@@ -127,12 +166,13 @@ class _Definition:
     excepts: tuple[tuple[str, ...], ...] = ()  # the subscripts after :EXCEPT:
 
 
-def _fields(text: str) -> Iterator[tuple[list[str], int]]:
+def _fields(text: str) -> Iterator[tuple[list[str] | Directive, int]]:
     """The equations of ``text``: the fields that ``~`` separates, and the first line.
 
     ``|`` ends an equation. Neither character counts inside a quoted name of the equation
     itself (quotes in a unit or a description are plain text), and comments in braces
-    are dropped.
+    are dropped. The line that opens or closes a macro stands between two equations and
+    is given as a :class:`Directive`.
     """
     # the text is cut at the characters that mean something; what lies between two of
     # them is taken as one piece, so the time grows with the length of the text
@@ -171,14 +211,25 @@ def _fields(text: str) -> Iterator[tuple[list[str], int]]:
             depth += 1
         elif ch == "}" and depth:
             depth -= 1
-        elif depth:
-            pass
+        elif depth:  # a mark in a comment may go over line breaks
+            line += ch.count("\n")
         elif ch == "~":
             fields.append([])
         elif ch == "|":
             yield done(), start or line
             fields, start = [[]], None
-        else:  # a quote in a unit or a description, or a brace that closes nothing
+        elif ch[0] == ":" and len(fields) == 1:
+            if "".join(fields[0]).strip():  # an equation that no | ends
+                shown = shown_text(" ".join("".join(fields[0]).split()))
+                raise ParseError(
+                    msg("vensim_equation", line=start or line, text=shown), start or line
+                )
+            found = read_directive(text, m.start(), line)
+            assert found is not None
+            yield found[0], line
+            line += text.count("\n", m.start(), found[1])
+            fields, start, pos = [[]], None, found[1]
+        else:  # a quote or a mark in a unit or a description, or a brace that closes nothing
             take(ch)
     if any(f.strip() for f in done()):
         yield done(), start or line
@@ -190,24 +241,27 @@ def _plain(name: str) -> str:
     return name[1:-1] if len(name) > 1 and name[0] == name[-1] == '"' else name
 
 
-class _Reader:
+class Reader:
     def __init__(self, text: str, report: ImportReport):
         self.report = report
         self.arrays = Arrays(report)
-        self.defs: list[_Definition] = []
+        self.defs: list[Definition] = []
+        self.macros = Macros(self)
         self.controls: dict[str, tuple[str, str, int]] = {}  # setting -> (text, unit, line)
+        if "\0" in text:  # the reader has a use of its own for it (Macros.outputs_of)
+            line = text.count("\n", 0, text.index("\0")) + 1
+            raise ParseError(msg("vensim_null", line=line), line)
         text = text.replace("{UTF-8}", "", 1)
         sketch = _SKETCH.search(text)
         if sketch:
             line = text.count("\n", 0, sketch.start()) + 1
             report.ignored("layout", f"line {line}")
             text = text[: sketch.start()]
-        macro = text.upper().find(":MACRO:")
-        if macro >= 0:
-            line = text.count("\n", 0, macro) + 1
-            raise ParseError(msg("vensim_macro", line=line), line)
         for fields, line in _fields(text):
-            self.definition(fields, line)
+            if isinstance(fields, Directive):
+                self.macros.directive(fields, line)
+            else:
+                self.definition(fields, line)
 
     # ---- splitting ------------------------------------------------------
     def definition(self, fields: list[str], line: int) -> None:
@@ -224,6 +278,10 @@ class _Reader:
         if ":=" in _QUOTED.sub("", body) or re.search(r"GET\s+\w+\s+DATA", body, re.I):
             raise ParseError(msg("vensim_data", line=line, text=body[:60]), line)
         head = range_head(body)
+        macro = self.macros.open
+        if head is not None and macro is not None:
+            macro.skip = Skip("macro_subscript")
+            return
         if head is not None:  # a subscript range: "region: seoul, busan"
             check_names(fields[0], line)
             self.arrays.define(*head, line)
@@ -239,17 +297,19 @@ class _Reader:
         if rhs is None:
             m = _LOOKUP_DEF.match(body)
             assert m is not None
-            if "[" in _QUOTED.sub("", name):  # moniac's table functions have no dimensions
+            if macro is None and "[" in _QUOTED.sub(
+                "", name
+            ):  # moniac's table functions have no dimensions
                 self.report.skipped("subscript_lookup", where, split_name(name, line)[0])
                 return
-            self.defs.append(_Definition("lookup", name, m.group("body"), unit, doc, line))
-        elif canonical(name) in _CONTROL and not name.startswith('"'):
+            defs = self.defs if macro is None else macro.defs
+            defs.append(Definition("lookup", name, m.group("body"), unit, doc, line))
+        elif macro is None and canonical(name) in _CONTROL and not name.startswith('"'):
             self.controls[_CONTROL[canonical(name)]] = (rhs, unit, line)
         else:
             name, subs, excepts = split_name(name, line)
-            self.defs.append(
-                _Definition("eq", name, rhs, unit or None, doc or None, line, subs, excepts)
-            )
+            defs = self.defs if macro is None else macro.defs
+            defs.append(Definition("eq", name, rhs, unit or None, doc or None, line, subs, excepts))
 
     def split(self, body: str, line: int) -> tuple[str, str | None]:
         """The name and the right side of an equation; None for a lookup's points."""
@@ -271,11 +331,11 @@ class _Reader:
         used = Used()
         self.used = used
         self.idents: dict[str, str] = {}
-        self.groups: dict[str, list[_Definition]] = {}  # the definitions of each variable
+        self.groups: dict[str, list[Definition]] = {}  # the definitions of each variable
         whole: set[str] = set()  # the variables with a definition that has no subscripts
         for d in self.defs:
             key = canonical(d.name)
-            if not d.name.startswith('"') and not _PLAIN_NAME.fullmatch(key):
+            if not d.name.startswith('"') and not PLAIN_NAME.fullmatch(key):
                 # no equation could name it: Vensim reads its characters as something else
                 raise ParseError(
                     msg("vensim_name_quotes", line=d.line, name=shown_text(d.name)), d.line
@@ -286,11 +346,13 @@ class _Reader:
                 whole.add(key)
             # only a variable with subscripts may have an equation for each of its parts
             if key in self.arrays.ranges or (len(group) > 1 and key in whole):
-                raise ParseError(msg("vensim_duplicate", line=d.line, name=d.name), d.line)
+                raise ParseError(
+                    msg("vensim_duplicate", line=d.line, name=shown_text(d.name)), d.line
+                )
             if key not in self.idents:
                 # a table of moniac is called before a function of its name (FN-CALL-1),
                 # so no table gets the name of a function; another variable may have it
-                table = frozenset() if d.kind == "lookup" else None
+                table = READER_FUNCTIONS if d.kind == "lookup" else None
                 self.idents[key] = identifier(d.name, used, table)
         self.arrays.variables = set(self.idents.values())
         # what a call may name in place of a function: the tables of the file. Another
@@ -306,16 +368,22 @@ class _Reader:
             self.idents[r.key] = r.ident
             self.arrays.by_ident[r.ident] = r
         # the names that an equation may write without quotes
-        self.plain_names = {k: v for k, v in self.idents.items() if _PLAIN_NAME.fullmatch(k)}
+        self.plain_names = {k: v for k, v in self.idents.items() if PLAIN_NAME.fullmatch(k)}
+        self.macros.name(used)
 
-    def rename(self, expr: str) -> str:
+    def rename(self, expr: str, line: int) -> str:
         """``expr`` with every name of the model written as its identifier."""
+
+        def plain(text: str) -> str:
+            return self.macros.rename_calls(text, self.plain, line)
+
         out, pos = [], 0
         for m in _QUOTED.finditer(expr):
-            out.append(self.plain(expr[pos : m.start()]))
-            out.append(self.idents.get(canonical(m.group()), m.group()))
+            out.append(plain(expr[pos : m.start()]))
+            macro = self.macros.quoted(m.group(), expr, m.end(), line)
+            out.append(macro or self.idents.get(canonical(m.group()), m.group()))
             pos = m.end()
-        out.append(self.plain(expr[pos:]))
+        out.append(plain(expr[pos:]))
         return "".join(out)
 
     def plain(self, expr: str) -> str:
@@ -325,12 +393,13 @@ class _Reader:
         whole run: ``x-y`` is ``x`` minus ``y`` also when the file has a variable
         ``"x-y"``, which an equation writes in quotes, and ``2`` is the number.
         """
-        expr = join_multiword(_ORDER_N.sub(lambda m: m.group(1) + "N", expr))
 
         def name(m: re.Match) -> str:
+            if m.group()[0] == ":":  # an operator, also where a variable is named ``or``
+                return m.group()
             return self.plain_names.get(canonical(m.group()), m.group())
 
-        return _WORDS.sub(name, expr)
+        return _PLAIN.sub(name, spelled(expr))
 
     # ---- settings -------------------------------------------------------
     def settings(self) -> ir.Settings:
@@ -339,7 +408,7 @@ class _Reader:
             if key not in self.controls:
                 continue
             text, _, line = self.controls[key]
-            if is_number(text):
+            if is_vensim_number(text):
                 values[key] = number_value(text)
             elif key == "saveper" and canonical(text) in ("time step", "dt"):
                 values[key] = None  # every step
@@ -360,19 +429,20 @@ class _Reader:
         """The value of a time setting written as the name of a constant of the model."""
         target = canonical(text)
         for d in self.defs:
-            if d.kind == "eq" and canonical(d.name) == target and is_number(d.body):
+            if d.kind == "eq" and canonical(d.name) == target and is_vensim_number(d.body):
                 return number_value(d.body)
         name = next(k for k, v in _CONTROL.items() if v == key).upper()
         raise ParseError(msg("vensim_control", line=line, name=name, text=text[:60]), line)
 
     # ---- elements -------------------------------------------------------
-    def element(self, d: _Definition) -> ir.Element:
+    def element(self, d: Definition) -> ir.Element:
         ident = self.idents[canonical(d.name)]
         common: dict[str, Any] = {"unit": d.unit or None, "doc": d.doc or None}
         if d.kind == "lookup":
             points = read_points(_RANGE.sub("", d.body.strip(), count=1))
-            if points is None:
-                raise ParseError(msg("vensim_lookup", line=d.line, name=d.name), d.line)
+            if points is None or "_" in d.body:  # 1_000 is no number of Vensim
+                name = shown_text(d.name)
+                raise ParseError(msg("vensim_lookup", line=d.line, name=name), d.line)
             return ir.Element(ident, "lookup", points=points, **common)
         text = self.text(d)
         integ = self.integ(text, ident, d)
@@ -381,28 +451,63 @@ class _Reader:
         if integ:
             rate, initial = (self.arrays.written(tree, {}, d.line, d.name) for tree in integ)
             return ir.Element(ident, "stock", equation=initial, rate=rate, **common)
-        if is_number(text):
+        if is_vensim_number(text):
             return ir.Element(ident, "const", value=number_value(text), **common)
         equation = self.arrays.written(self.expression(text, ident, d), {}, d.line, d.name)
         return ir.Element(ident, "aux", equation=equation, **common)
 
-    def text(self, d: _Definition) -> str:
+    def text(self, d: Definition) -> str:
         """The right side of ``d`` with the model's names as identifiers and its
         subscripts as codes (:meth:`Arrays.encode`)."""
-        body = _RANGE.sub("", d.body)  # WITH LOOKUP(x, ([range], points))
-        return self.arrays.encode(body, self.rename, d.line)
+        body = self.without_ranges(d.body)  # WITH LOOKUP(x, ([range], points))
+        out = self.arrays.encode(body, lambda text: self.rename(text, d.line), d.line)
+        self.check_vensim(out, d)
+        return out
 
-    def integ(self, text: str, ident: str, d: _Definition) -> tuple[ir.Expr, ir.Expr] | None:
+    def check_vensim(self, text: str, d: Definition) -> None:
+        """Refuse text that means something to the parser of moniac's equations and
+        nothing in Vensim: it reads a ``#`` as the start of a comment, and the operators,
+        words and numbers of Python. ``text`` has the names of the file as identifiers."""
+        for m in _FOREIGN.finditer(text):
+            if m.lastgroup is None:
+                continue  # a name in quotes
+            found, name = m.group(), shown_text(_plain(d.name))
+            if found == "#":
+                error = msg("vensim_hash", line=d.line, name=name)
+            elif m.lastgroup == "comma":
+                error = msg("vensim_comma", line=d.line, name=name)
+            else:
+                instead = _INSTEAD.get(found) or found.replace("_", "")
+                error = msg(
+                    "vensim_not_vensim",
+                    line=d.line,
+                    name=name,
+                    text=shown_text(found),
+                    instead=shown_text(instead),
+                )
+            raise ParseError(error, d.line)
+
+    @staticmethod
+    def without_ranges(body: str) -> str:
+        return _RANGE.sub("", body)
+
+    def integ(
+        self, text: str, ident: str, d: Definition, caller: Macro | None = None
+    ) -> tuple[ir.Expr, ir.Expr] | None:
         """The rate and the initial value of ``INTEG(rate, initial)``, else None."""
         integ = re.match(r"^INTEG\s*\((.*)\)\s*$", text, re.IGNORECASE)
         if not integ:
             return None
         parts = split_top_level(integ.group(1))
         if len(parts) != 2:
-            raise ParseError(msg("vensim_integ", line=d.line, name=d.name), d.line)
-        return self.expression(parts[0], ident, d), self.expression(parts[1], ident, d)
+            raise ParseError(msg("vensim_integ", line=d.line, name=shown_text(d.name)), d.line)
+        rate = self.expression(parts[0], ident, d, caller)
+        initial = self.expression(parts[1], ident, d, caller)
+        if self.macros.calls_macro(initial, caller):  # not allowed there (LANG-MACRO-2)
+            raise Skip("macro_initial")
+        return rate, initial
 
-    def array(self, ident: str, defs: list[_Definition]) -> list[ir.Element]:
+    def array(self, ident: str, defs: list[Definition]) -> list[ir.Element]:
         """The element of a variable with subscripts, from all its definitions; a stock
         defined part by part comes with a flow for its rates."""
         a, first = self.arrays, defs[0]
@@ -455,7 +560,7 @@ class _Reader:
             text = self.text(d)
             integ = self.integ(text, ident, d)
             if (integ is not None) != stock and (cases or rates):
-                raise ParseError(msg("vensim_integ", line=d.line, name=d.name), d.line)
+                raise ParseError(msg("vensim_integ", line=d.line, name=shown_text(name)), d.line)
             stock = integ is not None
             trees = integ[::-1] if integ else (self.expression(text, ident, d),)
             bound: dict[str, str] = {}
@@ -493,44 +598,58 @@ class _Reader:
             ir.Element(flow, "flow", cases=tuple(rates), target=ident, dims=dims),
         ]
 
-    def expression(self, text: str, ident: str, d: _Definition) -> ir.Expr:
+    def expression(
+        self, text: str, ident: str, d: Definition, caller: Macro | None = None
+    ) -> ir.Expr:
+        """The tree of an equation of the model, or of the macro ``caller``."""
+        # a call names a table in place of a function; nothing that a macro calls has the
+        # name of a function (Macros.body), so it has no such table
+        tables: Container[str] = self.arrays.tables if caller is None else ()
+        name = shown_text(_plain(d.name))
         try:
             tree = parse_ir(text, ident)
         except ParseError as exc:  # show the subscripts as the file has them
             exc.args = (self.arrays.shown(str(exc)), *exc.args[1:])
             raise
         except MoniacError as exc:  # an equation that is no equation: with its line
+            if caller is not None:
+                raise  # Macros.element names the macro as well
             error = self.arrays.shown(str(exc))
             raise ParseError(msg("line_error", line=d.line, error=error), d.line) from None
-        check_depth(tree, f"line {d.line}", _plain(d.name))
+        check_depth(tree, f"line {d.line}", name)
         if any(isinstance(node, ir.Compare) and len(node.ops) > 1 for node in ir.walk(tree)):
             # Vensim's documentation gives the comparisons one level and does not say
             # how a row of them is grouped: no silent choice
-            raise ParseError(msg("vensim_comparison_row", line=d.line, name=_plain(d.name)), d.line)
+            raise ParseError(msg("vensim_comparison_row", line=d.line, name=name), d.line)
 
         def game(node: ir.Expr) -> ir.Expr:
             if isinstance(node, ir.Call) and node.func.upper() == "GAME" and len(node.args) == 1:
                 self.report.changed("game", f"line {d.line}", d.name)
                 return node.args[0]
-            if isinstance(node, ir.Call) and node.func not in self.arrays.tables:
+            if isinstance(node, ir.Call) and caller is None:
+                node = self.macros.call(node, d.line)
+            if isinstance(node, ir.Call) and node.func not in tables:
                 return vensim_call(node)  # Vensim's meaning of the name, or a Skip
             return node
 
         # a function that moniac writes with an argument twice is counted, and the
         # depth is that of what was rewritten
         rewritten = ir.transform(tree, game)
-        check_depth(rewritten, f"line {d.line}", _plain(d.name), self.arrays.budget)
+        check_depth(rewritten, f"line {d.line}", name, self.arrays.budget)
         return rewritten
 
     def read(self) -> ir.Model:
         self.arrays.finish()
+        self.macros.finish()
         self.names()
+        self.macros.read()
         settings = self.settings()
         for key, defs in self.groups.items():
             if defs[0].subs is not None:
                 lhs = [(d.subs or (), d.line) for d in defs]
                 self.arrays.set_family(self.idents[key], _plain(defs[0].name), lhs)
         elements: dict[str, ir.Element] = {}
+        lines: dict[str, int] = {}  # of every element, for the check of the macros
         for key, defs in self.groups.items():
             ident, first = self.idents[key], defs[0]
             try:
@@ -546,15 +665,22 @@ class _Reader:
                 self.report.skipped("dotted_name", where, _plain(first.name), text=path)
                 continue
             elements.update({e.name: e for e in new})
+            lines.update({e.name: first.line for e in new})
             if ident != first.name.strip():
                 self.report.changed("name", f"line {first.line}", _plain(first.name), ident=ident)
         for r in self.arrays.ranges.values():
             if r.used and r.ident != r.name.strip():
                 self.report.changed("name", f"line {r.line}", r.name, ident=r.ident)
-        dims = self.arrays.dimensions()
-        return ir.Model(
-            "vensim_model", settings, tuple(recover_flows(elements).values()), dims=dims
+        elements.update({e.name: e for e in self.macros.tables()})
+        model = ir.Model(
+            "vensim_model",
+            settings,
+            tuple(recover_flows(elements).values()),
+            dims=self.arrays.dimensions(),
+            macros=tuple(self.macros.models()),
         )
+        self.macros.check(model, lines)
+        return model
 
 
 def read_vensim(
@@ -579,7 +705,10 @@ def read_vensim(
     with ``format`` and ``entries``; each entry has ``action`` (``"skipped"``,
     ``"changed"`` or ``"ignored"``), ``what``, ``where`` (``"line 12"``), ``name`` and
     ``message``. With ``strict=True`` a skipped part raises :class:`~moniac.ParseError`.
-    Macros and data equations are errors in either case.
+    Data equations are errors in either case.
+
+    A macro of the file (``:MACRO:``) becomes a macro of the model, with one macro more for
+    each output after the colon in its header (:mod:`moniac.io.vensim_macros`).
 
     Subscript ranges become dimensions of the model, and a variable with subscripts one
     variable with ``dims``. A use of subscripts that the model cannot hold (a variable
@@ -590,7 +719,7 @@ def read_vensim(
     text, source = _source(path_or_text, text)
     report = ImportReport("vensim", strict=strict)
     with not_too_deep(ParseError):
-        model_ir = _Reader(text, report).read()
+        model_ir = Reader(text, report).read()
         report.check()
         model = from_ir(
             replace(

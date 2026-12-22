@@ -1,6 +1,17 @@
-"""Exception and warning types."""
+"""Exception and warning types, and how a message shows the text of a model."""
 
 from __future__ import annotations
+
+#: The most characters of a model's text that a message shows in one place.
+SHOWN = 60
+
+
+def shown_text(text: object) -> str:
+    """``text`` as a message shows it: on one line, at most :data:`SHOWN` characters."""
+    text = str(text)[: SHOWN + 1]
+    if not text.isprintable():
+        text = "".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in text)
+    return text if len(text) <= SHOWN else text[: SHOWN - 3] + "..."
 
 
 class MoniacError(Exception):

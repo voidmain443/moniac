@@ -3758,6 +3758,420 @@ def test_a_number_of_values_too_long_to_print_is_never_written():
 
 
 # --------------------------------------------------------------------------
+# macros of Vensim files
+# --------------------------------------------------------------------------
+
+_MACRO_END = ":END OF MACRO:\n"
+_VENSIM_TIME = "FINAL TIME = 2 ~~|\nTIME STEP = 1 ~~|\n"
+
+
+def _vensim_macro(header: str, *equations: str) -> str:
+    return f":MACRO: {header}\n" + "".join(f"{e} ~~|\n" for e in equations) + _MACRO_END
+
+
+def _with_macros(text: str):
+    return lambda: mn.read_vensim(text=text + _VENSIM_TIME)
+
+
+def test_the_limits_of_macros_of_vensim_files_are_the_numbers_of_the_guide():
+    from moniac.core.macros import MAX_DEPTH
+    from moniac.io import arrays
+    from moniac.io import vensim_macros as vm
+
+    limits = (vm.MAX_MACROS, vm.MAX_MACRO_PARAMS, vm.MAX_OUTPUT_NODES, MAX_DEPTH)
+    assert limits == (1000, 100, 300_000, 20)
+    assert arrays.MAX_WRITTEN_TEXT == 5_000_000 and not hasattr(vm, "MAX_MACRO_TEXT")
+    for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        limits_section = text[text.index("{ #limits }") :]
+        rows = [x for x in limits_section.splitlines() if "macro" in x.lower() or "매크로" in x]
+        first = [row.split("|")[1].strip() for row in rows if row.startswith("|")]
+        for number in (*limits, arrays.MAX_WRITTEN_TEXT):  # the whole first cell of one row
+            assert (
+                first.count(f"{number:,}")
+                + first.count(f"{number}") * (f"{number:,}" != f"{number}")
+                == 1
+            ), (page, number)
+        assert "200,000" not in first, page  # macros had a limit of their own
+
+
+def test_the_macros_of_a_vensim_file_their_inputs_and_their_nesting_have_limits():
+    many = "".join(_vensim_macro(f"M{i}(a)", f"M{i} = a") for i in range(1000))
+    assert len(_in_time(3, _with_macros(many + "y = M7(1) ~~|\n")).macros) == 1000
+    _refuses(_with_macros(many + _vensim_macro("N(a)", "N = a")), 1, 30, "more than 1000 macros")
+    # an output is one macro more
+    outs = [_vensim_macro(f"M{i}(a : b)", f"M{i} = a", "b = a") for i in range(501)]
+    assert len(_in_time(3, _with_macros("".join(outs[:500]) + "k = 1 ~~|\n")).macros) == 1000
+    _refuses(_with_macros("".join(outs)), 1, 30, "more than 1000 macros")
+
+    wide = ", ".join(f"p{i}" for i in range(100))
+    assert _with_macros(_vensim_macro(f"M({wide})", "M = p1"))().macros
+    _refuses(_with_macros(_vensim_macro(f"M({wide}, q)", "M = p1")), 1, 5, "more than 100")
+    # so are the variables of the model that it reads, also through another macro
+    reads = " + ".join(f"k{i}$" for i in range(100))
+    ks = "".join(f"k{i} = 1 ~~|\n" for i in range(100))
+    assert _with_macros(ks + _vensim_macro("M()", f"M = {reads}"))().macros
+    inner = _vensim_macro("M()", f"M = {reads}") + _vensim_macro("N(a)", "N = a + M()")
+    _refuses(_with_macros(ks + inner), 1, 5, "'N' has more than 100")
+
+    chain = _vensim_macro("M0(a)", "M0 = a")
+    chain += "".join(_vensim_macro(f"M{i}(a)", f"M{i} = M{i - 1}(a)") for i in range(1, 20))
+    assert _with_macros(chain + "y = M19(3) ~~|\n")().run()["y"].iloc[-1] == 3
+    deeper = chain + _vensim_macro("M20(a)", "M20 = M19(a)")
+    assert "line 61:" in _refuses(_with_macros(deeper), 1, 5, "more than 20 levels")
+
+
+def test_what_the_calls_of_vensim_macros_copy_has_the_limits_of_the_model(monkeypatch):
+    """SEM-MACRO-3 holds for a file, and the error comes when the file is read, with the
+    line of the macro or of the variable whose call passes the limit."""
+    double = _vensim_macro("M0(a)", "M0 = a")
+    double += "".join(
+        _vensim_macro(f"M{i}(a)", f"M{i} = M{i - 1}(a) + M{i - 1}(a)") for i in range(1, 11)
+    )
+    said = _refuses(_with_macros(double + "y = 1 ~~|\n"), 1, 5, "grows too large")
+    assert "line 28:" in said  # M9, one call of which makes 1023 copies
+
+    from moniac.core import macros
+
+    text = _vensim_macro("M(a : b)", "M = INTEG(a, 1)", "b = M + a * 2")
+    text += "y = M(3 : p) ~~|\nz = M(y + 1 : q) ~~|\n"
+    m = _with_macros(text)()
+    hidden = [e for e in m.compiled.expanded.model.elements if e.name.startswith("__")]
+    arguments = 2  # y + 1, for z and for q; not an element of a macro
+    monkeypatch.setattr(macros, "MAX_ELEMENTS", len(hidden) - arguments)
+    assert _with_macros(text)().macros
+    monkeypatch.setattr(macros, "MAX_ELEMENTS", len(hidden) - arguments - 1)
+    assert "line 6:" in _refuses(_with_macros(text), 1, None, "hidden variables")
+
+
+_WRITTEN_FOR_MACROS = {
+    "outputs": _vensim_macro("STATS(a, b : hi, lo)", "STATS = INTEG(a - b, 12.5)", "hi = a", "lo = b")
+    + "k = 1 ~~|\ny = STATS(MAX(k, 3) + 1, k : top, bottom) ~~|\n",
+    "outputs in outputs": _vensim_macro("M(a : o)", "M = a * 2", "o = a + 1")
+    + "y = M(M(M(1 : p) : q) : r) ~~|\n",
+    "names outside": _vensim_macro("IN(a)", "IN = a * long name$ + tab(a)", "tab((0,0),(1,1))")
+    + _vensim_macro("OUT(a : o)", "OUT = IN(a) + IN(2)", "o = IN(a)")
+    + "long name = 3 ~~|\ny = OUT(1 : p) ~~|\nz = IN(2) ~~|\n",
+    # everything that has a length: each is more than all the others counted together
+    "a description": _vensim_macro("M(a : o)", "o = a", f"M = a ~ ~ {'d' * 700} |\nk = 2"),
+    "a unit": _vensim_macro("M(a : o)", "o = a", f"M = a ~ {'d' * 700} ~ |\nk = 2"),
+    "a note on another variable": _vensim_macro("M(a : o)", "M = a", f"o = a ~ ~ {'d' * 700} |\nk = 2"),
+    "an input": _vensim_macro(f"M(a, {'i' * 700} : o)", "M = a", "o = a"),
+    "a name": _vensim_macro("M(a : o)", "M = a", "o = a", f"{'v' * 700} = a"),
+    "a name in an equation": _vensim_macro(f"M({'i' * 700} : o)", f"M = {'i' * 700} * 2 + {'i' * 700}", "o = 1"),
+    "a number": _vensim_macro("M(a : o)", f"M = a + {'1' * 300}", "o = a"),
+    "a name that grows with NFKC": _vensim_macro(f"M(a, {chr(0xFDFA) * 60} : o)", "M = a", "o = a"),
+    "a long name in an argument": f"{'k' * 700} = 1 ~~|\n" + _vensim_macro("M(a : o)", "M = a", "o = a")
+    + f"y = M({'k' * 700} : p) ~~|\n",
+    "a long name in every call": f"{'k' * 700} = 1 ~~|\n" + _vensim_macro("M(a)", f"M = {'k' * 700}$ * a")
+    + "".join(f"y{i} = M({i}) ~~|\n" for i in range(8)),
+    "a long name outside": f"{'k' * 700} = 1 ~~|\n" + _vensim_macro("M(a : o)", f"M = {'k' * 700}$ * a", "o = a")
+    + "y = M(1 : p) ~~|\n",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("label", list(_WRITTEN_FOR_MACROS))
+def test_the_counts_for_vensim_macros_are_never_less_than_what_is_written(label, monkeypatch):
+    """What the reader writes beyond the file, counted from the model that it makes: the
+    macros for outputs with everything in them, the arguments of their calls, and every
+    name that it adds to a call. A limit one below that is an error."""
+    from moniac import ir
+    from moniac.io import arrays
+    from moniac.io import vensim_macros as vm
+
+    text = _WRITTEN_FOR_MACROS[label] + "last = 1 ~~|\n"
+    model = _with_macros(text)().to_ir()
+
+    def long(names) -> int:  # the first 32 characters of a name are free, as everywhere
+        return sum(max(0, len(name) - 32) for name in names)
+
+    def words(tree) -> list[str]:
+        named = [n.id for n in ir.walk(tree) if isinstance(n, ir.Name)]
+        numbers = [n for n in ir.walk(tree) if isinstance(n, ir.Number)]
+        return [
+            *named,
+            *(c.func for c in ir.calls(tree)),
+            *("1" * ir.measure(n)[2] for n in numbers),
+        ]
+
+    outputs = {x.name for x in model.macros} - {"STATS", "M", "IN", "OUT"}
+    given = {"STATS": 2, "M": 1, "IN": 1, "OUT": 1}
+    nodes = characters = 0
+    for macro in model.macros:
+        trees = [t for e in macro.elements for t in e.equations()]
+        if macro.name in outputs:
+            nodes += len(macro.elements) + sum(ir.measure(t)[0] for t in trees)
+            characters += len(macro.doc or "") + long(
+                [*macro.params, *(e.name for e in macro.elements)]
+            )
+            characters += sum(len(e.unit or "") + len(str(e.doc or "")) for e in macro.elements)
+            characters += sum(long(words(t)) for t in trees)
+    trees = [t for e in model.elements for t in e.equations()]
+    trees += [t for x in model.macros if x.name not in outputs for e in x.elements for t in e.equations()]  # fmt: skip
+    for call in (c for t in trees for c in ir.calls(t)):
+        if call.func in outputs:
+            nodes += sum(ir.measure(a)[0] for a in call.args)
+            characters += sum(long(words(a)) for a in call.args)
+        elif call.func in given:
+            nodes += sum(ir.measure(a)[0] for a in call.args[given[call.func] :])
+            characters += sum(long(words(a)) for a in call.args[given[call.func] :])
+    if "~ " in text or max(map(len, re.findall(r"\w+", text))) > 32:
+        # what the file holds once is in the saved model once more for the output
+        assert characters >= 250
+        assert len(model.to_json()) > 2 * 250
+    for module, name, value in (
+        (vm, "MAX_OUTPUT_NODES", nodes),
+        (arrays, "MAX_WRITTEN_TEXT", characters),
+    ):
+        if value:
+            with monkeypatch.context() as patch:
+                patch.setattr(module, name, value - 1)
+                _refuses(_with_macros(text), 1, None, f"more than {value - 1} ")
+    with monkeypatch.context() as patch:
+        patch.setattr(vm, "MAX_OUTPUT_NODES", nodes)  # this count is exact
+        patch.setattr(arrays, "MAX_WRITTEN_TEXT", 4 * characters + 100)
+        assert _with_macros(text)().to_ir().macros == model.macros
+
+
+def test_what_vensim_macros_write_more_than_once_is_counted_before_it_is_written():
+    # arguments times outputs: 90 outputs of 2400 terms would be 440,000 characters
+    names = [f"o{i}" for i in range(90)]
+    wide = _vensim_macro(f"M(a : {', '.join(names)})", "M = a", *(f"{n} = a" for n in names))
+    row = "+".join(["(" + "+".join(["1"] * 100) + ")"] * 24)
+    given = ", ".join(f"p{i}" for i in range(90))
+    call = f"y = M({row} : {given}) ~~|\n"
+    assert "line 94:" in _refuses(_with_macros(wide + call), 1, 10, "300000 variables")
+    # a call with outputs in the argument of another: every level writes those inside it
+    nest = _vensim_macro("M(a : o)", "M = a", "o = a")
+    deep = "M(" * 3000 + "1" + "".join(f" : x{i})" for i in range(3000))
+    _refuses(_with_macros(nest + f"y = {deep} ~~|\n"), 2, 20, "300000 variables|5000000 char")
+    # the name of a variable of the model in every call of a macro that reads it
+    long = "k" * 100_000
+    calls = "".join(f"y{i} = M() ~~|\n" for i in range(52))
+    _refuses(
+        _with_macros(f"{long} = 1 ~~|\n" + _vensim_macro("M()", f"M = {long}$") + calls),
+        *(2, 12, "5000000 characters"),
+    )
+    # the equations of a macro, once more for each output
+    body = [f"v{i} = {'+'.join(['1'] * 100)}" for i in range(20)]
+    many = _vensim_macro(f"M(a : {', '.join(names)})", "M = a", *(f"{n} = a" for n in names), *body)
+    _refuses(_with_macros(many + "k = 1 ~~|\n"), 2, 20, "300000 variables")
+    # and the arguments that calls get for the variables that a macro reads
+    ks = "".join(f"k{i} = 1 ~~|\n" for i in range(99))
+    reads = _vensim_macro("M()", "M = " + " + ".join(f"k{i}$" for i in range(99)))
+    calls = "".join(f"y{i} = M() ~~|\n" for i in range(3100))
+    _refuses(_with_macros(ks + reads + calls), 4, 60, "300000 variables")
+
+
+def test_the_nodes_of_macros_for_outputs_stop_at_the_number_of_the_guide():
+    """6000 for each of 50 outputs are read, four more for each are refused."""
+
+    def text(last: int) -> str:
+        names = [f"o{i}" for i in range(50)]
+        rows = [f"v{i} = {'+'.join(['1'] * n)}" for i, n in enumerate([100] * 29 + [last])]
+        head = f"M(a : {', '.join(names)})"
+        return _vensim_macro(head, "M = a", *(f"{n} = a" for n in names), *rows) + "k = 1 ~~|\n"
+
+    assert len(_in_time(4, _with_macros(text(49))).macros) == 51
+    said = _refuses(_with_macros(text(51)), 2, 20, "more than 300000 variables")
+    assert said.startswith("line 1:") and "'M'" in said
+
+
+@pytest.mark.parametrize("field", ["description", "unit"])
+def test_what_macros_for_outputs_repeat_stops_at_the_number_of_the_guide(field):
+    """A description is held by the macro and by its element, so 25,000 characters and 99
+    outputs are 4,950,000. A file of 100 KB was saved as 20 MB before anything counted
+    them, and the refusal of one costs no memory: it comes before a macro is made."""
+
+    def text(size: int) -> str:
+        names = [f"o{i}" for i in range(99)]
+        words = f"~ ~ {'d' * size} |" if field == "description" else f"~ {'d' * size} ~ |"
+        block = _vensim_macro(f"M(a : {', '.join(names)})", *(f"{n} = 1" for n in names))
+        return block.replace(_MACRO_END, f"M = a {words}\n{_MACRO_END}") + "k = 1 ~~|\n"
+
+    most = 25_000 if field == "description" else 50_000
+    model = _in_time(2, _with_macros(text(most)))
+    assert 4_900_000 < len(model.to_ir().to_json()) < 8_000_000
+    for size in (most + 510, 100_000):
+        said = _refuses(_with_macros(text(size)), 1, 2, "line 1: .*more than 5000000 characters")
+    assert "Shorten" in said and "fewer outputs" in said and len(said) < 400
+    mn.set_lang("ko")
+    try:
+        _refuses(_with_macros(text(100_000)), 1, 2, "1번째 줄: .*5000000자.*설명, 단위를 짧게")
+    finally:
+        mn.set_lang("en")
+
+
+def test_vensim_macros_are_read_in_time_that_grows_with_the_file():
+    def seconds(make, n: int) -> float:
+        text = make(n) + _VENSIM_TIME
+        best = float("inf")
+        for _ in range(3):
+            began = time.perf_counter()
+            mn.read_vensim(text=text)
+            best = min(best, time.perf_counter() - began)
+        return best
+
+    one = _vensim_macro("M(a)", "M = a * 2")
+    makes = {
+        "macros and calls": lambda n: "".join(
+            _vensim_macro(f"M{i}(a)", f"M{i} = a * 2") + f"y{i} = M{i}(1) ~~|\n" for i in range(n)
+        ),
+        "calls": lambda n: one + "".join(f"y{i} = M({i}) ~~|\n" for i in range(4 * n)),
+        "equations": lambda n: _vensim_macro("M(a)", "M = a", *(f"v{i} = a" for i in range(4 * n))),
+        "tables": lambda n: _vensim_macro(
+            "M(a)", "M = a", *(f"t{i}((0,0),(1,1))" for i in range(4 * n))
+        ),
+        # M04: the check of the macros read a called macro whole again for every call
+        "calls of a large macro": lambda n: (
+            _vensim_macro("B(a)", "B = a", *(f"v{i} = a + {i}" for i in range(6 * n)))
+            + _vensim_macro("C(x)", "C = x", *(f"w{i} = B({i})" for i in range(n - 1)))
+        ),
+        "calls of a model with variables that a macro reads": lambda n: (
+            "k = 1 ~~|\n"
+            + _vensim_macro("M()", "M = k$")
+            + "".join(f"y{i} = M() ~~|\n" for i in range(4 * n))
+        ),
+        "terms beside a macro": lambda n: (
+            one + "".join(f"y{i} = {' + '.join(['1'] * 100)} ~~|\n" for i in range(n // 10))
+        ),
+    }
+    for label, make in makes.items():
+        small, large = seconds(make, 250), seconds(make, 1000)
+        # four times the file; a pass over every macro for every call would be 16 times
+        assert large < 9 * small + 0.05, (label, small, large)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        ":MACRO: M" + " " * 40_000 + "\nM = 1 ~~|\n",
+        ":MACRO: " + '"' + "\\" * 40_000 + "\nM = 1 ~~|\n",
+        ":MACRO: M(" + "a " * 20_000 + "\nM = 1 ~~|\n",
+        (":" + " " * 200) * 200 + "\nM = 1 ~~|\n",
+        _vensim_macro("M(a : o)", "M = a", "o = a") + "y = M(1 :" + "," * 40_000 + ") ~~|\n",
+        _vensim_macro("M(a)", "M = a" + " a" * 20_000),
+    ],
+)
+def test_the_text_of_a_macro_is_read_once_whatever_it_holds(text):
+    _refuses(_with_macros(text), 1, 20, r"line \d")
+
+
+LONG_RUNS_OF_MACROS = r"""
+import resource, sys, warnings
+import moniac as mn
+
+warnings.simplefilter("ignore")
+N = 600_000
+END = "INITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\nTIME STEP = 1 ~~|\nSAVEPER = TIME STEP ~~|\n"
+M = ":MACRO: {}\n{} ~~|\n:END OF MACRO:\n"
+ONE = M.format("M(a)", "M = a")
+OUT = ":MACRO: M(a : o)\nM = a ~~|\no = a ~~|\n:END OF MACRO:\n"
+CASES = {
+    "a name in quotes in a macro": M.format("M(a)", 'M = a + "' + "a" * N + '"'),
+    "a name in quotes beside a macro": ONE + 'y = 1 + "' + "a" * N + '" ~~|\n',
+    "digits in a macro": M.format("M(a)", "M = a + " + "1" * N),
+    "an input of many letters": M.format("M(" + "a" * N + ")", "M = 1"),
+    "an input in quotes": M.format('M("' + "a" * N + '")', "M = 1"),
+    "a macro in quotes": M.format('"' + "a" * N + '"(a)', "M = 1"),
+    "many inputs": M.format("M(" + "a, " * (N // 3) + "a)", "M = 1"),
+    "an output in quotes": OUT + 'y = M(1 : "' + "p" * N + '") ~~|\n',
+    "words in a macro": M.format("M(a)", "M = a + " + "b " * (N // 2)),
+    "words beside a macro": ONE + "y = 1 + " + "b " * (N // 2) + " ~~|\n",
+    "many outputs of a call": OUT + "y = M(1 : " + "p, " * (N // 3) + "p) ~~|\n",
+    "a macro of many words": M.format("a " * (N // 2) + "(a)", "M = 1"),
+    "an output of many words": OUT + "y = M(1 : " + "p " * (N // 2) + ") ~~|\n",
+}
+mn.read_vensim(text=OUT + "warm = M(1 : p) ~~|\n" + END).run()
+for label, text in CASES.items():
+    text += END
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    try:
+        mn.read_vensim(text=text)
+        how = "read"
+    except mn.ParseError as exc:
+        how = f"line {exc.line}" if len(str(exc)) < 400 else "a long message"
+    more = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before
+    print(f"{label}|{how}|{more // (2**20 if sys.platform == 'darwin' else 2**10)}", flush=True)
+"""
+
+
+def test_long_runs_of_characters_in_macros_cost_no_memory_for_each_of_them():
+    """M07: 120 to 300 MB for a run of 600 KB in a header, a name or an equation, and for
+    an equation of the model because the file had a macro. ``tracemalloc`` does not see
+    what ``re`` keeps, so this is the peak of a process of its own, as in
+    :func:`test_a_long_run_of_characters_costs_no_memory_for_each_of_them`."""
+    pytest.importorskip("resource")  # not on Windows
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-c", LONG_RUNS_OF_MACROS],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120 * _pace(),
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    rows = [line.split("|") for line in done.stdout.splitlines()]
+    assert len(rows) == 13, done.stdout
+    for label, how, megabytes in rows:
+        assert how == "read" or re.fullmatch(r"line [1-9]", how), (label, how)
+        # 300,000 words take 35 MB for the words themselves
+        assert int(megabytes) < 60, (label, megabytes)
+
+
+def _below(frames: int, call):
+    """``call()`` from a caller ``frames`` frames deep."""
+    return call() if frames == 0 else _below(frames - 1, call)
+
+
+def test_deep_equations_with_macros_read_and_run_from_a_deep_caller():
+    """At the limits of depth, also after the calls got one more argument."""
+    head = _vensim_macro("ADD(a)", "ADD = a + k$") + "k = 1 ~~|\n"
+    for body, value in (
+        ("ADD(" * 78 + "1" + ")" * 78, 79),
+        (" + ".join(["ADD(1)"] * 240), 480),
+        # a call is a level of two terms: 40 of them and a row of 170 are at the limit of 250
+        ("ADD(" * 40 + " + ".join(["1"] * 170) + ")" * 40, 210),
+    ):
+        text = head + _vensim_macro("M(b)", f"M = {body}") + f"y = {body} ~~|\nz = M(0) ~~|\n"
+        m = _below(150, _with_macros(text))
+        last = _below(150, m.run).iloc[-1]
+        assert (last["y"], last["z"]) == (value, value)
+    for body in (
+        "ADD(" * 100 + "1" + ")" * 100,
+        " + ".join(["b"] * 300),
+        "ADD(" * 70 + " + ".join(["1"] * 170) + ")" * 70,
+    ):
+        text = head + _vensim_macro("M(b)", f"M = {body}")
+        with pytest.raises(mn.ParseError, match=r"line 6"):
+            _below(150, _with_macros(text))
+
+
+def test_names_from_a_macro_stay_names():
+    """Nothing of a macro reaches generated code but identifiers, and no name of a file
+    is a pattern of a regular expression or stands for a call that the reader wrote."""
+    evil = "\"__import__('os').system('x')\""
+    m = _with_macros(
+        _vensim_macro(f'{evil}("a.b", "class", "c(.*)+$" : "\\\\1")', f'{evil} = "a.b" + "class"',
+                      '"\\\\1" = "c(.*)+$"')
+        + f'y = {evil}(1, 2, 3 : "x\\\\1") ~~|\n'
+    )()  # fmt: skip
+    assert m.run().iloc[0].tolist() == [3, 3]
+    for macro in m.macro_records.values():
+        names = (macro.name, *macro.params, *(e.name for e in macro.elements))
+        assert all(n.isidentifier() and "__" not in n for n in names), names
+    # the form in which the reader writes the call of an output is refused in a file
+    one = _vensim_macro("M(a : o)", "M = a", "o = a") + "y = M(1 : p) ~~|\n"
+    _refuses(_with_macros(one + 'z = "\0000"(1) ~~|\n'), 1, None, "line 6")
+    # two names that differ only in what an identifier cannot hold stay two names
+    m = _with_macros(_vensim_macro('M("class", "class!")', 'M = "class" * 10 + "class!"') + "y = M(1, 2) ~~|\n")()  # fmt: skip
+    assert m.run()["y"].iloc[0] == 12
+
+
+# --------------------------------------------------------------------------
 # the second review of the importers: what is written twice, the depth of the caller,
 # tables in place of scans, and errors that are moniac's
 # --------------------------------------------------------------------------
@@ -4567,6 +4981,30 @@ def test_a_long_run_of_characters_costs_no_memory_for_each_of_them():
             ['"a"', '"a\\"b"', '"a\\\\"', '"a', '"a\\', '""', 'x"a"y', '"a\nb"', '"a\\\nb"'],
         ),
         ("words", ["a b", "a  b", "a\tb c", "a b ", " a", "a$ b'", "a\nb", "1 2"]),
+        (
+            "header",
+            [
+                "M(a)",
+                " M ( a , b : c ) ",
+                '"a(b"("c)", d)',
+                '"M" (a)',
+                "M()",
+                "(a)",
+                "M(a",
+                "M(a(b))",
+                'M("a)',
+                'x"M"(a)',
+                "M(a|b)",
+                "M{x}(a)",
+                'M(a "b" c)',
+                "M\n(a,\nb)",
+                '"a\\"("(b)',
+            ],
+        ),
+        (
+            "token",
+            ['a + "b c"(1)', "x y$*2", "1.5e3+a", '"a', "a :AND: b", "f(a, b)", ":not:a", ""],
+        ),
     ],
 )
 def test_the_possessive_patterns_match_what_the_plain_ones_matched(pattern, texts):
@@ -4575,8 +5013,9 @@ def test_the_possessive_patterns_match_what_the_plain_ones_matched(pattern, text
     import re
 
     from moniac.core import expr
-    from moniac.io import vensim
+    from moniac.io import vensim, vensim_macros, vensim_text
 
+    quoted, words = r'"(?:\\.|[^"\\])*"', r"[\w$']+(?:[ \t]+[\w$']+)*"
     digits = r"[0-9](?:_?[0-9])*"
     now, before = {
         "number": (
@@ -4584,12 +5023,25 @@ def test_the_possessive_patterns_match_what_the_plain_ones_matched(pattern, text
             re.compile(rf"(?:{digits}(?:\.(?:{digits})?)?|\.{digits})(?:[eE][+-]?{digits})?"),
         ),
         "quoted": (vensim._QUOTED, re.compile(r'"(?:\\.|[^"\\])*"')),
-        "words": (vensim._WORDS, re.compile(r"[\w$']+(?:[ \t]+[\w$']+)*")),
+        "words": (vensim._WORDS, re.compile(words)),
+        "header": (
+            vensim_text._HEADER,
+            re.compile(
+                rf'(\s*{quoted}\s*|[^()"{{}}~|]*)\(((?:{quoted}|[^()"{{}}~|])*)\)', re.DOTALL
+            ),
+        ),
+        "token": (
+            vensim_macros._TOKEN,
+            re.compile(rf"{quoted}|{vensim_text.OPERATOR}|{words}", re.IGNORECASE),
+        ),
     }[pattern]
     for text in texts:
         for find in ("match", "fullmatch", "search"):
             new, old = getattr(now, find)(text), getattr(before, find)(text)
+            if pattern == "header" and find == "search":
+                continue  # a header is read at its start only
             assert (new and new.span()) == (old and old.span()), (text, find)
+            assert (new and new.groups()) == (old and old.groups()), (text, find)
         assert now.findall(text) == before.findall(text), text
 
 
@@ -4768,3 +5220,165 @@ def test_a_unit_is_written_where_it_reads_back_as_the_same_unit(tmp_path):
     m.aux("y", "F(1)")
     with pytest.raises(mn.ModelError, match="the unit of 'F.q', '#'"):
         m.to_text()
+
+
+# --------------------------------------------------------------------------
+# the review of the macros of Vensim files: the core and the writers
+# (docs/blueprint/tasks/T11-modules-macros.md)
+# --------------------------------------------------------------------------
+
+
+def test_many_calls_of_a_large_macro_are_checked_in_time_that_grows_with_the_text():
+    """M04: every call hashed the macro that it calls, with everything in it."""
+
+    def make(n: int):
+        lines = ["macro B(a):", "  aux result = a"]
+        lines += [f"  aux v{i} = a + {i}" for i in range(2 * n)]
+        lines += ["  return result", "end", "macro C(x):", "  aux result = x"]
+        for j in range(n // 500):  # one macro calls at most 1000
+            lines += [f"  aux w{i} = B({i})" for i in range(500)]
+            lines += ["  return result", "end", f"macro D{j}(x):", "  aux result = x"]
+        text = "\n".join([*lines, "  return result", "end", "aux y = 1", ""])
+        model = mn.parse(text).to_ir()
+        return lambda: mn.core.macros.check_macros(model)
+
+    _twice(make, 1000, 2)
+
+
+def test_the_check_of_a_macro_hashes_no_macro_for_each_of_its_calls(monkeypatch):
+    """M04, on every version: Python 3.14 keeps the hash of a tuple, so the time shows
+    nothing there."""
+    from moniac import ir
+
+    hashed = []
+    plain = ir.Macro.__hash__
+    monkeypatch.setattr(ir.Macro, "__hash__", lambda self: hashed.append(1) or plain(self))
+
+    def count(calls: int) -> int:
+        lines = ["macro B(a):", "  aux result = a", "  return result", "end", "macro C(x):"]
+        lines += ["  aux result = x", *(f"  aux w{i} = B({i})" for i in range(calls))]
+        model = mn.parse("\n".join([*lines, "  return result", "end", "aux y = 1", ""])).to_ir()
+        hashed.clear()
+        mn.core.macros.check_macros(model)
+        return len(hashed)
+
+    assert count(200) == count(10)
+
+
+LONG = "v" * 3000
+
+
+def _long_messages() -> dict:
+    wide = "( " + " * ".join(["2 + 2"] * 3400)  # 20 KB, and a parenthesis that never closes
+    grows = _vensim_macro(f"{LONG}0(a)", f"{LONG}0 = a") + "".join(
+        _vensim_macro(f"{LONG}{i}(a)", f"{LONG}{i} = {LONG}{i - 1}(a) + {LONG}{i - 1}(a)")
+        for i in range(1, 11)
+    )
+    circle = "".join(
+        _vensim_macro(f"{LONG}{i}(a)", f"{LONG}{i} = {LONG}{(i + 1) % 15}(a)") for i in range(15)
+    )
+    return {
+        "an equation of a macro": (_with_macros(_vensim_macro("M(a)", f"M = a + {wide}")), "'M'"),
+        "an equation of the model": (_with_macros(f"y = 1 + {wide} ~~|\n"), "'y'"),
+        "an equation of a document": (lambda: mn.parse(f"aux y = 1 + {wide}\n").compiled, "'y'"),
+        "macros that grow": (_with_macros(grows + "y = 1 ~~|\n"), "vvv..."),
+        "macros in a circle": (_with_macros(circle), "vvv..."),
+        "a name that nothing has": (lambda: mn.parse(f"aux y = {LONG}\n").compiled, "vvv..."),
+        "a macro and its variable": (_with_macros(_vensim_macro(f"{LONG}(a)", f"{LONG} = a + * 2")), "vvv"),
+        "a variable": (_with_macros(f"{LONG} = 1 ~~|\n{LONG} = 2 ~~|\n"), "vvv..."),
+        "a stock": (_with_macros(f"{LONG} = INTEG(1) ~~|\n"), "vvv..."),
+        "a table": (_with_macros(f"{LONG}((0,0),(1)) ~~|\n"), "vvv..."),
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("label", list(_long_messages()))
+def test_a_message_shows_a_piece_of_what_a_file_holds(label):
+    """M12: a syntax error in an equation of 20 KB was a message of 20 KB."""
+    read, shown = _long_messages()[label]
+    for language in ("en", "ko"):
+        mn.set_lang(language)
+        try:
+            with pytest.raises(mn.MoniacError) as caught:
+                read()
+        finally:
+            mn.set_lang("en")
+        assert len(str(caught.value)) < 1200 and shown in str(caught.value), str(caught.value)
+
+
+def test_a_syntax_error_shows_the_text_around_it():
+    terms = [f"a{i}" for i in range(1000)]
+    text = " + ".join(terms[:500]) + " + * 2 + " + " + ".join(terms[500:])
+    with pytest.raises(mn.MoniacError, match=r"\.\.\..*a499 \+ \* 2 \+ a500.*\.\.\."):
+        mn.parse(f"aux y = {text}\n").compiled  # noqa: B018
+    with pytest.raises(mn.MoniacError, match=r"syntax error: 1 \+\* 2 \("):  # a short one whole
+        mn.parse("aux y = 1 +* 2\n").compiled  # noqa: B018
+
+
+@pytest.mark.parametrize("source", ["Vensim", "SD-Markdown"])
+def test_the_error_of_the_writer_of_xmile_names_a_few_macros(source):
+    """M17: 200 macros made a message of 31,000 characters."""
+    names = [f"m{'v' * 149}{i}" for i in range(200)]
+    if source == "Vensim":
+        blocks = "".join(_vensim_macro(f"{name}(a)", f"{name} = a") for name in names)
+        m = _with_macros(blocks + "y = 1 ~~|\n")()
+    else:
+        blocks = "".join(f"macro {n}(a):\n  aux r = a\n  return r\nend\n" for n in names)
+        m = mn.parse(blocks + "aux y = 1\n")
+    for language, rest in (("en", "and 195 more"), ("ko", "외 195개")):
+        mn.set_lang(language)
+        try:
+            with pytest.raises(mn.ModelError, match=rest) as caught:
+                m.to_xmile()
+        finally:
+            mn.set_lang("en")
+        assert len(str(caught.value)) < 900
+    few = mn.parse("macro A(a):\n  aux r = a\n  return r\nend\naux y = 1\n")
+    with pytest.raises(mn.ModelError) as caught:
+        few.to_xmile()
+    assert "A" in str(caught.value) and "more" not in str(caught.value)
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+@pytest.mark.parametrize("element", ["sou(th", "a (b", "((", "x) (y"])
+def test_a_dimension_that_does_not_read_back_is_refused(element, tmp_path):
+    """M14: an element with a parenthesis that does not close took the next line of the
+    document into the line of its dimension."""
+    m = mn.read_vensim(
+        text=f"r: north, {element} ~~|\nx[r] = 3, 5 ~~|\ny[r] = x[r] + Time ~~|\n" + _VENSIM_TIME
+    )
+    assert m.run().iloc[0].tolist() == [3, 5]
+    if element.count("(") == element.count(")"):  # these close: the line reads back
+        assert mn.parse(m.to_markdown()).dims["r"].elements == ("north", element)
+        return
+    for write in (m.to_markdown, m.to_text, lambda: m.save(tmp_path / "m.md")):
+        with pytest.raises(mn.ModelError, match=re.escape(f"'r' does not read back, because of its element '{element}'")):  # fmt: skip
+            write()
+    assert not (tmp_path / "m.md").exists()
+    mn.set_lang("ko")
+    try:
+        with pytest.raises(mn.ModelError, match="차원 'r'의 줄은.*JSON으로 저장하십시오"):
+            m.to_markdown()
+    finally:
+        mn.set_lang("en")
+    m.save(tmp_path / "m.json")
+    assert mn.load(tmp_path / "m.json").run().equals(m.run())
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+def test_elements_whose_parentheses_close_over_two_names_are_refused():
+    """``p (`` and ``) q`` close each other on the line of the dimension, and not in an
+    equation that names one of them."""
+    m = mn.Model("m")
+    r = mn.Dim("r", ["p (", ") q", "s (1)"])
+    m.const("x", 1, dims=(r,))
+    with pytest.raises(mn.ModelError, match=r"element 'p \('"):
+        m.to_markdown()
+
+
+def test_a_large_dimension_is_checked_in_time_that_grows_with_it():
+    def make(n: int):
+        m = mn.Model("m")
+        m.const("x", 1, dims=(mn.Dim("r", [f"e ({i})" for i in range(n)]),))
+        return m.to_text
+
+    _twice(make, 10_000, 3)

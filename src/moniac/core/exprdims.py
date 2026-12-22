@@ -19,7 +19,7 @@ from .. import ir
 from ..errors import DimensionError
 from ..i18n import msg
 from . import functions as F
-from .dims import MARKED, Space, did_you_mean, dim_name
+from .dims import MARKED, Space, did_you_mean, dim_name, shown_names
 
 
 def space_of(model: Any, node: ast.AST) -> Space:
@@ -141,7 +141,7 @@ def select(model: Any, node: ast.expr, picks: Mapping[str, str]) -> ast.expr:
     for d, label in picks.items():
         if label not in space.labels[d]:
             raise DimensionError(
-                msg("dim_no_label", label=label, dim=d, elements=", ".join(space.labels[d]))
+                msg("dim_no_label", label=label, dim=d, elements=shown_names(space.labels[d]))
                 + did_you_mean(label, space.labels[d])
             )
 

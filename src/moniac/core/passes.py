@@ -38,7 +38,7 @@ from ..errors import (
 )
 from ..i18n import msg
 from . import functions as F
-from .dims import did_you_mean
+from .dims import did_you_mean, shown_text
 from .expr import reserved_kind
 
 #: Node kinds whose value is computed from an expression at every step.
@@ -358,7 +358,9 @@ def _check_names(tree: ir.Expr, owner: str, scope: _Scope) -> None:
             raise DimensionError(msg("dim_as_value", name=nm, owner=owner), name=owner)
         if nm not in scope.elements:
             hint = did_you_mean(nm, scope.visible)
-            raise UndefinedNameError(msg("undefined_name", name=nm, owner=owner, hint=hint))
+            raise UndefinedNameError(
+                msg("undefined_name", name=shown_text(nm), owner=shown_text(owner), hint=hint)
+            )
 
 
 def _check_named(
