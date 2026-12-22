@@ -40,7 +40,7 @@ the labour force means less dilution of capital and a richer worker, while total
 grows with the labour force.
 
 솔로 모형은 노동력 증가율을 상수로 둔다. 여기서는 그 상수가 `economy` 모듈의 입력이 되어, `labour`
-모듈이 출생과 사망으로 계산한 순증가율에 묶인다. 두 모듈은 라이브러리 모형을 그대로 쓴 것이다.
+모듈이 출생과 사망으로 계산한 순증가율에 묶인다. 두 모듈은 모두 라이브러리 모형을 고치지 않고 가져왔다.
 `module economy from "solow_growth"`는 그 모형의 변수를 모두 `economy`라는 이름 아래에 더한다.
 1인당 자본의 정상 상태는 인구를 따라 움직인다. 노동력이 천천히 늘면 자본이 덜 희석되어 노동자 한
 사람이 더 부유해지고, 총산출은 노동력과 함께 늘어난다.

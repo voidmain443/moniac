@@ -54,6 +54,7 @@ class CLD(CLDFacade):
     def __init__(self, links: list[dict] | None = None, title: str | None = None):
         self.links: list[dict] = list(links or [])
         self.title = title
+        self._label = None  # the label of a variable, when the diagram comes from a model
 
     @classmethod
     def from_text(cls, text: str, title: str | None = None) -> CLD:
@@ -93,7 +94,19 @@ class CLD(CLDFacade):
         table = model.links(**kwargs)
         keep = {n for n, e in model.elements.items() if e.kind in ("stock", "flow", "aux")}
         rows = [r for r in table.to_dict("records") if r["source"] in keep and r["target"] in keep]
-        return cls(rows, title=model.title)
+        made = cls(rows, title=model.title)
+        made._label = model.label
+        return made
+
+    def label(self, name: str, lang: str | None = None) -> str:
+        """The text a drawing shows for a variable.
+
+        In a diagram made from a model it is the label of the variable in ``lang`` (the
+        current language when none is given), as in the stock-and-flow diagram. A diagram
+        written as text shows its names. ``variables``, ``table()`` and ``loops()`` keep
+        the names in either case.
+        """
+        return name if self._label is None else str(self._label(name, lang))
 
     # ------------------------------------------------------------------
     @property

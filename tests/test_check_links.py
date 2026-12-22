@@ -142,6 +142,15 @@ def test_anchors_must_name_a_heading(site, anchor, ok):
     assert (broken(root, page) == []) is ok
 
 
+def test_an_api_entry_is_an_anchor_with_the_name_it_documents(site):
+    root, page = site
+    api = "# API\n\n::: pkg.mod.func\n    options:\n      heading: f\n"
+    (root / "api.md").write_text(api, encoding="utf-8")
+    page.write_text("[a](api.md#pkg.mod.func) [b](api.md#pkg.mod.other)\n", encoding="utf-8")
+    errors = broken(root, page)
+    assert len(errors) == 1 and "#pkg.mod.other" in errors[0]
+
+
 def test_absolute_empty_and_outside_targets_fail(site):
     root, page = site
     page.write_text("[a](/other.md) [b]() [c](../../outside.md)\n", encoding="utf-8")

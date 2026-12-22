@@ -81,10 +81,17 @@ def expanded(model: Model, expand) -> set[str]:
         return set(records)
     if not expand:
         return set()
-    wanted = [expand] if isinstance(expand, (str, Module)) else list(expand)
+    if isinstance(expand, (str, Module)):
+        wanted = [expand]
+    elif isinstance(expand, (list, tuple, set, frozenset)):
+        wanted = list(expand)
+    else:
+        raise ValueError(msg("expand_type", value=repr(expand)[:60]))
     out: set[str] = set()
     for path in wanted:
         path = getattr(path, "path", path)  # a Module
+        if not isinstance(path, str):
+            raise ValueError(msg("expand_type", value=repr(path)[:60]))
         if path not in records:
             options = difflib.get_close_matches(str(path), list(records), n=3, cutoff=0.5)
             hint = msg("did_you_mean", options=", ".join(map(repr, options)))

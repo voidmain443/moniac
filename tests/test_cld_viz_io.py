@@ -139,6 +139,76 @@ def test_diagram_outputs(tmp_path):
     assert m.diagram("cld", style="mermaid").source.count("-->") >= 2
 
 
+def _shown(svg: str) -> list[str]:
+    return re.findall(r"<text[^>]*>([^<]+)<", svg)
+
+
+def test_a_cld_of_a_model_shows_labels_in_the_language_of_the_diagram():
+    m = mn.load("bass_diffusion")
+    ko, en = m.diagram("cld", lang="ko"), m.diagram("cld", lang="en")
+    assert "채택자" in _shown(ko.svg) and "Adopters" not in _shown(ko.svg)
+    assert "Adopters" in _shown(en.svg) and "채택자" not in _shown(en.svg)
+    # the same words as the stock-and-flow diagram of that language
+    assert "채택자" in _shown(m.diagram(lang="ko").svg)
+    # the Mermaid form too
+    assert '("채택자")' in m.diagram("cld", style="mermaid", lang="ko").source
+    assert '("Adopters")' in m.diagram("cld", style="mermaid", lang="en").source
+    # without lang= it is the current language
+    mn.set_lang("ko")
+    try:
+        assert "채택자" in _shown(m.diagram("cld").svg)
+        assert '("채택자")' in m.diagram("cld", style="mermaid").source
+        assert "채택자" in mn.CLD.from_model(m)._repr_html_()
+    finally:
+        mn.set_lang("en")
+    assert "Adopters" in _shown(m.diagram("cld").svg)
+
+
+def test_the_names_of_a_cld_of_a_model_stay_names():
+    m = mn.load("bass_diffusion")
+    c = mn.CLD.from_model(m)
+    assert c.label("adopters", "ko") == "채택자"
+    assert c.label("adopters", "en") == "Adopters"
+    assert "adopters" in c.variables and "채택자" not in c.variables
+    assert set(c.table()["source"]) <= set(m.elements)
+    assert all(set(v) <= set(m.elements) for v in c.loops()["variables"])
+    # positions are given and returned by name, in either language
+    sketch = c.diagram(lang="ko", positions={"adopters": (0.0, 0.0)})
+    assert set(sketch.positions) == set(c.variables)
+    assert 'data-src="adopters"' in sketch.svg
+    # a variable without a label is shown by its name, with spaces, as before
+    plain = mn.Model("plain")
+    stock = plain.stock("water_level", 1)
+    plain.flow("net_flow", -stock / 4, target=stock)
+    assert "water level" in _shown(plain.diagram("cld", lang="ko").svg)
+
+
+def test_a_cld_written_as_text_is_shown_as_written():
+    c = mn.cld("adopters -> adoption (+)\nadoption -> adopters (+)")
+    assert c.label("adopters", "ko") == "adopters"
+    mn.set_lang("ko")
+    try:
+        assert '("adopters")' in c.diagram(style="mermaid").source
+        assert "adopters" in _shown(c.diagram().svg)
+    finally:
+        mn.set_lang("en")
+    assert c.diagram(lang="ko").svg == c.diagram(lang="en").svg
+
+
+def test_a_label_in_a_cld_of_a_model_is_escaped():
+    m = mn.Model("labels")
+    bad = '</text><script>alert(1)</script>"]\n%%{init}%%'
+    stock = m.stock("level", 1, label={"en": bad, "ko": bad})
+    m.flow("change", -stock / 4, target=stock)
+    svg = m.diagram("cld").svg
+    assert "<script" not in svg and "&lt;script&gt;" in svg
+    source = m.diagram("cld", style="mermaid").source
+    assert "<script" not in source and "%%{" not in source
+    assert len(source.splitlines()) == len(
+        mn.cld("a -> b\nb -> a").diagram(style="mermaid").source.splitlines()
+    )
+
+
 def test_plots_run_headless():
     m = mn.load("goodwin_cycle")
     df = m.run()

@@ -282,7 +282,18 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
     except ValueError as exc:  # text Python cannot encode: half of a surrogate pair
         shown = str(text).encode("utf-8", "replace").decode("utf-8")
         raise EquationError(msg("equation_syntax", owner=owner, text=f"{shown} ({exc})")) from None
-    tree = _PathJoiner(source).visit(tree)
+    except (RecursionError, MemoryError):
+        # the parser of Python 3.11 and 3.12 stops here, at a sum of some hundreds of terms
+        raise EquationError(msg("equation_deep", owner=owner)) from None
+    try:
+        return _checked_tree(tree, source, text, owner)
+    except RecursionError:  # a sum of hundreds of terms is a tree hundreds of levels deep
+        raise EquationError(msg("equation_deep", owner=owner)) from None
+
+
+def _checked_tree(tree: ast.Expression, source: str, text: str, owner: str) -> ast.AST:
+    if any(isinstance(node, ast.Attribute) for node in ast.walk(tree)):
+        tree = _PathJoiner(source).visit(tree)
     tables = _read_tables(tree, source, owner)
     inside = _check_subscripts(tree, source, owner)
     for node in ast.walk(tree):  # a tuple or list anywhere else (LANG-EXPR-8)
@@ -339,7 +350,11 @@ def parse_ir(text: str, owner: str = "?") -> ir.Expr:
     The text goes through :func:`parse_expr`, so the same spellings are accepted and the
     same whitelist applies.
     """
-    return ir.from_ast(parse_expr(text, owner), owner)
+    tree = parse_expr(text, owner)
+    try:
+        return ir.from_ast(tree, owner)
+    except RecursionError:
+        raise EquationError(msg("equation_deep", owner=owner)) from None
 
 
 def call_name(node: ast.Call) -> str:

@@ -9,6 +9,7 @@ import time
 import warnings
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import moniac as mn
@@ -1373,11 +1374,18 @@ def test_a_parameter_that_stands_for_a_lookup_or_a_data_variable():
     assert mn.parse(m.to_markdown()).to_ir() == m.to_ir()
     assert m.loops(run_kwargs={"data": data}) is not None
     for line, words in [
-        ("aux bad = INV(x, 5)", "INV() in 'bad' is the name of a lookup, not 'x'"),
+        ("aux bad = INV(x, 5)", "argument 1 of INV() in 'bad' is the name of a lookup, not 'x'"),
         ("aux bad = INV(curve + 1, 5)", "curve"),
         ("aux bad = INV(d, 5)", "name of a lookup, not 'd'"),
-        ("aux bad = OUTER(5, x)", "OUTER() in 'bad' is the name of a lookup, not 'x'"),
-        ("aux bad = AT(1, x)", "AT() in 'bad' is the name of a data variable, not 'x'"),
+        # the place of the argument is the place in the call, also when it is not the first
+        (
+            "aux bad = OUTER(5, x)",
+            "argument 2 of OUTER() in 'bad' is the name of a lookup, not 'x'",
+        ),
+        (
+            "aux bad = AT(1, x)",
+            "argument 2 of AT() in 'bad' is the name of a data variable, not 'x'",
+        ),
         ("aux bad = AT(1, x + 1)", "name of a data variable"),
         ("aux bad = AT(1, curve)", "curve"),
         ("aux bad = AT(curve, d)", "curve"),
@@ -1387,3 +1395,237 @@ def test_a_parameter_that_stands_for_a_lookup_or_a_data_variable():
         with pytest.raises(mn.MoniacError) as caught:
             mn.parse(TABLES + line).run(data=data)
         assert words in str(caught.value), line
+
+
+# --------------------------------------------------------------------------
+# a module made with "from" and its later blocks
+# --------------------------------------------------------------------------
+
+LABOUR = 'module labour from "population"\n'
+
+
+def _last(text: str, **kwargs):
+    return mn.parse(text + "\n@sim stop=1\n").run(**kwargs).iloc[-1]
+
+
+@pytest.mark.spec("LANG-MOD-1", "LANG-MOD-3", "LANG-MOD-6")
+def test_a_later_block_sees_the_members_that_the_copy_brought():
+    """The reader knew the names that the document writes and not those of the copy, so
+    `population` in a later block of `labour` was the variable outside."""
+    later = "module labour:\n  aux twice = population * 2\nend\n"
+    row = _last("aux population = 5\n" + LABOUR + later)
+    assert (row["labour.population"], row["labour.twice"]) == (1010.0, 2020.0)
+    row = _last(LABOUR + later)  # without the name outside it was "not defined"
+    assert row["labour.twice"] == 2020.0
+    m = mn.parse("aux population = 5\n" + LABOUR + later)
+    assert mn.parse(m.to_markdown()).to_ir().elements == m.to_ir().elements
+
+    # a flow of the later block fills the stock of the module
+    row = _last(
+        "stock population = 0\nflow other: -> population = 0\n"
+        + LABOUR
+        + "module labour:\n  flow extra: -> population = 1000\nend\n"
+    )
+    assert (row["population"], row["labour.population"]) == (0.0, 2010.0)
+    m = mn.parse(LABOUR + "module labour:\n  flow leave: population -> = 10\nend\n")
+    assert (m.elements["labour.leave"].source, m.elements["labour.leave"].target) == (
+        "labour.population",
+        None,
+    )
+
+    # the copy of a module of the document
+    row = _last(
+        "const k = 100\nmodule a:\n  const k = 3\n  aux y = k\nend\n"
+        'module b from "a"\nmodule b:\n  aux z = k\nend\n'
+    )
+    assert (row["b.y"], row["b.z"]) == (3.0, 3.0)
+
+    # a module inside the copy, and a name read from the module around a copy that
+    # stands further down
+    row = _last(
+        "module a:\n  module i:\n    const k = 3\n  end\nend\nconst k = 50\n"
+        "module b from 'a'\nmodule b:\n  module i:\n    aux z = k\n  end\nend\n"
+    )
+    assert row["b.i.z"] == 3.0
+    row = _last("module a:\n  aux z = b.population\n  module b from 'population'\nend\n")
+    assert row["a.z"] == 1010.0
+
+
+@pytest.mark.spec("LANG-MOD-3", "LANG-MOD-6", "FN-CALL-1")
+def test_a_later_block_sees_the_lookups_and_the_data_that_the_copy_brought():
+    text = (
+        "lookup curve = (0, 0), (10, 100)\ndata series\n"
+        "module a:\n  lookup curve = (0, 0), (10, 20)\n  data series\nend\n"
+        'module b from "a"\n'
+        "module b:\n"
+        "  aux called = curve(5)\n"
+        "  aux inverse = LOOKUP_INVERT(curve, 10)\n"
+        "  aux area = LOOKUP AREA(curve, 0, 10)\n"
+        "  aux read = GET DATA AT TIME(series, 1)\n"
+        "end\n"
+    )
+    index = [0.0, 1.0]
+    data = {"series": pd.Series([1.0, 2.0], index), "a.series": pd.Series([10.0, 20.0], index)}
+    data["b.series"] = pd.Series([100.0, 200.0], index)
+    row = _last(text, data=data)
+    assert row["b.called"] == 10.0  # 50 from the lookup outside
+    assert row["b.inverse"] == 5.0  # 1 from the lookup outside
+    assert row["b.area"] == 100.0
+    assert row["b.read"] == 200.0
+
+
+@pytest.mark.spec("LANG-MOD-6", "LANG-DEF-1")
+def test_a_later_block_cannot_define_what_the_copy_brought():
+    """It replaced the member without a word: `const birth_rate = 0` changed the library
+    model, and `aux births = 0` made an auxiliary of a flow."""
+    assert _last(LABOUR)["labour.population"] == 1010.0
+    cases = [
+        ("const birth_rate = 0", "labour.birth_rate"),
+        ("aux births = 0", "labour.births"),
+        ("stock population = 3", "labour.population"),
+        ("lookup births = (0, 0), (1, 1)", "labour.births"),
+        ("input birth_rate = 0.5", "labour.birth_rate"),
+        ("module births:\n    aux k = 1\n  end", "labour.births"),
+    ]
+    for line, name in cases:
+        with pytest.raises(mn.ParseError) as caught:
+            mn.parse(LABOUR + f"module labour:\n  {line}\nend\n")
+        assert f"'{name}' is defined twice (lines 1 and 3)" in str(caught.value)
+        assert caught.value.line == 3
+    # a block inside the block, for a module that the copy brought
+    text = "module a:\n  module i:\n    const k = 3\n  end\nend\nmodule b from 'a'\n"
+    with pytest.raises(mn.ParseError, match=r"'b\.i\.k' is defined twice \(lines 6 and 9\)"):
+        mn.parse(text + "module b:\n  module i:\n    const k = 5\n  end\nend\n")
+    with pytest.raises(mn.ParseError, match=r"'b\.k' is defined twice \(lines 2 and 5\)"):
+        mn.parse("module b:\n  const k = 3\nend\nmodule b:\n  const k = 50\nend")
+    with pytest.raises(mn.ParseError, match="defined twice"):
+        mn.parse(LABOUR + LABOUR)
+
+    # the arguments replace, and a later block adds members and ports
+    m = mn.parse(
+        'module labour from "population" (birth_rate = 0)\n'
+        "module labour:\n  output population\n  input extra = 3\n  aux more = births + extra\nend\n"
+        "@sim stop=2\n"
+    )
+    row = m.run().iloc[-1]
+    assert (row["labour.population"], row["labour.more"]) == (pytest.approx(960.4), 3.0)
+    record = m.module_records["labour"]
+    assert (record.inputs, record.outputs) == (("birth_rate", "extra"), ("population",))
+    back = mn.parse(m.to_markdown())
+    assert back.to_ir().modules == m.to_ir().modules
+    assert back.to_ir().elements == m.to_ir().elements
+
+
+@pytest.mark.spec("LANG-MACRO-1", "FN-CALL-1")
+def test_a_lookup_does_not_take_the_calls_of_a_macro():
+    """FN-CALL-1 puts a lookup of the model before a built-in function of its name, also
+    in the tree of a macro: `ABS(x)` in a macro gave 100 for -3."""
+    macro = "macro M(x):\n  return ABS(x)\nend\naux y = M(-3)\n"
+    assert _last(macro)["y"] == 3.0
+    for lookup in ("lookup ABS = (0, 100), (10, 100)\n", "lookup abs = (0, 1), (1, 1)\n"):
+        if "abs" in lookup:  # a lookup is called by its name as written (FN-CALL-1)
+            assert _last(lookup + macro)["y"] == 3.0
+            continue
+        for text in (lookup + macro, macro + lookup):
+            with pytest.raises(mn.ModelError) as caught:
+                mn.parse(text + "@sim stop=1").run()
+            assert "macro 'M'" in str(caught.value) and "lookup named 'ABS'" in str(caught.value)
+    two = "macro M(x):\n  return MAX(x, 5)\nend\naux y = M(1)\n"
+    with pytest.raises(mn.ModelError, match="lookup named 'MAX'"):
+        mn.parse("lookup MAX = (0, 100), (10, 100)\n" + two).run()
+    inner = (
+        "macro M(x):\n  stock s = MAX(x, 0)\n  flow f: -> s = x\n  return s\nend\naux y = M(1)\n"
+    )
+    with pytest.raises(mn.ModelError, match="lookup named 'MAX'"):
+        mn.parse("lookup MAX = (0, 100), (10, 100)\n" + inner).run()
+    # the macro is checked whether it is called or not, and a member of a module is no
+    # lookup of that name
+    with pytest.raises(mn.ModelError, match="lookup named 'ABS'"):
+        mn.parse("lookup ABS = (0, 1), (1, 1)\nmacro M(x):\n  return ABS(x)\nend\naux y = 1").run()
+    assert _last("module p:\n  lookup ABS = (0, 100), (10, 100)\nend\n" + macro)["y"] == 3.0
+    # through a parameter the macro is given the lookup, and an equation of the document
+    # calls the lookup as before
+    given = "lookup ABS = (0, 100), (10, 100)\nmacro M(f, x):\n  return f(x)\nend\n"
+    row = _last(given + "aux y = M(ABS, 3)\naux z = ABS(3)\n")
+    assert (row["y"], row["z"]) == (100.0, 100.0)
+
+
+@pytest.mark.spec("LANG-MOD-6", "LANG-MOD-3", "FN-CALL-1")
+def test_a_lookup_does_not_take_the_calls_of_a_library_model():
+    """`lookup LN = ...` in the document gave the library module `population` a doubling
+    time of 700 instead of 69.3."""
+    lookup = "lookup LN = (0, 7), (10, 7)\n"
+    assert _last(LABOUR)["labour.doubling_time"] == pytest.approx(69.3147, abs=1e-4)
+    for text, line in ((lookup + LABOUR, 2), (LABOUR + lookup, 1)):
+        with pytest.raises(mn.ParseError) as caught:
+            mn.parse(text)
+        message = str(caught.value)
+        assert message.startswith(f"line {line}: ") and caught.value.line == line
+        assert "'population' calls LN()" in message and "the lookup 'LN'" in message
+    around = "module o:\n  lookup LN = (0, 7), (10, 7)\n  module labour from 'population'\nend\n"
+    with pytest.raises(mn.ParseError, match=r"line 3: .*the lookup 'o\.LN'"):
+        mn.parse(around)
+    with pytest.raises(mn.ParseError, match=r"line 2: .*the lookup 'LN'"):
+        mn.parse("module o:\n  module labour from 'population'\nend\n" + lookup)
+    # a lookup that the module does not look for: in a module beside it, or its own
+    beside = "module o:\n  lookup LN = (0, 7), (10, 7)\nend\n" + LABOUR
+    assert _last(beside)["labour.doubling_time"] == pytest.approx(69.3147, abs=1e-4)
+    own = LABOUR + "module labour:\n  lookup LN = (0, 7), (10, 7)\n  aux mine = LN(2)\nend\n"
+    row = _last(own)
+    assert row["labour.doubling_time"] == pytest.approx(69.3147, abs=1e-4)
+    assert row["labour.mine"] == 7.0
+    # a module of the document and its copy: the author sees both (FN-CALL-1)
+    row = _last(lookup + "module a:\n  aux y = LN(2)\nend\nmodule b from 'a'\n")
+    assert (row["a.y"], row["b.y"]) == (7.0, 7.0)
+
+
+@pytest.mark.spec("LANG-MACRO-1")
+def test_a_macro_does_not_see_the_name_that_stands_for_its_return():
+    """`return __result + x` passed the check, whose own element was called that, and
+    failed in the run with "name 'v___result' is not defined"."""
+    cases = (("  return __result + x\n", "return"), ("  aux a = __result\n  return a + x\n", "a"))
+    for body, owner in cases:
+        with pytest.raises(mn.UndefinedNameError) as caught:
+            mn.parse("macro M(x):\n" + body + "end\naux y = M(1)\n@sim stop=1").run()
+        # the name that the author wrote, and where
+        assert f"'__result' is not defined (used in '{owner}')" in str(caught.value)
+        assert str(caught.value).startswith("macro 'M': ")
+    m = mn.Model("built", stop=1)
+    m.aux("y", "M(1)")
+    result = ir.Binary("+", ir.Name("__result"), ir.Name("x"))
+    m.add_macro(ir.Macro("M", ("x",), (), result))
+    with pytest.raises(mn.UndefinedNameError, match="macro 'M'"):
+        m.run()
+
+
+@pytest.mark.spec("LANG-MOD-6", "LANG-DIM-1")
+def test_a_dimension_or_a_macro_of_a_copied_model_with_a_name_of_the_document():
+    """Equal, it is the same dimension or macro; different, it is an error that names
+    the line once; it never replaces the other."""
+    regions = "module r from 'regional_migration'\n"
+    same = "dim region: capital, provinces\naux x[region] = 1\n"
+    m = mn.parse(same + regions + "module q from 'regional_migration'\n")
+    assert m.dims["region"].elements == ("capital", "provinces")
+    for text, line in (("dim region: a, b\naux x[region] = 1\n\n" + regions, 4),):
+        with pytest.raises(mn.DimensionError) as caught:
+            mn.parse(text)
+        message = str(caught.value)
+        assert message.startswith(f"line {line}: dimension 'region'") and "line" not in message[8:]
+        assert caught.value.line == line
+    with pytest.raises(mn.DimensionError) as caught:
+        mn.parse(regions + "dim region: a, b\naux x[region] = 1\n")
+    assert str(caught.value).count("line ") == 1 and "'region'" in str(caught.value)
+    with pytest.raises(mn.DimensionError) as caught:
+        mn.parse("aux region = 1\n" + regions)
+    assert str(caught.value).count("line ") == 1
+
+    source = mn.parse("macro M(x):\n  return x + 1\nend\naux y = M(1)")
+    other = mn.parse("macro M(x):\n  return x + 2\nend\naux y = M(1)\n@sim stop=1")
+    with pytest.raises(mn.ModelError, match="macro 'M' is defined twice"):
+        other.module("a", source)
+    assert other.run()["y"].iloc[-1] == 3.0  # the macro of the model is as it was
+    equal = mn.parse("macro M(x):\n  return x + 1\nend\naux y = M(1)\n@sim stop=1")
+    equal.module("a", source)
+    equal.module("b", source)
+    assert equal.run().iloc[-1].tolist() == [2.0, 2.0, 2.0]
+    assert list(equal.macro_records) == ["M"]

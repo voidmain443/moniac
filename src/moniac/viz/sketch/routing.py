@@ -245,9 +245,11 @@ class Routing:
                 else:
                     a, b = self.nodes[v], self.nodes[w]
                     pts += [(a.x, a.y), ((a.x + b.x) / 2, (a.y + b.y) / 2)]
-            cx = sum(p[0] for p in pts) / len(pts)
-            cy = sum(p[1] for p in pts) / len(pts)
-            area = sum(
+            # fsum, here and in the layout: the built-in sum of floats gives other last
+            # digits from Python 3.12 on, and one such digit can move a marker
+            cx = math.fsum(p[0] for p in pts) / len(pts)
+            cy = math.fsum(p[1] for p in pts) / len(pts)
+            area = math.fsum(
                 pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
                 for i in range(len(pts))
             )

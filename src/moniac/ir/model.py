@@ -13,7 +13,14 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..errors import ModelError
+from ..i18n import msg
 from .nodes import Expr, code_name, is_plain_label
+
+#: The most modules that a module may stand in, itself counted (LANG-MOD-8).
+MAX_NESTING = 20
+#: The most characters that the path of a module may have (LANG-MOD-8).
+MAX_PATH = 200
 
 #: The version of the IR and its JSON form. A reader accepts documents of the same major
 #: version and an equal or lower minor version.
@@ -149,6 +156,39 @@ def name_clash(names: Sequence[str]) -> tuple[str, str] | None:
         if key in seen:
             return seen[key], str(name)
         seen[key] = str(name)
+    return None
+
+
+def check_module_path(outer: str, name: str) -> None:
+    """Raise :class:`ModelError` for a module ``name`` inside the module ``outer``
+    (``""`` for the model) that would stand more than :data:`MAX_NESTING` modules deep
+    or whose path would have more than :data:`MAX_PATH` characters (LANG-MOD-8).
+
+    The path of a module stands in the path of every element and module inside it and
+    in every name that an equation there writes, so what a model costs grows with the
+    length of the path times those numbers. The path is not made to check it.
+    """
+    length = len(outer) + 1 + len(name) if outer else len(name)
+    depth = outer.count(".") + 2 + name.count(".") if outer else 1 + name.count(".")
+    if depth <= MAX_NESTING and length <= MAX_PATH:
+        return
+    shown = f"{outer[:61]}.{name[:61]}" if outer else name[:61]
+    shown = shown if len(shown) <= 60 else shown[:57] + "..."
+    if depth > MAX_NESTING:
+        raise ModelError(msg("module_deep", module=shown, limit=MAX_NESTING))
+    raise ModelError(msg("module_long", module=shown, limit=MAX_PATH, length=length))
+
+
+def path_clash(modules: Sequence[str], elements: Sequence[str]) -> tuple[str, str] | None:
+    """The path of a module and another name, of a module or of an element, that
+    generated code would write alike (``plant.line1`` and ``plant__line1``), or None.
+    Two that are spelled alike are left to the checks that name what they are."""
+    seen: dict[str, str] = {}
+    for name in (*modules, *elements):
+        key = code_name(unicodedata.normalize("NFKC", str(name).strip()))
+        first = seen.setdefault(key, str(name))
+        if first != str(name) and ("." in first or "." in str(name)):
+            return first, str(name)
     return None
 
 

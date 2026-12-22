@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ..errors import EquationError
+from ..errors import EquationError, ModelError
 from ..i18n import msg
 
 #: Operators of :class:`Unary`: plus, minus and logical negation.
@@ -346,14 +346,57 @@ _AST_OP = {
 }
 
 
+def _operator(table, op: object):
+    """A new node for ``op``, one of the operators of ``table``; any other is an error,
+    never another operator."""
+    cls = table.get(op) if isinstance(op, str) else None
+    if cls is None:
+        raise ModelError(msg("ir_bad", what=f"the operator {str(op)[:20]!r}"))
+    return cls()
+
+
+def unary_op(op: str) -> ast.unaryop:
+    """A new Python operator node for an operator of :class:`Unary`."""
+    return _operator(_UNARY_AST, op)
+
+
 def binary_op(op: str) -> ast.operator:
     """A new Python operator node for an arithmetic operator of :class:`Binary`."""
-    return _BINARY_AST[op]()
+    return _operator(_BINARY_AST, op)
 
 
 def compare_op(op: str) -> ast.cmpop:
     """A new Python operator node for an operator of :class:`Compare`."""
-    return _COMPARE_AST[op]()
+    return _operator(_COMPARE_AST, op)
+
+
+def is_path(text: object) -> bool:
+    """True when ``text`` can stand in an equation as the name of a variable or of a
+    function: a name, or names joined by dots (LANG-MOD-4)."""
+    return isinstance(text, str) and all(
+        part.isidentifier() and not keyword.iskeyword(part) for part in text.split(".")
+    )
+
+
+def checked_name(text: object) -> str:
+    """``text``, which is a name or a path; anything else is an error. Text that is
+    no name would read as something else once it is written into an equation."""
+    if not is_path(text):
+        raise ModelError(msg("ir_bad", what=f"the name {str(text)[:60]!r}"))
+    assert isinstance(text, str)
+    return text
+
+
+def check_compare(expr: Compare) -> None:
+    """A comparison has one operator fewer than operands."""
+    if not expr.ops or len(expr.operands) != len(expr.ops) + 1:
+        raise ModelError(
+            msg(
+                "ir_bad",
+                what=f"a comparison with {len(expr.ops)} operators and "
+                f"{len(expr.operands)} operands",
+            )
+        )
 
 
 def number_ast(value: float) -> ast.expr:
@@ -441,7 +484,7 @@ def to_ast(expr: Expr) -> ast.expr:
     if isinstance(expr, Number):
         return number_ast(expr.value)
     if isinstance(expr, Name):
-        return ast.Name(id=expr.id, ctx=ast.Load())
+        return ast.Name(id=checked_name(expr.id), ctx=ast.Load())
     if isinstance(expr, Subscript):
         subs: list[ast.expr] = [_sub_ast(s, s in expr.reduce) for s in expr.subs]
         index = subs[0] if len(subs) == 1 else ast.Tuple(elts=subs, ctx=ast.Load())
@@ -450,24 +493,23 @@ def to_ast(expr: Expr) -> ast.expr:
         return ast.Subscript(value=to_ast(expr.value), slice=index, ctx=ast.Load())
     if isinstance(expr, Call):
         return ast.Call(
-            func=ast.Name(id=expr.func, ctx=ast.Load()),
+            func=ast.Name(id=checked_name(expr.func), ctx=ast.Load()),
             args=[to_ast(a) for a in expr.args],
             keywords=[],
         )
     if isinstance(expr, Unary):
-        return ast.UnaryOp(op=_UNARY_AST[expr.op](), operand=to_ast(expr.operand))
+        return ast.UnaryOp(op=unary_op(expr.op), operand=to_ast(expr.operand))
     if isinstance(expr, Binary):
-        if expr.op in _BOOL_AST:
+        if isinstance(expr.op, str) and expr.op in _BOOL_AST:
             return ast.BoolOp(
                 op=_BOOL_AST[expr.op](), values=[to_ast(v) for v in chain(expr.op, expr)]
             )
-        return ast.BinOp(
-            left=to_ast(expr.left), op=_BINARY_AST[expr.op](), right=to_ast(expr.right)
-        )
+        return ast.BinOp(left=to_ast(expr.left), op=binary_op(expr.op), right=to_ast(expr.right))
     if isinstance(expr, Compare):
+        check_compare(expr)
         return ast.Compare(
             left=to_ast(expr.operands[0]),
-            ops=[_COMPARE_AST[op]() for op in expr.ops],
+            ops=[compare_op(op) for op in expr.ops],
             comparators=[to_ast(o) for o in expr.operands[1:]],
         )
     if isinstance(expr, Conditional):

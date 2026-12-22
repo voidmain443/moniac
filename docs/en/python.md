@@ -665,6 +665,24 @@ chain.aux("fast_view", ADJUST(chain["customer_demand"], 2))       # a second, in
 model. In SD-Markdown they are [blocks](language.md#modules-and-macros). The XMILE writer
 does not write them yet.
 
+The structures that most models share are modules that come with moniac. The
+[structure catalog](patterns/index.md) has one function for each, from goal seeking and
+delays to an aging chain, and `pt.stock_management` is the stage above with a unit on every
+variable and its numbers as constants:
+
+```python
+from moniac import patterns as pt
+
+beer = mn.Model("beer_game", stop=40, dt=0.25, time_unit="week")
+incoming = beer.aux("customer_demand", 4 + mn.step(4, 5), unit="cases/week")
+for name in ["retailer", "wholesaler", "distributor", "factory"]:
+    stage = pt.stock_management(beer, name, demand=incoming, delay=2, adjustment_time=4)
+    incoming = stage.orders
+beer.check()                                        # [] : every unit fits
+beer.run({"retailer.delay": 4})["factory.orders"].max()
+pt.catalog()                                        # the structures, as a table
+```
+
 ## Step through a run
 
 A `Simulator` is a run you advance yourself. A `for` loop over it steps through the run,

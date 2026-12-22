@@ -288,7 +288,9 @@ def from_ir(model_ir: ir.Model) -> Model:
     # compared as the model will hold them, after NFKC (LANG-LEX-5): otherwise the
     # second of two names that differ only in form would replace the first; a member
     # of a module and the name code gives it are one name too (IR-MOD-2)
-    clash = ir.model.name_clash([e.name for e in model_ir.elements])
+    clash = ir.model.name_clash([e.name for e in model_ir.elements]) or ir.model.path_clash(
+        [m.name for m in model_ir.modules], [e.name for e in model_ir.elements]
+    )
     if clash is not None:  # IR-ELEM-2
         if "." in clash[0] or "." in clash[1]:
             raise ModelError(msg("name_clash", first=clash[0], second=clash[1]))

@@ -186,12 +186,17 @@ def _site_numbered(slugs: Iterable[str]) -> set[str]:
     return ids
 
 
+API_ENTRY = re.compile(r"^::: ([A-Za-z_][\w.]*)[ \t]*$", re.MULTILINE)
+
+
 @cache
 def anchors(path: Path) -> frozenset[str]:
     """Every anchor a link may name in a Markdown file."""
     text = path.read_text(encoding="utf-8")
     body = prose(text)
     explicit = set(ATTR_LIST_ID.findall(body))
+    # an API entry (``::: moniac.name``) is rendered as a heading with that name as its id
+    explicit.update(API_ENTRY.findall(body))
     for tag in TAG.finditer(body):
         explicit.update(a or b for a, b in HTML_ID.findall(tag.group(0)))
     headings = []

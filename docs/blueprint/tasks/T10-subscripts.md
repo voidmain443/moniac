@@ -152,3 +152,68 @@ left of T10 and of T12 ("arrays if T10 is merged").
   `ParseError` or an entry of the report within a second.
 - With PySD installed, a model with dimensions agrees with PySD within 1e-6 relative, or
   `to_pysd()` raises its error as before.
+
+### What the security review of item 6 found
+
+A review of the branch on 22 December 2026, before the merge, found no code execution and
+no access to files or to the network. It confirmed ten groups of problems, each with a
+reproduction. Six are in the code of item 6. Four were there before and are reached by a
+hostile file; the second is in version 0.2.0. The fixes are a follow-up on the branch,
+started that day, and the merge follows them.
+
+1. New. A file of a few hundred bytes takes seconds and hundreds of megabytes: the limits
+   of the guide are asked of one thing at a time. Two large subranges of one range take
+   15 s for 50,000 elements, ten ranges of 100,000 elements take 329 MB, and
+   `SUM(x[d0!, d1!] * y[d2!, d3!])` over dimensions of 60 elements builds 12,960,000
+   numbers at the run, from a file of 241 bytes.
+2. Old. A model saved as Markdown reads back as another model. A title or a name of 72
+   letters or more that ends in ` ---` is folded by the YAML writer onto a line of its
+   own, and the reader ends the front matter at any line that is `---` after stripping:
+   the settings fall back to their defaults, and a title built for it adds definitions
+   and settings.
+3. New. A subscript in quotes that holds a parenthesis: `x['()0']` reads `x[south]`
+   without a word, and others raise `ValueError` or `IndexError`.
+4. Old, from the first round of phase 2. An XMILE document type in UTF-32 passes the check
+   that refuses one: entities are declared and expanded (400 KB become 6,000,000 letters),
+   and nothing is fetched from outside. Declared encodings such as `shift_jis` end in
+   `ValueError`, `LookupError` or `UnicodeError`.
+5. New. The attributes `moniac:part` and `moniac:eqn` replace what the elements of an
+   XMILE file say, under `strict=True` too and without an entry of the report.
+6. New. An element named `Time`, `FINAL TIME`, `TIME STEP`, `SAVEPER` or `PI` replaces
+   that reserved name in every equation.
+7. Old. Names that change what an equation means: `"x-y"` replaces `x-y` in plain text
+   and `"2"` the number 2, a lookup `"ABS+"` or an XMILE `<gf name="ABS">` takes the calls
+   of `ABS`, and an undefined XMILE name `"a-b"` reads the variable `a_b`.
+8. New. `RecursionError` for 1,100 ranges inside each other and for a `SUM` over a
+   subrange of 340 elements, which is an honest file.
+9. Old. Errors that are not moniac's: `RecursionError` for nested parentheses, unary
+   minus and `IF` in an XMILE equation, `ValueError` for an integer of 4,301 digits and
+   for `<ypts sep="">`, `SyntaxError` at the run for `NOT` 300 times, and `OverflowError`
+   at the run for a save step of infinity or a time step of `1e-320`. A run of 10 ** 12
+   steps takes memory until the system stops the process.
+10. Old. Time that grows with the square of the file in six places of the readers, and in
+    three of the code of dimensions: a dimension of 40,000 elements takes 13.6 s to read,
+    and 20,000 parts of one variable 5.7 s.
+
+The decisions for the fixes:
+
+- Reading a file ends in an error of moniac's that names what is wrong, or in a model
+  that computes what the file says, in a time that grows with the size of the file and
+  of what is built. The limits of the guide hold for a file as a whole, with the same
+  numbers in both readers.
+- The writer of Markdown breaks no value of the front matter over lines, and the reader
+  ends the front matter only at a line that is `---` or `...` with nothing before it.
+- The XMILE reader decodes the bytes itself, from a short list of encodings, checks the
+  decoded text and gives the XML parser that text.
+- A subscript is an element or a range that the file has, or an error. A part from the
+  attributes is taken only when it says what the elements say. A reserved name keeps its
+  meaning. A name in quotes is replaced only where an equation writes it in quotes, and
+  a name that a reader makes is never the name of a function. Each such case is an
+  entry of the import report, and an error under `strict=True`.
+- Two limits of the engine, which plain model text reaches too: the numbers that one
+  expression builds at a time, checked from the shapes when the model is compiled, and
+  the values that a run saves, checked before the run starts.
+
+What the review did not reach: `to_pysd()` with PySD running on hostile names, the HTML of
+the import report and `m.diagram()` with labels that hold markup, round trips of labels
+with control characters, and modules and macros with subscripts.

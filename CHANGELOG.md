@@ -40,6 +40,24 @@ All notable changes are listed here. The format follows
   `RANDOM`, `NORMAL`, `EXPRND`, `POISSON`) and `INF`. A model that uses `dt`,
   `initial_time`, `final_time`, `PI` or `PULSE` now runs in PySD: its document has PySD's
   names `time_step`, `initial_time` and `final_time`, and pi as a number.
+- The structure catalog, `moniac.patterns` (`from moniac import patterns as pt`): nineteen
+  structures that recur in system dynamics, each a function that adds a module and
+  returns it with its ports as attributes. Growth and adjustment: `exponential_growth`,
+  `exponential_decay`, `goal_seeking`, `logistic_growth`, `overshoot_and_collapse`.
+  Delays and expectations: `material_delay` and `information_delay` of any order,
+  `adaptive_expectations`, `trend_extrapolation`. Chains: `aging_chain` with the cohorts
+  the caller names, `coflow`. Decisions: `stock_management` with a supply line,
+  `capacity_expansion`. Diffusion: `bass_diffusion`, `sir`. Competition and learning:
+  `learning_curve`, `market_share`. Economy: `capital_accumulation`, `debt_dynamics`. A
+  parameter given as a number is a constant of the module (`retailer.delay`) that a run
+  can change, every member has a unit so that `m.check()` stays empty, and Korean labels
+  come with it. `pt.catalog()` lists the structures, and the documentation has a page for
+  each with its causal loop diagram, stock-and-flow diagram, behaviour, equations, a
+  thought experiment and sources, written by `scripts/make_catalog.py`; a test fails when
+  a page or a diagram is stale. Four `pt.stock_management` stages chained through
+  `orders` are the beer game and equal the same model written by hand, number for number.
+- Glossary entries for co-flow (공동 흐름), trend extrapolation (추세 외삽), learning
+  curve (학습 곡선), market share (시장 점유율) and debt dynamics (부채 동학).
 - Modules and macros. `mn.Module` describes a part of a model with input and output ports
   once (`class StockManagement(mn.Module)`), and each use adds it under a name, so its
   variables are `retailer.orders`, also inside another module (`plant.line1.buffer`).
@@ -127,6 +145,14 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- A causal loop diagram made from a model (`m.diagram("cld")`, `mn.CLD.from_model(m)`)
+  shows each variable by its label in the language of the diagram, as the stock-and-flow
+  diagram does: `채택자` instead of `adopters` after `mn.set_lang("ko")` or with
+  `lang="ko"`, in the sketch and in the Mermaid form. `CLD.label(name, lang)` gives that
+  text. `variables`, `table()`, `loops()` and positions keep the names, and a diagram
+  written as text (`mn.cld(...)`) is unchanged.
+- The site of a call in an IR document is a whole number from 1. `mn.ir.Model.from_json`
+  refuses anything else there; it took any value.
 - A seed of a random function that is no finite number counts as 0; it was an error
   during the run.
 - The specification, the SD-Markdown language and the IR are version 0.2: rules
@@ -147,6 +173,26 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Modules and macros, after a security review. The ways in which the review made a small
+  file exhaust the process end in an error before the memory is taken: a module cannot hold
+  a copy of itself, the `from` lines of a document add at most 100,000 elements and modules
+  with paths of at most 5,000,000 characters, modules nest at most 20 deep, the path of a
+  module has at most 200 characters, and the macro calls of a model copy at most 100,000
+  elements. A later block of a module made with `from` sees the members that the copy brought,
+  and defining one of them again is "defined twice" where it silently replaced the member. A
+  lookup with the name of a function that a macro or a library module calls is an error
+  where it took the call. Checking 2000 macros takes 0.03 s where it took 4.5 s, and reading
+  20,000 members of a module 0.8 s where it took 13 s. A model IR in JSON is checked when it
+  is read: operators, the number of operands of a comparison, points, and the names in
+  equations and at the ends of flows; whatever the file holds, the error is `ModelError`. A
+  module path and a variable with its flat name (`plant.line1`, `plant__line1`) are refused
+  in JSON as in text. `m.diagram(expand=5)` gives the error of a wrong argument.
+- A sum of hundreds of terms and calls nested hundreds deep give `EquationError`, under
+  every supported Python, where they raised `RecursionError` or `SyntaxError`. A sum of 300
+  terms reads and runs as before.
+- A diagram is the same under every supported Python. A loop marker could stand in another
+  place under Python 3.11 than under Python 3.12 and later, whose built-in `sum` rounds
+  floats in another way; the layout now sums with `math.fsum`.
 - An equation that holds half of a surrogate pair raises `EquationError`, as any other
   text that is no equation does. It raised Python's `UnicodeEncodeError` before.
 

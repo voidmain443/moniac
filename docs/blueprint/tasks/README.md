@@ -145,7 +145,10 @@ what that changed and what is open.
 T10 and T11 both change the compiler, so they run one after the other; T17 builds on
 T11's modules, and T18 on T10's dimensions. The second round of phase 2 started on
 22 December 2026: T11, T18 and the rest of T10, which is dimensions in the importers.
-T17 follows T11. In phase 3 the model tasks
+T18 and T11 were merged that day, in that order; T17 started from the merge of T11
+and was merged that night. The worker of the rest of T10 merges both into its branch before that branch is
+merged, because the three tasks meet in the readers and writers of files; "Phase 2
+after the first merges" below has the details. In phase 3 the model tasks
 (T20–T23, T54) only add model files and tests and run in parallel. Track G (T30–T33)
 starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (Korean).
 
@@ -163,11 +166,11 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1, done | T14 | L |
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
-| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 started | T14, T15 | L |
-| [T11](T11-modules-macros.md) | Modules and macros | 2, started | T10 | L |
+| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 before its merge | T14, T15 | L |
+| [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review; the size of copies and item 5 open | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
-| [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2 | T11 | L |
-| [T18](T18-builtins.md) | More built-in functions | 2, started | T13, T10 | L |
+| [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, done | T11 | L |
+| [T18](T18-builtins.md) | More built-in functions | 2, done | T13, T10 | L |
 | [T50](T50-browser-practice.md) | Practice in the browser (JupyterLite) and Colab links | 2, done | T01 | M |
 | [T19](T19-validation-modes-archetypes.md) | Validation report, behaviour modes and system archetypes | 3 | T17 | L |
 | [T20](T20-cycle-growth-models.md) | Business-cycle and growth models | 3 | none | M |
@@ -206,13 +209,42 @@ change has tests, and `CHANGELOG.md` describes it under `[Unreleased]`.
   of dimensions and elements are what they are after NFKC. `to_xmile()` and `to_pysd()`
   refuse a model with dimensions and say how to save it.
 
+The second round, merged on 22 December 2026. Each task file has a section on its state
+after the merge.
+
+- T18. `LOOKUP_AREA` is 0 between equal bounds at infinity too, as its rule says. The
+  reader of IR documents takes a whole number from 1 as the site of a call and refuses
+  anything else: the compiler writes the site into the code it generates.
+- T11. The error for an argument that must name a lookup or a data variable states the
+  place of the argument, since a macro parameter of that kind need not be the first.
+- Both. Korean messages take `을(를)`, `이(가)`, `은(는)` and `(으)로` after a name that
+  they insert.
+- T17. The causal loop diagram of a catalog page shows the module of the page; the page
+  of `stock_management` drew all four stages of the beer game. A causal loop diagram
+  made from a model shows labels in the language of the diagram, as the stock-and-flow
+  diagram does. The glossary has the five terms that the catalog added.
+
 Open, each for a branch of its own before 0.3:
 
-- T10, item 6: the Vensim reader refuses subscripts, and the XMILE reader and writer know
-  no arrays. `T10-subscripts.md` describes the item as it stands now, with XMILE.
-- The studio draws no chart and no slider for a variable with dimensions. Lookups and
-  data variables cannot have dimensions. Subranges and mappings between dimensions have
-  no form in the IR.
+- T10, item 6: done on its branch, where the Vensim and XMILE readers, the XMILE writer
+  and the PySD bridge know dimensions and 175 of the 283 test models pass, with T18 and
+  T11 merged into it and what follows from the three tasks meeting. A security review of
+  the branch confirmed ten groups of problems, which the task file lists with the
+  decisions for the fixes. One of them is in version 0.2.0: a model saved as Markdown
+  reads back as another model when a title or a name of 72 letters or more ends in
+  three hyphens after a space. The fixes are a follow-up on the branch, and the merge
+  follows them.
+- T11: the size of what copies add. The limits of the review's fixes count elements,
+  modules and the characters of paths, and not the equations that come with a copy or the
+  names of a macro's elements: a document of 12.6 KB still takes 18 minutes and 1 GB. The
+  task file has the measurements. A follow-up of the task.
+- T11, item 5: the import of Vensim's `:MACRO:`, after the rest of T10 is merged.
+- XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
+  save it. The XMILE reader skips conveyor and queue stocks.
+- The studio draws no chart and no slider for a variable with dimensions, and it draws
+  the variables of a module one by one, without the module's box. Lookups and data
+  variables cannot have dimensions. Subranges and mappings between dimensions have no
+  form in the IR.
 - T12: non-negative stocks of XMILE are not implemented. Stella marks stocks this way by
   default, so a typical `.stmx` file loads with entries marked "skipped" in its import
   report and fails `strict=True`.
@@ -220,8 +252,8 @@ Open, each for a branch of its own before 0.3:
   when it is on `main`. The guides run in the JupyterLite site that `build_docs.py` writes
   (`tests/test_lite.py`, with a browser).
 - Phase 2 gets a security review of its own before 0.3 is released, as 0.2.0 did: over
-  the XMILE reader and writer, the PySD bridge, dimensions, modules, the new functions
-  and the Lite site.
+  the XMILE reader and writer, the PySD bridge, dimensions, modules and macros, the new
+  functions, the structure catalog and the Lite site.
 
 The workers and the merges took decisions that the maintainer has not confirmed. The
 status page of the wiki lists them.
@@ -253,6 +285,15 @@ Too small for a specification of their own; take one beside a related task.
 - A model can ask for more than a computer gives: very deep brackets, an equation of
   megabytes, a `DELAYN` of the order 10 ** 9. These end in Python's own errors, or in no
   answer, where a `MoniacError` belongs.
+- `ALLOCATE_BY_PRIORITY` needs memory that grows with the square of the number of
+  requesters (129 MB for 2,000). A search over the sorted priorities would need far less.
+- `DELAY_CONVEYOR` in an ensemble whose runs have belts of different lengths is about
+  30 times slower than `DELAY_FIXED` (0.9 s against 0.03 s for 1,000 runs of 1,000
+  steps).
+- About 40 messages of the engine exist in English only, among them "initialisation
+  failed" and "method ... cannot run a model with ...".
+- The functions of T18 have no method forms (`x.delay_conveyor(...)`), and the prompt of
+  `mn.llm` names neither them nor modules and macros.
 
 ## Rules for every task
 
