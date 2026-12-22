@@ -31,6 +31,16 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`Model.element_values`][moniac.Model.element_values] | The values of the constant `name` that has dimensions: a pandas Series with one value for each element, indexed by the dimensions. |
 | [`Model.constant_values`][moniac.Model.constant_values] | The value of every constant, computed ones included, as the engine holds them: a number, or an array for a constant with dimensions. |
 | [`mn.Dim`][moniac.Dim] | A named dimension: `mn.Dim("region", ["seoul", "busan", "rest"])`. |
+| [`mn.Module`][moniac.Module] | A part of a model with ports, added under a name: `StockManagement(m, "retailer")`. |
+| [`Module.build`][moniac.Module.build] | Add the module's variables; return the outputs by name. |
+| [`Module.members`][moniac.Module.members] | The names of the module's variables, those of the modules inside it included. |
+| [`Module.modules`][moniac.Module.modules] | The modules directly inside this one, by their own name. |
+| [`Model.module`][moniac.Model.module] | Add a model as a module and return the module: `m.module("labour", "population")`. |
+| [`Model.modules`][moniac.Model.modules] | The model's modules by path, each after the module it is in: `m.modules["plant.line1"]`. |
+| [`Model.add_module`][moniac.Model.add_module] | Add the record of a module: its path (`plant.line1`), ports and description. |
+| [`Model.macro`][moniac.Model.macro] | Define a macro, a function with stocks of its own, and return it. |
+| [`Model.macros`][moniac.Model.macros] | The model's macros by name, each a function that writes a call of it. |
+| [`Model.add_macro`][moniac.Model.add_macro] | Add a macro given as the IR holds it (replaces one with the same name). |
 | [`Model.add`][moniac.Model.add] | Add a ready-made `Element` (replaces one with the same name). |
 | [`Model.remove`][moniac.Model.remove] | Delete a variable. |
 | [`Model.set`][moniac.Model.set] | Change the default value of constants: `m.set(birth_rate=0.04)`. |

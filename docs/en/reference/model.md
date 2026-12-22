@@ -82,6 +82,66 @@
       toc_label: "mn.Dim"
       heading_level: 3
 
+::: moniac.Module
+    options:
+      heading: "mn.Module"
+      toc_label: "mn.Module"
+      heading_level: 3
+
+::: moniac.Module.build
+    options:
+      heading: "Module.build"
+      toc_label: "Module.build"
+      heading_level: 3
+
+::: moniac.Module.members
+    options:
+      heading: "Module.members"
+      toc_label: "Module.members"
+      heading_level: 3
+
+::: moniac.Module.modules
+    options:
+      heading: "Module.modules"
+      toc_label: "Module.modules"
+      heading_level: 3
+
+::: moniac.Model.module
+    options:
+      heading: "Model.module"
+      toc_label: "Model.module"
+      heading_level: 3
+
+::: moniac.Model.modules
+    options:
+      heading: "Model.modules"
+      toc_label: "Model.modules"
+      heading_level: 3
+
+::: moniac.Model.add_module
+    options:
+      heading: "Model.add_module"
+      toc_label: "Model.add_module"
+      heading_level: 3
+
+::: moniac.Model.macro
+    options:
+      heading: "Model.macro"
+      toc_label: "Model.macro"
+      heading_level: 3
+
+::: moniac.Model.macros
+    options:
+      heading: "Model.macros"
+      toc_label: "Model.macros"
+      heading_level: 3
+
+::: moniac.Model.add_macro
+    options:
+      heading: "Model.add_macro"
+      toc_label: "Model.add_macro"
+      heading_level: 3
+
 ::: moniac.Model.add
     options:
       heading: "Model.add"

@@ -133,6 +133,52 @@ aux weight[busan] = population[busan] / 10
 [파이썬 안내서](python.md#dimensions)에, 규칙은 [명세](spec/language.md#dimensions)에 있다. 표 함수와
 자료 변수에는 차원이 없고, 차원의 부분 범위나 차원 사이의 대응도 없다.
 
+## 모듈과 매크로 { #modules-and-macros }
+
+`module` 블록은 모형의 한 부분에 이름을 붙인다. 블록 안의 변수는 모듈 이름과 점과 제 이름으로 부른다.
+블록 안에서는 이름을 먼저 모듈에서 찾고 그다음에 모듈 밖에서 찾는다.
+
+```sd
+aux customer_demand = 4 + STEP(4, 5) [cases/week]
+
+module retailer:                                   # 공급망의 한 단계
+  input demand = customer_demand [cases/week]
+  stock inventory = 12 [cases]
+  flow arrivals: -> inventory = orders [cases/week]
+  flow shipments: inventory -> = MIN(demand, inventory) [cases/week]
+  aux orders = MAX(0, demand + (12 - inventory) / 4) [cases/week]
+  output orders, inventory
+end
+
+module wholesaler from "retailer" (demand = retailer.orders)
+module labour from "population" (birth_rate = 0.02)
+aux total_inventory = retailer.inventory + wholesaler.inventory [cases]
+```
+
+`input`은 모듈이 받는 값을 정의하며, 그 수식은 블록 밖에서 읽는다. `output`은 모듈이 내놓는 변수를
+적는다. 다이어그램은 둘을 포트로 그린다. `module NAME from "ID"`는 위에서 정의한 모듈의 사본이나
+[라이브러리](library.md) 모형을 id로 더하고, 괄호 안의 인수는 그 모듈의 상수나 보조변수를 바꾼다.
+따옴표 안의 글은 이름이며 파일이 될 수 없다. 파일의 모형을 더하려면 파이썬에서
+[`Model.module`](python.md#modules-and-macros)을 쓴다. 블록 안에 블록을 둘 수 있고(`plant.line1.buffer`),
+한국어 키워드 `모듈`, `입력`, `출력`, `끝`도 쓸 수 있다.
+
+`macro` 블록은 제 변수가 있는 함수를 정의한다. 호출마다 그 변수의 사본이 따로 생긴다.
+
+```sd
+macro ADJUST(x, tau):                    # 풀어서 쓴 1차 평활
+  stock level = x
+  flow change: -> level = (x - level) / tau
+  return level
+end
+
+aux expected = ADJUST(customer_demand, 4)
+aux slow = ADJUST(customer_demand, 12)
+```
+
+매크로의 수식은 매개변수, 매크로의 변수, 내장 함수, 다른 매크로만 쓴다. 매크로는 자기를 호출할 수
+없고, 호출 한 번은 매크로 사본 1000개까지만 펼쳐진다. 규칙은 명세의
+[모듈](spec/language.md#modules)과 [매크로](spec/language.md#macros)에 있다.
+
 ## 내장 함수
 
 | 함수 | 결과 |

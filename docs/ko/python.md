@@ -568,6 +568,75 @@ runs.to_xarray()["population"].dims          # ('time', 'run', 'region', 'age')
 [`dim` 줄과 첨자](language.md#dimensions)로 쓴다. 라이브러리의 [`regional_migration`](library.md)이
 완성된 예다.
 
+## 모듈과 매크로 { #modules-and-macros }
+
+모듈은 모형 가운데 따로 이름이 있는 부분이다. 구조를 클래스로 한 번 쓰고 받는 포트와 내놓는 포트를
+적어 두면, 이름만 바꾸어 필요한 만큼 모형에 더할 수 있다.
+
+```python
+class StockManagement(mn.Module):
+    """공급망의 한 단계."""
+
+    inputs = ("demand",)
+    outputs = ("orders", "inventory")
+
+    def build(self, demand, delay=2):
+        inventory = self.stock("inventory", 12, unit="cases")
+        supply = self.stock("supply_line", 8, unit="cases")
+        expected = self.aux("expected", mn.smooth(demand, 2))
+        orders = self.aux("orders", mn.maximum(0, expected + (12 - inventory) / 4 + (expected * delay - supply) / 4))
+        self.flow("ordering", orders, target=supply)
+        self.flow("arrivals", supply / delay, source=supply, target=inventory)
+        self.flow("shipments", mn.minimum(demand, inventory), source=inventory)
+
+chain = mn.Model("chain", stop=40, time_unit="week")
+demand = chain.aux("customer_demand", 4 + mn.step(4, 5))
+for name in ["retailer", "wholesaler", "distributor", "factory"]:
+    demand = StockManagement(chain, name, demand=demand).orders     # 단계마다 다음 단계에 주문한다
+
+chain.modules                                    # 이름별 모듈 넷
+chain.run()["factory.inventory"].min()           # 모듈의 변수는 경로로 부른다
+```
+
+입력은 모두 키워드 인수이며, 모듈 밖 모형의 식을 준다. `build`는 `self.stock`, `self.flow`, `self.aux`
+같은 모형의 메서드로 변수를 더한다. 모듈의 변수는 결과와 수식과 재정의에서 모듈 이름과 점과 제 이름을
+이은 `retailer.orders`로 부른다. 모듈 안에 모듈을 두면 단계가 하나 늘어서, `mn.Module(plant, "line1")`의
+변수는 `plant.line1.buffer`가 된다. 모듈은 이름만 바꾼다. 모형은 모듈 없이 같은 수식을 썼을 때와 같은
+값을 계산하고, 한 모듈의 변수는 다른 모듈의 어느 변수든 쓸 수 있다.
+
+모형 전체를 모듈로 넣을 수도 있다. `Model.module`은 라이브러리 모형의 id, 모형 파일의 경로, `Model`
+가운데 하나를 받는다. 키워드 인수는 그 모형의 상수나 보조변수를 바깥 모형의 수식으로 바꾼다.
+
+```python
+growth = mn.Model("growth", stop=150, dt=0.25, method="rk4", time_unit="year")
+labour = growth.module("labour", "population")
+economy = growth.module("economy", "solow_growth", population_growth=labour.growth_rate)
+growth.aux("total_output", economy.y * labour.population)
+growth.run({"labour.birth_rate": 0.02})["economy.k"].iloc[-1]
+growth.diagram()                       # 모듈은 포트가 달린 상자 하나로 그린다
+growth.diagram(expand="economy")       # 모듈 하나의 안쪽
+```
+
+라이브러리의 [`solow_population`](library.md)이 이 모형을 파일로 쓴 것이다.
+
+매크로는 저량을 품은 사용자 함수다. 한 번 적어 두면 `mn.smooth`를 호출할 때처럼 호출마다 저량의 사본이
+따로 생긴다.
+
+```python
+def adjust(body, x, tau):
+    level = body.stock("level", x)
+    body.flow("change", (x - level) / tau, target=level)
+    return level
+
+ADJUST = chain.macro("ADJUST", adjust)
+chain.aux("slow_view", ADJUST(chain["customer_demand"], 8))
+chain.aux("fast_view", ADJUST(chain["customer_demand"], 2))       # 따로 움직이는 두 번째 상태
+```
+
+`m.save("chain.md")`는 모듈과 매크로를 모두 저장하고, 그 파일을 읽으면 같은 모형이 된다.
+SD-Markdown에서는 [블록](language.md#modules-and-macros)으로 쓴다. XMILE 쓰기는 아직 모듈과 매크로를
+지원하지 않는다.
+
 ## 한 단계씩 실행하기
 
 `Simulator`는 직접 진행하는 실행이다. `for` 문으로 순회하면 한 단계씩 나아간다. 반복문 안에서는 모든

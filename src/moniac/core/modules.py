@@ -28,7 +28,7 @@ import copy
 import difflib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .. import ir
 from ..errors import ModelError
@@ -232,7 +232,7 @@ class Module:
         if full in self.model.module_records:
             return Module.of(self.model, full)
         if full in self.model.elements:
-            return self.model[full]
+            return cast("Variable | Lookup", self.model[full])
         prefix = self.path + "."
         local = [n[len(prefix) :] for n in (*self.model.elements, *self.model.module_records)]
         options = difflib.get_close_matches(name, local, n=3, cutoff=0.6)

@@ -496,7 +496,7 @@ class Model(ModelFacade):
         *,
         inputs: Iterable[str] = (),
         outputs: Iterable[str] = (),
-        doc: str | dict | None = None,
+        doc: str | Mapping[str, str] | None = None,
         replace: bool = False,
     ) -> Model:
         """Add the record of a module: its path (``plant.line1``), ports and description.

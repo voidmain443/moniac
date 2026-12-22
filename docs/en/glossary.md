@@ -646,7 +646,7 @@ Related: [built-in function](#built_in_function), [delay](#delay), [exponential 
 
 Korean: **매크로**
 
-A piece of model structure with inputs and outputs, defined once and reused in several places. moniac plans to provide macros as modules.
+A function that a model defines, with stocks of its own, written once and called in several places. Every call gets its own copy of the stocks. moniac writes a macro as a `macro` block or with `m.macro`; a part of a model with a name and ports is a module (`mn.Module`).
 
 Related: [built-in function](#built_in_function), [subscript](#subscript)
 
