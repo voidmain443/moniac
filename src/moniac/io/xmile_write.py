@@ -378,6 +378,13 @@ class _Document:
         return "\n".join(lines) + "\n"
 
 
+def document(model: Model, mark: str = "*") -> str:
+    """The text of the XMILE document of ``model``. ``mark`` is how a subscript that a
+    function runs over is written: ``*`` in XMILE; ``{dim}!``, the name of the dimension
+    with ``!``, is the form that PySD reads."""
+    return _Document(model, mark).text()
+
+
 def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     """``model`` as an XMILE 1.0 document; written to ``path`` when one is given.
 
@@ -388,7 +395,7 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     """
     if model.functions:
         raise ModelError(msg("function_save", names=", ".join(sorted(model.functions))))
-    text = _Document(model).text()
+    text = document(model)
     if path is not None:
         Path(path).write_text(text, encoding="utf-8")
     return text

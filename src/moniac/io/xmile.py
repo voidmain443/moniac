@@ -629,6 +629,9 @@ class _Reader:
         kind = var.tag
         marked = var.node.get(f"{{{MONIAC_NAMESPACE}}}kind") == "const"
         if not parts:
+            if len(self.children(var.node, "eqn")) > 1:  # no form of XMILE: do not guess
+                self.report.skipped("array", var.where, name)
+                return None
             listed = self.number_list(var)
             if listed is not None and kind in ("aux", "stock"):
                 kind = "const" if kind == "aux" else kind

@@ -1044,6 +1044,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": 'to_pysd() needs PySD: pip install "moniac[interop]"',
         "ko": 'to_pysd()에는 PySD가 필요합니다: pip install "moniac[interop]"',
     },
+    "pysd_names": {
+        "en": "PySD writes the names of dimensions and elements into Python code, so it gets them only when they are ASCII letters, digits and underscores and do not begin with a digit. Rename: {names}",
+        "ko": "PySD는 차원과 원소의 이름을 파이썬 코드에 써 넣습니다. 그래서 ASCII 영문자, 숫자, 밑줄로만 되어 있고 숫자로 시작하지 않는 이름만 넘깁니다. 다음 이름을 바꿔 주십시오: {names}",
+    },
     "pysd_functions": {
         "en": "PySD does not have the function(s) {names}, which XMILE lacks as well; the model cannot be given to PySD",
         "ko": "PySD에는 {names} 함수가 없고 XMILE에도 없습니다. 이 모형은 PySD로 넘길 수 없습니다",
