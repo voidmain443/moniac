@@ -195,9 +195,9 @@ class Model(ModelFacade):
         if dim.name in self._elements:
             raise DimensionError(msg("dim_name_clash", name=dim.name))
         for other in (*self._dims.values(), dim):
-            for label in other.elements:
-                if label == dim.name or (other is dim and label in self._dims):
-                    raise DimensionError(msg("dim_label_clash", label=label, dim=other.name))
+            for element in other.elements:
+                if element == dim.name or (other is dim and element in self._dims):
+                    raise DimensionError(msg("dim_label_clash", label=element, dim=other.name))
         self._dims[dim.name] = dim
         self.invalidate()
         return dim
@@ -669,6 +669,20 @@ class Model(ModelFacade):
                     env[name] = eval(comp.value_code(name), ns)  # noqa: S307 - generated from a checked AST
             ns["v_" + name] = env[name]
         return env
+
+    def element_values(self, name: str | Variable) -> pd.Series:
+        """The values of the constant ``name`` that has dimensions: a pandas Series with
+        one value for each element, indexed by the dimensions."""
+        key = as_name(name)
+        comp = self.compiled
+        dims = comp.nodes[key].dims
+        value = np.broadcast_to(self.constant_values()[key], comp.space.shape(dims))
+        labels = [comp.space.labels[d] for d in dims]
+        if len(dims) == 1:
+            index = pd.Index(labels[0], name=dims[0])
+        else:
+            index = pd.MultiIndex.from_product(labels, names=list(dims))
+        return pd.Series(np.array(value, dtype=float).reshape(-1), index=index, name=key)
 
     def _params_by_element(self) -> dict[str, float]:
         comp = self.compiled

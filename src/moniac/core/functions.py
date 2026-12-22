@@ -157,7 +157,7 @@ _ARRAY = {
 }
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _align_plan(spec: tuple[int, ...]):
     source = [s for s in spec if s >= 0]
     perm = None if source == sorted(source) else tuple(source)

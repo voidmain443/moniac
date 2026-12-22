@@ -34,6 +34,8 @@ from typing import Any, TypeVar, cast, overload
 import numpy as np
 
 from ..i18n import msg
+from ..ir.nodes import unparse
+from . import exprdims
 from . import functions as F
 
 _NOFUNCS: dict = {}
@@ -97,25 +99,35 @@ def _broadcast(values) -> bool:
     return any(isinstance(v, np.ndarray) and v.ndim > 0 for v in values)
 
 
+def _model(*values):
+    """The model of the first operand that belongs to one (None when none does)."""
+    for v in values:
+        if isinstance(v, Expr) and v._model is not None:
+            return v._model
+    return None
+
+
 def _call(fname: str, *args) -> Expr:
     nodes, funcs = [], _NOFUNCS
     for a in args:
         node, f = _node(a)
         nodes.append(node)
         funcs = _merge(funcs, f)
-    return Expr(ast.Call(func=ast.Name(id=fname, ctx=ast.Load()), args=nodes, keywords=[]), funcs)
+    call = ast.Call(func=ast.Name(id=fname, ctx=ast.Load()), args=nodes, keywords=[])
+    return Expr(call, funcs, _model(*args))
 
 
 def _binop(a, b, op: ast.operator) -> Expr:
     na, fa = _node(a)
     nb, fb = _node(b)
-    return Expr(ast.BinOp(left=na, op=op, right=nb), _merge(fa, fb))
+    return Expr(ast.BinOp(left=na, op=op, right=nb), _merge(fa, fb), _model(a, b))
 
 
 def _compare(a, b, op: ast.cmpop) -> Condition:
     na, fa = _node(a)
     nb, fb = _node(b)
-    return Condition(ast.Compare(left=na, ops=[op], comparators=[nb]), _merge(fa, fb))
+    node = ast.Compare(left=na, ops=[op], comparators=[nb])
+    return Condition(node, _merge(fa, fb), model=_model(a, b))
 
 
 def _object_scalar(value) -> np.ndarray:
@@ -145,15 +157,20 @@ class Expr:
 
     An expression has no value until the model runs, so ``if expr:``, ``float(expr)``
     and Python's ``min``/``max`` raise an error that names the function to use instead.
+
+    An expression of variables with named dimensions has dimensions too (:attr:`dims`).
+    :meth:`sel` and :meth:`isel` select an element, and :meth:`sum`, :meth:`mean`,
+    :meth:`min`, :meth:`max` and :meth:`prod` remove dimensions.
     """
 
-    def __init__(self, node: ast.expr, funcs: dict | None = None):
+    def __init__(self, node: ast.expr, funcs: dict | None = None, model: Any = None):
         self._node = node
         self._funcs = funcs or _NOFUNCS
+        self._model = model
 
     # text ------------------------------------------------------------------
     def __str__(self) -> str:
-        return ast.unparse(self._node)
+        return unparse(self._node)
 
     def __repr__(self) -> str:
         return f"Expr({self})"
@@ -207,7 +224,7 @@ class Expr:
         return _binop(other, self, ast.Pow())
 
     def __neg__(self):
-        return Expr(ast.UnaryOp(op=ast.USub(), operand=self._node), self._funcs)
+        return Expr(ast.UnaryOp(op=ast.USub(), operand=self._node), self._funcs, self._model)
 
     def __pos__(self):
         return self
@@ -289,6 +306,93 @@ class Expr:
             raise TypeError(msg("expr_numpy", name=getattr(func, "__name__", str(func))))
         return impl(*args, **kwargs)
 
+    # named dimensions ------------------------------------------------------
+    @property
+    def dims(self) -> tuple[str, ...]:
+        """The names of the dimensions of this expression (empty for a single value).
+
+        ``population.dims`` is ``("region", "age")``; ``population.sum("age").dims`` is
+        ``("region",)``.
+        """
+        return exprdims.dims_of(self._model, self._node)
+
+    def _with(self, node: ast.expr) -> Expr:
+        return Expr(node, self._funcs, self._model)
+
+    def sel(self, elements: Mapping | None = None, **more) -> Expr:
+        """One element of a dimension, by name: ``population.sel(region="seoul")``.
+
+        The result no longer has that dimension. Several dimensions may be given at
+        once, as keywords or as a dictionary ``{dimension: element}``. The equation
+        text is ``population[seoul]``.
+        """
+        picks: dict[str, str] = {}
+        for d, label in {**(elements or {}), **more}.items():
+            if isinstance(label, (list, tuple, set, slice, np.ndarray)):
+                raise TypeError(msg("expr_sel_many", value=label))
+            picks[exprdims.dim_name(d)] = str(label).strip()
+        return self._with(exprdims.select(self._model, self._node, picks))
+
+    def isel(self, elements: Mapping | None = None, **more) -> Expr:
+        """One element of a dimension, by position: ``population.isel(age=0)``.
+
+        As :meth:`sel`, with the position of the element in its dimension, from 0;
+        a negative number counts from the end.
+        """
+        picks: dict[str, str] = {}
+        registry = self._model.dims if self._model is not None else {}
+        for d, position in {**(elements or {}), **more}.items():
+            name = exprdims.dim_name(d)
+            if not isinstance(position, numbers.Integral) or isinstance(position, bool):
+                raise TypeError(msg("expr_sel_many", value=position))
+            if name not in registry:
+                picks[name] = str(position)  # sel() reports the unknown dimension
+                continue
+            labels = registry[name].elements
+            if not -len(labels) <= position < len(labels):
+                raise IndexError(
+                    msg("dim_no_label", label=position, dim=name, elements=", ".join(labels))
+                )
+            picks[name] = labels[int(position)]
+        return self._with(exprdims.select(self._model, self._node, picks))
+
+    def _reduce(self, func: str, dim) -> Expr:
+        return self._with(exprdims.reduce(self._model, self._node, func, dim))
+
+    def sum(self, dim=None) -> Expr:
+        """The sum over ``dim``: a dimension, its name, or several of them.
+
+        Without ``dim`` the sum is over every dimension of the expression.
+        ``population.sum("age")`` is the equation ``SUM(population[age!])``.
+        """
+        return self._reduce("SUM", dim)
+
+    def prod(self, dim=None) -> Expr:
+        """The product over ``dim`` (every dimension when left out): ``PROD(x[age!])``."""
+        return self._reduce("PROD", dim)
+
+    def min(self, dim=None) -> Expr:
+        """The smallest value over ``dim`` (every dimension when left out): ``VMIN(x[age!])``."""
+        return self._reduce("VMIN", dim)
+
+    def max(self, dim=None) -> Expr:
+        """The largest value over ``dim`` (every dimension when left out): ``VMAX(x[age!])``."""
+        return self._reduce("VMAX", dim)
+
+    def mean(self, dim=None) -> Expr:
+        """The mean over ``dim`` (every dimension when left out).
+
+        ``population.mean("age")`` is ``SUM(population[age!]) / ELMCOUNT(age)``.
+        """
+        if dim is None:
+            names = list(self.dims)
+        elif isinstance(dim, str) or not isinstance(dim, Iterable):
+            names = [exprdims.dim_name(dim)]
+        else:
+            names = [exprdims.dim_name(d) for d in dim]
+        total = self._reduce("SUM", names or None)
+        return self._with(ast.BinOp(left=total._node, op=ast.Div(), right=exprdims.count(names)))
+
     # functions as methods, so they chain: price.smooth(2).trend(5) ----------
     # Each builds the same equation as the function of the same name, with this
     # expression as its first argument and the other arguments under the same names.
@@ -348,8 +452,14 @@ class Condition(Expr):
     so variables work in lists (``x in [a, b]``) and as dictionary keys.
     """
 
-    def __init__(self, node: ast.expr, funcs: dict | None = None, truth: bool | None = None):
-        super().__init__(node, funcs)
+    def __init__(
+        self,
+        node: ast.expr,
+        funcs: dict | None = None,
+        truth: bool | None = None,
+        model: Any = None,
+    ):
+        super().__init__(node, funcs, model)
         self._truth = truth
 
     def __bool__(self):
@@ -387,7 +497,7 @@ class Variable(Expr, str):
         return str.__new__(cls, name)
 
     def __init__(self, model, name: str):
-        Expr.__init__(self, ast.Name(id=name, ctx=ast.Load()))
+        Expr.__init__(self, ast.Name(id=name, ctx=ast.Load()), None, model)
         self.name = name
         self.model = model
 
@@ -495,10 +605,21 @@ class Variable(Expr, str):
         return name
 
     @property
-    def value(self) -> float:
-        """Current value of a constant (computed constants are evaluated)."""
+    def dims(self) -> tuple[str, ...]:
+        """The names of the variable's dimensions (empty for a single value)."""
+        return self.model.dims_of(self.name)
+
+    @property
+    def value(self) -> Any:
+        """Current value of a constant (computed constants are evaluated).
+
+        A number, or for a constant with dimensions a pandas Series with one value for
+        each element, indexed by the dimensions.
+        """
         if self.kind != "const":
             raise TypeError(msg("var_value", name=self.name, kind=self.kind))
+        if self.dims:
+            return self.model.element_values(self.name)
         return self.model.params[self.name]
 
     def __repr__(self) -> str:
@@ -868,6 +989,7 @@ def interp(x, xp, fp=None):
     return Expr(
         ast.Call(func=ast.Name(id="WITH_LOOKUP", ctx=ast.Load()), args=[node, table], keywords=[]),
         funcs,
+        _model(x),
     )
 
 
