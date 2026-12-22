@@ -37,6 +37,7 @@ def opened_urls(monkeypatch):
 OPT_IN = {
     "network": ("MONIAC_NETWORK_TESTS", "network test: set MONIAC_NETWORK_TESTS=1 to run"),
     "notebook": ("MONIAC_NOTEBOOK_TESTS", "notebook test: set MONIAC_NOTEBOOK_TESTS=1 to run"),
+    "lite": ("MONIAC_LITE_TESTS", "JupyterLite test: set MONIAC_LITE_TESTS=1 to run"),
 }
 
 

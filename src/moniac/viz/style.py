@@ -9,6 +9,7 @@ colours.
 from __future__ import annotations
 
 import warnings
+from pathlib import Path
 
 PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 INK = "#191919"
@@ -56,6 +57,32 @@ def _font_has_hangul(path: str) -> bool:
         return False
 
 
+#: Font files that come with the package. A wheel from PyPI has none; the wheel of the
+#: JupyterLite site carries one Korean font (``scripts/build_docs.py`` adds it), because
+#: a browser kernel has no installed fonts.
+SHIPPED_FONTS = Path(__file__).parent / "fonts"
+_shipped: str | None = None
+
+
+def shipped_font() -> str | None:
+    """Register the font files in ``moniac/viz/fonts`` with matplotlib, once.
+
+    Returns the family of the first one with Hangul glyphs, or None when the package
+    carries no font.
+    """
+    global _shipped
+    if _shipped is None:
+        from matplotlib import font_manager
+
+        _shipped = ""
+        files = sorted(SHIPPED_FONTS.glob("*.[ot]tf")) if SHIPPED_FONTS.is_dir() else []
+        for path in files:
+            font_manager.fontManager.addfont(str(path))
+            if not _shipped and _font_has_hangul(str(path)):
+                _shipped = font_manager.FontProperties(fname=str(path)).get_name()
+    return _shipped or None
+
+
 def use_korean_font(font: str | None = None) -> str | None:
     """Make matplotlib draw Korean text.
 
@@ -74,8 +101,7 @@ def use_korean_font(font: str | None = None) -> str | None:
     elif font:
         family = font
     else:
-        names = {f.name for f in font_manager.fontManager.ttflist}
-        family = next((f for f in KOREAN_FONTS if f in names), None)
+        family = korean_font()
     if family is None:
         return None
     current = list(mpl.rcParams.get("font.family", []))
@@ -89,11 +115,16 @@ _fallback: str | None = None
 
 
 def korean_font() -> str | None:
-    """The first installed font family with Hangul glyphs, or None."""
+    """The first installed font family with Hangul glyphs, or None.
+
+    Where no Korean font is installed, as in a browser kernel, the font that comes with
+    the package is used (see :func:`shipped_font`).
+    """
     from matplotlib import font_manager
 
+    shipped = shipped_font()
     names = {f.name for f in font_manager.fontManager.ttflist}
-    return next((f for f in KOREAN_FONTS if f in names), None)
+    return next((f for f in KOREAN_FONTS if f in names), None) or shipped
 
 
 def ensure_font(*texts) -> None:

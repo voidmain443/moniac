@@ -33,6 +33,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+from .._runtime import in_browser
 from ..errors import MoniacError
 from ..i18n import MESSAGES, SUPPORTED, get_lang, pick, unit_text
 from .explore import slider_range
@@ -299,6 +300,10 @@ class Studio:
     # -- server -----------------------------------------------------------------------
     def start(self, port: int | None = None, open_browser: bool = True) -> Studio:
         """Serve the studio in a background thread and open it in the browser."""
+        if in_browser():  # no sockets and no threads in a browser kernel
+            from ..i18n import msg
+
+            raise MoniacError(msg("browser_studio"))
         handler = _handler(self)
         tries = [port] if port is not None else [*PORTS, 0]
         last = None

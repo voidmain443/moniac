@@ -29,6 +29,7 @@ import urllib.request
 
 import pandas as pd
 
+from .._runtime import in_browser
 from .._version import __version__
 from ..errors import MoniacError
 from ..i18n import msg
@@ -45,6 +46,12 @@ class DataSourceError(MoniacError, ConnectionError):
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
+
+
+def _needs_network(service: str) -> None:
+    """A browser kernel has no sockets: say so, and name the snapshots, before anything else."""
+    if in_browser():
+        raise DataSourceError(msg("browser_data", service=service))
 
 
 def _masked(text: str, secret: str | None) -> str:
@@ -145,6 +152,7 @@ def fred(
     Reserve Bank of St. Louis. Whoever calls this function uses that API and is bound by
     its terms of use: https://fred.stlouisfed.org/docs/api/terms_of_use.html
     """
+    _needs_network("FRED")
     key = _key("FRED", "FRED_API_KEY", api_key, "fredaccount.stlouisfed.org/apikeys")
     query = {"series_id": series_id, "api_key": key, "file_type": "json"}
     first_day, last_day = _day(start, last=False), _day(end, last=True)
@@ -176,6 +184,7 @@ def worldbank(
     indicator: str, country: str = "KOR", start: int | None = None, end: int | None = None
 ) -> pd.Series:
     """A World Bank indicator by year, e.g. ``worldbank("NY.GDP.MKTP.KD", "KOR")``."""
+    _needs_network("World Bank")
     query = {"format": "json", "per_page": "20000"}
     if start or end:
         query["date"] = f"{start or 1960}:{end or 2100}"
@@ -229,6 +238,7 @@ def ecos(
     ``"20200101"``). The key comes from ``api_key`` or ``ECOS_API_KEY``;
     ``api_key="sample"`` (ECOS's public test key) returns at most 10 rows.
     """
+    _needs_network("ECOS")
     key = _key("ECOS", "ECOS_API_KEY", api_key, "ecos.bok.or.kr")
     rows = max_rows or (10 if key == "sample" else 100000)  # the public "sample" key allows 10 rows
     path = "/".join(
@@ -269,6 +279,7 @@ def kosis(
     you need and index it by period. The key comes from ``api_key`` or
     ``KOSIS_API_KEY``.
     """
+    _needs_network("KOSIS")
     key = _key("KOSIS", "KOSIS_API_KEY", api_key, "kosis.kr/openapi")
     query = {
         "method": "getList",

@@ -209,3 +209,17 @@ with warnings.catch_warnings():
 `mn.extreme_conditions(m)` runs the model with every constant set to 0 and to ten times its
 value, and lists the cases that produce NaN, infinity or negative stocks. A model that
 passes it is safer to hand to students with sliders.
+
+## In a browser kernel
+
+The [practice guides](../guides.md) also run in JupyterLite, where Python is Pyodide inside
+the browser. A browser kernel cannot open network connections or start a server, so three
+features raise a `mn.MoniacError` there that says what to use instead:
+
+| Call | Message | Use instead |
+|---|---|---|
+| `mn.data.worldbank(...)`, `fred`, `ecos`, `kosis` | `World Bank cannot be reached from a kernel that runs in the browser. ...` | A saved file read with pandas; the guides use the snapshots in `examples/data/`, which the browser site has in its folder `data/` |
+| `m.studio()` | `The studio is a server on your own computer, so it cannot start in a kernel that runs in the browser. ...` | `m.explore()` for sliders, `m.diagram(run=m.run())` for the diagram with a run |
+| `moniac.llm.generate(...)`, `LLMAgent` | `moniac.llm cannot call Claude from a kernel that runs in the browser. ...` | A computer of your own, or a client of your own passed as `client=` |
+
+Everything else works as on a computer: models, runs, analyses, charts, sliders and games.
