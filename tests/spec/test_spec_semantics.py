@@ -937,14 +937,87 @@ def test_the_variables_of_a_model_hold_a_limited_number_of_values(monkeypatch):
     with pytest.raises(mn.DimensionError, match="a hidden variable of 'y' has 3 values"):
         run(smooth, stop=1)
     # the count comes from the sizes of the dimensions, before an array is made
-    names = ", ".join(f"d{i}" for i in range(1, 20))
-    wide = "".join(f"dim d{i}: p{i}, q{i}\n" for i in range(20))
+    names = ", ".join(f"d{i}" for i in range(1, 16))
+    wide = "".join(f"dim d{i}: p{i}, q{i}\n" for i in range(16))
     wide += f"const z[p0, {names}] = 1\nconst z[q0, {names}] = 2\n"
-    monkeypatch.setattr(dims, "MAX_VALUES", 2**20 - 1)
-    with pytest.raises(mn.DimensionError, match="line 21: 'z' has 1048576 values"):
+    monkeypatch.setattr(dims, "MAX_VALUES", 2**16 - 1)
+    with pytest.raises(mn.DimensionError, match="line 17: 'z' has 65536 values"):
         mn.parse(wide)
     mn.set_lang("ko")
-    with pytest.raises(
-        mn.DimensionError, match="'z'의 값은 1048576개입니다.*모두 합쳐 1048575개까지"
-    ):
+    with pytest.raises(mn.DimensionError, match="'z'의 값은 65536개입니다.*모두 합쳐 65535개까지"):
         mn.parse(wide)
+
+
+@pytest.mark.spec("SEM-DIM-9")
+def test_a_variable_and_an_expression_have_a_limited_number_of_dimensions():
+    import json
+
+    from moniac.core import dims
+
+    assert dims.MAX_DIMS == 16
+
+    def head(n: int) -> str:  # the first dimension has two elements, the others one
+        return "dim d0: p, q\n" + "".join(f"dim d{i}: e{i}\n" for i in range(1, n))
+
+    def over(n: int, first: str = "d0") -> str:
+        return ", ".join([first] + [f"d{i}" for i in range(1, n)])
+
+    def joined(n: int) -> str:  # n constants of one dimension each, in one sum
+        constants = "".join(f"const a{i}[d{i}] = 2\n" for i in range(n))
+        return (
+            head(n)
+            + constants
+            + "aux t = SUM("
+            + " * ".join(f"a{i}[d{i}!]" for i in range(n))
+            + ")"
+        )
+
+    # sixteen dimensions: a variable over them, and an expression that brings them together
+    column = "x[q," + ",".join(f"e{i}" for i in range(1, 16)) + "]"
+    assert run(head(16) + f"aux x[{over(16)}] = time * 2", stop=1)[column].iloc[-1] == 2
+    assert run(joined(16), stop=1)["t"].iloc[-1] == 2 * 2**16
+    # seventeen, however the variable is defined
+    for body in (
+        f"aux x[{over(17)}] = time",
+        f"const x[{over(17)}] = 1",
+        f"const x[{over(17)}] = 1, 2",
+        f"stock x[{over(17)}] = 0",
+        f"const x[{over(17, 'p')}] = 1",
+        f"aux x[{over(17, 'p')}] = time",
+    ):
+        with pytest.raises(
+            mn.DimensionError,
+            match="line 18: 'x' has 17 dimensions; a variable may have at most 16",
+        ):
+            mn.parse(head(17) + body)
+    with pytest.raises(
+        mn.DimensionError,
+        match="line 35: equation of 't' brings 17 dimensions together in one expression"
+        ".*at most 16 dimensions at a time",
+    ):
+        mn.parse(joined(17))
+    # a program, with the dimensions given or taken from the equation
+    m = mn.Model("built")
+    many = [mn.Dim("d0", ["p", "q"])] + [mn.Dim(f"d{i}", [f"e{i}"]) for i in range(1, 17)]
+    with pytest.raises(mn.DimensionError, match="'x' has 17 dimensions"):
+        m.aux("x", mn.time, dims=many)
+    built = mn.Model("built")
+    for i, d in enumerate(many):
+        built.const(f"a{i}", 2, dims=d)
+    built.aux("y", " * ".join(f"a{i}[d{i}]" for i in range(17)))
+    with pytest.raises(mn.DimensionError, match="'y' has 17 dimensions"):
+        built.compiled  # noqa: B018  (the variable has the dimensions of its equation)
+    # an IR document
+    document = json.loads(mn.parse(head(16) + f"aux x[{over(16)}] = time").to_ir().to_json())
+    document["dims"].append({"name": "d16", "elements": ["e16"]})
+    document["elements"][0]["dims"].append("d16")
+    with pytest.raises(mn.DimensionError, match="'x' has 17 dimensions"):
+        mn.from_ir(mn.ir.Model.from_json(json.dumps(document)))
+    mn.set_lang("ko")
+    with pytest.raises(
+        mn.DimensionError,
+        match="18번째 줄: 'x'의 차원은 17개입니다. 변수 하나의 차원은 16개까지입니다",
+    ):
+        mn.parse(head(17) + f"aux x[{over(17)}] = time")
+    with pytest.raises(mn.DimensionError, match="'t' 식의 한 표현식에서 차원 17개가 만납니다"):
+        mn.parse(joined(17))

@@ -3451,8 +3451,8 @@ def test_a_variable_defined_part_by_part_is_counted_before_an_array_of_its_shape
     document of 2.2 KB, took 13.7 s and 1.4 GB to read, and was read. Parts with
     equations were an array of 268 MB before the error of SEM-DIM-7. Twenty dimensions of
     ten elements reached NumPy, which raised ValueError. The sizes here do no harm
-    without the fix either: 24^5 values, and a shape that NumPy refuses at once."""
-    for dims, side in ((5, 24), (20, 10)):
+    without the fix either: 24^5 values, and 18^16, a shape that NumPy refuses at once."""
+    for dims, side in ((5, 24), (16, 18)):
         error = _measured(_by_parts(kind, equation, dims, side), 5, 10)
         assert isinstance(error, mn.DimensionError), error
         assert f"line {dims + 1}: 'x' has " in str(error), error
@@ -3588,3 +3588,145 @@ def test_a_copy_of_an_array_defined_part_by_part_counts_every_value():
     two = 'module u0 from "unit"\nmodule u1 from "unit"\n@sim stop=1\n'
     message = _refused(unit + two, 5, mn.ParseError)
     assert "line 407" in message and re.search(r"32000\d nodes", message), message
+
+
+# --------------------------------------------------------------------------
+# the dimensions of one variable and of one expression (SEM-DIM-9)
+# --------------------------------------------------------------------------
+
+
+def _ones(n: int) -> str:
+    """Lines ``dim d0: e0`` and on: ``n`` dimensions of one element each, so that a
+    variable over all of them holds one value."""
+    return "".join(f"dim d{i}: e{i}\n" for i in range(n))
+
+
+@pytest.mark.spec("SEM-DIM-9")
+@pytest.mark.parametrize("n", [17, 33, 70])
+def test_more_dimensions_than_an_array_can_have_are_an_error_of_moniac(n):
+    """Found on 23 December 2026. A variable over 70 dimensions of one element holds one
+    value, so no limit on sizes saw it, and NumPy has no array of more than 64
+    dimensions, or of more than 32 in the oldest version that moniac supports.
+    ``mn.parse`` raised NumPy's ValueError for a variable defined part by part, and a run
+    did for a constant: from SD-Markdown, from both readers, from an IR document and from
+    the Python API."""
+    over = ", ".join(f"d{i}" for i in range(n))
+    rest = ", ".join(f"d{i}" for i in range(1, n))
+    bodies = [
+        f"aux x[{over}] = time\n",
+        f"const x[{over}] = 1\n",
+        f"const x[{over}] = 1, 2\n",
+        f"stock x[{over}] = 1\n",
+        f"const x[e0, {rest}] = 3\n",
+        f"aux x[e0, {rest}] = time\n",
+    ]
+    for body in bodies:
+        message = _refused(_ones(n) + body + "@sim stop=1\n", 5, mn.DimensionError)
+        expected = f"line {n + 1}: 'x' has {n} dimensions; a variable may have at most 16"
+        assert expected in message, body
+    # the dimensions that meet in one expression, each of a variable of its own
+    constants = "".join(f"const a{i}[d{i}] = 2\n" for i in range(n))
+    total = "aux t = SUM(" + " * ".join(f"a{i}[d{i}!]" for i in range(n)) + ")\n"
+    message = _refused(_ones(n) + constants + total + "@sim stop=1\n", 5, mn.DimensionError)
+    assert f"line {2 * n + 1}: equation of 't' brings {n} dimensions together" in message
+    assert "at most 16 dimensions at a time" in message
+    # a file of each reader: the line of the variable
+    ranges = "".join(f"r{i}: e{i} ~~|\n" for i in range(n))
+    subs = ", ".join(f"r{i}" for i in range(n))
+    match = f"'x' has {n} subscripts, and a reader takes a variable of at most 16 dimensions"
+    for body in (f"x[{subs}] = 1", f"x[{subs}] = Time", f"x[{subs}] = INTEG(1, 0)"):
+        file = ranges + body + " ~~|\n" + VENSIM_END
+        _refuses(lambda file=file: mn.read_vensim(file), 5, None, f"line {n + 1}: {match}")
+    dims = "".join(f'<dim name="r{i}"><elem name="e{i}"/></dim>' for i in range(n))
+    shape = "<dimensions>" + "".join(f'<dim name="r{i}"/>' for i in range(n)) + "</dimensions>"
+    for eqn in ("1", "TIME"):
+        file = _xmile(f'<aux name="x">{shape}<eqn>{eqn}</eqn></aux>', dims)
+        _refuses(lambda file=file: mn.read_xmile(text=file), 5, None, match)
+    # an IR document, and a program
+    small = mn.parse(_ones(2) + "const k[d0, d1] = 5\naux x[d0, d1] = time\n@sim stop=1\n")
+    document = json.loads(small.to_ir().to_json())
+    document["dims"] = [{"name": f"d{i}", "elements": [f"e{i}"]} for i in range(n)]
+    for element in document["elements"]:
+        element["dims"] = [f"d{i}" for i in range(n)]
+    with pytest.raises(mn.DimensionError, match=f"has {n} dimensions; a variable may have"):
+        mn.from_ir(mn.ir.Model.from_json(json.dumps(document)))
+    m = mn.Model("built")
+    many = [mn.Dim(f"d{i}", [f"e{i}"]) for i in range(n)]
+    for build in (
+        lambda: m.aux("x", mn.time, dims=many),
+        lambda: m.const("k", 1, dims=many),
+        lambda: m.stock("s", 0, dims=many),
+    ):
+        with pytest.raises(mn.DimensionError, match=f"has {n} dimensions; a variable may have"):
+            build()
+    assert not m.dims  # refused before a dimension joined the model
+
+
+@pytest.mark.spec("SEM-DIM-9")
+def test_sixteen_dimensions_read_and_run_from_every_source():
+    """At the limit: a variable over sixteen dimensions, and a sum that brings sixteen
+    together."""
+    n = 16
+    over = ", ".join(f"d{i}" for i in range(n))
+    column = "x[" + ",".join(f"e{i}" for i in range(n)) + "]"
+    constants = "".join(f"const a{i}[d{i}] = 2\n" for i in range(n))
+    total = "aux t = SUM(" + " * ".join(f"a{i}[d{i}!]" for i in range(n)) + ")\n"
+    text = _ones(n) + f"aux x[{over}] = time + 1\n" + constants + total + "@sim stop=1\n"
+    last = _measured(text, 5, 50).run().iloc[-1]
+    assert (last[column], last["t"]) == (2, 2**16)
+    ranges = "".join(f"r{i}: e{i} ~~|\n" for i in range(n))
+    subs = ", ".join(f"r{i}" for i in range(n))
+    read = mn.read_vensim(ranges + f"x[{subs}] = Time + 1 ~~|\n" + VENSIM_END)
+    assert read.run().iloc[-1].iloc[0] == 3
+    back = mn.read_xmile(text=mn.parse(text).to_xmile())
+    assert back.run()["t"].iloc[-1] == 2**16
+    for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
+        assert "SEM-DIM-9" in (ROOT / page).read_text(encoding="utf-8"), page
+
+
+def _tree(names: list[str]) -> str:
+    """The product of ``names`` written as a tree, so that no row of terms is long."""
+    while len(names) > 1:
+        names = [
+            f"({names[i]} * {names[i + 1]})" if i + 1 < len(names) else names[i]
+            for i in range(0, len(names), 2)
+        ]
+    return names[0]
+
+
+@pytest.mark.spec("SEM-DIM-9")
+def test_a_number_of_values_too_long_to_print_is_never_written():
+    """4400 dimensions of ten elements: the values of a variable over all of them are a
+    number of 4401 digits, and Python refuses to write a whole number of more than 4300.
+    Its ``ValueError`` came from ``mn.parse`` for a list of values and for a sum over all
+    the dimensions, and from both readers for any variable. The number of dimensions is
+    asked before the sizes are multiplied, and a count that a message shows is a power of
+    ten when it is long."""
+    from moniac.core import dims as D
+
+    assert D.shown_count(2_000_000) == "2000000"
+    assert D.shown_count(10**4400) == "1e4399"
+    n = 4400
+    wide = "".join(
+        f"dim d{i}: " + ", ".join(f"e{i}x{j}" for j in range(10)) + "\n" for i in range(n)
+    )
+    over = ", ".join(f"d{i}" for i in range(n))
+    message = _refused(wide + f"const x[{over}] = 1, 2\n@sim stop=1\n", 20, mn.DimensionError)
+    assert f"line {n + 1}: 'x' has {n} dimensions" in message
+    variables = "".join(f"aux a{i}[d{i}] = time\n" for i in range(n))
+    total = "aux t = SUM(" + _tree([f"a{i}[d{i}!]" for i in range(n)]) + ")\n"
+    message = _refused(wide + variables + total + "@sim stop=1\n", 30, mn.DimensionError)
+    assert f"line {2 * n + 1}: equation of 't' brings {n} dimensions together" in message
+    ranges = "".join(
+        f"r{i}: " + ", ".join(f"e{i}x{j}" for j in range(10)) + " ~~|\n" for i in range(n)
+    )
+    subs = ", ".join(f"r{i}" for i in range(n))
+    file = ranges + f"x[{subs}] = 1 ~~|\n" + VENSIM_END
+    _refuses(lambda: mn.read_vensim(file), 20, None, f"line {n + 1}: 'x' has {n} subscripts")
+    dims = "".join(
+        f'<dim name="r{i}">' + "".join(f'<elem name="e{i}x{j}"/>' for j in range(10)) + "</dim>"
+        for i in range(n)
+    )
+    shape = "<dimensions>" + "".join(f'<dim name="r{i}"/>' for i in range(n)) + "</dimensions>"
+    document = _xmile(f'<aux name="x">{shape}<eqn>1</eqn></aux>', dims)
+    _refuses(lambda: mn.read_xmile(text=document), 20, None, f"'x' has {n} subscripts")

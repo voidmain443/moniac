@@ -15,7 +15,7 @@ readers never put another name in its place.
 from __future__ import annotations
 
 from .. import ir
-from ..core.dims import shown_text
+from ..core.dims import shown_count, shown_text
 from ..errors import ParseError
 from ..i18n import msg
 from ..ir.nodes import is_label, label_text
@@ -140,7 +140,9 @@ def check_count(count: int, limit: int, where: str, what: str) -> None:
     ``"elements"`` (of a dimension), ``"parts"`` or ``"numbers"`` (of a variable) or
     ``"cells"`` (the elements of one variable)."""
     if count > limit:
-        raise ParseError(msg(f"import_too_many_{what}", where=where, count=count, limit=limit))
+        raise ParseError(
+            msg(f"import_too_many_{what}", where=where, count=shown_count(count), limit=limit)
+        )
 
 
 def numbered(

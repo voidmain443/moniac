@@ -298,6 +298,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "equation of '{owner}' computes {count} numbers at a time, one for each combination of {dims}; an expression may compute at most {limit}",
         "ko": "'{owner}' 식은 한 번에 숫자를 {count}개 계산합니다({dims}의 조합마다 하나). 식 하나가 한 번에 계산할 수 있는 숫자는 {limit}개까지입니다",
     },
+    "dims_too_many": {
+        "en": "'{owner}' has {count} dimensions; a variable may have at most {limit}",
+        "ko": "'{owner}'의 차원은 {count}개입니다. 변수 하나의 차원은 {limit}개까지입니다",
+    },
+    "dims_meet_too_many": {
+        "en": "equation of '{owner}' brings {count} dimensions together in one expression; an expression may work over at most {limit} dimensions at a time",
+        "ko": "'{owner}' 식의 한 표현식에서 차원 {count}개가 만납니다. 표현식 하나에서 만날 수 있는 차원은 {limit}개까지입니다",
+    },
     "values_too_many": {
         "en": "'{owner}' has {count} values, one for each combination of {dims}, and the variables before it have {have}; the variables of one model may have at most {limit} values in all. Use fewer dimensions, or dimensions with fewer elements",
         "ko": "'{owner}'의 값은 {count}개입니다({dims}의 조합마다 하나). 앞선 변수들의 값은 {have}개이고, 한 모형의 변수가 담을 수 있는 값은 모두 합쳐 {limit}개까지입니다. 차원의 수나 차원의 원소를 줄이십시오",
@@ -1154,6 +1162,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "import_too_many_numbers": {
         "en": "{where}: the file asks for {count} numbers for one variable, and a reader builds at most {limit}",
         "ko": "{where}: 파일이 한 변수에 숫자 {count}개를 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_too_many_dims": {
+        "en": "{where}: '{name}' has {count} subscripts, and a reader takes a variable of at most {limit} dimensions",
+        "ko": "{where}: '{name}'의 첨자는 {count}개입니다. 가져올 때는 변수 하나에 차원을 {limit}개까지만 받습니다",
     },
     "import_too_many_cells": {
         "en": "{where}: the dimensions of '{name}' give it {count} elements, and a reader takes a variable of at most {limit}",

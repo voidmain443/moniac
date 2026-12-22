@@ -292,6 +292,17 @@ writes. A copy of a module counts every value of an array that parts define (LAN
 A model at the limit reads and compiles in 0.3 s with 220 MB, and a run of two steps takes
 about a second and 770 MB. The number is the maintainer's to confirm.
 
+The same probing found that the dimensions of one variable had no limit. A variable over
+70 dimensions of one element holds one value, so no limit on sizes saw it, and NumPy has
+no array of more than 64 dimensions, or of more than 32 in the oldest version that moniac
+supports: `mn.parse` raised NumPy's `ValueError` for a variable defined part by part, and
+a run did for a constant, from SD-Markdown, from both readers, from an IR document and
+from the Python API. The rule SEM-DIM-9 gives a variable at most 16 dimensions and lets
+an expression bring at most 16 together. `check_dim_count` in `src/moniac/core/dims.py`
+asks before sizes are multiplied, so no message holds a number too long for Python to
+print, which 4400 dimensions of ten elements had reached. The public test models use at
+most four dimensions for a variable. Sixteen is the maintainer's to confirm.
+
 Not done: a variable with dimensions has no chart and no slider in the studio, lookups
 and data variables cannot have dimensions, and the readers skip what the conformance
 page lists as not supported.

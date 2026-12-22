@@ -24,7 +24,7 @@ from ..errors import ModelError
 from ..i18n import msg
 from ..ir.nodes import label_text
 from . import functions as F
-from .dims import Space
+from .dims import Space, check_dim_count
 from .elements import Element
 from .expr import element_ir, parse_ir
 from .timeutil import time_function
@@ -212,6 +212,7 @@ def element_from_ir(e: ir.Element, sizes: Mapping[str, int] | None = None) -> El
     """
     if e.owner is not None:
         raise ModelError(msg("ir_expanded", name=e.name))
+    check_dim_count(e.dims, e.name)  # before an array of that many dimensions is asked for
     common: dict[str, Any] = {
         "unit": e.unit,
         "doc": copy.deepcopy(e.doc),

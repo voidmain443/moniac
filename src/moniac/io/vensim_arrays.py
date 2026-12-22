@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 
 from .. import ir
-from ..core.dims import REDUCERS, shown_text
+from ..core.dims import MAX_DIMS, REDUCERS, shown_count, shown_text
 from ..core.expr import is_number, number_value, reserved_kind
 from ..core.functions import ALONG
 from ..dsl.parser import split_top_level
@@ -386,6 +386,17 @@ class Arrays:
         first, line = lhs[0]
         if any(len(subs) != len(first) for subs, _ in lhs):
             raise ParseError(msg("vensim_subscript_count", line=lhs[-1][1], name=name), lhs[-1][1])
+        if len(first) > MAX_DIMS:  # asked before a range is looked for (SEM-DIM-9)
+            raise ParseError(
+                msg(
+                    "import_too_many_dims",
+                    where=f"line {line}",
+                    name=name,
+                    count=len(first),
+                    limit=MAX_DIMS,
+                ),
+                line,
+            )
         family: list[str] = []
         for i in range(len(first)):
             keys = [subs[i] for subs, _ in lhs]
@@ -422,7 +433,7 @@ class Arrays:
                     "import_too_many_cells",
                     where=f"line {line}",
                     name=name,
-                    count=cells,
+                    count=shown_count(cells),
                     limit=MAX_CELLS,
                 ),
                 line,

@@ -226,6 +226,16 @@ All notable changes are listed here. The format follows
   single elements. A copy of a module counts every value of an array that parts define
   (LANG-MOD-8). A model at the limit reads and compiles in 0.3 s and runs two steps in
   about a second with 770 MB.
+- A variable has at most 16 dimensions, and an expression brings at most 16 together
+  (SEM-DIM-9). A variable over 70 dimensions of one element holds one value, so no limit
+  on sizes saw it, and NumPy has no array of more than 64 dimensions, or of more than 32
+  in the oldest version that moniac supports: `mn.parse` raised NumPy's `ValueError` for
+  a variable defined part by part, and a run did for a constant, from SD-Markdown, from
+  both readers, from an IR document and from the Python API. The error is now a
+  `DimensionError`, and from a reader a `ParseError` that names the line. The number of
+  dimensions is asked before sizes are multiplied, so a message never holds a number too
+  long for Python to print: 4400 dimensions of ten elements had ended in Python's own
+  `ValueError` for a whole number of more than 4300 digits.
 - A sum of hundreds of terms and calls nested hundreds deep give `EquationError`, under
   every supported Python, where they raised `RecursionError` or `SyntaxError`. A sum of 300
   terms reads and runs as before.

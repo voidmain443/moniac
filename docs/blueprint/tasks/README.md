@@ -253,6 +253,11 @@ Merged on 23 December 2026:
   dimensions of one model hold at most 2,000,000 values in all (SEM-DIM-8), counted from
   the sizes of the dimensions before an array is made. The code is of the first part of
   T10, merged on 22 December 2026, which no release has.
+- The dimensions of one variable, found in the same probing. A variable over 70 dimensions
+  of one element holds one value, so no limit on sizes saw it, and NumPy has no array of
+  more than 64 dimensions, or of more than 32 in the oldest version that moniac supports:
+  reading and running ended in NumPy's `ValueError`. A variable has at most 16
+  dimensions, and an expression brings at most 16 together (SEM-DIM-9).
 
 Open, each for a branch of its own before 0.3:
 

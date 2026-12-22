@@ -357,16 +357,19 @@ file that asks for more than one of them is refused before anything of that size
 | 200,000 | The elements of all dimensions of one file together |
 | 100,000 | The parts of one variable, over all its definitions: its equations for single elements, the numbers of its list, and each term of a function that the reader writes out over a subrange |
 | 1,000,000 | The elements of one variable over all its dimensions |
+| 16 | The dimensions of one variable |
 | 2,000,000 | The terms and numbers that the reader writes out for single elements, over the whole file |
 | 11 | The digits of a number in a numbered range, `(a1-a99999999999)` |
 | 100 | Ranges inside one another. A range inside itself is an error as well |
 | 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. Split a longer equation into several variables |
 
-The model itself has three more limits, whatever it was read from. Its variables with
+The model itself has four more limits, whatever it was read from. Its variables with
 dimensions hold at most 2,000,000 values in all, one for each element of each variable
 ([SEM-DIM-8](../spec/semantics.md#SEM-DIM-8)): a file whose variables are each under the
 limit above can still pass this one, and the error then comes when the model is first
-run. An equation computes at most 10,000,000 numbers at a time
+run. A variable has at most 16 dimensions, and an expression brings at most 16 together
+([SEM-DIM-9](../spec/semantics.md#SEM-DIM-9)). An equation computes at most 10,000,000
+numbers at a time
 ([SEM-DIM-7](../spec/semantics.md#SEM-DIM-7)), and a run saves at most 100,000,000 values
 ([SEM-RUN-5](../spec/semantics.md#SEM-RUN-5)); for a run above that, raise `saveper`.
 

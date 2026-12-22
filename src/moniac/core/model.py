@@ -31,7 +31,7 @@ from ..ir.nodes import code_name
 from . import functions as F
 from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
-from .dims import Dim, as_values, dim_names, key_subs
+from .dims import Dim, as_values, check_dim_count, dim_names, key_subs
 from .elements import Element, normalize_name
 from .explain import Explanation, explain
 from .expr import is_number, number_value
@@ -261,6 +261,7 @@ class Model(ModelFacade):
         if dims is None:
             return None
         items = [dims] if isinstance(dims, (Dim, str)) else list(dims)
+        check_dim_count(items, name)  # before a dimension given as an object joins the model
         for d in items:
             if isinstance(d, Dim):
                 self.dim(d)

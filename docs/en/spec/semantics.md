@@ -230,6 +230,11 @@ which the count passes the limit. moniac counts from the sizes of the dimensions
 reads a document and when it prepares the model for a run, before it makes an array for a
 variable from its shape or names a column for one of its values.
 
+**SEM-DIM-9**{ #SEM-DIM-9 } A variable has at most 16 dimensions, and at most 16 dimensions
+meet in one expression of an equation, those that `!` marks included. More is an error
+that names the variable. moniac asks this before it counts the numbers of SEM-DIM-7 and
+the values of SEM-DIM-8, and before it makes an array.
+
 ## Modules and macros
 
 **SEM-MOD-1**{ #SEM-MOD-1 } A module changes names and nothing else. A model with modules

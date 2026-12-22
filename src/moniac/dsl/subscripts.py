@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..core.dims import Dim, check_values, did_you_mean
+from ..core.dims import MAX_DIMS, Dim, check_values, did_you_mean, shown_count
 from ..core.elements import Element
 from ..core.expr import STRING, is_signed_number, number_value
 from ..errors import DimensionError, ParseError
@@ -96,6 +96,9 @@ def read_subscripts(text: str, name: str, dims: Mapping[str, Dim], line: int) ->
     subs = _items(text)
     if not subs:
         raise refuse(msg("dim_unknown", owner=name, dim=text.strip(), hint=""))
+    if len(subs) > MAX_DIMS:  # asked before the subscripts are looked up (SEM-DIM-9)
+        error = msg("dims_too_many", owner=name, count=len(subs), limit=MAX_DIMS)
+        raise DimensionError(msg("line_error", line=line, error=error), name=name, line=line)
     owners: list[str] = []
     for sub in subs:
         if sub in dims:
@@ -148,7 +151,7 @@ def values_array(
         error = msg(
             "values_count",
             owner=name,
-            expected=math.prod(shape),
+            expected=shown_count(math.prod(shape)),
             dims=subscript_text(dims),
             got=len(values),
         )

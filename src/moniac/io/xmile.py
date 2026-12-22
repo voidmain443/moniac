@@ -33,7 +33,7 @@ from dataclasses import dataclass, replace
 from os import PathLike
 
 from .. import ir
-from ..core.dims import shown_text
+from ..core.dims import MAX_DIMS, shown_count, shown_text
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
 from ..core.model import Model
@@ -383,6 +383,16 @@ class _Reader:
                 # a table of moniac is called before a function of its name (FN-CALL-1),
                 # so no table gets the name of a function; another variable may have it
                 ident = identifier(name, used, FUNCTION_NAMES if tag == "gf" else None)
+                if len(dims) > MAX_DIMS:  # asked before the sizes are multiplied (SEM-DIM-9)
+                    raise ParseError(
+                        msg(
+                            "import_too_many_dims",
+                            where=where,
+                            name=shown_text(name),
+                            count=len(dims),
+                            limit=MAX_DIMS,
+                        )
+                    )
                 cells = math.prod(len(d.elements) for d in dims)
                 if cells > MAX_CELLS:
                     raise ParseError(
@@ -390,7 +400,7 @@ class _Reader:
                             "import_too_many_cells",
                             where=where,
                             name=shown_text(name),
-                            count=cells,
+                            count=shown_count(cells),
                             limit=MAX_CELLS,
                         )
                     )

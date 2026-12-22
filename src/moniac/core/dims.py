@@ -47,6 +47,10 @@ MAX_NUMBERS = 10_000_000
 #: dimensions holds one for each combination of their elements, and the hidden elements
 #: of stateful functions count as the variables do (SEM-DIM-8).
 MAX_VALUES = 2_000_000
+#: The most dimensions of one variable, and the most that meet in one expression
+#: (SEM-DIM-9). An array of the oldest NumPy that moniac supports has at most 32
+#: dimensions, and the runs of an ensemble add one in front.
+MAX_DIMS = 16
 
 
 def shown_count(count: int) -> str:
@@ -55,6 +59,18 @@ def shown_count(count: int) -> str:
     if count.bit_length() <= 64:
         return str(count)
     return f"1e{(count.bit_length() - 1) * 30103 // 100000}"
+
+
+def check_dim_count(dims: Sequence[object], owner: str, meet: bool = False) -> None:
+    """Refuse more than :data:`MAX_DIMS` dimensions: those of the variable ``owner``,
+    or with ``meet`` those that meet in one expression of its equation (SEM-DIM-9).
+
+    The question needs no product of sizes, so it is asked before the others: what
+    follows it multiplies at most :data:`MAX_DIMS` sizes and makes arrays that NumPy
+    can hold."""
+    if len(dims) > MAX_DIMS:
+        key = "dims_meet_too_many" if meet else "dims_too_many"
+        raise DimensionError(msg(key, owner=owner, count=len(dims), limit=MAX_DIMS), name=owner)
 
 
 def check_values(
@@ -66,7 +82,9 @@ def check_values(
     Raises :class:`~moniac.DimensionError` when a model may not hold that many
     (SEM-DIM-8). ``count`` is the product of the sizes of ``dims``, so the question is
     asked before an array of the variable is made. With ``hidden``, the values are those
-    of a hidden element that a stateful function of ``owner`` added."""
+    of a hidden element that a stateful function of ``owner`` added. The number of
+    ``dims`` is asked first (SEM-DIM-9)."""
+    check_dim_count(dims, owner)
     if have + count > MAX_VALUES:
         raise DimensionError(
             msg(
@@ -648,7 +666,9 @@ class Space:
 
     def check_numbers(self, dims: Sequence[str], owner: str) -> None:
         """Refuse an expression that computes more than :data:`MAX_NUMBERS` numbers at a
-        time. The count comes from the sizes of ``dims``, before any array is made."""
+        time, or that brings more than :data:`MAX_DIMS` dimensions together (SEM-DIM-7,
+        SEM-DIM-9). The count comes from the sizes of ``dims``, before any array is made."""
+        check_dim_count(dims, owner, meet=True)
         count = math.prod(len(self.labels[d]) for d in dims if d in self.labels)
         if count > MAX_NUMBERS:
             raise DimensionError(
@@ -656,7 +676,7 @@ class Space:
                     "numbers_too_many",
                     owner=owner,
                     dims=subscript_text(dims),
-                    count=count,
+                    count=shown_count(count),
                     limit=MAX_NUMBERS,
                 ),
                 name=owner,
@@ -720,6 +740,7 @@ def _check_registry(model: ir.Model) -> None:
 
 
 def _check_declared(e: ir.Element, space: Space) -> None:
+    check_dim_count(e.dims, e.name)
     for i, d in enumerate(e.dims):
         if d not in space.labels:
             hint = did_you_mean(d, space.labels)
@@ -735,7 +756,7 @@ def _check_declared(e: ir.Element, space: Space) -> None:
             msg(
                 "values_count",
                 owner=e.name,
-                expected=space.size(e.dims),
+                expected=shown_count(space.size(e.dims)),
                 dims=subscript_text(e.dims),
                 got=len(e.values),
             ),
