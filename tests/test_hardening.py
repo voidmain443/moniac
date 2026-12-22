@@ -743,3 +743,342 @@ def test_the_site_of_a_call_in_an_ir_document_is_a_whole_number():
             list(numbered(hostile))[i]["site"] = bad
             with pytest.raises(mn.ModelError, match="site"):
                 mn.ir.Model.from_json(json.dumps(hostile))
+
+
+# --------------------------------------------------------------------------
+# modules and macros: what a small file may ask for, and what an IR document may hold
+# --------------------------------------------------------------------------
+
+
+def _refused(text: str, seconds: float, error=mn.MoniacError) -> str:
+    """The message of the error that reading and compiling ``text`` raises, in time."""
+    import time
+
+    began = time.perf_counter()
+    with pytest.raises(error) as caught:
+        mn.parse(text).compiled  # noqa: B018
+    assert time.perf_counter() - began < seconds
+    return str(caught.value)
+
+
+@pytest.mark.spec("LANG-MOD-8")
+def test_a_module_cannot_hold_a_copy_of_itself():
+    """Every such line doubled the module: thirteen lines made 8192 elements."""
+    from moniac.core.modules import copy_module
+
+    for lines in (1, 13, 40, 400):
+        copies = "".join(f'  module c{i} from "a"\n' for i in range(lines))
+        message = _refused("module a:\n  aux x = 1\n" + copies + "end\n", 1)
+        assert "line 3" in message and "'a.c0'" in message and "copy of itself" in message
+    deep = 'module a:\n  aux x = 1\n  module b:\n    module c:\n      module d from "a"\n'
+    assert "line 5" in _refused(deep + "    end\n  end\nend\n", 1)
+    # a copy beside the module, and a copy of an inner module inside the outer one
+    m = mn.parse('module a:\n  module i:\n    aux x = 1\n  end\n  module j from "i"\nend\n')
+    assert "a.j.x" in m.elements
+    with pytest.raises(mn.ModelError, match="copy of itself"):
+        copy_module(m, "a", "a.k")  # the same check for a program
+    with pytest.raises(mn.ModelError, match="copy of itself"):
+        copy_module(m, "a.i", "a.i")
+    assert set(m.elements) == {"a.i.x", "a.j.x"}
+
+
+@pytest.mark.spec("LANG-MOD-8")
+def test_the_copies_of_a_document_stop_at_a_limit():
+    """A module that holds two copies of the one before it doubles without copying
+    itself. The error comes before the copy that would pass the limit is made."""
+    from moniac.dsl import blocks
+
+    assert blocks.MAX_COPIED == 100_000
+
+    def chain(levels: int) -> str:
+        text = "module m0:\n  aux x = 1\nend\n"
+        for i in range(1, levels + 1):
+            text += f'module m{i}:\n  module a from "m{i - 1}"\n  module b from "m{i - 1}"\nend\n'
+        return text
+
+    for levels in (16, 20, 60):
+        message = _refused(chain(levels), 10, mn.ParseError)
+        assert "line 66" in message and "100000" in message and "131070" in message
+    assert len(mn.parse(chain(8)).elements) == 511
+
+
+@pytest.mark.spec("LANG-MOD-6", "LANG-MOD-8")
+def test_four_hundred_copies_of_a_library_model_still_read():
+    text = "".join(f'module p{i} from "population"\n' for i in range(400)) + "@sim stop=2\n"
+    m = mn.parse(text)
+    assert len(m.elements) == 400 * 8
+    row = m.run().iloc[-1]
+    assert row["p0.population"] == row["p399.population"] == pytest.approx(1020.1)
+
+
+@pytest.mark.spec("SEM-MACRO-3")
+def test_the_macro_calls_of_a_model_stop_at_a_limit():
+    """The limit of one call left the model free: ten calls made 512,011 elements and
+    took 625 MB. The count comes from the definitions, before anything is expanded."""
+    import tracemalloc
+
+    from moniac.core import macros
+
+    assert macros.MAX_ELEMENTS == 100_000
+    levels = "".join(f"macro F{i}(x):\n  return F{i + 1}(x) + F{i + 1}(x)\nend\n" for i in range(8))
+    body = "".join(f"  stock s{j} = x\n  flow f{j}: -> s{j} = x - s{j}\n" for j in range(100))
+    head = levels + f"macro F8(x):\n{body}  return s0\nend\naux d = 1\n"
+
+    def calls(n: int) -> str:
+        return head + "".join(f"aux y{i} = F0(d)\n" for i in range(n)) + "@sim stop=1"
+
+    tracemalloc.start()
+    try:
+        message = _refused(calls(10), 5, mn.ModelError)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert "512000" in message and "100000" in message
+    assert peak < 20 * 2**20
+    assert "102400" in _refused(calls(2), 5, mn.ModelError)
+    one = mn.parse(calls(1))  # 51,200 elements: one call of the largest macro allowed
+    assert len(one.compiled.expanded.model.elements) > 51_200
+
+    small = "macro M(x):\n  stock s = x\n  flow f: -> s = x - s\n  return s\nend\naux d = 1\n"
+    small += "".join(f"aux y{i} = M(d)\n" for i in range(1000)) + "@sim stop=2"
+    assert mn.parse(small).run()["y999"].tolist() == [1, 1, 1]
+
+
+@pytest.mark.spec("LANG-MACRO-1", "LANG-MOD-5")
+def test_many_macros_and_many_members_are_read_in_seconds():
+    """Both took time that grew with the square of the number: 4000 macros of five lines
+    39 s, and 20,000 members of a module 13 s."""
+    import time
+
+    began = time.perf_counter()
+    body = "  aux a = x + 1\n  aux b = a * 2\n  aux c = b - a\n  return c + x\nend\n"
+    text = "".join(f"macro A{i}(x):\n{body}" for i in range(8000)) + "aux y = A7(1)\n@sim stop=1"
+    assert mn.parse(text).run()["y"].iloc[-1] == 3
+    assert time.perf_counter() - began < 30
+
+    began = time.perf_counter()
+    members = "".join(f"  aux x{i} = 1\n" for i in range(20_000))
+    m = mn.parse("module m:\n" + members + "end\n")
+    assert time.perf_counter() - began < 15
+    assert len(m.elements) == 20_000
+    # the table of flat names follows the model: a name is free again once it is removed
+    with pytest.raises(mn.ModelError, match="one name"):
+        m.aux("m__x5", 1)
+    with pytest.raises(mn.ModelError, match="one name"):
+        m.copy().aux("ｍ__x5", 1)  # the full-width form is the same name
+    m.remove("m.x5")
+    m.aux("m__x5", 1)
+    with pytest.raises(mn.ModelError, match="one name"):
+        m.aux("m.x5", 1)
+
+
+def _macro_document(text: str = "macro M(x):\n  return -x\nend\naux d = 3\naux y = M(d)\n") -> dict:
+    return json.loads(mn.parse(text + "@sim stop=1").to_ir().to_json())
+
+
+_X = {"type": "name", "id": "x"}
+_HOSTILE_TREES = [
+    {"type": "unary", "op": "~", "operand": _X},  # ran as +x
+    {"type": "unary", "op": ["-"], "operand": _X},
+    {"type": "binary", "op": "@", "left": _X, "right": _X},  # KeyError in run()
+    {"type": "binary", "op": "<", "left": _X, "right": _X},
+    {"type": "compare", "ops": ["<", "<"], "operands": [_X]},  # ran as true
+    {"type": "compare", "ops": [], "operands": [_X]},
+    {"type": "compare", "ops": ["<"], "operands": [_X, _X, _X]},
+    {"type": "compare", "ops": ["+"], "operands": [_X, _X]},
+    {"type": "compare", "ops": "<", "operands": [_X, _X]},
+    {"type": "points", "points": "abc"},  # ValueError at load
+    {"type": "points", "points": [[1, 2, 3]]},
+    {"type": "points", "points": [["1", 2]]},
+    {"type": "points", "points": {"a": 1}},
+    {"type": "name", "id": "x * 0 + 666"},  # written as text that runs with that equation
+    {"type": "name", "id": "x.(y)"},
+    {"type": "name", "id": 5},
+    {"type": "call", "func": "ABS(x) + ABS", "args": [_X]},
+    {"type": "call", "func": "ABS", "args": 5},
+    {"type": "conditional", "test": _X, "then": _X},
+    {"type": "subscript", "value": _X, "subs": 3},
+    {"type": "unary", "op": "-", "operand": None},
+    [],
+    "x",
+]
+
+
+@pytest.mark.spec("IR-EXPR-3")
+@pytest.mark.parametrize("tree", _HOSTILE_TREES, ids=lambda t: json.dumps(t)[:40])
+def test_a_tree_in_an_ir_document_is_checked_when_it_is_read(tree):
+    """The elements of a model pass through text and the whitelist; the trees of a macro
+    stay as the document gave them, so the reader checks every tree."""
+    in_macro = _macro_document()
+    in_macro["macros"][0]["result"] = tree
+    in_element = _macro_document()
+    in_element["elements"][0]["equation"] = tree
+    in_member = _macro_document("module p:\n  aux x = 1\n  aux z = x\nend\n")
+    in_member["elements"][1]["equation"] = tree
+    for doc in (in_macro, in_element, in_member):
+        with pytest.raises(mn.ModelError, match="not a moniac model IR"):
+            mn.ir.Model.from_json(json.dumps(doc))
+
+
+@pytest.mark.spec("IR-EXPR-3")
+def test_no_raw_error_leaves_the_reader_of_ir_documents():
+    doc = _macro_document()
+    broken = [
+        lambda d: d.update(elements=5),
+        lambda d: d.update(elements=[5]),
+        lambda d: d.update(elements=[[]]),
+        lambda d: d.update(macros=[{"name": "M", "params": ["x"], "result": 3}]),
+        lambda d: d.update(macros={"M": 1}),
+        lambda d: d.update(modules=[{"name": 3, "inputs": 4}]),
+        lambda d: d.update(settings=[1, 2]),
+        lambda d: d.update(settings={"stop": []}),
+        lambda d: d.update(dims=[{"name": "r", "elements": 3}]),
+        lambda d: d["elements"][0].update(data=[1]),
+        lambda d: d["elements"][0].update(data={"points": "ab"}),
+        lambda d: d["elements"][0].update(points=[[1]]),
+        lambda d: d["elements"][0].update(values="abc"),
+        lambda d: d["elements"][0].update(cases=[1]),
+        lambda d: d["elements"][0].update(cases=[{"subs": 1, "equation": _X}]),
+        lambda d: d["elements"][0].update(inflows=5),
+        lambda d: d["elements"][0].update(doc=[1, 2]),
+        lambda d: d["elements"][0].update(name="d = 1 #"),
+        lambda d: d["macros"][0].update(elements=[{"name": "k"}]),
+        lambda d: d["macros"][0].update(params=7),
+    ]
+    for change in broken:
+        hostile = json.loads(json.dumps(doc))
+        change(hostile)
+        with pytest.raises(mn.ModelError):
+            mn.from_ir(mn.ir.Model.from_json(json.dumps(hostile)))
+    # a tree too deep for the reader, written as text: json.dumps could not write it
+    hostile = json.loads(json.dumps(doc))
+    hostile["macros"][0]["result"] = "@@"
+    deep = '{"type": "unary", "op": "-", "operand": ' * 5000 + json.dumps(_X) + "}" * 5000
+    text = json.dumps(hostile).replace('"@@"', deep)
+    assert len(text) > 200_000
+    with pytest.raises(mn.ModelError):
+        mn.ir.Model.from_json(text)
+    assert mn.from_ir(mn.ir.Model.from_json(json.dumps(doc))).run()["y"].iloc[-1] == -3
+
+
+@pytest.mark.spec("IR-EXPR-3")
+def test_the_ends_of_a_flow_in_an_ir_document_are_names():
+    """`flow f: -> s = 99 # = x - s` reads back with the equation 99."""
+    text = "macro M(x):\n  stock s = x\n  flow f: -> s = x - s\n  return s\nend\n"
+    text += "stock t = 0\nflow g: -> t = 1\naux d = 3\naux y = M(d)\n"
+    text += "module p:\n  stock u = 0\n  flow h: u -> = 1\nend\n"
+    base = _macro_document(text)
+    for bad in ("s = 99 #", "s\nconst k = 1", "", "a b", "s[1]", 5, ["s"]):
+
+        def in_macro(d, bad=bad):
+            d["macros"][0]["elements"][1]["target"] = bad
+
+        def in_flow(d, bad=bad):
+            next(e for e in d["elements"] if e["name"] == "g")["target"] = bad
+
+        def in_member(d, bad=bad):
+            next(e for e in d["elements"] if e["name"] == "p.h")["source"] = bad
+
+        def in_stock(d, bad=bad):
+            next(e for e in d["elements"] if e["name"] == "t")["inflows"] = [bad]
+
+        for change in (in_macro, in_flow, in_member, in_stock):
+            hostile = json.loads(json.dumps(base))
+            change(hostile)
+            with pytest.raises(mn.ModelError):
+                mn.ir.Model.from_json(json.dumps(hostile))
+    back = mn.from_ir(mn.ir.Model.from_json(json.dumps(base)))
+    assert mn.parse(back.to_markdown()).to_ir().elements == back.to_ir().elements
+
+
+@pytest.mark.spec("IR-EXPR-3")
+def test_the_compiler_and_the_writer_refuse_a_tree_that_is_none():
+    """A program can build what no document may hold. An operator outside the lists is an
+    error and never another operator, and text that is no name is never written as one."""
+    x = mn.ir.Name("x")
+    hostile = [
+        mn.ir.Unary("~", x),
+        mn.ir.Binary("@", x, x),
+        mn.ir.Compare(("<", "<"), (x,)),
+        mn.ir.Compare(("in",), (x, x)),
+        mn.ir.Name("x * 0 + 666"),
+        mn.ir.Call("ABS(x) + ABS", (x,)),
+    ]
+    for tree in hostile:
+        m = mn.parse("aux d = 3\naux y = M(d)\n@sim stop=1")
+        m.add_macro(mn.ir.Macro("M", ("x",), (), tree))
+        with pytest.raises(mn.MoniacError):
+            m.run()
+        with pytest.raises(mn.ModelError):
+            m.to_markdown()
+        with pytest.raises(mn.ModelError):
+            m.to_text()
+    m = mn.parse("stock s = 0\nflow f: -> s = 1\n@sim stop=1")
+    m.elements["f"].target = "s = 99 #"
+    with pytest.raises(mn.ModelError, match="no name"):
+        m.to_markdown()
+
+
+@pytest.mark.spec("IR-MOD-2", "LANG-MOD-5")
+def test_a_module_path_and_a_variable_with_its_flat_name():
+    """`plant.line1` and `plant__line1` loaded from JSON and ran; the saved text did not
+    read back. The paths of modules take part in the check, as in the text reader."""
+    text = "module plant:\n  module line1:\n    aux x = 1\n  end\nend\n"
+    doc = _macro_document(text)
+    number = {"type": "number", "value": 1}
+    for name in ("plant__line1", "ｐlant__line1", "plant__line1__x"):
+        hostile = json.loads(json.dumps(doc))
+        hostile["elements"].append({"name": name, "kind": "aux", "equation": number})
+        with pytest.raises(mn.ModelError, match="one name"):
+            mn.ir.Model.from_json(json.dumps(hostile))
+    model_ir = mn.ir.Model.from_json(json.dumps(doc))
+    extra = mn.ir.Element("plant__line1", "aux", equation=mn.ir.Number(1.0))
+    built = replace(model_ir, elements=(*model_ir.elements, extra))
+    with pytest.raises(mn.ModelError, match="one name"):
+        mn.from_ir(built)
+    with pytest.raises(mn.ModelError, match="one name"):
+        from moniac.core.passes import check_modules
+
+        check_modules(built)
+    with pytest.raises(mn.ParseError, match="defined twice"):
+        mn.parse(text + "aux plant__line1 = 1\n")
+    assert mn.from_ir(model_ir).run(stop=1)["plant.line1.x"].iloc[-1] == 1
+
+
+def test_the_site_of_a_lookup_call_makes_it_no_other_function():
+    """A lookup named as a function with memory, called through a parameter of a macro,
+    with a site in the document: the call passed for that function and `run()` raised
+    IndexError."""
+    text = "lookup DELAY_CONVEYOR = (0, 1), (10, 2)\nmacro M(f, x):\n  aux k = f(x)\n"
+    doc = _macro_document(
+        text + "  return k + f(x)\nend\naux d = 3\naux y = M(DELAY_CONVEYOR, d)\n"
+    )
+    plain = mn.from_ir(mn.ir.Model.from_json(json.dumps(doc))).run()["y"].iloc[-1]
+    assert plain == pytest.approx(2.6)
+    doc["macros"][0]["result"]["right"]["site"] = 1
+    doc["macros"][0]["elements"][0]["equation"]["site"] = 1
+    assert mn.from_ir(mn.ir.Model.from_json(json.dumps(doc))).run()["y"].iloc[-1] == plain
+
+
+@pytest.mark.spec("LANG-EXPR-8")
+def test_a_long_sum_is_an_equation_error_and_a_sum_of_300_terms_runs():
+    """A sum of hundreds of terms is a tree hundreds of levels deep; reading and
+    compiling it raised RecursionError, and calls 150 deep SyntaxError."""
+
+    def total(n: int) -> str:
+        return " + ".join(["1"] * n)
+
+    assert mn.parse(f"aux y = {total(300)}\n@sim stop=1").run()["y"].iloc[-1] == 300
+    assert mn.parse(f"aux y = a.x + {total(300)}\nmodule a:\n  aux x = 1\nend").run()["y"][0] == 301
+    for n in (600, 3000, 20_000):
+        with pytest.raises(mn.EquationError, match="too long"):
+            mn.parse(f"aux y = {total(n)}\n@sim stop=1").run()
+        with pytest.raises(mn.EquationError, match="too long"):
+            mn.parse(f"aux y = a.x + {total(n)}\nmodule a:\n  aux x = 1\nend").run()
+        built = mn.Model("built")
+        built.aux("y", total(n))
+        with pytest.raises(mn.EquationError, match="too long"):
+            built.run()
+    for depth in (150, 1200):
+        with pytest.raises(mn.EquationError):
+            mn.parse("aux y = " + "ABS(" * depth + "1" + ")" * depth + "\n@sim stop=1").run()

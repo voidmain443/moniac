@@ -291,6 +291,19 @@ Arguments may follow in parentheses, `(name = expression, ...)`: each names a co
 or an auxiliary of the new module and replaces it with an auxiliary that has the
 expression, read where the line stands, as its equation, and that is an input of the
 module. An argument that names anything else is an error.
+A module made with `from` is a module like any other: a later block with its name goes on
+with it ([LANG-MOD-1](#LANG-MOD-1)), and every member that the copy brought is known
+there, to equations, to the ends of flows, to calls of lookups and to the tables and data
+that functions name ([LANG-MOD-3](#LANG-MOD-3)). Only the arguments replace a member of
+the copy: a line that defines a name that the copy brought is the error of
+[LANG-DEF-1](#LANG-DEF-1), with the line of the `from` and the line of the definition.
+A dimension or a macro of a library model that has the name of one of the model's is that
+dimension or macro when the two are equal, and an error that names the line when they
+differ. A function that a library model calls is the function that it called in the
+library: a lookup of the document that has the name of such a function and stands where
+the new module would look for it ([LANG-MOD-3](#LANG-MOD-3)), in a module around the new
+module or in the model, before or after the line, is an error that names the line, the
+function and the lookup. A copy of a module of the document is not checked in this way.
 
 **LANG-MOD-7**{ #LANG-MOD-7 } moniac writes a module as a block, with its inputs as
 `input` lines, its other elements as their definitions and its outputs in one `output`
@@ -299,6 +312,12 @@ and no file. The elements keep their order: a module whose elements are not all 
 is written as several blocks. Names are written as short as [LANG-MOD-3](#LANG-MOD-3)
 reads them back, and the text reads back to the same model. A name that a nearer element
 of the same name hides cannot be written, which is an error that names both.
+
+**LANG-MOD-8**{ #LANG-MOD-8 } A module cannot hold a copy of itself: `module NAME from "ID"`
+in which the new module stands inside the module `ID`, at any depth, is an error that names
+the line. The `from` lines of one document add at most 100,000 elements in all: the line
+that passes this number is an error that names it, found before that copy is made. A
+program that adds modules with `Model.module` is not limited in this way.
 
 ## Macros
 
@@ -323,7 +342,10 @@ aux slow = ADJUST(demand, 12)
 macro's own elements, which are stocks, flows, auxiliaries and constants without
 subscripts, and the last line is `return expression` (`반환`), the value of a call. The
 equations of a macro use its parameters, its own elements, the reserved names, the
-built-in functions and other macros, and nothing else of the model. The names of the
+built-in functions and other macros, and nothing else of the model. A function that a
+macro calls, other than through a parameter, is therefore never a lookup of the model: a
+model with a lookup that has the name of such a function
+([FN-CALL-1](functions.md#FN-CALL-1)) is an error that names the macro and the lookup. The names of the
 macro, of its parameters and of its elements are names without two underscores in a row;
 a macro has no two of them alike, and its name is not the name of a built-in function in
 any case, of another macro or of an element. A macro stands outside every module and may
