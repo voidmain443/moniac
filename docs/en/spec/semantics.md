@@ -234,6 +234,10 @@ and each such call inside a copy gets its own state. A macro that calls itself, 
 or through others, is an error that names the chain of macros. So is a macro one call of
 which expands to more than 1000 copies of macros, or to calls more than 20 levels deep,
 with the chain in the message. Both are found from the definitions, before anything is
-expanded. The calls of macros of one model copy at most 100,000 elements of macros in all:
-a model that asks for more is an error that names the limit and the number asked for,
-counted from the definitions and the calls before anything is expanded.
+expanded. The calls of macros of one model copy at most 100,000 elements of macros in all,
+equations of at most 300,000 nodes ([IR-EXPR-1](ir.md#IR-EXPR-1)) and names of at most
+5,000,000 characters, the names of the copied elements and the names in the copied
+equations. A model that asks for more is an error that names the limit, the number asked
+for and the variable whose call passes the limit. The three numbers are counted from the
+definitions and the calls, before anything is expanded. A program that defines macros
+with `Model.macro` has the same limits, since they belong to the model.

@@ -146,7 +146,13 @@ All notable changes are listed here. The format follows
   a copy of itself, the `from` lines of a document add at most 100,000 elements and modules
   with paths of at most 5,000,000 characters, modules nest at most 20 deep, the path of a
   module has at most 200 characters, and the macro calls of a model copy at most 100,000
-  elements. A later block of a module made with `from` sees the members that the copy brought,
+  elements. The limits count what comes with a copy too: the equations that the `from`
+  lines of a document bring have at most 300,000 nodes and the names in them count among
+  the 5,000,000 characters, and the macro calls of a model copy equations of at most
+  300,000 nodes and names of at most 5,000,000 characters. A document of 12.6 KB that took
+  18 minutes and 1 GB is an error after 0.05 s. A copy of a module costs time in proportion
+  to what it copies: it gives the checked equations other names where it read their text
+  again, twice. A later block of a module made with `from` sees the members that the copy brought,
   and defining one of them again is "defined twice" where it silently replaced the member. A
   lookup with the name of a function that a macro or a library module calls is an error
   where it took the call. Checking 2000 macros takes 0.03 s where it took 4.5 s, and reading

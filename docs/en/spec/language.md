@@ -316,10 +316,13 @@ of the same name hides cannot be written, which is an error that names both.
 **LANG-MOD-8**{ #LANG-MOD-8 } A module cannot hold a copy of itself: `module NAME from "ID"`
 in which the new module stands inside the module `ID`, at any depth, is an error that names
 the line. The `from` lines of one document add at most 100,000 elements and modules in
-all, the new modules counted, and the paths of what they add have at most 5,000,000
-characters in all: the line that passes one of the two numbers is an error that names it,
-found before that copy is made. A program that adds modules with `Model.module` is not
-limited in these two ways. Modules nest at most 20 deep, the outermost counted, and the
+all, the new modules counted. The equations that come with them have at most 300,000
+nodes in all ([IR-EXPR-1](ir.md#IR-EXPR-1)), where a point of a lookup and a value of an
+array count as a node each. The paths of what the lines add, and the names in those
+equations, have at most 5,000,000 characters in all. The line that passes one of the three
+numbers is an error that names the line, the limit and the number that the document asks
+for, found before that copy is made. A program that adds modules with `Model.module` is
+not limited in these three ways. Modules nest at most 20 deep, the outermost counted, and the
 path of a module has at most 200 characters, in a document, in a program and in an IR
 document, whether a block, a copy or a call puts the module there: a module that would
 stand deeper or have a longer path is an error, which in a document names the line.

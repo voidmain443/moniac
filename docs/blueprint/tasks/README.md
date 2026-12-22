@@ -167,7 +167,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
 | [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 before its merge | T14, T15 | L |
-| [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review; the size of copies and item 5 open | T10 | L |
+| [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review; the limits on the size of copies on its branch, item 5 open | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, done | T11 | L |
 | [T18](T18-builtins.md) | More built-in functions | 2, done | T13, T10 | L |
@@ -234,10 +234,12 @@ Open, each for a branch of its own before 0.3:
   reads back as another model when a title or a name of 72 letters or more ends in
   three hyphens after a space. The fixes are a follow-up on the branch, and the merge
   follows them.
-- T11: the size of what copies add. The limits of the review's fixes count elements,
-  modules and the characters of paths, and not the equations that come with a copy or the
-  names of a macro's elements: a document of 12.6 KB still takes 18 minutes and 1 GB. The
-  task file has the measurements. A follow-up of the task.
+- T11: the size of what copies add. Done on the branch of the task and to be merged: the
+  limits of LANG-MOD-8 and SEM-MACRO-3 count the nodes of the equations that copies bring
+  (300,000) and the characters of the names in them (5,000,000), and a copy of a module
+  gives the checked tree other names without reading text again. The document of 12.6 KB
+  that took 18 minutes and 1 GB is an error after 0.05 s. The task file has the
+  measurements.
 - T11, item 5: the import of Vensim's `:MACRO:`, after the rest of T10 is merged.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.

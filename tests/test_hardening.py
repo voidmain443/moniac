@@ -1241,3 +1241,224 @@ def test_a_long_sum_is_an_equation_error_and_a_sum_of_300_terms_runs():
     for depth in (150, 1200):
         with pytest.raises(mn.EquationError):
             mn.parse("aux y = " + "ABS(" * depth + "1" + ")" * depth + "\n@sim stop=1").run()
+
+
+# --------------------------------------------------------------------------
+# the size of what copies bring: equations and names, not only elements
+# --------------------------------------------------------------------------
+
+
+def _balanced(terms: int, name: str = "x") -> str:
+    """A sum of ``terms`` names as a tree of even depth, which every Python reads."""
+    if terms == 1:
+        return name
+    return f"({_balanced(terms // 2, name)} + {_balanced(terms - terms // 2, name)})"
+
+
+def _copies(levels: int, body: str, width: int = 2) -> str:
+    """A module, and ``levels`` modules that each hold ``width`` copies of the one before."""
+    text = f"module m0:\n{body}end\n"
+    for i in range(1, levels + 1):
+        lines = "".join(f'  module c{k} from "m{i - 1}"\n' for k in range(width))
+        text += f"module m{i}:\n{lines}end\n"
+    return text + "@sim stop=1\n"
+
+
+def _measured(text: str, seconds: float, megabytes: float):
+    """The model of ``text``, read and compiled within ``seconds`` and with a traced peak
+    of memory under ``megabytes``; an error is returned in place of the model."""
+    import time
+    import tracemalloc
+
+    tracemalloc.start()
+    began = time.perf_counter()
+    try:
+        try:
+            result = mn.parse(text)
+            result.compiled  # noqa: B018
+        except mn.MoniacError as exc:
+            result = exc
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert time.perf_counter() - began < seconds
+    assert peak < megabytes * 2**20
+    return result
+
+
+@pytest.mark.spec("LANG-MOD-8")
+def test_the_equations_that_copies_bring_stop_at_a_limit(monkeypatch):
+    """Ten levels of two copies of a module with one equation of 2000 terms made 4094
+    elements from 12.6 KB, far below the limit of elements: 18 minutes and 1 GB."""
+    from moniac.dsl import blocks
+
+    assert blocks.MAX_COPIED_NODES == 300_000
+    long = f"  aux x = 1\n  aux y = {_balanced(2000)}\n"  # 4000 nodes
+    for levels in (6, 8, 10, 19):
+        error = _measured(_copies(levels, long), 5, 40)
+        assert isinstance(error, mn.ParseError) and error.line == 3 * 6 + 8
+        assert "line 26" in str(error) and "300000" in str(error) and "376000" in str(error)
+    # under the limit: 62 copies of the equation, 248,000 nodes
+    m = _measured(_copies(5, long), 30, 300)
+    assert len(m.elements) == 126
+    assert m.run()["m5.c1.c1.c1.c1.c1.y"].iloc[-1] == 2000
+    # many small equations pass the same limit: 40 of five nodes, 2 ** 10 copies
+    small = "  aux x = 1\n" + "".join(f"  aux y{i} = x + x * 2\n" for i in range(40))
+    error = _measured(_copies(10, small), 5, 40)
+    assert isinstance(error, mn.ParseError) and "nodes" in str(error)
+    # the points of a lookup and the values of an array are counted with the nodes
+    points = ", ".join(f"({i}, {i})" for i in range(2000))
+    error = _measured(_copies(8, f"  lookup curve = {points}\n"), 5, 40)
+    assert isinstance(error, mn.ParseError) and "nodes" in str(error)
+    values = ", ".join(["1"] * 2000)
+    text = "dim r: " + ", ".join(f"r{i}" for i in range(2000)) + "\n"
+    error = _measured(text + _copies(8, f"  const k[r] = {values}\n"), 20, 100)
+    assert isinstance(error, mn.ParseError) and "nodes" in str(error)
+    # a library model is counted as a module of the document is
+    # (a library model has small equations, so the limit is lowered to see the count)
+    library = mn.load("keen_minsky").to_ir()
+    size = sum(e.measure()[0] for e in library.elements)
+    monkeypatch.setattr(blocks, "MAX_COPIED_NODES", 10 * size)
+    lines = "".join(f'module p{i} from "keen_minsky"\n' for i in range(11))
+    error = _measured(lines, 5, 60)
+    assert isinstance(error, mn.ParseError) and "line 11: " in str(error)
+    assert "nodes" in str(error) and str(11 * size) in str(error)
+    assert len(_measured(lines.replace("module p10 ", "# "), 5, 60).modules) == 10
+
+
+@pytest.mark.spec("LANG-MOD-8")
+def test_the_names_in_the_equations_that_copies_bring_stop_at_a_limit():
+    """An equation of a copy is written anew for every copy, with every name in it: a
+    name of the model outside the module costs its length once in the document and once
+    more in each copy."""
+    name = "n" * 100_000
+    body = f"  aux y = {name} + 1\n"
+    error = _measured(f"aux {name} = 1\n" + _copies(6, body), 5, 40)
+    assert isinstance(error, mn.ParseError) and "characters" in str(error)
+    assert "5000000" in str(error) and "line " in str(error)
+    m = _measured(f"aux {name} = 1\n" + _copies(4, body), 10, 100)
+    assert len(m.elements) == 1 + 31
+
+
+@pytest.mark.spec("LANG-MOD-8")
+def test_documents_at_the_limits_of_copies_read_in_seconds():
+    """What the limits accept costs a time and a memory in proportion to what is
+    copied. The bounds are several times what this takes on a laptop under tracing."""
+    # 32,767 elements and 65,519 modules: just under the limit of 100,000
+    m = _measured(_copies(14, "  aux x = 1\n"), 60, 400)
+    assert len(m.elements) == 2**15 - 1
+    # 41,943 elements with equations of 209,000 nodes
+    small = "  aux x = 1\n" + "".join(f"  aux y{i} = x + x * 2\n" for i in range(40))
+    m = _measured(_copies(9, small), 90, 600)
+    assert len(m.elements) == 41 * (2**10 - 1)
+    # the path of a module at its limit of 200 characters, in an equation of 8000 names
+    body = f"  aux x = 1\n  aux y = {_balanced(8000)}\n"
+    m = _measured(f"module {'m' * 200}:\n{body}end\n@sim stop=1\n", 30, 200)
+    assert m.run()["m" * 200 + ".y"].iloc[-1] == 8000
+    # many lines that each copy a small module: the time does not grow with the square
+    lines = "".join(f'module p{i} from "a"\n' for i in range(20_000))
+    m = _measured("module a:\n  aux x = 1\nend\n" + lines, 60, 400)
+    assert len(m.elements) == 20_001
+
+
+def _nested_macros(inner: str, calls: int, first: int = 10, second: int = 10) -> str:
+    """``inner``, ``mid`` that calls it ``first`` times, ``outer`` that calls ``mid``
+    ``second`` times, and ``calls`` calls of ``outer``."""
+
+    def several(name: str, called: str, n: int) -> str:
+        lines = "".join(f"  aux v{i} = {called}(a + {i})\n" for i in range(n))
+        return f"macro {name}(a):\n{lines}  return {' + '.join(f'v{i}' for i in range(n))}\nend\n"
+
+    text = inner + several("mid", "inner", first) + several("outer", "mid", second)
+    return text + "".join(f"aux y{i} = outer({i})\n" for i in range(calls)) + "@sim stop=1\n"
+
+
+@pytest.mark.spec("SEM-MACRO-3")
+def test_the_equations_that_macro_calls_copy_stop_at_a_limit():
+    """Four calls made 400 copies of an equation of 2000 terms, from 12.7 KB: 7.6 s and
+    47 MB, with 250 times as many under the limit of elements."""
+    from moniac.core import macros
+
+    assert (macros.MAX_NODES, macros.MAX_CHARS) == (300_000, 5_000_000)
+    long = f"macro inner(a):\n  aux x = a + 1\n  aux y = {_balanced(2000)}\n  return y\nend\n"
+    for calls in (1, 4, 40):
+        error = _measured(_nested_macros(long, calls), 5, 40)
+        assert isinstance(error, mn.ModelError)
+        message = str(error)
+        assert "300000" in message and str(400_949 * calls) in message and "'y0'" in message
+    m = _measured(_nested_macros(long, 1, 7, 10), 30, 300)  # 70 copies, 281,000 nodes
+    assert len(m.compiled.expanded.model.elements) == 301
+    # many calls of small macros pass the same limit
+    small = "macro inner(a):\n" + "".join(f"  aux x{i} = a + {i}\n" for i in range(9))
+    small += "  return x0 + x8\nend\n"
+    error = _measured(_nested_macros(small, 90), 5, 40)
+    assert isinstance(error, mn.ModelError) and "nodes" in str(error) and "'y82'" in str(error)
+    m = _measured(_nested_macros(small, 60), 60, 600)
+    assert len(m.compiled.expanded.model.elements) == 67_260
+
+
+@pytest.mark.spec("SEM-MACRO-3")
+def test_the_names_that_macro_calls_copy_stop_at_a_limit():
+    """4000 copies of an element with a name of 10,000 characters took 94 MB from 21 KB."""
+    name = "x" * 10_000
+    long = f"macro inner(a):\n  aux {name} = a + 1\n  return {name}\nend\n"
+    for calls in (3, 40):
+        error = _measured(_nested_macros(long, calls), 5, 40)
+        assert isinstance(error, mn.ModelError) and "characters" in str(error)
+        assert "5000000" in str(error) and "'y2'" in str(error)
+    m = _measured(_nested_macros(long, 2), 30, 200)
+    assert m.run().shape == (2, 2)
+    # the name of an argument is written wherever the macros write the parameter
+    used = "macro inner(a):\n  return " + " + ".join(["a"] * 100) + "\nend\n"
+    used += "macro mid(a):\n  return " + " + ".join(["inner(a)"] * 10) + "\nend\n"
+    text = f"aux {'n' * 10_000} = 1\n" + used
+    text += "".join(f"aux y{i} = mid({'n' * 10_000})\n" for i in range(6)) + "@sim stop=1\n"
+    error = _measured(text, 5, 40)
+    assert isinstance(error, mn.ModelError) and "characters" in str(error)
+    one = _measured(used + "aux y = mid(1)\n@sim stop=1\n", 5, 40)
+    assert one.run()["y"].iloc[-1] == 1000
+
+
+def test_a_copy_of_an_element_keeps_the_tree_that_its_text_reads_as():
+    """A copy of a module gives the checked tree of an equation other names and writes
+    its text, and the compiler takes the tree. The text reads as that tree, for every
+    element of the library under a module and in copies of copies, so nothing is compiled
+    that the whitelist would not read from the text."""
+    from moniac import library
+    from moniac.core.expr import element_ir, parse_ir
+
+    models = []
+    for name in library.names():
+        m = mn.Model("host")
+        m.module("part", name)
+        models.append(m)
+        models.append(
+            mn.parse(
+                f'module a from "{name}"\nmodule b from "a"\nmodule c:\n  module d from "b"\nend\n'
+            )
+        )
+    seen = 0
+    for m in models:
+        for e in m.elements.values():
+            texts = [t for t in (e.equation, e.net, *(e.cases or {}).values()) if t]
+            for text in texts:
+                known = e.__dict__.get("_trees", {})
+                if text in known:
+                    assert known[text] == parse_ir(text, e.name)
+                    seen += 1
+                assert element_ir(e, text) == parse_ir(text, e.name)
+        assert m.to_ir() == mn.from_ir(m.to_ir()).to_ir()
+    assert seen > 400
+    # an equation that a program changes is read anew
+    m = mn.parse('module a:\n  aux x = 1\n  aux y = x + 1\nend\nmodule b from "a"\n@sim stop=1')
+    assert m.run()["b.y"].iloc[-1] == 2
+    m.elements["b.y"].equation = "b.x + 10"
+    m.invalidate()
+    assert m.run()["b.y"].iloc[-1] == 11
+    m.elements["b.y"].equation = "b.x.__class__"
+    m.invalidate()
+    with pytest.raises(mn.EquationError):
+        m.run()
+    copy = m.copy()
+    copy.elements["b.y"].equation = "b.x + 1"
+    assert copy.run()["b.y"].iloc[-1] == 2

@@ -224,27 +224,49 @@ What the merge added, found by reading and probing the fixes:
   element that uses it.
 - Korean wording of three messages and of LANG-MOD-8.
 
-Found while probing the merge and not fixed: the limits count elements, modules and the
-characters of paths, and not what comes with them. These are a follow-up of this task.
+Found while probing the merge, and fixed in the second follow-up. The limits counted
+elements, modules and the characters of paths, and not what comes with them.
 
-- A copy brings the equations of its elements, written again with the paths of their names
-  and read through the whitelist again. Ten levels of two copies of a module with one
-  equation of 2000 terms made 4094 elements from a document of 12.6 KB: 556 s to read,
-  541 s to compile and 999 MB. The limit of 100,000 elements allows 24 times as many.
+- A copy brought the equations of its elements, written again with the paths of their
+  names and read through the whitelist again. Ten levels of two copies of a module with
+  one equation of 2000 terms made 4094 elements from a document of 12.6 KB: 556 s to
+  read, 541 s to compile and 999 MB. Now the `from` lines of a document bring equations
+  of at most 300,000 nodes (LANG-MOD-8; a point of a lookup and a value of an array count
+  as a node), counted before a copy is made, and that document is an error after 0.05 s.
+  An element remembers the tree of its equation, so a copy gives the checked tree other
+  names and writes its text, and the compiler takes the tree without reading the text
+  again (`core/expr.py::element_ir`, `core/modules.py::rename_element`). Five levels
+  (126 elements, 248,000 nodes) take 0.6 s to read and 0.4 s to compile, where they took
+  12.6 s and 12.3 s.
 - One call of a macro copies the equations of the macro and the names of its elements.
   4000 copies of an element with a name of 10,000 characters took 94 MB from a document
-  of 21 KB, and 400 copies of an equation of 2000 terms took 7.6 s to compile and 47 MB
-  from a document of 12.7 KB. The limit of 100,000 elements allows 25 times and 250 times
-  as many.
-- At the limit of 200 characters, an equation of 8000 names in a module takes 3.4 s to
-  read and compile, from a document of 48 KB: the time grows with the number of names
-  times the length of the path, because an equation holds every name as a whole path.
+  of 21 KB, and 400 copies of an equation of 2000 terms took 7.6 s to compile and 47 MB.
+  Now the macro calls of a model copy equations of at most 300,000 nodes and names of at
+  most 5,000,000 characters (SEM-MACRO-3), counted from the definitions and the calls;
+  both documents are errors after 0.03 s.
+- At the limit of 200 characters, an equation of 8000 names in a module took 3.4 s to
+  read and compile. The time went into reading the long text twice more; with the
+  remembered tree it takes 0.6 s to read and 0.1 s to compile, as with a short path.
+- At the limit of copies with equations of one term (32,767 elements and 65,519 modules
+  from 838 characters), reading took 5.4 s and compiling 1.9 s. A copy no longer checks
+  each part of each path again, copies an element without its texts and looks at the
+  members of its source only: 0.7 s and 0.6 s. 20,000 lines that each copy a small module
+  read in 0.4 s; the time grew with the square of their number.
+- The characters that LANG-MOD-8 limits include the names in the equations of a copy: a
+  long name outside the module is written again in every copy that reads it.
+
+What a document at a limit costs on the maintainer's computer, without tracing of
+memory (with it, three to four times the seconds): 100,000 elements and modules, 1.3 s
+and 76 MB; 300,000 nodes in 42,000 small equations, 2.2 s and 110 MB; 300,000 nodes in
+62 long equations, 1.0 s and 29 MB; macro calls of 300,000 nodes, 0.8 s and 65 MB.
 
 Left as it is, and for the maintainer to confirm:
 
 - The limits of LANG-MOD-8 and of SEM-MACRO-3 are not provisional rules, as the 1000
-  copies and the 20 levels of SEM-MACRO-3 were not. At the limit of copies a document of
-  838 characters reads in 5 s and takes 59 MB.
+  copies and the 20 levels of SEM-MACRO-3 were not.
+- The limits bound what copies add. A document without copies costs time in proportion
+  to its own size (about 13 microseconds for each node of an equation to read and 5 to
+  compile), and nothing limits the size of a document.
 - A later block may define, inside a module made with `from`, a lookup with the name of a
   function that the copy calls. The copy keeps its function, the block's own equations
   call the lookup, and such a model cannot be written as text: the writer names both
