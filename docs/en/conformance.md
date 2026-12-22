@@ -115,7 +115,7 @@ Every model that differs or needs a wider tolerance, with what was checked.
 
 ### tests/rounding/test_rounding.xmile
 
-**semantic choice** (differs). `MODULO` of a negative number: Vensim keeps the dividend's sign, moniac the divisor's. `INTEGER` agrees. The same holds for every `MODULO`, `INTEGER`, `QUANTUM` and `ZIDZ` column of `tests/subscripted_round` when its subscripts are written out by hand (Vensim 7.3.4, double precision): only `MODULO` of negative numbers differs.
+**difference between tools** (differs). The canonical output comes from Vensim, whose `INTEGER` drops the fraction and whose `MODULO` keeps the sign of the dividend. XMILE 1.0 defines `INT` as the next integer below and `MOD` as the floored remainder (section 3.3.1), and moniac reads the file that way: `INT(-9.9)` is −10 and `-9.1 MOD 3` is 2.9.
 
 ### tests/smooth_and_stock/test_smooth_and_stock.stmx
 
@@ -343,7 +343,7 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/reference_capitalization/test_reference_capitalization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.xmile) | passed |  |
 | [tests/repeated_subscript/test_repeated_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/repeated_subscript/test_repeated_subscript.mdl) | not supported | subscripts (T10) |
 | [tests/rounding/test_rounding.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.mdl) | differs | `test modulo` at t=9: 2.9 against -0.1 (relative error 3.0e+01); semantic choice |
-| [tests/rounding/test_rounding.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile) | differs | `test modulo` at t=9: 2.9 against -0.1 (relative error 3.0e+01); semantic choice |
+| [tests/rounding/test_rounding.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile) | differs | `test modulo` at t=9: 2.9 against -0.1 (relative error 3.0e+01); difference between tools |
 | [tests/sample_if_true/test_sample_if_true.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sample_if_true/test_sample_if_true.mdl) | not supported | subscripts (T10) |
 | [tests/smaller_range/test_smaller_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smaller_range/test_smaller_range.mdl) | not supported | subscripts (T10) |
 | [tests/smooth/test_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth/test_smooth.mdl) | not supported | an order of `SMOOTHN` that is not a constant. With a fixed order, every column agrees with Vensim. |

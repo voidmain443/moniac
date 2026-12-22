@@ -124,7 +124,7 @@ watch = ["wage_share", "employment_rate", "debt_ratio"]
   설정한 모형은 여기서 모형의 `dt`를 쓰는 `rk4`로 실행되므로, 먼저
   `mn.dt_test(model, method="rk4")`로 그 타임스텝을 시험한다.
 - Vensim에서 가져온 모형은 같은 `dt`의 오일러 방법으로 Vensim과 같은 숫자를 낸다. 그래서
-  [Vensim 모형 가져오기](import-vensim.md)의 비교가 간단해진다.
+  [Vensim, Stella, XMILE 모형 가져오기](import-vensim.md)의 비교가 간단해진다.
 
 시간 단위당 100인 펄스가 0.25 시간 단위 동안 이어지면 저량에 25가 더해져야 한다.
 

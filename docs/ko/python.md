@@ -279,8 +279,9 @@ mn.library.names()                     # 라이브러리 모형의 id 목록
 재고_모형["생산"].equation            # '(목표_재고 - 재고) / 조정_시간'
 ```
 
-`mn.load("내_모형.md")`는 모형 파일을 읽고, `mn.load("model.mdl")`은 Vensim 파일을 변환한다. 어떤
-모형이든 파일로 저장할 수 있다.
+`mn.load("내_모형.md")`는 모형 파일을 읽고, `mn.load("model.mdl")`이나 `mn.load("model.stmx")`는
+Vensim이나 XMILE 파일을 변환한다([Vensim, Stella, XMILE 모형 가져오기](howto/import-vensim.md) 참고).
+어떤 모형이든 파일로 저장할 수 있다.
 
 ```python
 욕조.save("욕조.md")             # 머리말과 sd 블록이 있는 마크다운 문서

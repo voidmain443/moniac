@@ -351,7 +351,7 @@ def test_undeclared_vendor_prefixes_and_vendor_elements_are_tolerated():
 
 
 def test_drafts_of_xmile_without_a_variables_element():
-    text = f"""<xmile version="1.0" xmlns="http://www.systemdynamics.org/XMILE">
+    text = """<xmile version="1.0" xmlns="http://www.systemdynamics.org/XMILE">
   <sim_specs><start>0</start><stop>2</stop><dt>1</dt></sim_specs>
   <model>
     <stock name="s"><eqn>1</eqn><inflow>f</inflow><display x="1" y="2"/></stock>

@@ -119,6 +119,12 @@ def _fields(text: str) -> Iterator[tuple[list[str], int]]:
         yield fields, start or line
 
 
+def _plain(name: str) -> str:
+    """A name as written, without the double quotes around a quoted name."""
+    name = name.strip()
+    return name[1:-1] if len(name) > 1 and name[0] == name[-1] == '"' else name
+
+
 class _Reader:
     def __init__(self, text: str, report: ImportReport):
         self.report = report
@@ -130,8 +136,10 @@ class _Reader:
             line = text.count("\n", 0, sketch.start()) + 1
             report.ignored("layout", f"line {line}")
             text = text[: sketch.start()]
-        if ":MACRO:" in text.upper():
-            raise ParseError(msg("vensim_macro"))
+        macro = text.upper().find(":MACRO:")
+        if macro >= 0:
+            line = text.count("\n", 0, macro) + 1
+            raise ParseError(msg("vensim_macro", line=line), line)
         for fields, line in _fields(text):
             self.definition(fields, line)
 
@@ -172,14 +180,16 @@ class _Reader:
         eq = body.find("=", head)
         if eq < 0 or (not quoted and "(" in body[:eq]):
             m = _LOOKUP_DEF.match(body)
+            if not m and not quoted and re.match(r"[^=(]*:", body):  # "dim: a, b"
+                raise ParseError(msg("vensim_subscript", line=line, text=body[:60]), line)
             if not m:
                 raise ParseError(msg("vensim_equation", line=line, text=body[:80]), line)
             return m.group("name").strip(), None
         name = body[:eq].strip()
         if "[" in name and not quoted:
             raise ParseError(msg("vensim_subscript", line=line, text=name), line)
-        if ":" in name and not quoted:  # a subscript range, "dim: a, b"
-            raise ParseError(msg("vensim_equation", line=line, text=body[:80]), line)
+        if ":" in name and not quoted:  # a subscript range or a mapping
+            raise ParseError(msg("vensim_subscript", line=line, text=name), line)
         rhs = body[eq + 1 :].strip()
         # "==" marks a constant that the user may not change; the value is the same
         return name, rhs[1:].strip() if rhs.startswith("=") else rhs
@@ -287,7 +297,7 @@ class _Reader:
         for d in self.defs:
             ident = self.idents[canonical(d.name)]
             if ident != d.name.strip():
-                self.report.changed("name", f"line {d.line}", d.name, ident=ident)
+                self.report.changed("name", f"line {d.line}", _plain(d.name), ident=ident)
         return ir.Model("vensim_model", settings, tuple(recover_flows(elements).values()))
 
 

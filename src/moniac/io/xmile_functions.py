@@ -37,7 +37,6 @@ from .. import ir
 from ..core import functions as F
 from .xmile_expr import XmileSyntaxError
 
-
 #: The namespace of XMILE 1.0.
 NAMESPACE = "http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"
 #: The XML namespace of what moniac adds to a document: the attributes

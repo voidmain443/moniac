@@ -128,7 +128,7 @@ Adaptive solvers cannot run every model. These cases need a fixed step:
   `rk4`. A model set to an adaptive solver runs with `rk4` there, at the model's `dt`, so
   check that step with `mn.dt_test(model, method="rk4")` first.
 - A model imported from Vensim gives Vensim's numbers with Euler at the same `dt`, which
-  makes the comparison in [Import a Vensim model](import-vensim.md) simple.
+  makes the comparison in [Import a Vensim, Stella or XMILE model](import-vensim.md) simple.
 
 A pulse of 100 per time unit that lasts 0.25 time units should add 25 to a stock:
 

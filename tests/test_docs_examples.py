@@ -12,8 +12,8 @@ if not (ROOT / "scripts").is_dir():
     pytest.skip("documentation tests need a repository checkout", allow_module_level=True)
 BLOCK = re.compile(r"^```python\n(.*?)^```", re.DOTALL | re.MULTILINE)
 
-# Blocks that need the network, an API key, or a file the reader brings.
-NEEDS_OUTSIDE = ("mn.data.", "llm.generate", "LLMAgent(", ".widget(")
+# Blocks that need the network, an API key, a file the reader brings, or PySD.
+NEEDS_OUTSIDE = ("mn.data.", "llm.generate", "LLMAgent(", ".widget(", ".to_pysd(")
 READER_FILE = re.compile(r"load\(\"[^\"]+\.(md|mdl)\"\)")
 
 # The API reference shows signatures, not runnable code; it is checked by gen_api_docs.py.

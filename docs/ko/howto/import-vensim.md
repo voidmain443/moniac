@@ -1,10 +1,13 @@
-# Vensim 모형 가져오기
+# Vensim, Stella, XMILE 모형 가져오기
 
-교재와 논문에 실린 모형은 대부분 Vensim이나 Stella로 만들었다. moniac은 Vensim의 `.mdl` 파일을 읽으므로
-이런 모형을 파이썬에서 살펴보고, 시험하고, 고쳐 쓸 수 있다. 가져오기는 한 방향이다. moniac은 `.mdl`
-파일을 쓰지 않는다. 가져온 모형은 그 뒤로 SD-Markdown 파일이 되고, 모형의 뜻은 Vensim의 동작이 아니라
-moniac의 명세가 정한다. Stella를 비롯한 여러 도구가 쓰는 교환 형식인 XMILE은 다른 도구와 모형을 주고받는
-형식으로 가져오기와 내보내기를 모두 계획하고 있다.
+교재와 논문에 실린 모형은 대부분 Vensim이나 Stella로 만들었다. moniac은 Vensim의 `.mdl` 파일과 XMILE
+파일(`.xmile`, Stella의 `.stmx`와 `.itmx`)을 읽으므로 이런 모형을 파이썬에서 살펴보고, 시험하고, 고쳐 쓸
+수 있다. 가져온 모형은 그 뒤로 SD-Markdown 파일이 되고, 모형의 뜻은 원래 도구의 동작이 아니라 moniac의
+명세가 정한다.
+
+Vensim 파일은 한 방향이다. moniac은 `.mdl` 파일을 쓰지 않는다. Stella를 비롯한 여러 도구가 읽는 교환
+형식인 XMILE은 양방향이다. [`m.to_xmile`](#to-xmile)이 XMILE을 쓰고, [`m.to_pysd`](#pysd)는 XMILE을
+거쳐 모형을 PySD로 넘긴다.
 
 ## 파일 읽기
 
@@ -74,24 +77,183 @@ df = m.run()
 | 저량(`INTEG`), 상수, 보조변수 | 첨자(배열) |
 | 표 함수. 따로 정의한 것과 `WITH LOOKUP`, 범위가 있든 없든 | 매크로 |
 | [파이썬 가이드](../python.md)의 함수 표에 있는 함수, Vensim 이름 그대로 | 자료 방정식(`:=`, `GET XLS DATA` 같은 `GET` 함수) |
-| 공백이나 따옴표가 든 이름, 한글 이름 | moniac에 없는 함수. `ACTIVE INITIAL`, `ALLOCATE BY PRIORITY`, `GAME` 등 |
+| 공백이나 따옴표가 든 이름, 한글 이름 | moniac에 없는 함수. `ACTIVE INITIAL`, `ALLOCATE BY PRIORITY` 등 |
 | 단위, 그리고 설명으로 쓰이는 주석 | 그림 정보: 위치, 화면, 색 |
-| `INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER` | Vensim 대화 상자에서 고른 적분 방법과 그 밖의 설정 |
+| `INITIAL TIME`, `FINAL TIME`, `TIME STEP`, `SAVEPER`. 값이 숫자이거나 모형의 상수일 때 | 방정식으로 계산하는 시간 설정, Vensim 대화 상자에서 고른 적분 방법과 그 밖의 설정 |
 
 이름은 식별자로 바뀐다. 공백은 밑줄이 되고 따옴표는 빠지므로 `"birth rate"`는 `birth_rate`가,
 `effect of crowding`은 `effect_of_crowding`이 된다. 표의 점들 앞에 붙은 범위 `[(0,0)-(4,2)]`와 단위
 뒤에 붙은 범위는 버린다. 모형은 Vensim의 기본값인 오일러 방법으로 실행한다.
 
-첨자, 매크로, 자료 방정식을 만나면 가져오기가 멈추고 해당 줄을 밝힌 `ParseError`가 난다. 모르는 함수는
-가져오기를 통과하지만, 첫 실행에서 함수와 변수를 밝힌 오류가 난다. 이런 기능이 필요한 모형이라면 별도
-패키지인 PySD가 Vensim 언어 전체를 실행한다. 이름 붙은 차원과 모듈은 moniac에도 들어올 계획이다.
+`DELAY N`과 `SMOOTH N`은 `DELAYN`과 `SMOOTHN`으로 읽는다. moniac에는 게임 모드가 없으므로 `GAME(x)`는
+`x`로 읽는다.
+
+첨자, 매크로, 자료 방정식, 상수가 아닌 시간 설정을 만나면 가져오기가 멈추고 해당 줄을 밝힌 `ParseError`가
+난다. 모르는 함수는 가져오기를 통과하지만, 첫 실행에서 함수와 변수를 밝힌 오류가 난다. 이런 기능이 필요한
+모형이라면 별도 패키지인 PySD가 Vensim 언어 전체를 실행한다. 이름 붙은 차원과 모듈은 moniac에도 들어올
+계획이다.
+
+## 가져오기 보고서 { #report }
+
+두 리더는 빼거나 바꾼 것을 `m.meta["import"]`에 적어 둔다. 항목마다 처리 방식, 파일 안의 위치(`.mdl`
+파일은 줄 번호, XMILE 문서는 경로), 관련된 이름, 영어와 한국어 메시지가 있다.
+
+```python
+for entry in m.meta["import"]["entries"]:
+    print(entry["action"], entry["where"], entry["message"]["ko"])
+# ignored line 32 파일의 그림 배치는 읽지 않습니다. moniac이 구조도를 새로 그립니다
+# changed line 11 'birth rate'은(는) moniac에서 birth_rate(으)로 부릅니다
+# changed line 14 'average lifetime'은(는) moniac에서 average_lifetime(으)로 부릅니다
+# changed line 17 'effect of crowding'은(는) moniac에서 effect_of_crowding(으)로 부릅니다
+```
+
+| 처리 방식 | 뜻 |
+|---|---|
+| `skipped` | 모형의 일부를 뺐거나, 파일이 정한 동작을 재현하지 않는다. 결과가 원래 도구와 다를 수 있다 |
+| `changed` | 뜻은 같게 두고 다르게 적었다. 새 이름, 한 방향 유량의 `MAX(…, 0)` 등이다 |
+| `ignored` | 결과에 영향이 없는 것을 보존하지 않았다. 구조도, 값의 범위 등이다 |
+
+`strict=True`를 주면 `skipped` 항목이 하나라도 있을 때 그 위치를 나열한 `ParseError`가 난다. 따라서 이
+옵션으로 읽힌 모형에는 방정식이 모두 들어 있다.
+
+```python
+m = mn.read_vensim("population.mdl", strict=True)
+```
+
+보고서는 모형을 JSON으로 저장할 때(`m.save("population.json")`) 함께 저장되고, SD-Markdown에는 들어가지
+않는다.
+
+## Stella와 XMILE { #xmile }
+
+Stella는 모형을 XMILE로 저장하고, Vensim, Simlin, Insight Maker 같은 도구도 XMILE로 내보낸다. 아래
+모형을 `teacup.xmile`로 저장한다.
+
+```python
+Path("teacup.xmile").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">
+  <header><name>Teacup</name><vendor>example</vendor><product version="1.0">by hand</product></header>
+  <sim_specs method="Euler" time_units="Minute">
+    <start>0</start><stop>30</stop><dt reciprocal="true">8</dt>
+  </sim_specs>
+  <model>
+    <variables>
+      <stock name="Teacup Temperature">
+        <eqn>180</eqn>
+        <outflow>Heat_Loss_to_Room</outflow>
+        <units>Degrees</units>
+      </stock>
+      <flow name="Heat Loss to Room">
+        <eqn>(Teacup_Temperature - Room_Temperature) / Characteristic_Time</eqn>
+        <non_negative/>
+        <units>Degrees/Minute</units>
+      </flow>
+      <aux name="Room Temperature"><eqn>70</eqn><units>Degrees</units></aux>
+      <aux name="Characteristic Time"><eqn>10</eqn><units>Minute</units></aux>
+    </variables>
+  </model>
+</xmile>
+""", encoding="utf-8")
+
+tea = mn.load("teacup.xmile")                      # mn.read_xmile("teacup.xmile")도 같다
+tea.stocks, tea.flows, tea.dt, tea.method          # (['Teacup_Temperature'], ['Heat_Loss_to_Room'], 0.125, 'euler')
+tea.run()["Teacup_Temperature"].iloc[-1]           # 75.37...
+```
+
+`mn.read_xmile`은 경로나 문서의 텍스트, 그리고 `name`과 `strict`를 받는다. 모형의 이름은 파일 이름을
+따르고, 머리말의 이름은 모형의 제목이 된다.
+
+| 읽는 것 | 빼고 보고서에 적는 것 |
+|---|---|
+| 저량과 그 유입·유출, 유량, 보조변수 | 배열(`<dimensions>`, 방정식 안의 첨자) |
+| 표 함수(`<gf>`). 따로 정의한 것과 변수 안에 든 것, `<xpts>`나 `<xscale>`. 종류는 `continuous`, 그리고 따로 정의한 `extrapolate` | 종류가 `discrete`인 표 함수 |
+| 한 방향 유량(`<non_negative/>`). `MAX(방정식, 0)`으로 읽는다 | 음수가 될 수 없는 저량. 저량은 읽지만 0 아래로 내려가는 것을 막지 않는다 |
+| 단위, 설명, 시뮬레이션 설정과 적분 방법 | 모듈, 파일 안의 다른 모형, 매크로 |
+| XMILE의 방정식 문법: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, 따옴표로 감싼 이름, 중괄호 주석 | 컨베이어, 대기열, 방정식이 없는 변수 |
+
+moniac에 없는 함수(`POISSON`, `LOGNORMAL`, `EXPRND`, `PREVIOUS`, 특정 도구만의 함수)를 만나면 함수와
+변수를 밝힌 오류가 난다. 매크로를 호출해도 마찬가지다. 구조도(`<views>`)는 읽지 않는다.
+
+!!! warning "음수가 될 수 없는 저량"
+
+    Stella는 저량을 기본으로 음수가 될 수 없게 표시하고, 저량이 0에 머물도록 유출을 제한한다. moniac은
+    저량을 제한하지 않는다. 그 저량을 줄이는 유량이 없으면 이 표시는 아무것도 바꾸지 않으며, 보고서에도
+    그렇게 적힌다. 그렇지 않으면 항목이 `skipped`가 되고 `strict=True`는 파일을 거부한다. Stella에서
+    표시를 끄거나, 유출의 방정식에 제한을 직접 적는다. 예를 들면 `MIN(desired_outflow, stock / DT)`다.
+
+XMILE의 함수는 moniac의 함수로 이렇게 옮긴다.
+
+| XMILE | moniac |
+|---|---|
+| `SMTH1(x, t)`, `SMTH1(x, t, initial)`, `SMTH3`, `SMTHN(x, t, n)` | `SMOOTH(x, t)`, `SMOOTHI(x, t, initial)`, `SMOOTH3`, `SMOOTHN(x, t, x, n)` |
+| `DELAY1`, `DELAY3`, `DELAYN(x, t, n)`. 초기값이 있든 없든 | `DELAY1`, `DELAY1I`, `DELAY3`, `DELAY3I`, `DELAYN(x, t, x, n)` |
+| `DELAY(x, t)`, `DELAY(x, t, initial)` | `DELAY_FIXED(x, t, INITIAL(x))`, `DELAY_FIXED(x, t, initial)` |
+| `FORCST(x, t, horizon)`, `TREND(x, t)`, `INIT(x)` | `FORECAST(x, t, horizon)`, `TREND(x, t, 0)`, `INITIAL(x)` |
+| `PULSE(volume, time)`, `PULSE(volume, time, interval)` | `volume / dt * PULSE(time, dt)`, `volume / dt * PULSE_TRAIN(time, dt, interval, INF)`. XMILE의 펄스는 한 스텝 안에 volume만큼을 내보낸다 |
+| `RANDOM(low, high)`, `NORMAL(mean, sd)` | `RANDOM_UNIFORM(low, high)`, `RANDOM_NORMAL(-INF, INF, mean, sd)` |
+| `INT(x)`, `a MOD b`, `SAFEDIV(a, b)` | `x // 1`(그 수보다 크지 않은 가장 큰 정수), `MODULO(a, b)`, `ZIDZ(a, b)` |
+| `TIME`, `DT`, `STARTTIME`, `STOPTIME`, `PI` | `time`, `dt`, `initial_time`, `final_time`, `PI` |
+
+`STEP`, `RAMP`, `MIN`, `MAX`, `ABS`, `EXP`, `LN`, `LOG10`, `SQRT`와 삼각함수는 이름이 그대로다. Vensim이
+XMILE로 내보낸 파일에는 시간 설정이 변수(`TIME STEP`, `FINAL TIME`)로 한 번 더 들어 있는 일이 많다.
+리더는 이 변수를 빼고, 방정식에서 그 이름을 시간 설정으로 읽는다.
+
+아래의 [확인 단계](#checklist)는 XMILE 모형에도 그대로 쓴다. 숫자는 Stella가 CSV 파일로 내보낸 실행
+결과와 비교한다.
+
+## XMILE 쓰기 { #to-xmile }
+
+`m.to_xmile`은 모형을 XMILE 1.0으로 쓴다. Stella를 비롯한 다른 도구에서 읽을 수 있다.
+
+```python
+m.to_xmile("population.xmile")          # 파일을 쓰고 텍스트를 돌려준다
+print(m.to_xmile()[:38])                # <?xml version="1.0" encoding="utf-8"?>
+
+back = mn.read_xmile("population.xmile", strict=True)
+(back.run() - df).abs().max().max()     # 0.0
+```
+
+같은 모형은 언제나 같은 텍스트가 되므로 파일을 버전 관리에 넣을 수 있다. 라이브러리의 모형은 모두 XMILE을
+거쳐 돌아와도 결과가 같다. XMILE에 담을 수 있는 것은 moniac 모형보다 적다. 나머지는 다음과 같이 된다.
+
+| 모형에 있는 것 | XMILE 파일에서 |
+|---|---|
+| XMILE에 없는 함수. `TANH`, `QUANTUM`, `PULSE_TRAIN`, `NPV`, `SAMPLE_IF_TRUE`, 범위가 있는 `RANDOM_NORMAL` 등 | moniac의 이름 공간에 `moniac.TANH(x)`처럼 쓴다. 머리말에 `<options namespace="std, moniac"/>`를 선언한다. moniac은 다시 읽고, 다른 도구는 모르는 함수라고 알린다 |
+| `PULSE`, `XIDZ`, `ZIDZ`, `LOG(x, base)`, `INTEGER` | `IF … THEN … ELSE`와 표준 함수로 풀어 쓴다. 어느 도구에서나 같은 값이 나온다 |
+| 방정식 안의 표(`WITH_LOOKUP`) | 표 함수. 더 긴 방정식 안에 든 표에는 `<변수>_table`이라는 이름을 붙인다 |
+| `INTEG(rate, initial)`로 쓴 저량 | 저량 하나와 `<저량>_net_flow`라는 유량 하나 |
+| 식으로 계산하는 상수 | `moniac:kind="const"` 속성이 붙은 보조변수. 다른 도구는 이 속성을 무시한다 |
+| 값이 있는 자료 변수 | 보조변수. 숫자 하나이거나 시간의 표 함수다. 실행할 때 값을 받는 자료 변수는 오류다 |
+| 저장 간격 | `<sim_specs>`의 `moniac:saveper` 속성 |
+| 라벨, 참고 문헌, 사고실험, 구조도 배치 | 쓰지 않는다. XMILE에는 둘 자리가 없고, 파일에 `<views>`도 없다. 다른 도구가 구조도를 새로 그린다 |
+| 파이썬 함수(`mn.vectorize`) | 오류. SD-Markdown 언어로 쓴 것만 내보낸다 |
+| 대소문자만 다른 두 이름 | 오류. XMILE은 둘을 구별하지 않는다 |
+
+## 모형을 PySD로 넘기기 { #pysd }
+
+[PySD](https://pysd.readthedocs.io/)는 Vensim과 XMILE 모형을 파이썬에서 실행한다. `m.to_pysd()`는
+모형을 XMILE로 쓰고 PySD가 그것을 읽게 한다. 결과를 견주어 볼 두 번째 구현이 생기는 셈이다. 추가 설치
+항목 `interop`이 필요하다.
+
+```bash
+pip install "moniac[interop]"
+```
+
+```python
+theirs = m.to_pysd().run()
+ours = m.run(method="euler")            # PySD는 오일러 방법으로 적분한다
+(theirs[ours.columns] - ours).abs().max().max()    # 0.0
+```
+
+PySD는 XMILE의 함수는 알지만 moniac 이름 공간의 함수는 모른다. 그런 함수를 쓰는 모형에서는 그 함수들을
+밝힌 `ModelError`가 난다.
 
 ## 가져온 모형 확인하기 { #checklist }
 
 실행된다고 해서 확인을 마친 모형은 아니다. 결과를 쓰기 전에 아래 단계를 차례로 밟는다.
 
-**1. 시간 설정.** Vensim의 제어판과 비교한다. Vensim 모형이 다른 적분 방법을 썼다면 그 방법으로 바꾼다
-(`m.method = "rk4"`나 `m.run(method="rk4")`).
+**1. 시간 설정.** Vensim의 제어판과 비교한다. `.mdl` 파일에는 적분 방법이 없다. Vensim 모형이 다른 방법을
+썼다면 그 방법으로 바꾼다(`m.method = "rk4"`나 `m.run(method="rk4")`). XMILE 파일에는 적분 방법이 적혀
+있고, moniac은 그 방법을 쓴다.
 
 ```python
 m.start, m.stop, m.dt, m.saveper, m.time_unit, m.method   # (0.0, 50.0, 0.25, 0.25, 'Year', 'euler')

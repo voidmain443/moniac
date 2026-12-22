@@ -58,8 +58,8 @@ SD-Markdown 문서로 저장할 수 있으며, 이 문서는 논문처럼 읽히
   실행한다. 모형 파일에 질문과 실험을 함께 적어 둘 수 있고, 논문으로 발표된 경제 모형 11개에는
   사고실험이 딸려 있다.
 - 모형은 마크다운 문서로도 저장된다. YAML 머리말과 `sd` 코드 블록으로 이루어진 문서라서 GitHub에서
-  읽히고, git으로 변경 내역을 비교할 수 있으며, 파일 그대로 실행된다. Vensim `.mdl` 파일도 가져올
-  수 있다.
+  읽히고, git으로 변경 내역을 비교할 수 있으며, 파일 그대로 실행된다. Vensim `.mdl` 파일과 XMILE
+  파일(Stella)도 가져올 수 있고, 모형을 XMILE로 내보낼 수 있다.
 - 모형의 뜻은 공개 명세가 정한다. SD-Markdown 문법, JSON Schema가 딸린 모형 중간 표현(IR), 시뮬레이션
   규칙을 번호 붙은 규칙 134개로 적었고, 규칙마다 시험으로 확인한다. `m.explain()`을 실행하면 `SMOOTH`,
   `DELAY_FIXED` 같은 함수가 어떤 저량으로 펼쳐지는지 볼 수 있다.
@@ -84,6 +84,7 @@ SD-Markdown 문서로 저장할 수 있으며, 이 문서는 논문처럼 읽히
 pip install moniac                # uv 프로젝트에서는 uv add moniac
 pip install "moniac[jupyter]"     # 슬라이더와 의사결정 게임용 ipywidgets 추가
 pip install "moniac[all]"         # polars, xarray, Anthropic SDK(Claude로 모형 초안 작성) 추가
+pip install "moniac[interop]"     # PySD 추가. 모형을 PySD에서도 실행한다(m.to_pysd())
 uvx moniac studio bathtub         # 설치하지 않고 스튜디오 열어 보기
 ```
 
@@ -337,6 +338,8 @@ game.history    # 시뮬레이션 경로 전체(DataFrame)
 
 ```python
 m = mn.load("model.mdl")      # Vensim 가져오기: 방정식, INTEG, 표 함수, 제어 설정
+m = mn.load("model.stmx")     # Stella와 XMILE 가져오기. 뺀 것은 m.meta["import"]에 적힌다
+m.to_xmile("model.xmile")     # XMILE 내보내기. Stella 등 다른 도구에서 읽는다
 print(m.to_markdown())        # 같은 모형을 SD-Markdown 문서로 출력
 ```
 

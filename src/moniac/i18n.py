@@ -745,8 +745,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "PySD에는 {names} 함수가 없고 XMILE에도 없습니다. 이 모형은 PySD로 넘길 수 없습니다",
     },
     "vensim_macro": {
-        "en": "Vensim macros are not supported yet",
-        "ko": "Vensim 매크로는 아직 지원하지 않습니다",
+        "en": "line {line}: Vensim macros are not supported yet",
+        "ko": "{line}번째 줄: Vensim 매크로는 아직 지원하지 않습니다",
     },
     "vensim_data": {
         "en": "line {line}: Vensim data equations are not supported yet: {text}",

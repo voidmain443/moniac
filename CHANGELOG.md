@@ -6,6 +6,23 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- XMILE, the exchange format of Stella and other tools: `mn.read_xmile` (and `mn.load`)
+  reads `.xmile`, `.stmx` and `.itmx` files, and `m.to_xmile()` writes XMILE 1.0. Every
+  model of the library comes back from XMILE with the same results.
+- An import report: both readers record what they left out, changed or ignored in
+  `m.meta["import"]`, with the line or the place in the document, and `strict=True` turns
+  anything left out into an error.
+- `m.to_pysd()` gives a model to PySD through XMILE, with the new extra `interop`.
+- The conformance report runs the XMILE files of the test models as well.
+
+### Changed
+
+- The Vensim reader builds the model IR. It reads `DELAY N` and `SMOOTH N`, `==`, `GAME`,
+  names and comments with odd quotes, and time settings given by a constant of the model.
+  A time setting that an equation computes is now an error; it was ignored before.
+
 ## [0.2.0] - 2026-12-22
 
 The foundation for 1.0: a public model representation, a first specification of what a

@@ -110,7 +110,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 ### tests/rounding/test_rounding.xmile
 
-**정의의 차이** (차이). 음수의 `MODULO`: Vensim은 나뉘는 수의 부호를, moniac은 나누는 수의 부호를 따른다. `INTEGER`는 일치한다. `tests/subscripted_round`의 첨자를 손으로 풀어 써서 비교해도 (Vensim 7.3.4, 배정밀도) `MODULO`, `INTEGER`, `QUANTUM`, `ZIDZ` 열 가운데 음수의 `MODULO`만 다르다.
+**도구 간 차이** (차이). 기준 결과는 Vensim에서 나왔다. Vensim의 `INTEGER`는 소수부를 버리고 `MODULO`는 나뉘는 수의 부호를 따른다. XMILE 1.0은 `INT`를 그 수보다 크지 않은 가장 큰 정수로, `MOD`를 내림 나머지로 정의하며(3.3.1절), moniac은 파일을 그 정의대로 읽는다. `INT(-9.9)`는 −10이고 `-9.1 MOD 3`은 2.9다.
 
 ### tests/smooth_and_stock/test_smooth_and_stock.stmx
 
@@ -338,7 +338,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/reference_capitalization/test_reference_capitalization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.xmile) | 통과 |  |
 | [tests/repeated_subscript/test_repeated_subscript.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/repeated_subscript/test_repeated_subscript.mdl) | 지원 안 함 | 첨자(T10) |
 | [tests/rounding/test_rounding.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.mdl) | 차이 | `test modulo` (t=9): 2.9, 기준 -0.1(상대 오차 3.0e+01); 정의의 차이 |
-| [tests/rounding/test_rounding.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile) | 차이 | `test modulo` (t=9): 2.9, 기준 -0.1(상대 오차 3.0e+01); 정의의 차이 |
+| [tests/rounding/test_rounding.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/rounding/test_rounding.xmile) | 차이 | `test modulo` (t=9): 2.9, 기준 -0.1(상대 오차 3.0e+01); 도구 간 차이 |
 | [tests/sample_if_true/test_sample_if_true.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/sample_if_true/test_sample_if_true.mdl) | 지원 안 함 | 첨자(T10) |
 | [tests/smaller_range/test_smaller_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smaller_range/test_smaller_range.mdl) | 지원 안 함 | 첨자(T10) |
 | [tests/smooth/test_smooth.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/smooth/test_smooth.mdl) | 지원 안 함 | 상수가 아닌 `SMOOTHN`의 차수. 차수를 고정하면 모든 열이 Vensim과 일치한다. |
