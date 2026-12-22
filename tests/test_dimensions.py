@@ -528,6 +528,7 @@ def test_subscripts_in_expressions():
 
 
 @pytest.mark.spec("LANG-DIM-7", "IR-DIM-1", "IR-DIM-2", "IR-DIM-3", "IR-DOC-1")
+@pytest.mark.filterwarnings("ignore:simulation produced")  # an initial value of infinity
 def test_a_model_with_dimensions_round_trips():
     jsonschema = pytest.importorskip("jsonschema")
     text = """

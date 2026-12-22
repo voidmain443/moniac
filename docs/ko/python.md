@@ -502,7 +502,7 @@ ds["consumption"].isel(time=-1).to_pandas()     # 저축률 × 감가상각률�
 상수 하나만 바꿀 때는 `solow.sweep("saving_rate", [0.1, 0.2, 0.3])`처럼 쓴다. `mn.sample`은 모형을
 돌리지 않고 몬테카를로 시뮬레이션의 매개변수 조합만 뽑는다.
 
-## 차원
+## 차원 { #dimensions }
 
 여러 지역이나 연령대를 다루는 모형은 같은 식을 지역마다, 연령대마다 되풀이한다. 차원은 이런 묶음에
 이름을 한 번 붙여 두는 것이고, `dims=`를 준 변수는 원소마다 값을 하나씩 가진다.
@@ -564,7 +564,7 @@ runs.to_xarray()["population"].dims          # ('time', 'run', 'region', 'age')
 단위, 루프, `equilibrium()`, `explain()`, 시뮬레이터는 차원이 없을 때와 같이 쓴다. 변수 하나의 단위는
 하나이고, 루프는 원소마다가 아니라 변수마다 한 번씩 나온다. 차원이나 원소, 값의 모양이 맞지 않으면
 변수 이름을 밝힌 `mn.DimensionError`가 난다. SD-Markdown에서는 같은 모형을
-[`dim` 줄과 첨자](language.md#차원)로 쓴다. 라이브러리의 [`regional_migration`](library.md)이
+[`dim` 줄과 첨자](language.md#dimensions)로 쓴다. 라이브러리의 [`regional_migration`](library.md)이
 완성된 예다.
 
 ## 한 단계씩 실행하기
