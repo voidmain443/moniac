@@ -563,6 +563,22 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the module '{module}' needs a value for its input '{port}'",
         "ko": "모듈 '{module}'의 입력 '{port}'에 값을 주어야 합니다",
     },
+    "pattern_count": {
+        "en": "'{name}' of a structure is a whole number from {least} to 100, not {value}",
+        "ko": "구조의 '{name}'에는 {least}부터 100까지의 정수를 주어야 합니다. 받은 값: {value}",
+    },
+    "pattern_param": {
+        "en": "the parameter '{name}' of the structure '{module}' is a number or an expression of the model, not a truth value or NaN",
+        "ko": "구조 '{module}'의 매개변수 '{name}'에는 수나 모형의 식을 주어야 합니다. 참·거짓 값이나 NaN은 쓸 수 없습니다",
+    },
+    "pattern_each": {
+        "en": "'{name}' has {given} values for {cohorts} cohorts: give one value for all cohorts, or one for each",
+        "ko": "'{name}'에 준 값은 {given}개인데 코호트는 {cohorts}개입니다. 모든 코호트에 쓸 값 하나를 주거나 코호트마다 하나씩 주어야 합니다",
+    },
+    "pattern_cohorts": {
+        "en": 'the aging chain \'{module}\' needs the names of its cohorts, at least one: cohorts=["young", "old"]',
+        "ko": '노화 사슬 \'{module}\'에는 코호트 이름을 하나 이상 주어야 합니다. 예: cohorts=["young", "old"]',
+    },
     "module_output_missing": {
         "en": "build() of the module '{module}' made no variable for its output '{port}'",
         "ko": "모듈 '{module}'의 build()가 출력 '{port}'에 해당하는 변수를 만들지 않았습니다",
