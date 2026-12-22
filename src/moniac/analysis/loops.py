@@ -3,7 +3,8 @@
 Link polarity is measured numerically: each equation is evaluated at several
 points of a baseline run with one input nudged up and down. Stateful
 functions (``SMOOTH``, ``DELAY3`` ...) are replaced by their input for this
-purpose and the link is marked as *delayed*.
+purpose and the link is marked as *delayed*. A random function is replaced by the
+centre of its distribution, so that a draw does not decide the sign of a link.
 """
 
 from __future__ import annotations
@@ -46,12 +47,45 @@ _PASS_THROUGH = {
 }
 
 
-class _Static(ast.NodeTransformer):
-    """Replace stateful calls by their input, remembering which names were inside them."""
+def _call(name: str, *args: ast.expr) -> ast.Call:
+    return ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=list(args), keywords=[])
 
-    def __init__(self, lookups):
+
+def _centre(up: str, args: list[ast.expr]) -> ast.expr | None:
+    """The centre of a random function's distribution as an expression of its arguments."""
+    if up == "RANDOM_UNIFORM":  # (lo, hi[, seed]): halfway between the limits
+        return ast.BinOp(
+            left=ast.BinOp(left=args[0], op=ast.Add(), right=args[1]),
+            op=ast.Div(),
+            right=ast.Constant(2),
+        )
+    if up == "RANDOM_NORMAL":  # (lo, hi, mean, sd[, seed]): the mean, held inside the limits
+        return _call("MIN", _call("MAX", args[2], args[0]), args[1])
+    return None
+
+
+class _Static(ast.NodeTransformer):
+    """Replace stateful calls by their input, remembering which names were inside them.
+
+    The tree that comes out holds only what one equation can compute at one moment: a
+    random function gives way to the centre of its distribution, and a table written
+    inside ``WITH_LOOKUP`` to the hidden lookup that the compiler made of it.
+    """
+
+    def __init__(self, lookups: Mapping[str, F.LookupTable]):
         self.lookups = lookups
         self.delayed: set[str] = set()
+
+    def _hidden_lookup(self, table: ast.expr) -> str | None:
+        """The name of the compiler's lookup with the points of ``table``."""
+        try:
+            points = tuple(sorted((float(x), float(y)) for x, y in ast.literal_eval(table)))
+        except (TypeError, ValueError, SyntaxError):
+            return None
+        for name, made in self.lookups.items():
+            if name.startswith("__wl") and made.points == points and not made.extrapolate:
+                return name
+        return None
 
     def visit_Call(self, node):
         fname = call_name(node)
@@ -63,7 +97,14 @@ class _Static(ast.NodeTransformer):
                     self.delayed.update(names)
                 return self.visit(node.args[_PASS_THROUGH[up]])
             if up == "WITH_LOOKUP":
-                return node
+                hidden = self._hidden_lookup(node.args[1])
+                if hidden is None:
+                    return node
+                return _call(hidden, self.visit(node.args[0]))
+            if up is not None and F.BUILTINS[up].kind == "random":
+                centre = _centre(up, [self.visit(arg) for arg in node.args])
+                if centre is not None:
+                    return centre
         self.generic_visit(node)
         return node
 
@@ -81,7 +122,7 @@ class _Evaluator:
 
 
 def _static_tree(model, tree):
-    tr = _Static(set(model.compiled.lookups))
+    tr = _Static(model.compiled.lookups)
     return tr.visit(copy.deepcopy(tree)), tr.delayed
 
 

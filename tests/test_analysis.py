@@ -28,6 +28,41 @@ def test_loops_and_links():
     assert links[("deaths", "population")] == "-"
 
 
+def test_links_of_random_functions_and_tables_inside_an_equation():
+    """A draw does not decide the sign of a link: a random function counts as the centre
+    of its distribution. A table written inside WITH_LOOKUP is read as the model reads it."""
+    m = mn.parse(
+        """
+stock s = 1
+aux effect = WITH_LOOKUP(SMOOTH(s, 2), [(0, 0), (1, 1), (2, 4)])
+aux drag = WITH_LOOKUP(s, [(0, 3), (1, 2), (2, 0)])
+const spread = 1
+aux noise = RANDOM_UNIFORM(0, effect) + RANDOM_NORMAL(0, 10, drag, spread, 7)
+flow f: -> s = (effect - drag) / 10 + 0 * noise
+@sim stop=4 dt=0.25
+"""
+    )
+    table = m.links()
+    links = table.set_index(["source", "target"])["polarity"]
+    assert links[("s", "effect")] == "+" and links[("s", "drag")] == "-"
+    assert links[("effect", "noise")] == "+"  # the upper limit of the uniform draw
+    assert links[("drag", "noise")] == "+"  # the mean of the normal draw
+    assert links[("spread", "noise")] == "0"  # the spread does not move the centre
+    delayed = table.set_index(["source", "target"])["delayed"]
+    assert delayed[("s", "effect")] and not delayed[("s", "drag")]
+    loops = m.loops()
+    assert "s → effect → f → s" in set(loops["path"])
+    assert m.diagram("cld") is not None
+
+
+@pytest.mark.parametrize("name", mn.library.names())
+def test_every_library_model_has_its_links_and_loops(name):
+    m = mn.load(name)
+    links = m.links()
+    assert set(links["polarity"]) <= {"+", "-", "±", "0"}
+    assert len(m.loops()) >= 0 and m.diagram("cld") is not None
+
+
 def test_delayed_links_are_marked():
     m = mn.parse("stock s = 1\naux p = SMOOTH(s, 3)\nflow f: -> s = -0.1 * p\n@sim stop=10 dt=0.25")
     loops = m.loops()

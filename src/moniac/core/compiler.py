@@ -25,7 +25,7 @@ from types import CodeType
 import numpy as np
 
 from .. import ir
-from ..errors import EquationError
+from ..errors import EquationError, UndefinedNameError
 from ..i18n import msg
 from ..ir.nodes import binary_op, chain, compare_op, number_ast
 from . import functions as F
@@ -398,11 +398,13 @@ class _CodeGen:
         if fname in self.comp.functions and F.canonical(fname) is None:
             return _call("_U_" + fname, args)
         up = F.canonical(fname)
-        assert up is not None  # resolve_names let only known functions through
+        if up is None:  # resolve_names lets only known functions through to the model's code
+            raise UndefinedNameError(msg("unknown_function", name=fname, owner="?", hint=""))
         b = F.BUILTINS[up]
         if b.kind == "time":
             args = [_name("t"), _name("_ctx"), *args]
         elif b.kind == "random":
-            assert expr.site is not None  # resolve_names allows random calls only where expanded
+            if expr.site is None:  # the passes number a random call wherever they allow one
+                raise EquationError(msg("random_here", name=up, owner="?"))
             args = [_name("t"), _name("_ctx"), ast.Constant(expr.site), *args]
         return _call("_F_" + up, args)
