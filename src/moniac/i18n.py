@@ -856,6 +856,42 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is an array; arrays are not read yet, so the variable was left out",
         "ko": "'{name}'은(는) 배열입니다. 배열은 아직 읽지 못하므로 이 변수를 뺐습니다",
     },
+    "import_bad_element": {
+        "en": "{where}: '{text}' cannot name an element of a dimension: an element is words of visible characters with one blank between them, without a comma, a bracket, a quote, a backslash or one of ! # ; : =",
+        "ko": "{where}: '{text}'은(는) 차원의 원소 이름이 될 수 없습니다. 원소 이름은 보이는 글자로 된 낱말을 빈칸 하나로 이은 것이고, 쉼표, 대괄호, 따옴표, 역슬래시와 ! # ; : = 는 쓸 수 없습니다",
+    },
+    "import_too_many": {
+        "en": "{where}: the file asks for {count} {what}, and a reader builds at most {limit}",
+        "ko": "{where}: 파일이 {what} {count}개를 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_subscript_cover": {
+        "en": "'{name}' is not defined for every element of a subscript range of the file, so the variable was left out",
+        "ko": "'{name}'은(는) 파일의 어느 첨자 범위에 대해서도 모든 원소가 정의되어 있지 않아 이 변수를 뺐습니다",
+    },
+    "import_subscript_use": {
+        "en": "'{name}' uses the subscript '{text}' where moniac cannot say which element it means, so the variable was left out",
+        "ko": "'{name}'에 쓴 첨자 '{text}'이(가) 어느 원소를 뜻하는지 moniac이 정할 수 없어 이 변수를 뺐습니다",
+    },
+    "import_subscript_shared": {
+        "en": "'{name}' picks the element '{text}', which two dimensions of one variable share; moniac picks an element by its name alone, so the variable was left out",
+        "ko": "'{name}'이(가) 고르는 원소 '{text}'은(는) 한 변수의 두 차원에 모두 있습니다. moniac은 원소를 이름만으로 고르므로 이 변수를 뺐습니다",
+    },
+    "import_subscript_lookup": {
+        "en": "the lookup '{name}' has subscripts; a table function of moniac has no dimensions, so it was left out",
+        "ko": "표 함수 '{name}'에 첨자가 있습니다. moniac의 표 함수에는 차원이 없으므로 뺐습니다",
+    },
+    "import_subscript_value": {
+        "en": "'{name}' uses the subscript range '{text}' as a number, which moniac does not read, so the variable was left out",
+        "ko": "'{name}'이(가) 첨자 범위 '{text}'을(를) 숫자로 씁니다. moniac은 이를 읽지 못하므로 이 변수를 뺐습니다",
+    },
+    "import_mapping": {
+        "en": "the mapping of '{name}' onto '{text}' lists its elements one by one; it was left out, so a variable that needs it is left out as well",
+        "ko": "'{name}'을(를) '{text}'에 대응시키는 규칙이 원소를 하나씩 나열합니다. 이 대응은 읽지 않았고, 이 대응이 필요한 변수도 빠집니다",
+    },
+    "import_stock_parts": {
+        "en": "the stock '{name}' is defined part by part; its rates are the flow '{flow}'",
+        "ko": "저량 '{name}'은(는) 부분별로 정의되어 있습니다. 변화율은 유량 '{flow}'(으)로 옮겼습니다",
+    },
     "import_module": {
         "en": "the module '{name}' was left out; modules are not read yet",
         "ko": "모듈 '{name}'을(를) 뺐습니다. 모듈은 아직 읽지 못합니다",
@@ -1015,6 +1051,30 @@ MESSAGES: dict[str, dict[str, str]] = {
     "vensim_subscript": {
         "en": "line {line}: subscripted variables are not supported yet: {text}",
         "ko": "{line}번째 줄: 첨자가 있는 변수는 아직 지원하지 않습니다: {text}",
+    },
+    "vensim_subscript_use": {
+        "en": "line {line}: '{name}' writes '{var}' with subscripts that '{var}' does not have",
+        "ko": "{line}번째 줄: '{name}'에서 '{var}'에 붙인 첨자가 '{var}'의 첨자와 맞지 않습니다",
+    },
+    "vensim_subscript_unknown": {
+        "en": "line {line}: '{text}' is not a subscript range or an element of one",
+        "ko": "{line}번째 줄: '{text}'은(는) 첨자 범위도 그 원소도 아닙니다",
+    },
+    "vensim_subscript_element": {
+        "en": "line {line}: '{text}' is not an element of '{name}'",
+        "ko": "{line}번째 줄: '{text}'은(는) '{name}'의 원소가 아닙니다",
+    },
+    "vensim_subscript_count": {
+        "en": "line {line}: the definitions of '{name}' do not have the same subscripts",
+        "ko": "{line}번째 줄: '{name}'의 정의마다 첨자가 다릅니다",
+    },
+    "vensim_element_twice": {
+        "en": "line {line}: the subscript range '{name}' has the element '{text}' twice",
+        "ko": "{line}번째 줄: 첨자 범위 '{name}'에 원소 '{text}'이(가) 두 번 나옵니다",
+    },
+    "vensim_values": {
+        "en": "line {line}: '{name}' needs {expected} numbers here and has {got}",
+        "ko": "{line}번째 줄: '{name}'에는 여기서 숫자 {expected}개가 필요한데 {got}개가 있습니다",
     },
     "vensim_equation": {
         "en": "line {line}: cannot read Vensim equation: {text}",

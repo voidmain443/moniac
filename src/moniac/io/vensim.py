@@ -6,7 +6,9 @@ names, and the control section (``INITIAL TIME``, ``FINAL TIME``,
 ``TIME STEP``, ``SAVEPER``). Flows are recovered from ``INTEG(inflow -
 outflow, ...)`` so diagrams show proper stocks and flows.
 
-Not supported yet: subscripts (arrays), macros, data equations
+Subscript ranges and subscripted variables become dimensions (:mod:`moniac.io.vensim_arrays`).
+
+Not supported yet: macros, data equations
 (``:=``, ``GET XLS DATA``), time settings that change during a run, and the sketch
 (diagram layout). For complete Vensim coverage run the model with PySD; this importer
 is for moving models into the moniac text format.
@@ -35,6 +37,7 @@ from ..i18n import msg
 from .naming import canonical, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
+from .vensim_arrays import Arrays, Skip, range_head, read_numbers, split_name
 
 # The line that starts the sketch: three backslashes, or two in files that passed through
 # a tool that read the backslash as an escape
@@ -85,6 +88,8 @@ class _Definition:
     unit: str | None
     doc: str | None
     line: int
+    subs: tuple[str, ...] | None = None  # the subscripts after the name, as keys
+    excepts: tuple[tuple[str, ...], ...] = ()  # the subscripts after :EXCEPT:
 
 
 def _fields(text: str) -> Iterator[tuple[list[str], int]]:
@@ -136,6 +141,7 @@ def _plain(name: str) -> str:
 class _Reader:
     def __init__(self, text: str, report: ImportReport):
         self.report = report
+        self.arrays = Arrays(report)
         self.defs: list[_Definition] = []
         self.controls: dict[str, tuple[str, str, int]] = {}  # setting -> (text, unit, line)
         text = text.replace("{UTF-8}", "", 1)
@@ -165,6 +171,10 @@ class _Reader:
         where = f"line {line}"
         if ":=" in _QUOTED.sub("", body) or re.search(r"GET\s+\w+\s+DATA", body, re.I):
             raise ParseError(msg("vensim_data", line=line, text=body[:60]), line)
+        head = range_head(body)
+        if head is not None:  # a subscript range: "region: seoul, busan"
+            self.arrays.define(*head, line)
+            return
         name, rhs = self.split(body, line)
         if _UNIT_RANGE.search(unit):
             unit = _UNIT_RANGE.sub("", unit).strip()
@@ -175,11 +185,17 @@ class _Reader:
         if rhs is None:
             m = _LOOKUP_DEF.match(body)
             assert m is not None
+            if "[" in _QUOTED.sub("", name):  # moniac's table functions have no dimensions
+                self.report.skipped("subscript_lookup", where, split_name(name, line)[0])
+                return
             self.defs.append(_Definition("lookup", name, m.group("body"), unit, doc, line))
         elif canonical(name) in _CONTROL and not name.startswith('"'):
             self.controls[_CONTROL[canonical(name)]] = (rhs, unit, line)
         else:
-            self.defs.append(_Definition("eq", name, rhs, unit or None, doc or None, line))
+            name, subs, excepts = split_name(name, line)
+            self.defs.append(
+                _Definition("eq", name, rhs, unit or None, doc or None, line, subs, excepts)
+            )
 
     def split(self, body: str, line: int) -> tuple[str, str | None]:
         """The name and the right side of an equation; None for a lookup's points."""
@@ -188,16 +204,10 @@ class _Reader:
         eq = body.find("=", head)
         if eq < 0 or (not quoted and "(" in body[:eq]):
             m = _LOOKUP_DEF.match(body)
-            if not m and not quoted and re.match(r"[^=(]*:", body):  # "dim: a, b"
-                raise ParseError(msg("vensim_subscript", line=line, text=body[:60]), line)
             if not m:
                 raise ParseError(msg("vensim_equation", line=line, text=body[:80]), line)
             return m.group("name").strip(), None
         name = body[:eq].strip()
-        if "[" in name and not quoted:
-            raise ParseError(msg("vensim_subscript", line=line, text=name), line)
-        if ":" in name and not quoted:  # a subscript range or a mapping
-            raise ParseError(msg("vensim_subscript", line=line, text=name), line)
         rhs = body[eq + 1 :].strip()
         # "==" marks a constant that the user may not change; the value is the same
         return name, rhs[1:].strip() if rhs.startswith("=") else rhs
@@ -205,12 +215,25 @@ class _Reader:
     # ---- names ----------------------------------------------------------
     def names(self) -> None:
         used: set[str] = set()
+        self.used = used
         self.idents: dict[str, str] = {}
+        self.groups: dict[str, list[_Definition]] = {}  # the definitions of each variable
         for d in self.defs:
             key = canonical(d.name)
-            if key in self.idents:
+            group = self.groups.setdefault(key, [])
+            group.append(d)
+            # only a variable with subscripts may have an equation for each of its parts
+            if key in self.arrays.ranges or (len(group) > 1 and any(x.subs is None for x in group)):
                 raise ParseError(msg("vensim_duplicate", line=d.line, name=d.name), d.line)
-            self.idents[key] = identifier(d.name, used)
+            if key not in self.idents:
+                self.idents[key] = identifier(d.name, used)
+        labels = set(self.arrays.labels.values())
+        for r in self.arrays.ranges.values():
+            r.ident = identifier(r.name, used)
+            while r.ident in labels:  # no element may have the name of a dimension
+                r.ident = identifier(r.ident + "_dim", used)
+            self.idents[r.key] = r.ident
+            self.arrays.by_ident[r.ident] = r
         self.patterns = []
         for key in sorted(self.idents, key=len, reverse=True):
             words = key.split(" ")
@@ -275,17 +298,109 @@ class _Reader:
             if points is None:
                 raise ParseError(msg("vensim_lookup", line=d.line, name=d.name), d.line)
             return ir.Element(ident, "lookup", points=points, **common)
-        text = self.rename(_RANGE.sub("", d.body))  # WITH LOOKUP(x, ([range], points))
-        integ = re.match(r"^INTEG\s*\((.*)\)\s*$", text, re.IGNORECASE)
+        text = self.text(d)
+        integ = self.integ(text, ident, d)
         if integ:
-            parts = split_top_level(integ.group(1))
-            if len(parts) != 2:
-                raise ParseError(msg("vensim_integ", line=d.line, name=d.name), d.line)
-            rate, initial = (self.expression(p, ident, d) for p in parts)
+            rate, initial = (self.arrays.write(tree, {}, d.line, d.name) for tree in integ)
             return ir.Element(ident, "stock", equation=initial, rate=rate, **common)
         if is_number(text):
             return ir.Element(ident, "const", value=number_value(text), **common)
-        return ir.Element(ident, "aux", equation=self.expression(text, ident, d), **common)
+        equation = self.arrays.write(self.expression(text, ident, d), {}, d.line, d.name)
+        return ir.Element(ident, "aux", equation=equation, **common)
+
+    def text(self, d: _Definition) -> str:
+        """The right side of ``d`` with the model's names as identifiers and its
+        subscripts as codes (:meth:`Arrays.encode`)."""
+        body = _RANGE.sub("", d.body)  # WITH LOOKUP(x, ([range], points))
+        return self.arrays.encode(body, self.rename, d.line)
+
+    def integ(self, text: str, ident: str, d: _Definition) -> tuple[ir.Expr, ir.Expr] | None:
+        """The rate and the initial value of ``INTEG(rate, initial)``, else None."""
+        integ = re.match(r"^INTEG\s*\((.*)\)\s*$", text, re.IGNORECASE)
+        if not integ:
+            return None
+        parts = split_top_level(integ.group(1))
+        if len(parts) != 2:
+            raise ParseError(msg("vensim_integ", line=d.line, name=d.name), d.line)
+        return self.expression(parts[0], ident, d), self.expression(parts[1], ident, d)
+
+    def array(self, ident: str, defs: list[_Definition]) -> list[ir.Element]:
+        """The element of a variable with subscripts, from all its definitions; a stock
+        defined part by part comes with a flow for its rates."""
+        a, first = self.arrays, defs[0]
+        where, name = f"line {first.line}", _plain(first.name)
+        if a.family[ident] is None:
+            return []
+        dims = a.dims(ident)
+        common: dict[str, Any] = {
+            "unit": next((d.unit for d in defs if d.unit), None),
+            "doc": next((d.doc for d in defs if d.doc), None),
+            "dims": dims,
+        }
+        numbers = [read_numbers(d.body) for d in defs]
+        if all(n is not None for n in numbers) and not any(d.excepts for d in defs):
+            listed = [(d.subs or (), n or (), d.line) for d, n in zip(defs, numbers)]
+            values = a.values(ident, listed, name)
+            if values is None:
+                self.report.skipped("subscript_cover", where, name)
+                return []
+            return [ir.Element(ident, "const", values=values, **common)]
+        cases: list[ir.Case] = []
+        rates: list[ir.Case] = []
+        stock = False
+        for d, listed_numbers in zip(defs, numbers):
+            subs = d.subs or ()
+            if listed_numbers is not None:  # numbers beside equations: one for each part
+                every = {s: s for s in subs if s in a.ranges}
+                parts = a.parts(ident, subs, d.excepts, every, d.line)
+                if len(listed_numbers) not in (1, len(parts)):
+                    raise ParseError(
+                        msg(
+                            "vensim_values",
+                            line=d.line,
+                            name=name,
+                            expected=len(parts),
+                            got=len(listed_numbers),
+                        ),
+                        d.line,
+                    )
+                for n, (case, _) in enumerate(parts):
+                    value = listed_numbers[n if len(listed_numbers) > 1 else 0]
+                    cases.append(ir.Case(case, ir.Number(value)))
+                continue
+            text = self.text(d)
+            integ = self.integ(text, ident, d)
+            if (integ is not None) != stock and (cases or rates):
+                raise ParseError(msg("vensim_integ", line=d.line, name=d.name), d.line)
+            stock = integ is not None
+            trees = integ[::-1] if integ else (self.expression(text, ident, d),)
+            bound: dict[str, str] = {}
+            for tree in trees:
+                bound.update(a.needs(tree, subs, d.line, name))
+            for case, binding in a.parts(ident, subs, d.excepts, bound, d.line):
+                cases.append(ir.Case(case, a.write(trees[0], binding, d.line, name)))
+                if integ:
+                    rates.append(ir.Case(case, a.write(trees[1], binding, d.line, name)))
+        if not a.covered(ident, [c.subs for c in cases]):
+            self.report.skipped("subscript_cover", where, name)
+            return []
+        whole = len(cases) == 1 and cases[0].subs == dims
+        if not stock:
+            if whole:
+                return [ir.Element(ident, "aux", equation=cases[0].equation, **common)]
+            return [ir.Element(ident, "aux", cases=tuple(cases), **common)]
+        if whole:
+            return [
+                ir.Element(
+                    ident, "stock", equation=cases[0].equation, rate=rates[0].equation, **common
+                )
+            ]
+        flow = identifier(f"{ident}_net_flow", self.used)
+        self.report.changed("stock_parts", where, name, flow=flow)
+        return [
+            ir.Element(ident, "stock", cases=tuple(cases), **common),
+            ir.Element(flow, "flow", cases=tuple(rates), target=ident, dims=dims),
+        ]
 
     def expression(self, text: str, ident: str, d: _Definition) -> ir.Expr:
         tree = parse_ir(text, ident)
@@ -299,14 +414,33 @@ class _Reader:
         return ir.transform(tree, game)
 
     def read(self) -> ir.Model:
+        self.arrays.finish()
         self.names()
         settings = self.settings()
-        elements = {e.name: e for e in (self.element(d) for d in self.defs)}
-        for d in self.defs:
-            ident = self.idents[canonical(d.name)]
-            if ident != d.name.strip():
-                self.report.changed("name", f"line {d.line}", _plain(d.name), ident=ident)
-        return ir.Model("vensim_model", settings, tuple(recover_flows(elements).values()))
+        for key, defs in self.groups.items():
+            if defs[0].subs is not None:
+                lhs = [(d.subs or (), d.line) for d in defs]
+                self.arrays.set_family(self.idents[key], _plain(defs[0].name), lhs)
+        elements: dict[str, ir.Element] = {}
+        for key, defs in self.groups.items():
+            ident, first = self.idents[key], defs[0]
+            try:
+                new = [self.element(first)] if first.subs is None else self.array(ident, defs)
+            except Skip as skip:
+                self.report.skipped(
+                    skip.what, f"line {first.line}", _plain(first.name), **skip.params
+                )
+                continue
+            elements.update({e.name: e for e in new})
+            if ident != first.name.strip():
+                self.report.changed("name", f"line {first.line}", _plain(first.name), ident=ident)
+        for r in self.arrays.ranges.values():
+            if r.used and r.ident != r.name.strip():
+                self.report.changed("name", f"line {r.line}", r.name, ident=r.ident)
+        dims = self.arrays.dimensions()
+        return ir.Model(
+            "vensim_model", settings, tuple(recover_flows(elements).values()), dims=dims
+        )
 
 
 def read_vensim(
@@ -331,7 +465,13 @@ def read_vensim(
     with ``format`` and ``entries``; each entry has ``action`` (``"skipped"``,
     ``"changed"`` or ``"ignored"``), ``what``, ``where`` (``"line 12"``), ``name`` and
     ``message``. With ``strict=True`` a skipped part raises :class:`~moniac.ParseError`.
-    Subscripts, macros and data equations are errors in either case.
+    Macros and data equations are errors in either case.
+
+    Subscript ranges become dimensions of the model, and a variable with subscripts one
+    variable with ``dims``. A use of subscripts that the model cannot hold (a variable
+    defined for a part of a range only, a mapping that lists its elements, a lookup with
+    subscripts) is a skipped part of the report. A dimension may have at most
+    :data:`moniac.io.arrays.MAX_ELEMENTS` elements.
     """
     text, source = _source(path_or_text, text)
     report = ImportReport("vensim", strict=strict)

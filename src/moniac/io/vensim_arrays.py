@@ -1,0 +1,520 @@
+"""Subscripts of Vensim models: ranges, subscripted equations and their parts.
+
+A subscript range (``region: seoul, busan``, ``(a1-a5)``) becomes a dimension of the
+model when a variable has it, and a subscripted variable becomes one element with
+``dims``. An equation whose subscripts name the dimensions of the variables they stand
+on is kept as one equation, because moniac matches values by the name of their
+dimensions as Vensim does. Every other use is written out over the elements, which
+needs no more than the IR has (:mod:`moniac.ir`):
+
+- an equation for a single element, or for a subrange, becomes parts (``cases``);
+- a subscript that is a subrange of the dimension it stands on, or a range that is
+  mapped onto one (``b1, b2 -> DimC``, ``DimB <-> DimA``), becomes the element it means
+  in each part;
+- ``SUM``, ``PROD``, ``VMIN`` and ``VMAX`` over a subrange (``x[sub!]``) become the sum,
+  product, ``MIN`` or ``MAX`` of the elements;
+- ``:EXCEPT:`` leaves the excepted elements out of the parts.
+
+What cannot be written this way is an entry of the import report and the variable is
+left out: a variable that is not defined for every element of a range of the file, a
+mapping with elements given one by one, a lookup with subscripts, the name of a range
+used as a number, and an element picked by a name that two dimensions of the variable
+share.
+
+A file is untrusted input: the names of elements pass the rule of the language or are an
+error (:func:`moniac.io.arrays.element_label`), and the number of elements and of parts
+is counted before a list is built (:data:`moniac.io.arrays.MAX_ELEMENTS`,
+:data:`moniac.io.arrays.MAX_PARTS`).
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import re
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
+
+from .. import ir
+from ..core.dims import REDUCERS
+from ..core.expr import is_number, number_value
+from ..dsl.parser import split_top_level
+from ..errors import ParseError
+from ..i18n import msg
+from .arrays import MAX_ELEMENTS, MAX_PARTS, check_count, element_label, numbered
+from .naming import canonical
+from .report import ImportReport
+
+_QUOTED = r'"(?:\\.|[^"\\])*"'
+_GROUP = re.compile(rf"{_QUOTED}|\s*\[([^\[\]()]*)\]")
+_NUMBERED = re.compile(r"\(\s*(.*?)(\d+)\s*-\s*(.*?)(\d+)\s*\)")
+_OPERATOR = re.compile(r":\s*[A-Za-z ]+\s*:")  # :EXCEPT:, :AND:, :NA: and the like
+_EXCEPT = re.compile(r":\s*EXCEPT\s*:", re.IGNORECASE)
+_SEPARATOR = re.compile(r"[,;]")
+_CODE = "s_"
+
+
+class Skip(Exception):
+    """A use of subscripts that cannot be written with the IR; ``what`` is the code of
+    the report entry and ``params`` fill its message."""
+
+    def __init__(self, what: str, **params: str):
+        super().__init__(what)
+        self.what = what
+        self.params = params
+
+
+@dataclass
+class Range:
+    """One subscript range of the file."""
+
+    name: str  # as written
+    key: str
+    line: int
+    items: list[str] = field(default_factory=list)
+    maps: set[str] = field(default_factory=set)  # the ranges it is mapped onto
+    source: str | None = None  # the range it copies (``A <-> B``)
+    ident: str = ""
+    elements: tuple[str, ...] | None = None
+    used: bool = False  # a variable has it as a dimension
+
+
+def plain(name: str) -> str:
+    """A name without the double quotes around it, with one blank between its words."""
+    text = name.strip()
+    if len(text) > 1 and text[0] == text[-1] == '"':
+        text = text[1:-1]
+    return " ".join(text.replace("\\n", " ").split())
+
+
+def range_head(body: str) -> tuple[str, str, bool] | None:
+    """``(name, rest, copy)`` when ``body`` defines a subscript range, else None.
+
+    ``name: a, b -> other`` gives the rest after the colon, and ``A <-> B`` the other
+    range with ``copy`` set.
+    """
+    quoted = re.match(_QUOTED, body)
+    head = quoted.end() if quoted else 0
+    if "<->" in body and "=" not in body.replace("<->", ""):
+        left, right = body.split("<->", 1)
+        return left.strip(), right.strip(), True
+    first = re.search(r"[:=(\[]", body[head:])
+    if first is None or first.group() != ":":
+        return None
+    at = head + first.start()
+    if body[at : at + 2] == ":=" or _OPERATOR.match(body, at):
+        return None
+    return body[:at].strip(), body[at + 1 :].strip(), False
+
+
+def split_name(
+    text: str, line: int
+) -> tuple[str, tuple[str, ...] | None, tuple[tuple[str, ...], ...]]:
+    """The name, the subscripts and the excepted subscripts of the left side of an
+    equation: ``x[a, b] :EXCEPT: [a1, b1], [a2, b2]``."""
+    quoted = re.match(_QUOTED, text)
+    start = text.find("[", quoted.end() if quoted else 0)
+    if start < 0:
+        return text.strip(), None, ()
+    name, rest = text[:start].strip(), text[start:]
+    parts = _EXCEPT.split(rest)
+    groups = [re.findall(r"\[([^\[\]]*)\]", p) for p in parts]
+    leftover = re.sub(r"\[[^\[\]]*\]|[\s,]", "", "".join(parts))
+    if len(parts) > 2 or len(groups[0]) != 1 or leftover or (len(parts) == 2 and not groups[1]):
+        raise ParseError(msg("vensim_equation", line=line, text=text[:80]), line)
+
+    def keys(group: str) -> tuple[str, ...]:
+        return tuple(canonical(item) for item in group.split(","))
+
+    return name, keys(groups[0][0]), tuple(keys(g) for g in (groups[1] if len(parts) == 2 else []))
+
+
+def read_numbers(text: str) -> tuple[float, ...] | None:
+    """The numbers of a list ``1, 2; 3, 4;``, or None when ``text`` is not such a list."""
+    cells = [c.strip() for c in _SEPARATOR.split(text)]
+    cells = [c for c in cells if c]
+    if not cells or not all(is_number(c) for c in cells):
+        return None
+    return tuple(number_value(c) for c in cells)
+
+
+def _children(node: ir.Expr, fn: Callable[[ir.Expr], ir.Expr]) -> ir.Expr:
+    """``node`` with ``fn`` applied to each of its children."""
+    if isinstance(node, ir.Call):
+        return ir.Call(node.func, tuple(fn(a) for a in node.args), node.site)
+    if isinstance(node, ir.Unary):
+        return ir.Unary(node.op, fn(node.operand))
+    if isinstance(node, ir.Binary):
+        return ir.Binary(node.op, fn(node.left), fn(node.right))
+    if isinstance(node, ir.Compare):
+        return ir.Compare(node.ops, tuple(fn(o) for o in node.operands))
+    if isinstance(node, ir.Conditional):
+        return ir.Conditional(fn(node.test), fn(node.then), fn(node.orelse))
+    return node
+
+
+def _is_reducer(node: ir.Expr) -> bool:
+    return isinstance(node, ir.Call) and node.func.upper() in REDUCERS and len(node.args) == 1
+
+
+def _own_subscripts(node: ir.Expr) -> Iterator[ir.Subscript]:
+    """The subscripted variables of ``node`` that are not inside a function over
+    dimensions of their own."""
+    if isinstance(node, ir.Subscript):
+        yield node
+    elif not _is_reducer(node):
+        for child in node.children():
+            yield from _own_subscripts(child)
+
+
+def _combine(func: str, terms: list[ir.Expr]) -> ir.Expr:
+    if len(terms) == 1:
+        return terms[0]
+    name = func.upper()
+    if name in ("VMIN", "VMAX"):
+        return ir.Call(name[1:], tuple(terms))
+    out = terms[0]
+    for term in terms[1:]:
+        out = ir.Binary("+" if name == "SUM" else "*", out, term)
+    return out
+
+
+class Arrays:
+    """The subscript ranges of one file and the subscripted variables written with them."""
+
+    def __init__(self, report: ImportReport):
+        self.report = report
+        self.ranges: dict[str, Range] = {}
+        self.copies: list[tuple[str, str, int]] = []
+        self.labels: dict[str, str] = {}  # canonical name of an element -> its name
+        self.family: dict[str, tuple[str, ...] | None] = {}  # identifier -> its ranges
+        self.table: list[tuple[str, str]] = []  # the subscripts met in equations
+        self.by_ident: dict[str, Range] = {}
+
+    # ---- ranges ---------------------------------------------------------
+    def define(self, name: str, rest: str, copy: bool, line: int) -> None:
+        """Record the range that one definition of the file gives."""
+        key = canonical(name)
+        if copy:
+            self.copies.append((name, rest, line))
+            return
+        if key in self.ranges:
+            raise ParseError(msg("vensim_duplicate", line=line, name=name), line)
+        items, _, mapping = rest.partition("->")
+        new = Range(name, key, line, [i for i in split_top_level(items) if i])
+        for target in split_top_level(mapping) if mapping.strip() else []:
+            if "(" in target or ":" in target:
+                self.report.skipped("mapping", f"line {line}", plain(name), text=target[:60])
+            else:
+                new.maps.add(canonical(target))
+        if not new.items:
+            raise ParseError(msg("vensim_equation", line=line, text=f"{name}: {rest}"[:80]), line)
+        self.ranges[key] = new
+
+    def finish(self) -> None:
+        """Give every range its elements, after the whole file was read."""
+        for left, right, line in self.copies:
+            a, b = canonical(left), canonical(right)
+            if b not in self.ranges or a in self.ranges:
+                a, b, left = b, a, right
+            if b not in self.ranges or a in self.ranges:
+                raise ParseError(
+                    msg("vensim_equation", line=line, text=f"{left} <-> {right}"), line
+                )
+            self.ranges[a] = Range(left, a, line, maps={b}, source=b)
+            self.ranges[b].maps.add(a)
+        for key in self.ranges:
+            self.elements(key, ())
+
+    def elements(self, key: str, stack: tuple[str, ...]) -> tuple[str, ...]:
+        r = self.ranges[key]
+        if r.elements is not None:
+            return r.elements
+        where = f"line {r.line}"
+        if key in stack:
+            raise ParseError(msg("vensim_equation", line=r.line, text=r.name[:80]), r.line)
+        out: list[str] = []
+        for item in [self.ranges[r.source].name] if r.source else r.items:
+            m = _NUMBERED.fullmatch(item.strip())
+            if m and len(m.group(2)) < 12 and len(m.group(4)) < 12:
+                if canonical(m.group(1)) != canonical(m.group(3)):
+                    raise ParseError(msg("vensim_equation", line=r.line, text=item[:80]), r.line)
+                new = numbered(m.group(1).strip(), int(m.group(2)), int(m.group(4)), where)
+                new = [self.label(n, where) for n in new]
+            elif m:
+                check_count(10**12, MAX_ELEMENTS, where, "elements")
+                new = []
+            elif canonical(item) in self.ranges:
+                new = list(self.elements(canonical(item), (*stack, key)))
+            else:
+                new = [self.label(item, where)]
+            check_count(len(out) + len(new), MAX_ELEMENTS, where, "elements")
+            out += new
+        if len(set(out)) != len(out):
+            twice = next(x for i, x in enumerate(out) if x in out[:i])
+            raise ParseError(
+                msg("vensim_element_twice", line=r.line, name=r.name, text=twice), r.line
+            )
+        r.elements = tuple(out)
+        return r.elements
+
+    def label(self, text: str, where: str) -> str:
+        label = element_label(plain(text), where)
+        return self.labels.setdefault(canonical(label), label)
+
+    def members(self, key: str, line: int) -> tuple[str, ...]:
+        """The elements that a subscript on the left side stands for."""
+        if key in self.ranges:
+            return self.ranges[key].elements or ()
+        if key not in self.labels:
+            raise ParseError(msg("vensim_subscript_unknown", line=line, text=key), line)
+        return (self.labels[key],)
+
+    def dimensions(self) -> tuple[ir.Dimension, ...]:
+        """The ranges that a variable has as a dimension, in the order of the file."""
+        return tuple(
+            ir.Dimension(r.ident, r.elements or ()) for r in self.ranges.values() if r.used
+        )
+
+    # ---- the dimensions of a variable ------------------------------------
+    def set_family(self, ident: str, name: str, lhs: Sequence[tuple[tuple[str, ...], int]]) -> None:
+        """Find the ranges that the variable ``ident`` has as dimensions from the
+        subscripts of its definitions, each given with its line."""
+        first, line = lhs[0]
+        if any(len(subs) != len(first) for subs, _ in lhs):
+            raise ParseError(msg("vensim_subscript_count", line=lhs[-1][1], name=name), lhs[-1][1])
+        family: list[str] = []
+        for i in range(len(first)):
+            keys = [subs[i] for subs, _ in lhs]
+            if len(set(keys)) == 1 and keys[0] in self.ranges:
+                family.append(keys[0])
+                continue
+            covered: list[str] = []
+            for key, (_, at) in zip(keys, lhs):
+                covered += [x for x in self.members(key, at) if x not in covered]
+            same = [r.key for r in self.ranges.values() if set(r.elements or ()) == set(covered)]
+            named = [k for k in same if k in keys]
+            if not same:
+                self.family[ident] = None
+                self.report.skipped("subscript_cover", f"line {line}", name)
+                return
+            family.append((named or same)[0])
+        if len(set(family)) != len(family):
+            raise ParseError(msg("vensim_subscript_count", line=line, name=name), line)
+        for key in family:
+            self.ranges[key].used = True
+        self.family[ident] = tuple(family)
+
+    def dims(self, ident: str) -> tuple[str, ...]:
+        return tuple(self.ranges[k].ident for k in self.family[ident] or ())
+
+    # ---- equations ------------------------------------------------------
+    def encode(self, text: str, rename: Callable[[str], str], line: int) -> str:
+        """``text`` with its names written as identifiers and every subscript written as
+        a code that :meth:`write` reads back; nothing of a subscript reaches the parser
+        of equations as it stands in the file."""
+        out: list[str] = []
+        pos = 0
+        for m in _GROUP.finditer(text):
+            if m.group(1) is None:
+                continue  # a quoted name: part of the text around it
+            out.append(rename(text[pos : m.start()]))
+            codes = []
+            for item in m.group(1).split(","):
+                item = item.strip()
+                marked = item.endswith("!")
+                key = canonical(item[:-1] if marked else item)
+                if not key:
+                    raise ParseError(msg("vensim_equation", line=line, text=text[:80]), line)
+                codes.append(f"{_CODE}{len(self.table)}" + ("!" if marked else ""))
+                self.table.append((key, plain(item)))
+            out.append("[" + ", ".join(codes) + "]")
+            pos = m.end()
+        out.append(rename(text[pos:]))
+        return "".join(out)
+
+    def _items(self, node: ir.Subscript, line: int, name: str):
+        """For each subscript of ``node``: its key, its text, whether it is marked, and
+        the range of the variable at its place."""
+        var = node.value.id
+        family = self.family.get(var, ())
+        if family is None:
+            raise Skip("subscript_use", text=var)  # the variable itself was left out
+        items = [self.table[int(s[len(_CODE) :])] for s in node.subs]
+        if not family or len(items) != len(family):
+            raise ParseError(msg("vensim_subscript_use", line=line, name=name, var=var), line)
+        return [
+            (key, text, code in node.reduce, self.ranges[p])
+            for (key, text), code, p in zip(items, node.subs, family)
+        ]
+
+    def needs(self, tree: ir.Expr, subs: tuple[str, ...], line: int, name: str) -> dict[str, str]:
+        """The ranges that ``tree`` has to be written out over: a range of the left side
+        stands for itself, and a range mapped onto one of them for that one."""
+        bound: dict[str, str] = {}
+        for node in ir.walk(tree):
+            if not isinstance(node, ir.Subscript):
+                continue
+            for key, _, marked, own in self._items(node, line, name):
+                if key not in self.ranges or marked:
+                    continue
+                if key in subs:
+                    if key != own.key:
+                        bound[key] = key
+                    continue
+                onto = [s for s in subs if s in self.ranges[key].maps]
+                if onto and len(self.ranges[onto[0]].elements or ()) == len(
+                    self.ranges[key].elements or ()
+                ):
+                    bound[key] = onto[0]
+        return bound
+
+    def write(self, node: ir.Expr, binding: dict[str, str], line: int, name: str) -> ir.Expr:
+        """``node`` with its subscripts written for moniac: ``binding`` gives the element
+        that each range written out stands for in this part."""
+        if isinstance(node, ir.Subscript):
+            return self._subscript(node, binding, line, name)
+        if isinstance(node, ir.Name) and node.id in self.by_ident:
+            raise Skip("subscript_value", text=self.by_ident[node.id].name)
+        if isinstance(node, ir.Call) and node.func.upper() == "ELMCOUNT" and len(node.args) == 1:
+            arg = node.args[0]
+            if isinstance(arg, ir.Name) and arg.id in self.by_ident:
+                r = self.by_ident[arg.id]
+                return node if r.used else ir.Number(len(r.elements or ()))
+        if _is_reducer(node):
+            assert isinstance(node, ir.Call)
+            loose: list[str] = []
+            for sub in _own_subscripts(node.args[0]):
+                for key, _, marked, own in self._items(sub, line, name):
+                    if marked and key in self.ranges and key != own.key and key not in binding:
+                        loose += [key] if key not in loose else []
+            if not loose:
+                return ir.Call(node.func, (self.write(node.args[0], binding, line, name),))
+            lists = [self.ranges[k].elements or () for k in loose]
+            check_count(math.prod(len(x) for x in lists), MAX_PARTS, f"line {line}", "parts")
+            terms = [
+                self.write(node.args[0], {**binding, **dict(zip(loose, combo))}, line, name)
+                for combo in itertools.product(*lists)
+            ]
+            joined = _combine(node.func, terms)
+            marks = any(s.reduce for s in _own_subscripts(joined))
+            return ir.Call(node.func, (joined,)) if marks else joined
+        return _children(node, lambda child: self.write(child, binding, line, name))
+
+    def _subscript(
+        self, node: ir.Subscript, binding: dict[str, str], line: int, name: str
+    ) -> ir.Expr:
+        subs: list[str] = []
+        marks: list[str] = []
+        picked: list[tuple[str, Range]] = []
+        items = self._items(node, line, name)
+        for key, text, marked, own in items:
+            if key in binding:
+                subs.append(binding[key])
+                picked.append((binding[key], own))
+            elif key == own.key:
+                subs.append(own.ident)
+                marks += [own.ident] if marked else []
+            elif key in self.ranges:
+                raise Skip("subscript_use", text=text)
+            elif key in self.labels and not marked:
+                subs.append(self.labels[key])
+                picked.append((self.labels[key], own))
+            else:
+                raise ParseError(msg("vensim_subscript_unknown", line=line, text=text), line)
+        for label, own in picked:
+            if label not in (own.elements or ()):
+                raise ParseError(
+                    msg("vensim_subscript_element", line=line, text=label, name=own.name), line
+                )
+            if any(r is not own and label in (r.elements or ()) for _, _, _, r in items):
+                raise Skip("subscript_shared", text=label)
+        if not picked and not marks:
+            return node.value  # every dimension of the variable, by its name
+        return ir.Subscript(node.value, tuple(subs), tuple(marks))
+
+    # ---- parts ----------------------------------------------------------
+    def parts(
+        self,
+        ident: str,
+        subs: tuple[str, ...],
+        excepts: Sequence[tuple[str, ...]],
+        needs: dict[str, str],
+        line: int,
+    ) -> list[tuple[tuple[str, ...], dict[str, str]]]:
+        """The parts that one definition gives: for each the subscripts of the part and
+        the element of every range that is written out (``needs``, from :meth:`needs`)."""
+        family = self.family[ident] or ()
+        bound = set(needs.values())
+        bound |= {s for s, own in zip(subs, family) if s in self.ranges and s != own}
+        if excepts:
+            bound |= {s for s in subs if s in self.ranges}
+        order = [s for s in subs if s in bound]
+        lists = [self.ranges[k].elements or () for k in order]
+        check_count(math.prod(len(x) for x in lists), MAX_PARTS, f"line {line}", "parts")
+        left_out = [[set(self.members(k, line)) for k in group] for group in excepts]
+        out = []
+        for combo in itertools.product(*lists):
+            binding = dict(zip(order, combo))
+            for key, target in needs.items():  # a mapped range: the element at the same place
+                if key != target:
+                    place = (self.ranges[target].elements or ()).index(binding[target])
+                    binding[key] = (self.ranges[key].elements or ())[place]
+            case = tuple(
+                binding[s] if s in binding else self.ranges[own].ident if s in self.ranges
+                else self.members(s, line)[0]
+                for s, own in zip(subs, family)
+            )  # fmt: skip
+            if excepts and any(
+                all(
+                    c in allowed or (c == self.ranges[own].ident)
+                    for c, allowed, own in zip(case, group, family)
+                )
+                for group in left_out
+            ):
+                continue
+            out.append((case, binding))
+        return out
+
+    def covered(self, ident: str, cases: Sequence[tuple[str, ...]]) -> bool:
+        """Whether ``cases`` hold as many elements as the variable has."""
+        sizes = {
+            self.ranges[k].ident: len(self.ranges[k].elements or ())
+            for k in self.family[ident] or ()
+        }
+        return sum(math.prod(sizes.get(s, 1) for s in case) for case in cases) == math.prod(
+            sizes.values()
+        )
+
+    def values(
+        self, ident: str, defs: Sequence[tuple[tuple[str, ...], tuple[float, ...], int]], name: str
+    ) -> tuple[float, ...] | None:
+        """The numbers of a variable whose definitions are all lists of numbers, the last
+        dimension fastest; None when an element has no number."""
+        family = [self.ranges[k] for k in self.family[ident] or ()]
+        shape = [len(r.elements or ()) for r in family]
+        check_count(math.prod(shape), MAX_PARTS, f"line {defs[0][2]}", "numbers")
+        cells: dict[tuple[int, ...], float] = {}
+        for subs, numbers, line in defs:
+            places = [
+                [(own.elements or ()).index(x) for x in self.members(s, line)]
+                for s, own in zip(subs, family)
+            ]
+            count = math.prod(len(p) for p in places)
+            if len(numbers) not in (1, count):
+                raise ParseError(
+                    msg("vensim_values", line=line, name=name, expected=count, got=len(numbers)),
+                    line,
+                )
+            for n, index in enumerate(itertools.product(*places)):
+                if index in cells:
+                    raise ParseError(msg("vensim_duplicate", line=line, name=name), line)
+                cells[index] = numbers[n if len(numbers) > 1 else 0]
+        if len(cells) != math.prod(shape):
+            return None
+        return tuple(cells[index] for index in itertools.product(*(range(n) for n in shape)))
+
+
+def stock_parts(element: ir.Element, flow: str, cases: tuple[ir.Case, ...]) -> ir.Element:
+    """The flow ``flow`` that carries the rates of a stock defined part by part."""
+    return replace(element, name=flow, kind="flow", cases=cases, target=element.name, doc=None)
