@@ -18,6 +18,11 @@ mkdocs.yml or mkdocs.ko.yml) is checked like a relative link, against the page o
 docs source that the site builds it from: ``spec/language/#LANG-LEX-7`` must name
 ``docs/en/spec/language.md`` (or ``spec/language/index.md``) and a heading in it, and a
 practice guide (``guides/<name>/``) the notebook ``examples/<lang>/<name>.ipynb``.
+An address in the JupyterLite part of the site (``lite/``) must name one of its
+applications (``lite/lab/``, ``lite/notebooks/``), and its ``?path=<lang>/<name>.ipynb``
+a notebook in ``examples/``. A Google Colab address that opens a file of this repository
+(``colab.research.google.com/github/<owner>/<name>/blob/main/<path>``) must name a file
+that exists.
 
 ``--external`` runs weekly in CI: addresses that answer 404 or 410, or whose host cannot
 be reached, fail; 401, 403 and 429 (sites that turn away scripts) only warn, and so does a
@@ -45,6 +50,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GLOBS = ("docs/**/*.md", "README*.md", "CONTRIBUTING.md", "CHANGELOG.md")
 # The documentation sites: each gives its address (site_url) and its source (docs_dir)
 SITE_CONFIGS = ("mkdocs.yml", "mkdocs.ko.yml")
+# The JupyterLite site, built into site/lite/ by scripts/build_docs.py from lite/ and
+# examples/: its folder below the English site and the applications it has
+LITE = "lite"
+LITE_APPS = ("lab", "notebooks")
+COLAB = re.compile(r"https://colab\.research\.google\.com/github/([^/]+/[^/]+)/blob/[^/]+/(.+)")
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 # a code span: a run of backticks, its text (no blank line inside) and the same run again
@@ -240,6 +250,8 @@ def site_source(url: str, root: Path = ROOT) -> Path | None:
         rest = urllib.parse.unquote(address[len(site) :]).strip("/")
         if not rest:
             return docs / "index.md"
+        if (rest + "/").startswith(LITE + "/") and (root / LITE).is_dir():
+            return lite_source(rest, urllib.parse.urlsplit(url).query, root)
         if Path(rest).suffix:  # a file served as it is: a picture, the grammar
             return docs / rest
         for page in (docs / f"{rest}.md", docs / rest / "index.md"):
@@ -254,20 +266,61 @@ def site_source(url: str, root: Path = ROOT) -> Path | None:
     return None
 
 
+def lite_source(rest: str, query: str, root: Path = ROOT) -> Path:
+    """What an address in the JupyterLite site stands for: the notebook of ``examples/``
+    that ``?path=`` opens, or the site's settings when it opens none. An application the
+    site does not have gives a path that does not exist."""
+    parts = rest.split("/")[1:]
+    if parts and parts[-1] == "index.html":
+        parts.pop()
+    if len(parts) > 1 or (parts and parts[0] not in LITE_APPS):
+        return root / LITE / "/".join(parts)
+    opened = urllib.parse.parse_qs(query).get("path")
+    if opened:
+        return root / "examples" / opened[0]
+    return root / LITE / "jupyter-lite.json"
+
+
+@cache
+def repository(root: Path = ROOT) -> str:
+    """``owner/name`` of the project on GitHub, from ``[project.urls]`` in pyproject.toml
+    ("" when there is none)."""
+    config = root / "pyproject.toml"
+    if not config.is_file():
+        return ""
+    found = re.search(
+        r'^Repository\s*=\s*"https://github\.com/([^/"]+/[^/"]+?)/?"',
+        config.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    return found.group(1) if found else ""
+
+
+def colab_source(url: str, root: Path = ROOT) -> Path | None:
+    """The file of this repository that a Google Colab address opens, or None when the
+    address is not one of Colab for this repository."""
+    found = COLAB.match(url.split("#", 1)[0].split("?", 1)[0])
+    if not found or found.group(1) != repository(root):
+        return None
+    return root / urllib.parse.unquote(found.group(2))
+
+
 def problem(link: Link, root: Path = ROOT) -> str | None:
     """Why a relative link does not resolve, or None when it does (or is not relative)."""
     target = link.target
     if not target:
         return "empty target"
     if is_external(target):
-        page = site_source(target, root)
+        page, kind = site_source(target, root), "page in the docs source"
+        if page is None:
+            page, kind = colab_source(target, root), "file in the repository"
         if page is None:
             return None
         root, page = (Path(os.path.normpath(p.absolute())) for p in (root, page))
         if not page.is_relative_to(root):
             return "points outside the repository"
         if not _exists(page, root):
-            return f"no such page in the docs source ({_shown(page, root)})"
+            return f"no such {kind} ({_shown(page, root)})"
         fragment = urllib.parse.unquote(target.partition("#")[2])
         if fragment and page.suffix == ".md" and fragment not in anchors(page):
             return f"no heading #{fragment} in {_shown(page, root)}"

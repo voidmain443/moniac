@@ -34,6 +34,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from .._runtime import in_browser
 from .._version import __version__
 from ..errors import MoniacError
 from ..i18n import msg
@@ -71,6 +72,13 @@ _FRED = _Service("FRED", "FRED_API_KEY", "fredaccount.stlouisfed.org/apikeys")
 _WORLD_BANK = _Service("data_world_bank", translated=True)
 _ECOS = _Service("ECOS", "ECOS_API_KEY", "ecos.bok.or.kr/api")
 _KOSIS = _Service("KOSIS", "KOSIS_API_KEY", "kosis.kr/openapi")
+
+
+def _needs_network(service: _Service) -> None:
+    """A browser kernel has no sockets: say so, and name the snapshots, before anything else."""
+    if in_browser():
+        raise DataSourceError(msg("browser_data", service=service.shown()))
+
 
 _FRED_OBSERVATIONS = "https://api.stlouisfed.org/fred/series/observations"
 _FRED_PAGES = 100  # of 100,000 observations each: far more than any series has
@@ -474,6 +482,7 @@ def fred(
     Reserve Bank of St. Louis. Whoever calls this function uses that API and is bound by
     its terms of use: https://fred.stlouisfed.org/docs/api/terms_of_use.html
     """
+    _needs_network(_FRED)
     api_key = _key(_FRED, api_key)  # from here on this name holds no readable key
     _usable(_FRED, api_key)
     query = {"series_id": series_id, "api_key": api_key, "file_type": "json"}
@@ -532,6 +541,7 @@ def worldbank(
 
     The World Bank asks for no key.
     """
+    _needs_network(_WORLD_BANK)
     query = {"format": "json", "per_page": "20000"}
     if start or end:
         query["date"] = f"{start or 1960}:{end or 2100}"
@@ -595,6 +605,7 @@ def ecos(
     Without a key the call raises ``ValueError`` and names the page that gives one. A key
     that ECOS does not accept raises :class:`DataSourceError`.
     """
+    _needs_network(_ECOS)
     api_key = _key(_ECOS, api_key)  # from here on this name holds no readable key
     _usable(_ECOS, api_key)
     sample = api_key.reveal() == "sample"
@@ -650,6 +661,7 @@ def kosis(
     Without a key the call raises ``ValueError`` and names the page that gives one. A key
     that KOSIS does not accept raises :class:`DataSourceError`.
     """
+    _needs_network(_KOSIS)
     # KOSIS calls the key apiKey: taken under that name as well, and out of the other
     # parameters. From here on no name of this function holds a readable key.
     api_key = _key(_KOSIS, api_key or extra.pop("apiKey", None))

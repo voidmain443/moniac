@@ -827,6 +827,19 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "line {line}: '{name}' is defined twice (Vensim names ignore case, blanks and underscores)",
         "ko": "{line}번째 줄: '{name}' 정의가 두 번 나옵니다(Vensim 이름은 대소문자, 빈칸, 밑줄을 구별하지 않습니다)",
     },
+    # --- browser kernels (Pyodide, JupyterLite) -----------------------------
+    "browser_data": {
+        "en": "{service} cannot be reached from a kernel that runs in the browser. Read a saved file with pandas instead: the practice guides use the snapshots in examples/data/ (the folder data/ beside the notebooks). To download new figures, run moniac on your computer.",
+        "ko": "브라우저에서 실행되는 커널에서는 {service}에 접속할 수 없습니다. 저장해 둔 파일을 pandas로 읽으십시오. 실습 가이드는 examples/data/의 자료(노트북 옆 data/ 폴더)를 씁니다. 새 자료를 내려받으려면 내 컴퓨터에서 moniac을 실행하십시오.",
+    },
+    "browser_studio": {
+        "en": "The studio is a server on your own computer, so it cannot start in a kernel that runs in the browser. Use m.explore() for sliders and m.diagram(run=m.run()) for the diagram with a run, or install moniac on your computer and run `moniac studio`.",
+        "ko": "스튜디오는 내 컴퓨터에서 띄우는 서버여서 브라우저에서 실행되는 커널에서는 시작할 수 없습니다. 슬라이더는 m.explore()로, 실행 결과가 들어간 저량-유량도는 m.diagram(run=m.run())으로 보십시오. 내 컴퓨터에 moniac을 설치하면 `moniac studio`를 쓸 수 있습니다.",
+    },
+    "browser_llm": {
+        "en": 'moniac.llm cannot call Claude from a kernel that runs in the browser. Run it on your computer (pip install "moniac[llm]"), or pass a client of your own as client=.',
+        "ko": '브라우저에서 실행되는 커널에서는 moniac.llm이 Claude를 호출할 수 없습니다. 내 컴퓨터에서 실행하거나(pip install "moniac[llm]") client=에 직접 만든 클라이언트를 넘기십시오.',
+    },
 }
 
 

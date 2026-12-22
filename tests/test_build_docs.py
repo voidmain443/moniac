@@ -154,8 +154,157 @@ def test_notebook_page_has_figures_tables_and_widget_notes(tmp_path):
     assert len(figures) == 1 and figures[0].suffix == ".png"
     assert f"![위 셀의 실행 결과](09_test_files/{figures[0].name})" in text
     assert "<table>" in text and "dataframe" not in text
-    assert '!!! note "주피터에서 실행"' in text
+    assert '!!! note "노트북을 실행해야 보인다"' in text
     assert text.index("m.explore()") < text.index("!!! note")
+    # the links that run this notebook, under the title and before the text
+    lite = f"{build_docs.site_url()}lite/notebooks/index.html?path=ko/09_test.ipynb"
+    colab = f"https://colab.research.google.com/github/{build_docs.repository_name()}"
+    assert f'href="{lite}">브라우저에서 실행</a>' in text
+    assert f'href="{colab}/blob/main/examples/ko/09_test.ipynb">Colab에서 열기</a>' in text
+    assert text.index("Colab에서 열기") < text.index("Intro.")
+
+
+def test_every_notebook_page_links_to_its_own_notebook():
+    # "Every Colab link opens the right notebook": the address names the file of the same
+    # language and name, on the main branch of the project's repository.
+    repository = build_docs.repository_name()
+    assert repository.count("/") == 1
+    for lang in build_docs.LANGS:
+        for notebook in sorted((ROOT / "examples" / lang).glob("*.ipynb")):
+            colab = build_docs.colab_url(lang, notebook.name)
+            assert colab == (
+                f"https://colab.research.google.com/github/{repository}/blob/main/"
+                f"examples/{lang}/{notebook.name}"
+            )
+            lite = build_docs.lite_url(lang, notebook.name)
+            assert lite.endswith(f"/lite/notebooks/index.html?path={lang}/{notebook.name}")
+            assert lite.startswith(build_docs.site_url())
+
+
+def test_the_overview_pages_and_readmes_link_every_notebook():
+    for lang, files in (
+        ("en", ("docs/en/guides.md", "README.md")),
+        ("ko", ("docs/ko/guides.md", "README.ko.md")),
+    ):
+        for name in files:
+            text = (ROOT / name).read_text(encoding="utf-8")
+            for notebook in sorted((ROOT / "examples" / lang).glob("*.ipynb")):
+                assert build_docs.colab_url(lang, notebook.name) in text, (name, notebook.name)
+                assert build_docs.lite_url(lang, notebook.name) in text, (name, notebook.name)
+
+
+def _wheel(path: Path) -> Path:
+    """A wheel with one module and a RECORD, as a build backend writes it."""
+    import zipfile
+
+    module = b"x = 1\n"
+    record = (
+        build_docs._record_line("moniac/__init__.py", module) + "\nmoniac-9.dist-info/RECORD,,\n"
+    )
+    with zipfile.ZipFile(path, "w") as wheel:
+        wheel.writestr("moniac/__init__.py", module)
+        wheel.writestr("moniac-9.dist-info/RECORD", record)
+    return path
+
+
+def test_fonts_go_into_the_wheel_with_their_record(tmp_path):
+    import base64
+    import hashlib
+    import zipfile
+
+    fonts = tmp_path / "fonts"
+    fonts.mkdir()
+    (fonts / "Some-Regular.ttf").write_bytes(b"\x00\x01font")
+    (fonts / "OFL.txt").write_text("the licence\n", encoding="utf-8")
+    wheel = _wheel(tmp_path / "moniac-9-py3-none-any.whl")
+    added = build_docs.add_fonts(wheel, fonts)
+    assert added == ["moniac/viz/fonts/OFL.txt", "moniac/viz/fonts/Some-Regular.ttf"]
+    with zipfile.ZipFile(wheel) as archive:
+        assert archive.testzip() is None
+        names = archive.namelist()
+        assert names[-1] == "moniac-9.dist-info/RECORD" and len(names) == len(set(names)) == 4
+        assert archive.read("moniac/viz/fonts/Some-Regular.ttf") == b"\x00\x01font"
+        record = archive.read(names[-1]).decode("utf-8").splitlines()
+        assert record[-1] == "moniac-9.dist-info/RECORD,,"
+        for line in record[:-1]:  # every other file with its hash and size, as pip checks it
+            name, digest, size = line.rsplit(",", 2)
+            data = archive.read(name)
+            expected = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=")
+            assert digest == "sha256=" + expected.decode() and int(size) == len(data)
+        assert {line.split(",")[0] for line in record} == set(names)
+
+
+def test_a_font_folder_without_a_font_is_refused(tmp_path):
+    (tmp_path / "fonts").mkdir()
+    (tmp_path / "fonts" / "OFL.txt").write_text("the licence\n", encoding="utf-8")
+    with pytest.raises(build_docs.BuildError, match="no font file"):
+        build_docs.add_fonts(_wheel(tmp_path / "moniac-9-py3-none-any.whl"), tmp_path / "fonts")
+
+
+def test_the_font_of_the_lite_site_comes_with_its_licence():
+    from matplotlib.ft2font import FT2Font
+
+    fonts = sorted((build_docs.LITE_SOURCE / "fonts").glob("*.ttf"))
+    assert len(fonts) == 1
+    assert 0xAC00 in FT2Font(str(fonts[0])).get_charmap()  # it has Hangul
+    licence = (build_docs.LITE_SOURCE / "fonts" / "OFL.txt").read_text(encoding="utf-8")
+    assert "SIL OPEN FONT LICENSE Version 1.1" in licence
+    # the pages that send people to the Lite site name the font and its licence
+    assert "SIL Open Font License" in (ROOT / "docs/en/guides.md").read_text(encoding="utf-8")
+    assert "SIL\n오픈 폰트 라이선스" in (ROOT / "docs/ko/guides.md").read_text(encoding="utf-8")
+    notice = (build_docs.LITE_SOURCE / "README.md").read_text(encoding="utf-8")
+    assert "Nanum Gothic" in notice and "나눔고딕" in notice and "NHN Corporation" in notice
+
+
+def test_lite_contents_keep_the_layout_of_examples(tmp_path):
+    import json
+
+    notebooks = build_docs.lite_contents(tmp_path / "contents")
+    expected = sorted(
+        p.relative_to(ROOT / "examples").as_posix() for p in (ROOT / "examples").glob("*/*.ipynb")
+    )
+    assert notebooks == expected and len(notebooks) >= 6
+    # ../data/ in a notebook leads to the same file as in the repository
+    assert (tmp_path / "contents" / "data" / "korea_population.csv").is_file()
+    assert (tmp_path / "contents" / "README.md").is_file()
+    for name in notebooks:
+        notebook = json.loads((tmp_path / "contents" / name).read_text(encoding="utf-8"))
+        original = json.loads((ROOT / "examples" / name).read_text(encoding="utf-8"))
+        assert len(notebook["cells"]) == len(original["cells"])
+        for cell, source in zip(notebook["cells"], original["cells"]):
+            assert cell["source"] == "".join(source["source"])
+
+
+def test_joined_lines_leaves_json_outputs_alone():
+    notebook = {
+        "cells": [
+            {"cell_type": "markdown", "source": ["# Title\n", "text"]},
+            {
+                "cell_type": "code",
+                "source": "1",
+                "outputs": [
+                    {"output_type": "stream", "name": "stdout", "text": ["a\n", "b\n"]},
+                    {
+                        "output_type": "display_data",
+                        "data": {
+                            "text/html": ["<p>\n", "x</p>"],
+                            "image/png": "AAAA",
+                            "application/json": {"rows": [1, 2]},
+                        },
+                    },
+                ],
+            },
+        ]
+    }
+    cells = build_docs.joined_lines(notebook)["cells"]
+    assert cells[0]["source"] == "# Title\ntext" and cells[1]["source"] == "1"
+    assert cells[1]["outputs"][0]["text"] == "a\nb\n"
+    data = cells[1]["outputs"][1]["data"]
+    assert data == {
+        "text/html": "<p>\nx</p>",
+        "image/png": "AAAA",
+        "application/json": {"rows": [1, 2]},
+    }
 
 
 def test_repository_url_comes_from_pyproject():

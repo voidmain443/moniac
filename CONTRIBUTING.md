@@ -50,6 +50,7 @@ Windows as well as Linux and macOS.
 | `src/moniac/library/models/` | The model library, one Markdown file per model |
 | `src/moniac/data/`, `io/`, `viz/`, `llm.py` | Data connectors, Vensim and XMILE import, XMILE export, charts and diagrams, Claude helpers |
 | `examples/en`, `examples/ko` | Practice notebooks in both languages, generated and run by `scripts/make_notebooks.py` |
+| `lite/` | What the JupyterLite site needs besides the notebooks: its settings, the page it opens with, and the Korean font (Nanum Gothic, SIL Open Font License 1.1, in `lite/fonts/` with its licence) that `scripts/build_docs.py` puts into the site's wheel |
 | `examples/household_debt.md` | A model file in both languages, used in the READMEs with `moniac studio` |
 | `docs/` | Documentation source, the development blueprint and task specifications |
 | `scripts/` | `make_notebooks.py` (practice notebooks), `make_gallery.py` (gallery pages and images), `make_studio_screenshot.py` (studio pictures, needs Chrome), `gen_library_docs.py` (library pages) and `gen_api_docs.py` (API reference) |
@@ -163,7 +164,10 @@ or more series and end labels for up to four. After changing a chart or an examp
 `python scripts/make_gallery.py` and `python scripts/make_notebooks.py`, which rewrite the
 gallery pages and run the notebooks; the tests fail when the gallery pages are stale.
 Notebook cells that show sliders or games get the `widget` tag, so their outputs are not
-saved: widgets only work in a live kernel.
+saved: widgets only work in a live kernel. The first code cell of every notebook (tag
+`install`) installs moniac in Google Colab and in JupyterLite and does nothing anywhere
+else; it asks for the version in `_version.py` without the patch number or a later one,
+so run `make_notebooks.py` again after raising the minor version.
 
 Diagrams come from the package `viz/sketch/`: `text.py` (label widths and SVG text),
 `parts.py` (the drawn variables, pipes and links), `geometry.py`, `graph.py` (the links and
@@ -208,6 +212,7 @@ fail when the pages are stale.
 uv run --extra docs python scripts/build_docs.py              # both sites, into site/
 uv run --extra docs python scripts/build_docs.py --notebooks  # only the notebook pages,
 uv run --extra docs zensical serve -f mkdocs.yml              # then a live preview
+uv run --extra docs python scripts/build_docs.py --no-lite    # without the JupyterLite site
 ```
 
 `build_docs.py` turns the practice notebooks into pages (`docs/*/guides/`, generated and
@@ -216,6 +221,24 @@ page is in the `nav` of `mkdocs.yml` and `mkdocs.ko.yml`, builds both sites with
 `--strict`, writes one sitemap for both languages and checks that the language selector
 of every page leads to the same page in the other language. A new page therefore goes
 into both folders under the same file name and into both navs.
+
+The last step writes the JupyterLite site into `site/lite/`, where the practice notebooks
+run in the browser. It builds a wheel of moniac from the repository, puts the files of
+`lite/fonts/` into it as `moniac/viz/fonts/` (a browser kernel has no fonts, and
+`viz/style.py` registers the ones it finds there; the wheel on PyPI has none), copies the
+notebooks of both languages with `examples/data/` and runs `jupyter lite build`. Pyodide
+and its packages are not part of the site: the page loads them from a CDN. To try it,
+serve `site/` and open `lite/`:
+
+```bash
+python -m http.server --directory site 8000      # then http://127.0.0.1:8000/lite/
+uv run --extra dev --extra docs --with playwright playwright install chromium   # once
+MONIAC_LITE_TESTS=1 uv run --extra dev --extra docs --with playwright pytest tests/test_lite.py
+```
+
+`tests/test_lite.py` opens every notebook in the built site with a browser, runs all of
+its cells and fails on an error. It needs the network for Pyodide, so it runs only when
+`MONIAC_LITE_TESTS` is set: in CI the `Lite` workflow runs it on `main` and once a week.
 
 ## Releasing
 
@@ -298,6 +321,15 @@ runs ruff and the link check before every commit.
   노트북을 페이지로 바꾸고, `docs/en`과 `docs/ko`의 페이지 이름이 같은지와 모든 페이지가 두
   설정 파일의 `nav`에 있는지 확인한 뒤 두 사이트를 `--strict`로 빌드한다. 새 페이지는 두 언어
   폴더에 같은 이름으로 만들고 두 `nav`에 모두 넣는다.
+- 같은 스크립트가 마지막에 실습 노트북을 브라우저에서 실행하는 JupyterLite 사이트를
+  `site/lite/`에 만든다. 저장소에서 moniac 휠을 빌드하고, `lite/fonts/`의 한글 글꼴(나눔고딕,
+  SIL 오픈 폰트 라이선스 1.1)을 그 휠에 넣은 뒤 두 언어의 노트북과 `examples/data/`를 싣는다.
+  PyPI에 올리는 휠에는 글꼴이 없다. `site/`를 `python -m http.server --directory site`로 띄워
+  `lite/`를 열어 볼 수 있고, `MONIAC_LITE_TESTS=1`을 주면 `tests/test_lite.py`가 브라우저로 모든
+  노트북을 끝까지 실행한다(Playwright와 네트워크가 필요하다).
+- 노트북의 첫 코드 셀(`install` 태그)은 구글 Colab과 JupyterLite에서만 moniac을 설치한다.
+  `_version.py`의 버전에서 패치 번호를 뺀 값 이상을 요구하므로, 부 버전을 올리면
+  `make_notebooks.py`를 다시 실행한다.
 - 변경 사항은 `CHANGELOG.md`의 "Unreleased" 아래에 적는다.
 - 풀 리퀘스트 양식에 점검 목록이 있다. 테스트 커버리지가 전체 83%나 모듈별 50%보다 낮으면
   CI가 실패한다. `pyproject.toml`이 허용하는 가장 낮은 버전에서 테스트가 실패하거나 문서의

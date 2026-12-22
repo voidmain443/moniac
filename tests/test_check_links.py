@@ -217,6 +217,37 @@ def test_the_projects_own_site_is_checked_against_the_docs_source(tmp_path, monk
     assert check_links.check_external([page], tmp_path)[0] == 0
 
 
+def test_lite_and_colab_addresses_must_name_a_notebook(tmp_path):
+    (tmp_path / "mkdocs.yml").write_text(
+        "docs_dir: docs/en\nsite_url: https://example.net/proj/\n", encoding="utf-8"
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project.urls]\nRepository = "https://github.com/someone/proj"\n', encoding="utf-8"
+    )
+    for folder in ("docs/en", "examples/ko", "lite"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "lite" / "jupyter-lite.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "examples" / "ko" / "01_intro.ipynb").write_text("{}", encoding="utf-8")
+    lite = "https://example.net/proj/lite/"
+    colab = "https://colab.research.google.com/github/"
+    good = [lite, lite + "lab/index.html", lite + "notebooks/index.html?path=ko/01_intro.ipynb"]
+    good += [
+        lite + "lab/?path=ko/01_intro.ipynb",
+        colab + "someone/proj/blob/main/examples/ko/01_intro.ipynb",
+    ]
+    good += [colab + "another/project/blob/main/x.ipynb"]  # not this repository: not checked here
+    bad = [lite + "notebooks/index.html?path=en/01_intro.ipynb", lite + "retro/index.html"]
+    bad += [colab + "someone/proj/blob/main/examples/en/01_intro.ipynb"]
+    page = tmp_path / "README.md"
+    page.write_text("".join(f"[x]({url})\n" for url in good + bad), encoding="utf-8")
+    check_links.sites.cache_clear()
+    check_links.repository.cache_clear()
+    errors = broken(tmp_path, page)
+    assert [e.split(": ", 1)[1].split(" (")[0] for e in errors] == bad
+    assert "no such page in the docs source (examples/en/01_intro.ipynb)" in errors[0]
+    assert "no such file in the repository (examples/en/01_intro.ipynb)" in errors[2]
+
+
 def test_external_check_sorts_failures_from_refusals(site, monkeypatch):
     root, page = site
     statuses = {

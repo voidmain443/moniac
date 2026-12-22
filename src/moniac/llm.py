@@ -34,7 +34,9 @@ import warnings
 from collections import Counter
 from dataclasses import dataclass, field
 
+from ._runtime import in_browser
 from .errors import MoniacError
+from .i18n import msg
 
 __all__ = [
     "GenerationResult",
@@ -257,6 +259,8 @@ def validate(text: str, run: bool = True, units: bool = True) -> list[str]:
 def _client(client):
     if client is not None:
         return client
+    if in_browser():  # the SDK needs sockets, which a browser kernel does not have
+        raise MoniacError(msg("browser_llm"))
     try:
         import anthropic
     except ImportError as exc:

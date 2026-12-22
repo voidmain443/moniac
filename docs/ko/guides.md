@@ -2,23 +2,44 @@
 
 실습 가이드는 `examples/ko`에 있는 주피터 노트북이다(영어판은 `examples/en`). 한 편을 마치는 데
 한 시간쯤 걸리고, 끝에는 혼자 풀어 볼 질문이 있다. 노트북은 실행 결과까지 저장되어 있어 GitHub에서도
-그래프를 볼 수 있다. 다만 슬라이더와 게임 셀은 주피터에서 실행해야 나타난다. 실습에 나오는
+그래프를 볼 수 있다. 다만 슬라이더와 게임 셀은 노트북을 실행해야 나타난다. 실습에 나오는
 용어의 정의는 [용어집](glossary.md)에 영어와 한국어로 정리해 두었다.
+
+| 실습 | 주제 | 교재 장 | 실행 |
+|---|---|---|---|
+| 1 · 저량, 유량, 피드백 | 욕조 모형, 정상 상태, 사고실험, 타임스텝, 자본 축적 모형, 인과지도 | 3~7 | [브라우저에서](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=ko/01_stocks_flows_feedback.ipynb) · [Colab에서](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/ko/01_stocks_flows_feedback.ipynb) |
+| 2 · 패턴, 사고실험, 의사결정 게임 | 기본 패턴 네 가지, 지연, 솔로 모형의 황금률, 슬라이더 사고실험, 굿윈 성장 순환, 킨 모형의 부채 위기, 규칙에 맡기거나 직접 하는 맥주 게임 | 8~11 | [브라우저에서](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=ko/02_patterns_experiments_games.ipynb) · [Colab에서](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/ko/02_patterns_experiments_games.ipynb) |
+| 3 · 데이터, 보정, 정책 분석 | 한국 인구(1960~2024년), 로지스틱 모형, 보정과 타일 통계량, 몬테카를로 전망, 검증, 은퇴 계획 백캐스팅 | 11~14 | [브라우저에서](https://voidmain443.github.io/moniac/lite/notebooks/index.html?path=ko/03_data_calibration_policy.ipynb) · [Colab에서](https://colab.research.google.com/github/voidmain443/moniac/blob/main/examples/ko/03_data_calibration_policy.ipynb) |
+
+교재 장 번호는 곽상만·유재국, 『시스템 다이내믹스 모델링과 시뮬레이션: Vensim의 활용』
+제2판(북코리아, 2026) 기준이다. 실습 가이드는 이 교재의 주제 순서를 따르지만, 본문은 교재와 별개로
+작성했고 Vensim 대신 moniac을 사용한다.
+
+## 실습을 실행하는 세 가지 방법
+
+**브라우저에서, 아무것도 설치하지 않고.** "브라우저에서"를 누르면 이 사이트에 들어 있는
+[JupyterLite](https://voidmain443.github.io/moniac/lite/lab/index.html)에서 노트북이 열린다. 파이썬(Pyodide)이 브라우저 안에서
+실행되므로 설치할 것이 없고 서버로 보내는 것도 없다. 셀을 위에서부터 차례로 실행한다. 첫 셀이
+moniac을 설치하며, 처음에는 파이썬을 불러오는 데 1분쯤 걸린다. 슬라이더와 게임도 여기서
+동작한다. 고친 내용은 그 브라우저에만 남으므로, 보관하려면 노트북을 내려받는다. 세 가지는 내
+컴퓨터가 있어야 쓸 수 있고, 브라우저에서는 대신 쓸 방법을 알려 주는 오류가 난다.
+스튜디오(`m.studio()`), 자료 서비스(`mn.data`. 실습은 `examples/data/`에 저장해 둔 자료를
+읽는다), LLM 기능(`moniac.llm`)이다. 한글이 들어간 그래프는 사이트에 함께 실은 나눔고딕(SIL
+오픈 폰트 라이선스)으로 그린다.
+
+**구글 Colab에서.** "Colab에서"를 누르면 GitHub에 있는 노트북이 열리고, 구글 계정으로 실행한다.
+첫 셀이 PyPI에서 moniac을 설치하고 실습에서 읽는 자료를 내려받으며, 한국어 노트북에서는 한글
+글꼴도 설치한다. 스튜디오는 파이썬이 실행되는 컴퓨터에서 띄우는 서버여서 Colab에서는 열리지
+않는다.
+
+**내 컴퓨터에서.** 스튜디오를 포함해 모든 기능을 쓸 수 있다.
 
 ```bash
 pip install "moniac[jupyter]" jupyterlab
 jupyter lab examples/ko
 ```
 
-| 실습 | 주제 | 교재 장 |
-|---|---|---|
-| 1 · 저량, 유량, 피드백 | 욕조 모형, 정상 상태, 사고실험, 타임스텝, 자본 축적 모형, 인과지도 | 3~7 |
-| 2 · 패턴, 사고실험, 의사결정 게임 | 기본 패턴 네 가지, 지연, 솔로 모형의 황금률, 슬라이더 사고실험, 굿윈 성장 순환, 킨 모형의 부채 위기, 규칙에 맡기거나 직접 하는 맥주 게임 | 8~11 |
-| 3 · 데이터, 보정, 정책 분석 | 한국 인구(1960~2024년), 로지스틱 모형, 보정과 타일 통계량, 몬테카를로 전망, 검증, 은퇴 계획 백캐스팅 | 11~14 |
-
-교재 장 번호는 곽상만·유재국, 『시스템 다이내믹스 모델링과 시뮬레이션: Vensim의 활용』
-제2판(북코리아, 2026) 기준이다. 실습 가이드는 이 교재의 주제 순서를 따르지만, 본문은 교재와 별개로
-작성했고 Vensim 대신 moniac을 사용한다.
+여기서는 첫 셀이 아무 일도 하지 않는다. 첫 셀은 Colab과 JupyterLite에서만 moniac을 설치한다.
 
 ## 교재의 장과 moniac 기능
 

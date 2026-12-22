@@ -246,7 +246,12 @@ def test_practice_guide_1_runs_with_polars_tables():
     pl = pytest.importorskip("polars")
     path = ROOT / "examples" / "en" / "01_stocks_flows_feedback.ipynb"
     nb = json.loads(path.read_text(encoding="utf-8"))
-    cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+    # the install cell is a %pip line for Colab and JupyterLite: nothing to run here
+    cells = [
+        "".join(c["source"])
+        for c in nb["cells"]
+        if c["cell_type"] == "code" and "install" not in c["metadata"].get("tags", [])
+    ]
     namespace: dict = {}
     with mn.options(dataframe="polars"):
         for i, cell in enumerate(cells):
