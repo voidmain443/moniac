@@ -878,7 +878,7 @@ Related: [lookup](#lookup), [dominant loop](#dominant_loop), [multiplicative for
 
 Korean: **첨자**
 
-An index that turns one variable into an array over a dimension, such as regions or age groups, so that one equation defines every element. moniac plans named dimensions for this.
+An index that turns one variable into an array over a dimension, such as regions or age groups, so that one equation defines every element. In moniac a dimension has a name and named elements, `dim region: seoul, busan`, and `population[seoul]` selects one element.
 
 Related: [aging chain](#aging_chain), [macro](#macro)
 

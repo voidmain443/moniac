@@ -8,9 +8,39 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Named dimensions (subscripts). `mn.Dim` and `Model.dim()` name a dimension and its
+  elements, and `dims=` gives a stock, flow, auxiliary or constant one value for each
+  element; values come as a number, a dictionary, a pandas Series or DataFrame, or an
+  array, and a dictionary of expressions defines a variable part by part. Operations match
+  values by the name of their dimensions, and expressions have `.sel()`, `.isel()`,
+  `.sum()`, `.mean()`, `.min()`, `.max()` and `.prod()`. In SD-Markdown: `dim region:
+  seoul, busan` (`차원`), subscripts such as `population[region, age]`, lists of values
+  and `SUM(population[region!])`, with the new functions `SUM`, `PROD`, `VMIN`, `VMAX` and
+  `ELMCOUNT`. The NumPy engine runs every element as one array, also in ensembles.
+- Results keep the dimensions: columns such as `population[seoul,0-14]`,
+  `df.sd.get("population")`, `to_xarray()` with the dimensions of the model, one line for
+  each element in `df.sd.plot`, and run overrides for all elements, some or one
+  (`m.run({"mortality[65+]": 0.05})`). Units, loops, `equilibrium()`, `explain()`, the
+  simulator, calibration and Monte Carlo work with them. `mn.DimensionError` names the
+  variable, and the line in SD-Markdown, where a dimension or an element does not fit.
+- The name of an element of a dimension is a name, or text in quotes: words with one
+  blank between them, of letters, marks, numbers, punctuation and symbols, without a
+  comma, a square bracket, a quote, a backslash or one of `! # ; : =`. It is what it is
+  after NFKC, as the name of a variable is, and so is the name of a dimension. A model
+  file therefore reads back as it was written, two elements that look the same are the
+  same, and a subscript in quotes names the element that its text shows: an escape of
+  Python such as `"\x73eoul"` is an error. The Python API, SD-Markdown and the JSON form
+  of the IR apply the same rule (`LANG-DIM-1`), and `to_markdown()` refuses a name that a
+  program put into a model against it.
+- An auxiliary or a flow takes a dictionary from element to number as well as to
+  expression, and an empty dictionary is an error where the variable is defined.
+- The library model `regional_migration`: migration between two regions, written once
+  for both with a dimension.
 - XMILE, the exchange format of Stella and other tools: `mn.read_xmile` (and `mn.load`)
   reads `.xmile`, `.stmx` and `.itmx` files, and `m.to_xmile()` writes XMILE 1.0. Every
-  model of the library comes back from XMILE with the same results.
+  model of the library without dimensions comes back from XMILE with the same results.
+  The arrays of XMILE are not read or written yet: `m.to_xmile()` and `m.to_pysd()` raise
+  a `ModelError` for a model with dimensions, which says how to save it instead.
   A string with a tag is the text of a model and any other string is the path of a
   file, whatever files exist; `text=` is always text, as in `mn.read_vensim`. A file
   with a document type or an entity declaration is refused, in UTF-16 as well.
@@ -42,6 +72,12 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The specification, the SD-Markdown language and the IR are version 0.2: rules
+  `LANG-DIM`, `IR-DIM`, `SEM-DIM`, `FN-DIM` and `UNIT-8`, the `dims`, `values` and `cases`
+  fields and the `subscript` node. A reader of IR 0.2 reads 0.1 documents unchanged.
+- In an SD-Markdown model that has a `dim` line, a bracket that touches the defined name
+  is its subscripts, so a unit after the name needs a blank in front of it. Models without
+  dimensions read as before.
 - The diagram code is the package `moniac.viz.sketch` instead of one module of 1,590
   lines, and the studio page is nine JavaScript modules instead of one script, still
   without a build step. The diagrams and the studio are unchanged: the SVG output is the
@@ -51,6 +87,11 @@ All notable changes are listed here. The format follows
 - The Vensim reader builds the model IR. It reads `DELAY N` and `SMOOTH N`, `==`, `GAME`,
   names and comments with odd quotes, and time settings given by a constant of the model.
   A time setting that an equation computes is now an error; it was ignored before.
+
+### Fixed
+
+- An equation that holds half of a surrogate pair raises `EquationError`, as any other
+  text that is no equation does. It raised Python's `UnicodeEncodeError` before.
 
 ## [0.2.0] - 2026-12-22
 

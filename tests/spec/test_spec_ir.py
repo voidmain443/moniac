@@ -312,10 +312,11 @@ def test_data_with_points():
 
 
 @pytest.mark.spec("IR-EXPR-1")
-def test_eight_node_types():
+def test_nine_node_types():
     assert set(ir.NODE_TYPES) == {
         "number",
         "name",
+        "subscript",
         "call",
         "unary",
         "binary",
@@ -407,13 +408,14 @@ def test_the_expanded_ir():
 
 @pytest.mark.spec("IR-VER-1")
 def test_the_version_is_written():
-    assert ir.IR_VERSION == "0.1"
-    assert document(mn.parse("const a = 1"))["moniac_ir"] == "0.1"
+    assert ir.IR_VERSION == "0.2"
+    assert document(mn.parse("const a = 1"))["moniac_ir"] == "0.2"
 
 
 @pytest.mark.spec("IR-VER-2")
 @pytest.mark.parametrize(
-    "version,ok", [("0.1", True), ("0.0", True), ("0.2", False), ("1.0", False), ("x", False)]
+    "version,ok",
+    [("0.2", True), ("0.1", True), ("0.0", True), ("0.3", False), ("1.0", False), ("x", False)],
 )
 def test_versions_a_reader_accepts(version, ok):
     raw = document(mn.parse("const a = 1"))

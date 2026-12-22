@@ -27,6 +27,12 @@ The entry pages: [Model](reference/model.md), [Variables and equations](referenc
 | [`Model.const`][moniac.Model.const] | Add a constant (parameter) and return it. |
 | [`Model.lookup`][moniac.Model.lookup] | Add a table function and return it; call the result to use it in an equation. |
 | [`Model.data`][moniac.Model.data] | Add an input read from a time series (a pandas Series, interpolated in time). |
+| [`Model.dim`][moniac.Model.dim] | Add a named dimension and return it: `m.dim("region", ["seoul", "busan"])`. |
+| [`Model.dims`][moniac.Model.dims] | The model's named dimensions by name, in the order they were added. |
+| [`Model.dims_of`][moniac.Model.dims_of] | The names of the dimensions of the variable `name` (empty for a single value). |
+| [`Model.element_values`][moniac.Model.element_values] | The values of the constant `name` that has dimensions: a pandas Series with one value for each element, indexed by the dimensions. |
+| [`Model.constant_values`][moniac.Model.constant_values] | The value of every constant, computed ones included, as the engine holds them: a number, or an array for a constant with dimensions. |
+| [`mn.Dim`][moniac.Dim] | A named dimension: `mn.Dim("region", ["seoul", "busan", "rest"])`. |
 | [`Model.add`][moniac.Model.add] | Add a ready-made `Element` (replaces one with the same name). |
 | [`Model.remove`][moniac.Model.remove] | Delete a variable. |
 | [`Model.set`][moniac.Model.set] | Change the default value of constants: `m.set(birth_rate=0.04)`. |
@@ -67,6 +73,7 @@ Operators on variables build an `Expr`, and comparisons a `Condition`; moniac st
 | [`Variable.inflows`][moniac.core.symbolic.Variable.inflows] | For a stock: the flows that fill it. |
 | [`Variable.outflows`][moniac.core.symbolic.Variable.outflows] | For a stock: the flows that drain it. |
 | [`Variable.element`][moniac.core.symbolic.Variable.element] | The `Element` that defines this variable. |
+| [`Variable.dims`][moniac.core.symbolic.Variable.dims] | The names of the variable's dimensions (empty for a single value). |
 | [`mn.Expr`][moniac.Expr] | An equation built from model variables with Python operators. |
 | [`Expr.smooth`][moniac.core.symbolic.Expr.smooth] | Exponential smoothing over `time`: `x.smooth(4)` is `mn.smooth(x, 4)`. |
 | [`Expr.delay`][moniac.core.symbolic.Expr.delay] | Material delay with average delay `time`: `x.delay(3)` is `mn.delay(x, 3)`. |
@@ -77,6 +84,14 @@ Operators on variables build an `Expr`, and comparisons a `Condition`; moniac st
 | [`Expr.npv`][moniac.core.symbolic.Expr.npv] | Net present value discounted at `rate`: `x.npv(0.05)` is `mn.npv(x, 0.05)`. |
 | [`Expr.sample_if`][moniac.core.symbolic.Expr.sample_if] | Sampled while `condition` holds and held otherwise: `mn.sample_if_true`. |
 | [`Expr.clip`][moniac.core.symbolic.Expr.clip] | Limited to `lower` and `upper`, either of which may be left out, as in NumPy. |
+| [`Expr.dims`][moniac.core.symbolic.Expr.dims] | The names of the dimensions of this expression (empty for a single value). |
+| [`Expr.sel`][moniac.core.symbolic.Expr.sel] | One element of a dimension, by name: `population.sel(region="seoul")`. |
+| [`Expr.isel`][moniac.core.symbolic.Expr.isel] | One element of a dimension, by position: `population.isel(age=0)`. |
+| [`Expr.sum`][moniac.core.symbolic.Expr.sum] | The sum over `dim`: a dimension, its name, or several of them. |
+| [`Expr.mean`][moniac.core.symbolic.Expr.mean] | The mean over `dim` (every dimension when left out). |
+| [`Expr.min`][moniac.core.symbolic.Expr.min] | The smallest value over `dim` (every dimension when left out): `VMIN(x[age!])`. |
+| [`Expr.max`][moniac.core.symbolic.Expr.max] | The largest value over `dim` (every dimension when left out): `VMAX(x[age!])`. |
+| [`Expr.prod`][moniac.core.symbolic.Expr.prod] | The product over `dim` (every dimension when left out): `PROD(x[age!])`. |
 | [`mn.Condition`][moniac.Condition] | The result of a comparison, for `where` and `& \| ~`. |
 | [`mn.Lookup`][moniac.Lookup] | A table function (Vensim lookup). Call it with an input to use it in an equation: |
 | [`Lookup.points`][moniac.core.symbolic.Lookup.points] | The `(x, y)` points of the table. |
@@ -200,6 +215,7 @@ A single run is a DataFrame with the `df.sd` helpers; many runs are an `Ensemble
 | [`mn.options`][moniac.core.options.Options] | Settings for the whole session, read and set as attributes. |
 | [`options.dataframe`][moniac.core.options.Options.dataframe] | The library of returned tables: `"pandas"` or `"polars"`. |
 | [`df.sd.plot`][moniac.core.results.SDAccessor.plot] | Line chart of the chosen columns (all stocks by default). |
+| [`df.sd.get`][moniac.core.results.SDAccessor.get] | The values of one variable: `df.sd.get("population")`. |
 | [`df.sd.phase`][moniac.core.results.SDAccessor.phase] | Phase plot: `y` against `x`. |
 | [`df.sd.at`][moniac.core.results.SDAccessor.at] | All variables at `time` (linear interpolation). |
 | [`df.sd.units`][moniac.core.results.SDAccessor.units] | Unit of every column that has one. |
@@ -397,6 +413,7 @@ The errors moniac defines all derive from `MoniacError`, so `except mn.MoniacErr
 | [`mn.EquationError`][moniac.errors.EquationError] | `MoniacError` | An equation is not valid. |
 | [`mn.ModelError`][moniac.errors.ModelError] | `MoniacError` | The model structure is not valid (undefined names, loops, wiring). |
 | [`mn.UndefinedNameError`][moniac.errors.UndefinedNameError] | `ModelError` | An equation refers to a name that is not defined. |
+| [`mn.DimensionError`][moniac.errors.DimensionError] | `ModelError` | A dimension, an element of one or a subscript does not fit the model. |
 | [`mn.AlgebraicLoopError`][moniac.errors.AlgebraicLoopError] | `ModelError` | Auxiliaries depend on each other in a circle with no stock in between. |
 | [`mn.SimulationError`][moniac.errors.SimulationError] | `MoniacError` | The simulation could not be run. |
 | [`mn.data.DataSourceError`][moniac.data.sources.DataSourceError] | `MoniacError`, `ConnectionError` | A data service did not answer, turned the request down or did not accept the key. |

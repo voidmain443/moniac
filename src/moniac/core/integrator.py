@@ -26,6 +26,11 @@ ADAPTIVE = {
 METHODS = FIXED_STEP + tuple(ADAPTIVE)
 
 
+def _packed(values, shape) -> np.ndarray:
+    """The state of a model with dimensions, which packs its values into one array itself."""
+    return values
+
+
 def _state(values, shape) -> np.ndarray:
     if len(shape) == 1:
         return np.array(values, dtype=float).reshape(shape)
@@ -61,7 +66,9 @@ class Stepper:
         ctx.step_index = 0
         ctx.primary = True
         try:
-            self.state = _state(init(np.float64(ctx.t0)), self.shape)
+            first = init(np.float64(ctx.t0))
+            self.as_state = _packed if isinstance(first, np.ndarray) else _state
+            self.state = self.as_state(first, self.shape)
         except Exception as exc:  # pragma: no cover - re-raised with context
             raise SimulationError(f"initialisation failed: {exc}") from exc
 
@@ -80,21 +87,22 @@ class Stepper:
     def advance(self, k1=None) -> None:
         """Move the stocks one ``dt`` forward."""
         ctx, dt, t, s = self.ctx, self.ctx.dt, self.time, self.state
+        as_state = self.as_state
         if k1 is None:
             k1, _ = self.evaluate()
-        k1 = _state(k1, self.shape)
+        k1 = as_state(k1, self.shape)
         if self.method == "euler":
             new = s + dt * k1
         else:
             ctx.primary = False
             if self.method == "rk2":
-                k2 = _state(self.ev(t + dt, s + dt * k1)[0], self.shape)
+                k2 = as_state(self.ev(t + dt, s + dt * k1)[0], self.shape)
                 new = s + (dt / 2.0) * (k1 + k2)
             else:
                 h = dt / 2.0
-                k2 = _state(self.ev(t + h, s + h * k1)[0], self.shape)
-                k3 = _state(self.ev(t + h, s + h * k2)[0], self.shape)
-                k4 = _state(self.ev(t + dt, s + dt * k3)[0], self.shape)
+                k2 = as_state(self.ev(t + h, s + h * k1)[0], self.shape)
+                k3 = as_state(self.ev(t + h, s + h * k2)[0], self.shape)
+                k4 = as_state(self.ev(t + dt, s + dt * k3)[0], self.shape)
                 new = s + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
             ctx.primary = True
         self.state = new
@@ -122,7 +130,7 @@ def integrate(init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler"):
             except Exception as exc:
                 raise SimulationError(f"t={stepper.time:g}: {exc}") from exc
             if n == next_save:
-                if size is None:
+                if size is None or isinstance(rec, np.ndarray):
                     out[pos] = rec
                 else:
                     row = out[pos]
@@ -170,13 +178,15 @@ def integrate_adaptive(
     t_eval[-1] = min(t_eval[-1], ctx.t1)
     with np.errstate(all="ignore"):
         try:
-            y0 = _state(init(np.float64(ctx.t0)), shape).ravel()
+            first = init(np.float64(ctx.t0))
+            as_state = _packed if isinstance(first, np.ndarray) else _state
+            y0 = as_state(first, shape).ravel()
         except Exception as exc:  # pragma: no cover - re-raised with context
             raise SimulationError(f"initialisation failed: {exc}") from exc
 
         def fun(t, y):
             k, _ = ev(np.float64(t), y.reshape(shape))
-            return _state(k, shape).ravel()
+            return as_state(k, shape).ravel()
 
         try:
             sol = solve_ivp(
@@ -193,7 +203,7 @@ def integrate_adaptive(
         out = np.full((len(t_eval), n_rec) if size is None else (len(t_eval), n_rec, size), np.nan)
         for i, t in enumerate(sol.t):
             _, rec = ev(np.float64(t), sol.y[:, i].reshape(shape))
-            if size is None:
+            if size is None or isinstance(rec, np.ndarray):
                 out[i] = rec
             else:
                 row = out[i]

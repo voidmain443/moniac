@@ -253,11 +253,13 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
 
     Returns the text of the document. The same model always gives the same text. See
     the module's description for what XMILE has no place for; a model that calls Python
-    functions, has a data variable without values or has two names that differ only in
-    case raises :class:`~moniac.ModelError`.
+    functions, has dimensions, has a data variable without values or has two names that
+    differ only in case raises :class:`~moniac.ModelError`.
     """
     if model.functions:
         raise ModelError(msg("function_save", names=", ".join(sorted(model.functions))))
+    if model.dims:  # arrays of XMILE are not written yet: say so before any equation is
+        raise ModelError(msg("xmile_dims", dims=", ".join(model.dims)))
     text = _Document(model).text()
     if path is not None:
         Path(path).write_text(text, encoding="utf-8")

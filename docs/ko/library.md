@@ -183,3 +183,20 @@ print(mn.library.read("solow_growth"))  # 모형 문서 원문
 출처:
 
 - Soros, G. (1987). The Alchemy of Finance: Reading the Mind of the Market. Simon & Schuster.
+
+## 두 지역 사이의 인구 이동
+
+`regional_migration` · 행태: 목표 추구
+
+해마다 각 지역 인구의 일부가 이동하고, 이동하는 사람은 매력도에 따라 지역을 고른다. 매력도는 지역이 붐빌수록 낮아진다. 인구는 지역마다 떠나는 사람과 들어오는 사람이 같아지는 곳에 자리 잡는다. 식 하나로 두 지역을 함께 쓰는 이름 있는 차원의 예다.
+
+사고실험:
+
+- `equal_amenity`: 두 지역의 생활 여건이 같으면 인구는 어디에 자리 잡나?
+- `more_mobile`: 사람들이 두 배로 자주 이동하면 수도권의 비중이 더 커지나, 아니면 같은 곳에 더 빨리 이를 뿐인가?
+- `build_in_the_provinces`: 비수도권의 수용력이 두 배가 되면 수도권의 비중은 얼마나 내려가나?
+
+출처:
+
+- Forrester, J. W. (1969). Urban Dynamics. MIT Press.
+- Sterman, J. D. (2000). Business Dynamics: Systems Thinking and Modeling for a Complex World. Irwin/McGraw-Hill.

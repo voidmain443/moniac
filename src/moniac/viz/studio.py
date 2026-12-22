@@ -203,7 +203,8 @@ class Studio:
                 ins = " + ".join(comp.inflows.get(name, []))
                 outs = " - ".join(comp.outflows.get(name, []))
                 rate = f"{ins} - {outs}" if ins and outs else ins or (f"-{outs}" if outs else "0")
-                equation = f"INTEG({rate}, {e.equation or 0})"
+                initial = e.describe() if e.is_array or e.cases else e.equation or 0
+                equation = f"INTEG({rate}, {initial})"
             elements[name] = {
                 "kind": e.kind,
                 "label": display_label(m, name, lang),

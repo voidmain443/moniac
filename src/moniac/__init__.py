@@ -26,6 +26,7 @@ import typing as _typing
 
 from . import ir as ir
 from ._version import __version__
+from .core.dims import Dim
 from .core.functions import PUBLIC_FUNCTIONS as functions
 from .core.lowering import from_ir, read_json
 from .core.model import Model
@@ -81,6 +82,7 @@ from .core.symbolic import (
 from .dsl.parser import parse, parse_file
 from .errors import (
     AlgebraicLoopError,
+    DimensionError,
     EquationError,
     ModelError,
     MoniacError,
@@ -148,6 +150,8 @@ __all__ = [
     "__version__",
     "Model",
     "Variable",
+    "Dim",
+    "DimensionError",
     "Lookup",
     "Expr",
     "Condition",

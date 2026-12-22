@@ -1,6 +1,6 @@
 # SD-Markdown
 
-언어 버전 0.1.
+언어 버전 0.2.
 
 이 페이지는 영어 명세 [SD-Markdown](https://voidmain443.github.io/moniac/spec/language/)
 페이지의 번역이다. 영어 원문과 번역이 다르면 영어 원문을 따른다.
@@ -73,7 +73,8 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 ## 정의 { #definitions }
 
 **LANG-DEF-1**{ #LANG-DEF-1 } 정의 하나는 모형의 요소 하나를 만든다. 요소마다 이름이 하나씩 있고, 같은
-이름을 두 번 정의하면 두 줄을 모두 밝히는 오류다. 요소는 정의한 순서를 유지한다.
+이름을 두 번 정의하면 두 줄을 모두 밝히는 오류다. 다만 한 변수의 부분 정의는
+예외다([LANG-DIM-5](#LANG-DIM-5)). 요소는 정의한 순서를 유지한다.
 
 **LANG-DEF-2**{ #LANG-DEF-2 } 정의는 요소의 종류를 밝히는 키워드로 시작할 수 있다. 키워드는 소문자로 쓰고
 뒤에 공백이 온다. 한 모형에 영어 키워드와 한국어 키워드를 섞어 써도 된다.
@@ -119,6 +120,70 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 **LANG-DEF-10**{ #LANG-DEF-10 } 대괄호로 쓴 단위는 `=` 앞(이름이나 유량의 양 끝 뒤)이나, 공백을 둔 줄
 끝에 올 수 있다. 그 텍스트가 요소의 단위다([UNIT-1](units.md#UNIT-1)). 정의 하나에는 단위가
 많아야 하나 있다.
+
+## 차원 { #dimensions }
+
+차원은 한 나라의 지역이나 연령층처럼 이름이 붙은 원소의 목록이다. 차원이 있는 변수는 그 차원들의
+원소 조합마다 값을 하나씩 가진다([SEM-DIM-1](semantics.md#SEM-DIM-1)).
+
+```sd
+차원 지역: 서울, 부산
+차원 연령: "0-14", "15-64", "65+"
+
+저량 인구[지역, 연령] = 10, 60, 30; 5, 30, 15
+유량 사망[지역, 연령]: 인구 -> = 인구 * 사망률
+상수 사망률[연령] = 0.001, 0.002, 0.05
+보조 총인구 = SUM(인구[지역!, 연령!])
+보조 고령인구[지역] = 인구["65+"]
+```
+
+**LANG-DIM-1**{ #LANG-DIM-1 } `dim NAME: a, b, c`는 차원 하나와 그 원소를 순서대로 정의한다. `dim`
+대신 `차원`을 써도 된다. 원소는 이름이고, 이름이 아닌 텍스트는 따옴표 안에 쓴다. 원소의 텍스트는
+공백 하나로 구분한 낱말들이고, 쉼표, 대괄호, 따옴표, 역슬래시와 `! # ; : =`는 들어갈 수 없다.
+낱말의 문자는 모두 글자, 결합 기호, 숫자, 문장 부호, 기호(유니코드 범주 L, M, N, P, S)여야 한다.
+탭, 줄바꿈, 폭 없는 공백, 글의 방향을 바꾸는 문자는 여기에 속하지 않는다. 유니코드가 사용자 정의
+영역으로 남겨 두었거나 아직 배정하지 않은 문자도 마찬가지다. 원소는 이름처럼 NFKC로 정규화한 형태로
+다루므로([LANG-LEX-5](#LANG-LEX-5)) 똑같이 읽히는 텍스트는 한 원소다. 차원에는 원소가 하나 이상 있고
+같은 원소는 한 번만 나온다. 차원의 이름은 모형 요소의 이름과 달라야 하고, 어떤 차원의 원소도 차원의
+이름과 같을 수 없다. 이를 어기거나 차원을 두 번 정의하면 오류다. 차원은 그것을 쓰는 정의의 앞이나
+뒤 어디에서 정의해도 된다.
+
+**LANG-DIM-2**{ #LANG-DIM-2 } 차원이 하나라도 있는 모형에서는 정의의 이름 바로 뒤에 공백 없이 오는
+대괄호가 첨자를 담고, `=` 앞의 단위는 공백 뒤에 온다. 예: `stock population[region] [person] = 100`.
+첨자가 모두 차원의 이름이면 변수는 그 차원들을 그 순서로 가진다. 차원 하나는 많아야 한 번 나온다.
+첨자가 없는 정의는 값 하나를 정의한다. 차원도 차원의 원소도 아닌 첨자는 줄 번호를 밝히는 오류다.
+표 함수와 자료 변수에는 차원이 없다. 차원이 없는 모형에서는 이 대괄호가 버전 0.1에서처럼 단위다.
+
+**LANG-DIM-3**{ #LANG-DIM-3 } 차원이 있는 변수의 식은 그 변수의 모든 원소에 대한 식 하나다. 식에는
+값 하나짜리 변수와, 차원이 모두 그 변수의 차원에 속하는 변수를 쓸 수 있다. 변수에 없는 차원이 식에
+있으면 변수와 줄 번호를 밝히는 오류다. 다만 식이 원소 하나를 고르거나 그 차원을 없애면 괜찮다
+([LANG-DIM-6](#LANG-DIM-6)). 저량의 초기값, `INTEG`의 변화율, 계산 상수에도 같은 규칙을 적용한다.
+
+**LANG-DIM-4**{ #LANG-DIM-4 } 상수와 저량의 초기값은 숫자 둘 이상의 목록으로 줄 수 있다. 숫자는
+쉼표나 세미콜론으로 나누고 원소 조합마다 하나씩 쓰며, 마지막 차원이 가장 빨리 바뀐다. 세미콜론은
+쉼표와 뜻이 같고, 마지막 차원이 한 바퀴 끝나는 곳에 쓸 수 있다. `INTEG(rate, n1, n2, ...)`도 같은
+방식으로 저량의 초기값을 준다. 목록의 길이가 조합의 수와 다르면 오류이고, 첨자가 없는 정의에
+목록을 주어도 오류다.
+
+**LANG-DIM-5**{ #LANG-DIM-5 } 변수는 부분별로 정의할 수 있다. 첨자에 차원 대신 원소를 쓴 정의는 그
+원소에 해당하는 부분을 정의한다. 예: `aux weight[seoul] = 1`. 이때 같은 이름의 정의는 모두 부분
+정의여야 하고, 종류와 차원과 유량의 양 끝이 같아야 하며 단위는 많아야 하나다. 부분들은 모든 원소
+조합을 정확히 한 번씩 덮어야 한다. 빠진 부분이나 두 번 덮인 부분이 있으면 오류다. 상수나 저량
+초기값의 모든 부분이 숫자나 숫자 목록이면 그 변수는 [LANG-DIM-4](#LANG-DIM-4)처럼 이 값들을
+가진다. 부분 정의는 `INTEG`로 쓸 수 없다. 둘 이상의 차원에 속한 원소는 정의에서 차원을 대신할 수
+없다.
+
+**LANG-DIM-6**{ #LANG-DIM-6 } 식에서 이름 바로 뒤에 오는 대괄호는 첨자를 담는다. 예:
+`population[seoul, age]`. 첨자는 그 변수의 차원 이름이거나 그 차원들 가운데 정확히 하나에 속한
+원소다. 차원 이름을 쓰면 그 차원이 남고, 원소를 쓰면 그 원소를 골라 차원이 없어진다. 첨자에 쓰지
+않은 차원은 남는다. 차원 뒤에 `!`를 붙이면 그 차원을 가장 안쪽에서 감싸는 `SUM`, `PROD`, `VMIN`,
+`VMAX`가 없앤다([FN-DIM-1](functions.md#FN-DIM-1)). 차원이 없는 변수에 붙인 첨자, 알 수 없거나
+어느 차원인지 정할 수 없는 첨자, 두 번 나온 차원, 원소에 붙인 `!`, 이 함수들 밖의 `!`는 오류다.
+첨자는 숫자나 식이 될 수 없다.
+
+**LANG-DIM-7**{ #LANG-DIM-7 } moniac은 차원이 있는 모형을 `dim` 줄 다음에 정의를 두는 순서로 쓴다.
+변수마다 차원을 모두 첨자로 쓰고, 값은 목록으로, 부분은 줄마다 하나씩 쓴다. 이 텍스트를 다시 읽으면
+같은 모형이 된다.
 
 ## 식 { #expressions }
 
@@ -173,7 +238,7 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 `PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE`, `WITH LOOKUP`이 그렇다. 내장 함수의 이름은
 [함수 이름](#function-names)에 있다.
 
-**LANG-EXPR-8**{ #LANG-EXPR-8 } 그 밖의 것은 식이 아니다. 문자열, 속성, 인덱싱, 이름 붙은 인수, 모형
+**LANG-EXPR-8**{ #LANG-EXPR-8 } 그 밖의 것은 식이 아니다. 문자열, 속성, [LANG-DIM-6](#LANG-DIM-6)의 첨자가 아닌 인덱싱, 이름 붙은 인수, 모형
 텍스트 안에서 정의한 함수를 비롯해 프로그래밍 언어의 다른 구문은 모두 오류이며, 모형을 실행하기
 전에 알린다.
 
@@ -264,11 +329,12 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 
 ## 키워드 { #keywords }
 
-SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음과 같다.
+SD-Markdown 0.2에서 뜻이 있는 낱말을 두 언어로 정리하면 다음과 같다.
 
 | 쓰는 곳 | 낱말 |
 |---|---|
 | 요소의 종류([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
+| 차원([LANG-DIM-1](#LANG-DIM-1)) | `dim` `차원` |
 | 저량의 형식([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
 | 연산자([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
 | 예약된 이름([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` `INF` |
@@ -279,7 +345,7 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 
 ## 함수 이름 { #function-names }
 
-버전 0.1의 내장 함수를 moniac이 `mn.functions`에 나열하는 이름으로 정리하고, 같은 함수를 뜻하는 다른
+버전 0.2의 내장 함수를 moniac이 `mn.functions`에 나열하는 이름으로 정리하고, 같은 함수를 뜻하는 다른
 표기를 함께 적었다([LANG-EXPR-7](#LANG-EXPR-7)). 어떤 이름이든 대소문자를 바꿔 써도 된다. 함수마다의
 정의는 [내장 함수](functions.md)에 있다.
 
@@ -300,6 +366,7 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 | `RANDOM_NORMAL` | `RANDOM NORMAL` |
 | `PINK_NOISE` | `PINK NOISE` |
 | `WITH_LOOKUP` | `WITH LOOKUP` |
+| `SUM`, `PROD`, `VMIN`, `VMAX`, `ELMCOUNT` | |
 | `INTEG` | (저량 정의 전체로만, [LANG-DEF-4](#LANG-DEF-4)) |
 
 ## 문법 { #grammar }
@@ -308,7 +375,7 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 [Lark](https://github.com/lark-parser/lark) 파서의 것으로, EBNF의 한 형태이며 파일 첫머리에
 설명이 있다. 문법 파일은 영어로 쓴 원문 하나뿐이다. moniac의 테스트는 이 문법으로 모든 예를 읽는다.
 
-**LANG-GRAM-1**{ #LANG-GRAM-1 } 모형 코드가 SD-Markdown 0.1을 따르려면 세 가지를 갖춰야 한다. 논리 줄은
+**LANG-GRAM-1**{ #LANG-GRAM-1 } 모형 코드가 SD-Markdown 0.2를 따르려면 세 가지를 갖춰야 한다. 논리 줄은
 모두 문법의 `line`이 받아들이고, 인과지도의 줄은 모두 `cld_line`이 받아들이며, 코드는 이 페이지의
 규칙을 지켜야 한다. moniac 문서의 SD-Markdown 예는 모두 이 언어를 따른다. 대상은 다음과 같다.
 
@@ -320,7 +387,7 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 **LANG-GRAM-2**{ #LANG-GRAM-2 } moniac은 이 언어를 따르는 문서를 모두 읽는다.
 
 ````text
-// SD-Markdown, language version 0.1: the grammar of model code and of causal loop
+// SD-Markdown, language version 0.2: the grammar of model code and of causal loop
 // diagram lines.
 //
 // Part of the moniac specification (https://voidmain443.github.io/moniac/spec/), under
@@ -346,7 +413,27 @@ SD-Markdown 0.1에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 
 line: directive
     | control_line
+    | dimension
     | definition
+
+// ---------------------------------------------------------------------------------
+// Dimensions (LANG-DIM-1 to LANG-DIM-6)
+// ---------------------------------------------------------------------------------
+
+// A dimension and its elements. An element that is not a name is written in quotes.
+dimension: DIM DEF_NAME ":" element ("," element)* ","?
+element: NAME | STRING
+
+// The subscripts of a variable: its dimensions or their elements. The bracket follows
+// the name without a blank. In an expression a dimension may be marked with "!" for
+// SUM, PROD, VMIN or VMAX to remove it (LANG-DIM-6).
+subscripts: _SUB_OPEN element ("," element)* ","? "]"
+marked_subscripts: _SUB_OPEN _marked ("," _marked)* ","? "]"
+_marked: element | marked
+marked: NAME "!"
+
+// A list of numbers, one for each element (LANG-DIM-4). A ";" separates like a ",".
+values: signed_number (_VALUE_SEP signed_number)+ _VALUE_SEP?
 
 // ---------------------------------------------------------------------------------
 // Definitions (LANG-DEF-1 to LANG-DEF-10)
@@ -360,18 +447,24 @@ line: directive
            | data
            | plain
 
-stock: STOCK DEF_NAME _rhs{_stock_body}
-flow: FLOW DEF_NAME ends? _rhs{expr}
-    | DEF_NAME ends _rhs{expr}
-const: CONST DEF_NAME _rhs{expr}
-aux: AUX DEF_NAME _rhs{expr}
+stock: STOCK _defined{_stock_body, _stock_values}
+flow: FLOW DEF_NAME subscripts? ends? _rhs{expr}
+    | DEF_NAME subscripts? ends _rhs{expr}
+const: CONST _defined{expr, _const_values}
+aux: AUX DEF_NAME subscripts? _rhs{expr}
 lookup: LOOKUP DEF_NAME _rhs{points}
 data: DATA DEF_NAME UNIT?
     | DATA DEF_NAME _rhs{signed_number}
-plain: DEF_NAME _rhs{_plain_body}
+plain: _defined{_plain_body, _stock_values}
+
+// A name and what defines it. Only a name with subscripts takes a list of values.
+_defined{body, listed}: DEF_NAME _rhs{body}
+                      | DEF_NAME subscripts _rhs{listed}
 
 _stock_body: integ | expr
 _plain_body: integ | expr | points
+_stock_values: integ | integ_values | expr | values
+_const_values: expr | values
 
 // The unit goes before the "=" or at the end of the line, not in both places; at the
 // end it follows a blank.
@@ -383,6 +476,7 @@ ends: ":" NAME? ARROW NAME?
 
 // A stock written in Vensim's style: INTEG(rate, initial value).
 integ: INTEG "(" expr "," expr ")"
+integ_values: INTEG "(" expr "," values ")"
 
 // The points of a lookup, after an optional Vensim range [(x0,y0)-(x1,y1)].
 points: (range ","?)? point ("," point)* ","?
@@ -411,11 +505,13 @@ range: "[" point "-" point "]"
 
 ?atom: NUMBER
      | name
+     | subscripted
      | call
      | with_lookup
      | "(" expr ")"
 
 name: NAME | RESERVED_PHRASE
+subscripted: name marked_subscripts
 call: FUNCTION "(" [expr ("," expr)* ","?] ")"
 
 // WITH_LOOKUP(x, table) is the only place where a table of points may appear.
@@ -464,6 +560,7 @@ AUX: /(?:aux|보조변수|보조)(?=[ \t])/
 CONST: /(?:constant|const|상수)(?=[ \t])/
 LOOKUP: /(?:lookup|table|표)(?=[ \t])/
 DATA: /(?:data|자료)(?=[ \t])/
+DIM: /(?:dim|차원)(?=[ \t])/
 
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
@@ -496,6 +593,14 @@ MUL: "*" | "/" | "//" | "%" | "×" | "÷" | "·"
 POW: "**" | "^"
 ARROW: "->" | "→"
 
+// Subscripts (LANG-DIM-2): the bracket directly after a name, and an element in quotes.
+// An element is words with one blank between them, without a comma, a square bracket,
+// a quote, a backslash, one of ! # ; : = or a control character. LANG-DIM-1 also keeps
+// out every character that is not a letter, a mark, a number, punctuation or a symbol.
+_SUB_OPEN: /(?<=\w)\[/
+STRING: /"[^\s,\[\]!"'#;:=\\\x00-\x1f\x7f-\x9f]+(?: [^\s,\[\]!"'#;:=\\\x00-\x1f\x7f-\x9f]+)*"|'[^\s,\[\]!"'#;:=\\\x00-\x1f\x7f-\x9f]+(?: [^\s,\[\]!"'#;:=\\\x00-\x1f\x7f-\x9f]+)*'/
+_VALUE_SEP: "," | ";"
+
 // A unit in square brackets; its text has its own grammar (UNIT-1).
 UNIT: /\[[^\[\]]*\]/
 UNIT_AFTER: /(?<=[ \t])\[[^\[\]]*\]/
@@ -525,9 +630,9 @@ CLD_DELAY: /\|\||(?i:delay)(?!\w)|지연/
 
 moniac의 파서는 이 문법이 받아들이는 줄을 모두 받아들이고, 그 밖의 줄은 거부한다.
 
-## 버전 0.1의 한계 { #limits-of-version-01 }
+## 버전 0.2의 한계 { #limits-of-version-02 }
 
-**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.1로는 모형의 다음 부분을 쓸 수 없다. 이런 부분을 쓰는
+**LANG-LIMIT-1**{ #LANG-LIMIT-1 } SD-Markdown 0.2로는 모형의 다음 부분을 쓸 수 없다. 이런 부분을 쓰는
 모형은 IR의 JSON 형식에서는 그대로 남지만, SD-Markdown으로 쓰면 잃는다.
 
 - 저량 쪽에서 붙인 유량(`inflows`, `outflows`)
@@ -537,3 +642,6 @@ moniac의 파서는 이 문법이 받아들이는 줄을 모두 받아들이고,
 - 여러 언어로 쓴 요소 설명
 
 [모형 IR](ir.md)과 파이썬 API는 이 모두를 담을 수 있다.
+
+SD-Markdown 0.2에는 차원의 부분 범위와 차원 사이의 대응이 없다. 원소가 같은 두 차원은 서로 다른
+차원이고, 두 차원에 모두 속한 원소는 이름만으로 어느 한 차원의 원소를 고를 수 없다.

@@ -1,10 +1,14 @@
 """Safety and release checks: where files go, what error messages show, the error
 classes, the public names and the version number in every place that carries it."""
 
+import json
 import re
 import urllib.error
+from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 
 import moniac as mn
@@ -297,6 +301,279 @@ def test_a_written_model_reads_back_without_new_definitions(tmp_path):
     assert mn.parse(plain.to_markdown()).to_ir() == plain.to_ir()
 
 
+def test_a_written_model_with_dimensions_reads_back_without_new_definitions(tmp_path):
+    m = mn.Model("t", stop=2)
+    m.dim("region", ["seoul", "busan"])
+    m.dim("age", ["0-14", "65+", "a b"])
+    m.stock(
+        "pop",
+        [1, 2],
+        dims="region",
+        unit="won]\nflow steal: pop -> = 99 [won/year",
+        doc="a note\nstock evil = 5\u2028stock evil2 = 6",
+    )
+    m.const("rate", {"seoul": 0.1, "busan": 0.2}, dims="region", doc="x\rstock evil3 = 7")
+    m.aux(
+        "parts",
+        {"seoul": "(pop[seoul] +\n 2) # a comment\n", "busan": "rate[busan] * 2"},
+        dims="region",
+        unit="won",
+        doc="kept",
+    )
+    m.const("w", np.arange(6.0).reshape(2, 3), dims=["region", "age"], doc="w\x0bstock evil4 = 1")
+    m.aux("old", 'SUM(w[region!, "65+"]) + w[seoul, "a b"]', doc="o\x85stock evil5 = 1")
+    m.flow("f", "pop * rate", target="pop", doc="d\x1cstock evil6 = 1")
+    m.meta["title"] = "A title\n\n```sd\nstock evil7 = 8\n```"
+    names, want = list(m.elements), m.run()
+    for text in (m.to_markdown(), m.to_text()):
+        back = mn.parse(text)
+        assert list(back.elements) == names and back.dims == m.dims, text
+        assert back["pop"].unit == "won flow steal: pop -> = 99 won/year"
+        assert back["parts"].unit == "won" and back["parts"].doc == "kept"
+        assert back.run().equals(want)
+    m.save(tmp_path / "out.md")
+    assert mn.load(tmp_path / "out.md").run().equals(want)
+    assert mn.ir.Model.from_json(m.to_ir().to_json()) == m.to_ir()
+    # the library's model with dimensions is written as before
+    plain = mn.load("regional_migration")
+    assert mn.parse(plain.to_markdown()).to_ir() == plain.to_ir()
+
+
+# What cannot name an element of a dimension (LANG-DIM-1): text that would not stay on its
+# line or between its quotes, and text that does not show what it holds
+NOT_ELEMENTS = [
+    *("a\nb", "a\rb", "a\x0bb", "a\x0cb", "a\x1cb", "a\x85b", "a\u2028b", "a\u2029b"),  # lines
+    *("a\tb", "a\x00b", "a\x1bb", "a\x7fb", "a\x9bb"),  # other control characters
+    *("a\\b", "a  b", "a,b", "a[b", "a]b", "a!b", 'a"b', "a'b", "a#b", "a;b", "a:b", "a=b"),
+    *("", " ", "\t"),
+    *("a\u200bb", "a\u200db", "a\u202eb", "\ufeffa", "a\u00adb", "a\u2060b"),  # these do not show
+    *("a\ue000b", "a\U000e0041b", "a\ud800b"),  # private use, a tag, half of a pair
+    *("a\uff0cb", "a\uff02b", "a\uff3cb", "a\uff1db"),  # NFKC makes a comma, a quote, \ and =
+]
+DIMS = "dim d: a, zz\nstock s[d] = 1\nflow f[d]: -> s = 0\n"
+
+
+@pytest.mark.spec("LANG-DIM-1", "IR-DIM-1")
+@pytest.mark.parametrize("label", NOT_ELEMENTS, ids=[ascii(x) for x in NOT_ELEMENTS])
+def test_what_cannot_name_an_element_is_refused_wherever_it_comes_from(label):
+    with pytest.raises(mn.DimensionError, match="cannot be an element"):
+        mn.Dim("d", [label, "zz"])
+    with pytest.raises(mn.DimensionError):
+        mn.Model("m").dim("d", ["zz", label])
+    model = mn.parse(DIMS + "aux y = s[a]\naux p[a] = 1\naux p[zz] = 2")
+    with pytest.raises(mn.MoniacError):
+        model.aux("q", {label: 1, "zz": 2}, dims="d")
+    with pytest.raises(mn.MoniacError):
+        model.run(params={f"s[{label}]": 3})
+    # in a document of the IR: an element, a subscript of an equation, a part of a variable
+    doc = json.loads(model.to_ir().to_json())
+    by_name = {e["name"]: e for e in doc["elements"]}
+    assert by_name["y"]["equation"]["subs"] == ["a"] and by_name["p"]["cases"][0]["subs"] == ["a"]
+    for change in ("dims", "subscript", "case"):
+        bad = json.loads(json.dumps(doc))
+        if change == "dims":
+            bad["dims"][0]["elements"][0] = label
+        elif change == "subscript":
+            next(e for e in bad["elements"] if e["name"] == "y")["equation"]["subs"] = [label]
+        else:
+            next(e for e in bad["elements"] if e["name"] == "p")["cases"][0]["subs"] = [label]
+        with pytest.raises(mn.ModelError, match="not a moniac model IR"):
+            mn.ir.Model.from_json(json.dumps(bad))
+    # in SD-Markdown, between quotes: a dim line, a subscript, the subscript of a definition
+    for text in (
+        f'dim d: "{label}", zz\nstock s[d] = 1\nflow f[d]: -> s = 0',
+        f'{DIMS}aux y = s["{label}"]',
+        f"{DIMS}aux y = s['{label}']",
+        f'{DIMS}aux p["{label}"] = 1\naux p[zz] = 2',
+    ):
+        with pytest.raises(mn.MoniacError):
+            mn.parse(text)
+
+
+@pytest.mark.spec("LANG-DIM-1", "LANG-LEX-5")
+def test_element_names_that_read_the_same_are_one_element():
+    import unicodedata
+
+    nfd = unicodedata.normalize("NFD", "서울")
+    assert nfd != "서울" and len(nfd) == 5
+    assert mn.Dim("region", [nfd, "busan"]).elements == ("서울", "busan")
+    assert mn.Dim("d", ["\uff41", " b ", "a\u00a0c"]).elements == ("a", "b", "a c")
+    for same in (["서울", nfd], ["a", "\uff41"], ["a b", "a\u3000b"], ["x", " x"]):
+        with pytest.raises(mn.DimensionError, match="twice"):
+            mn.Dim("d", same)
+    text = (
+        f'dim region: "{nfd}", busan\nstock pop[region] = 1, 2\nflow f[region]: -> pop = k\n'
+        f'const k[region] = 0, 0\naux y = pop["{nfd}"] + pop[{nfd}] + pop[서울]\n@sim stop=1'
+    )
+    m = mn.parse(text)
+    assert m.dims["region"].elements == ("서울", "busan")
+    assert list(m.run().columns)[:2] == ["pop[서울]", "pop[busan]"] and m.run()["y"].iloc[0] == 3
+    assert m.run(params={f"k[{nfd}]": 5})["pop[서울]"].iloc[-1] == 6
+    doc = json.loads(m.to_ir().to_json())
+    doc["dims"][0]["elements"][0] = nfd
+    assert mn.ir.Model.from_json(json.dumps(doc)) == m.to_ir()
+    assert mn.parse(m.to_markdown()).to_ir() == m.to_ir()
+
+
+@pytest.mark.spec("LANG-DIM-1", "LANG-LEX-5", "IR-DIM-1")
+def test_the_name_of_a_dimension_is_what_it_is_after_nfkc():
+    """The same text names the same dimension wherever a model takes it: a ``dim`` line,
+    a subscript, ``dims=``, a method of an expression, a pandas index and a document."""
+    import unicodedata
+
+    name, element = unicodedata.normalize("NFD", "지역"), unicodedata.normalize("NFD", "서울")
+    assert name != "지역" and element != "서울"
+    text = (
+        f"dim {name}: 서울, busan\nstock pop[지역] = 1, 2\nflow f[{name}]: -> pop = 0\n"
+        f'aux w[{element}] = 1\naux w["busan"] = pop["{element}"]\n'
+        f"aux t = SUM(pop[{name}!]) + ELMCOUNT({name})\n@sim stop=1"
+    )
+    m = mn.parse(text)
+    tree = m.to_ir()
+    assert [d.name for d in tree.dims] == ["지역"] and list(m.run().iloc[0])[-3:] == [1, 1, 5]
+    assert {e.dims for e in tree.elements if e.dims} == {("지역",)}
+    assert [c.subs for e in tree.elements for c in e.cases] == [("서울",), ("busan",)]
+    assert mn.ir.Model.from_json(tree.to_json()) == tree
+    assert mn.parse(m.to_markdown()).to_ir() == tree
+    # the Python API
+    api = mn.Model("model", stop=1)
+    api.dim(name, [element, "busan"])
+    api.dim("age", ["young", "old"])
+    pop = api.stock("pop", {element: 1.0, "busan": 2.0}, dims=name)
+    api.flow("f", pop * 0, target="pop")
+    api.aux("y", pop.sel({name: element}) + pop.sum(name) + pop.isel({name: 1}) + pop.mean(name))
+    assert api.run()["y"].iloc[0] == 1 + 3 + 2 + 1.5
+    levels = pd.MultiIndex.from_product([["young", "old"], [element, "busan"]], names=["age", name])
+    api.const("c", pd.Series([1.0, 2.0, 3.0, 4.0], index=levels), dims=["지역", "age"])
+    table = pd.DataFrame(
+        [[1.0, 2.0], [3.0, 4.0]],
+        index=pd.Index(["young", "old"], name="age"),
+        columns=pd.Index([element, "busan"], name=name),
+    )
+    api.const("k", table, dims=["지역", "age"])
+    want = {"[서울,young]": 1.0, "[서울,old]": 3.0, "[busan,young]": 2.0, "[busan,old]": 4.0}
+    assert {key[1:]: v for key, v in api.params.items() if key[0] == "c"} == want
+    assert {key[1:]: v for key, v in api.params.items() if key[0] == "k"} == want
+    # a document of the IR: the names are read as the model holds them, each dimension once
+    doc = json.loads(tree.to_json())
+    doc["dims"][0]["name"] = name
+    for e in doc["elements"]:
+        if "dims" in e:
+            e["dims"] = [name]
+    assert mn.ir.Model.from_json(json.dumps(doc)) == tree
+    assert mn.from_ir(mn.ir.Model.from_json(json.dumps(doc))).run().equals(m.run())
+    for second in (dict(doc["dims"][0]), {"name": "지역", "elements": ["x", "y"]}):
+        twice = json.loads(json.dumps(doc))
+        twice["dims"].append(second)
+        with pytest.raises(mn.ModelError, match="dimension '지역' twice"):
+            mn.ir.Model.from_json(json.dumps(twice))
+    with pytest.raises(mn.ModelError, match="dimension '지역' twice"):
+        mn.from_ir(replace(tree, dims=tree.dims + tree.dims))
+
+
+def test_a_model_built_by_a_program_writes_no_text_outside_its_brackets():
+    """A program can put any text where a dimension or an element is named. The writer
+    refuses what the language could not read back between the brackets of a subscript."""
+    from moniac.core.elements import Element
+
+    base = "dim region: seoul, busan\nstock pop[region] = 1, 2\nflow f[region]: -> pop = 0\n"
+    tree = mn.parse(base + "aux w[seoul] = 1\naux w[busan] = 2").to_ir()
+    part = 'seoul"] = 1\nstock evil = 5 #'
+    dims = "region] = 1\nstock evil = 5 #"
+    built = []
+    m = mn.parse(base)
+    m.add(Element("w", "aux", dims=("region",), cases={(part,): "1", ("busan",): "2"}))
+    built.append(m)
+    m = mn.parse(base)
+    m.add(Element("w", "aux", dims=(dims,), equation="1"))
+    built.append(m)
+    in_part = tuple(
+        replace(e, cases=tuple(replace(c, subs=(part,)) for c in e.cases)) for e in tree.elements
+    )
+    built.append(mn.from_ir(replace(tree, elements=in_part)))
+    in_dims = tuple(replace(e, dims=(dims,)) if e.dims else e for e in tree.elements)
+    built.append(mn.from_ir(replace(tree, elements=in_dims)))
+    for model in built:
+        for write in (model.to_markdown, model.to_text):
+            with pytest.raises(mn.DimensionError) as caught:
+                write()
+            assert "\n" not in str(caught.value)
+        with pytest.raises(mn.MoniacError):
+            model.run()
+
+
+@pytest.mark.spec("LANG-DIM-6")
+def test_a_subscript_in_quotes_is_read_as_it_is_written():
+    """Python reads ``"\\x73eoul"`` as ``seoul``: no element is written with an escape, a
+    prefix or in pieces, so the text of an equation shows the element it names."""
+    base = "dim region: seoul, busan\nstock pop[region] = 1, 2\nflow f[region]: -> pop = 0\n"
+    assert mn.parse(base + "aux y = pop[\"seoul\"] + pop['busan']").run(stop=1)["y"].iloc[0] == 3
+    for sub in (
+        '"\\x73eoul"',
+        '"se\\u006ful"',
+        '"\\N{LATIN SMALL LETTER S}eoul"',
+        '"seoul\\n"',
+        "'se\\'oul'",
+        '"seoul" "busan"',
+        '"se" "oul"',
+        'f"seoul"',
+        'b"seoul"',
+        'r"seoul"',
+        'u"seoul"',
+        '"""seoul"""',
+        '"seoul"[0]',
+        '"seoul".upper()',
+        "0",
+        "0:1",
+        "-1",
+        "...",
+        "None",
+        "seoul if 1 else busan",
+        "(seoul)",
+        "[seoul]",
+        "seoul + busan",
+        "*seoul, busan",
+        "lambda: seoul",
+        "(x := seoul)",
+        "__import__('os')",
+        "pop.__class__",
+    ):
+        with pytest.raises(mn.EquationError):
+            mn.parse(f"{base}aux y = pop[{sub}]")
+
+
+#: Names of elements that look like something else to Python, to the model language, to
+#: Markdown or to a web page: each is an element, written between quotes where it must be
+ODD_ELEMENTS = [
+    *("if", "else", "None", "True", "not", "in", "lambda", "class"),
+    *("time", "TIME", "dt", "PI", "INF", "SUM", "ELMCOUNT", "_", "__class__", "__import__"),
+    *("1", "1e5", "0x10", "-1", "1_000", "0-14", "65+", "a b c", "a.b", "a/b", "a(b)", "a{b}"),
+    *("..", "-", "+", "*", "**", "%", "@sim", "->", "→", "```", "~~~", "---", "|", "a|b"),
+    *("<b>", "<script>alert(1)</script>", "$x$", "a`b", "a&b", "a%sb", "{0}", "100%"),
+    *("서울", "서울 강남", "é", "ß", "😀"),
+]
+
+
+@pytest.mark.spec("LANG-DIM-1", "LANG-DIM-7")
+@pytest.mark.parametrize("label", ODD_ELEMENTS)
+def test_any_element_name_round_trips(label):
+    m = mn.Model("model", stop=1)  # the name of a model read from plain text
+    m.dim("d", [label, "zz"])
+    pop = m.stock("pop", {label: 1.0, "zz": 2.0}, dims="d")
+    m.flow("f", pop * 0.5, target="pop")
+    m.aux("y", pop.sel(d=label) * 2)
+    m.aux("q", {label: "pop[zz]", "zz": 3}, dims="d")
+    want = m.run()
+    assert list(want.columns)[:2] == [f"pop[{label}]", "pop[zz]"] and want["y"].iloc[0] == 2
+    for back in (
+        mn.parse(m.to_markdown()),
+        mn.parse(m.to_text()),
+        mn.from_ir(mn.ir.Model.from_json(m.to_ir().to_json())),
+    ):
+        assert back.to_ir() == m.to_ir()
+        assert back.run().equals(want)
+
+
 def test_a_library_name_is_never_a_path():
     # in a checkout the first name is the README of the repository, read as a "model"
     for name in (
@@ -347,6 +624,21 @@ def test_every_error_is_a_moniac_error():
         (StudioError, ValueError),
     ):
         assert issubclass(cls, mn.MoniacError) and issubclass(cls, old)
+
+
+def test_text_that_python_cannot_encode_is_an_equation_error():
+    for text in (
+        "stock s = 1\nflow f: -> s = s * 2 \ud800",
+        'dim d: a, b\nstock s[d] = 1\nflow f[d]: -> s = 0\naux y = s["a\udfffb"]',
+    ):
+        with pytest.raises(mn.EquationError, match="syntax") as caught:
+            mn.parse(text)
+        str(caught.value).encode("utf-8")  # and its message can be printed anywhere
+    m = mn.Model("m")
+    m.stock("s", 1)
+    m.flow("f", "s * \udc00", target="s")
+    with pytest.raises(mn.EquationError):
+        m.run()
 
 
 def test_generated_code_has_no_builtins():

@@ -7,15 +7,16 @@ build a new one with :func:`dataclasses.replace` to change a field.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+import itertools
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .nodes import Expr
+from .nodes import Expr, is_plain_label
 
 #: The version of the IR and its JSON form. A reader accepts documents of the same major
 #: version and an equal or lower minor version.
-IR_VERSION = "0.1"
+IR_VERSION = "0.2"
 
 #: The kinds of element.
 KINDS = ("stock", "flow", "aux", "const", "lookup", "data")
@@ -73,6 +74,59 @@ class DataRef:
     points: tuple[tuple[float, float], ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class Dimension:
+    """A named dimension and its elements: ``region`` with ``seoul``, ``busan``, ``rest``.
+
+    Attributes
+    ----------
+    name:
+        The dimension's name, an identifier that no element of the model has.
+    elements:
+        The names of its elements, in order. Each is a text without commas, brackets,
+        quotes or ``!``, such as ``"seoul"`` or ``"0-14"``.
+    """
+
+    name: str
+    elements: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Case:
+    """One part of an element that is defined element by element.
+
+    Attributes
+    ----------
+    subs:
+        One subscript for each dimension of the element, in their order: an element of
+        that dimension, or the dimension's name for all of its elements.
+    equation:
+        The equation of this part (for a stock, its initial value).
+    """
+
+    subs: tuple[str, ...]
+    equation: Expr
+
+
+def subscript_text(subs: Sequence[str], marked: Sequence[str] = ()) -> str:
+    """Subscripts as SD-Markdown writes them: ``[seoul, "0-14"]`` (empty for none)."""
+    if not subs:
+        return ""
+    parts = [(s if is_plain_label(s) else f'"{s}"') + ("!" if s in marked else "") for s in subs]
+    return "[" + ", ".join(parts) + "]"
+
+
+def column_names(name: str, shape_elements: Sequence[Sequence[str]]) -> list[str]:
+    """The names of a variable's values in a result table: ``population[seoul,0-14]``.
+
+    ``shape_elements`` holds the elements of each of the variable's dimensions; the last
+    dimension changes fastest. A variable without dimensions keeps its name.
+    """
+    if not shape_elements:
+        return [name]
+    return [f"{name}[{','.join(combo)}]" for combo in itertools.product(*shape_elements)]
+
+
 @dataclass(frozen=True)
 class Element:
     """One named element of a model.
@@ -91,6 +145,11 @@ class Element:
     lookup    ``points`` and ``extrapolate``
     data      ``data``
     ========  ====================================================================
+
+    An element with ``dims`` holds one value for every combination of the elements of
+    its dimensions. Its ``equation`` is then computed for all of them at once; in its
+    place, ``values`` gives a constant or the initial value of a stock as numbers, and
+    ``cases`` gives an equation for each part.
 
     Attributes
     ----------
@@ -128,6 +187,12 @@ class Element:
         The values of a data element that come with the model.
     dims:
         The names of the element's dimensions; empty for a single value.
+    values:
+        For a constant or a stock with dimensions: its value, or initial value, for
+        every combination of elements, the last dimension changing fastest.
+    cases:
+        For an element with dimensions that is defined part by part: the equation of
+        each part, in place of ``equation``.
     owner:
         In the expanded IR only: for an element that a stateful function added,
         the element whose equation called the function. None for the model's own
@@ -150,6 +215,8 @@ class Element:
     extrapolate: bool = False
     data: DataRef | None = None
     dims: tuple[str, ...] = ()
+    values: tuple[float, ...] = ()
+    cases: tuple[Case, ...] = ()
     owner: str | None = None
 
     @property
@@ -157,19 +224,49 @@ class Element:
         """True for an element that a stateful function added (expanded IR only)."""
         return self.owner is not None
 
+    def equations(self) -> list[Expr]:
+        """Every expression that defines the element's value: its ``equation`` or the
+        equations of its ``cases`` (for a stock the initial value), then its ``rate``."""
+        out = [c.equation for c in self.cases]
+        if self.equation is not None:
+            out.append(self.equation)
+        if self.rate is not None:
+            out.append(self.rate)
+        return out
+
+    def _values_text(self) -> str:
+        return ", ".join(repr(v) for v in self.values)
+
     def describe(self) -> str:
-        """The element as one line of the moniac language (without unit or description)."""
+        """The element as one line of the moniac language (without unit or description).
+
+        An element defined part by part gives one line for each part.
+        """
+        if self.cases:
+            lines = []
+            for case in self.cases:
+                head = f"{self.kind} {self.name}{subscript_text(case.subs)}"
+                if self.kind == "flow":
+                    head += f": {self.source or ''} -> {self.target or ''}".rstrip()
+                lines.append(f"{head} = {case.equation}")
+            return "\n".join(lines)
+        name = self.name + subscript_text(self.dims)
         if self.kind == "stock":
             init = "0" if self.equation is None else str(self.equation)
+            if self.values:
+                init = self._values_text()
             if self.rate is not None:
-                return f"stock {self.name} = INTEG({self.rate}, {init})"
-            return f"stock {self.name} = {init}"
+                return f"stock {name} = INTEG({self.rate}, {init})"
+            return f"stock {name} = {init}"
         if self.kind == "flow":
             ends = f"{self.source or ''} -> {self.target or ''}".strip()
-            return f"flow {self.name}: {ends} = {self.equation}"
+            return f"flow {name}: {ends} = {self.equation}"
         if self.kind == "const":
-            text = f"{self.value!r}" if self.value is not None else str(self.equation)
-            return f"const {self.name} = {text}"
+            if self.values:
+                text = self._values_text()
+            else:
+                text = f"{self.value!r}" if self.value is not None else str(self.equation)
+            return f"const {name} = {text}"
         if self.kind == "lookup":
             pts = ", ".join(f"({x!r}, {y!r})" for x, y in self.points)
             return f"lookup {self.name} = {pts}"
@@ -177,7 +274,7 @@ class Element:
             if self.data is not None and self.data.value is not None:
                 return f"data {self.name} = {self.data.value!r}"
             return f"data {self.name}"
-        return f"aux {self.name} = {self.equation}"
+        return f"aux {name} = {self.equation}"
 
 
 @dataclass(frozen=True)
@@ -200,12 +297,22 @@ class Model:
         Further information as JSON values: the front matter of a model file
         (title, description, labels, references, thought experiments) without the
         keys that ``name`` and ``settings`` hold.
+    dims:
+        The model's named dimensions, in the order they were defined.
     """
 
     name: str
     settings: Settings = field(default_factory=Settings)
     elements: tuple[Element, ...] = ()
     meta: Mapping[str, Any] = field(default_factory=dict)
+    dims: tuple[Dimension, ...] = ()
+
+    def dimension(self, name: str) -> Dimension:
+        """The dimension called ``name``."""
+        for d in self.dims:
+            if d.name == name:
+                return d
+        raise KeyError(name)
 
     def __iter__(self) -> Iterator[Element]:
         return iter(self.elements)

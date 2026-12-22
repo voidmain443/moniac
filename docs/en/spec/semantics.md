@@ -152,3 +152,44 @@ ensemble ([FN-RAND-4](functions.md#FN-RAND-4)).
 the linear interpolation between the points of their series; before the first point and
 after the last they hold the first and the last value. Missing values (NaN) are left out
 first. Dates become decimal years.
+
+## Dimensions
+
+**SEM-DIM-1**{ #SEM-DIM-1 } A variable with dimensions has one value for every combination
+of the elements of its dimensions. An operator, a pure function, a time function and a
+lookup apply to such values element by element. Values are matched by the names of their
+dimensions, not by their order: an operand without one of the dimensions of the result
+has the same value for all of its elements.
+
+**SEM-DIM-2**{ #SEM-DIM-2 } A model with dimensions gives exactly the numbers of the model
+in which every element of every variable is written out as a variable of its own, with
+every method of integration. Only the random functions differ
+([FN-DIM-4](functions.md#FN-DIM-4)), and a sum or product over many elements may differ in
+its last digits, because the order in which the elements are added is not fixed.
+
+**SEM-DIM-3**{ #SEM-DIM-3 } An equation may have only dimensions that its variable has,
+and a flow only dimensions that the stocks it fills and drains have; anything else is an
+error (`DimensionError`) that names the variable, raised before the model runs. A value
+with fewer dimensions than its variable is the same for all elements of the others: a
+flow without a dimension of its stock changes each element of that dimension by the whole
+flow.
+
+**SEM-DIM-4**{ #SEM-DIM-4 } A run has one column for each element of a variable with
+dimensions, named with the elements in square brackets and separated by commas without
+blanks, `population[seoul,0-14]`; the columns of a variable are together, the last
+dimension changing fastest. `df.sd.get("population")` gives the columns of one variable
+with the dimensions as the levels of the column index, and `to_xarray()` gives one data
+variable with the dimensions after `time`.
+
+**SEM-DIM-5**{ #SEM-DIM-5 } A run may override a constant with dimensions by a number for
+all its elements, by values for some or all elements (a dictionary or a pandas Series by
+element, or an array in the order of the dimensions), or one element at a time under the
+name of its column, `"mortality[65+]"`. Elements that are not named keep their value.
+Such a constant cannot vary in time.
+
+**SEM-DIM-6**{ #SEM-DIM-6 } An ensemble runs a model with dimensions as it runs any other
+([SEM-RUN-3](#SEM-RUN-3)): every run gives the numbers of the same run made alone. A
+constant with dimensions varies over the runs through an array with the runs as its first
+axis, or one element at a time through an array under the name of its column.
+`Ensemble.to_xarray()` has the dimensions `time`, then `run` or the swept parameters, then
+those of the variable.

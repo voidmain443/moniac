@@ -33,11 +33,14 @@ if TYPE_CHECKING:
     from .symbolic import Variable
 
 
-def definition_line(element: Element) -> str:
-    """One element as a line of the moniac language (``Variable`` and ``Lookup`` reprs)."""
+def definition_line(element: Element, dims: tuple[str, ...] | None = None) -> str:
+    """One element as a line of the moniac language (``Variable`` and ``Lookup`` reprs).
+
+    ``dims`` are the element's dimensions when it does not name them itself.
+    """
     from ..dsl.writer import definition_line
 
-    return definition_line(element)
+    return definition_line(element, dims)
 
 
 class ModelFacade:

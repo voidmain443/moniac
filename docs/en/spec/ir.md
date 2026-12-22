@@ -1,6 +1,6 @@
 # Model IR
 
-IR version 0.1. Every way of writing a model, the Python API, SD-Markdown and the Vensim
+IR version 0.2. Every way of writing a model, the Python API, SD-Markdown and the Vensim
 reader, gives the same intermediate representation (IR): a model's settings and its
 elements, whose equations are expression trees. moniac checks and runs the IR, writes it
 as JSON (`m.save("model.json")`, `m.to_ir().to_json()`) and reads it back (`mn.read_json`,
@@ -24,6 +24,7 @@ moniac's library.
 | `settings` | yes | The simulation settings ([Settings](#settings)) |
 | `elements` | yes | The elements, in the order they were defined ([Elements](#elements)) |
 | `meta` | no | Further information as JSON values: the front matter of a model file (title, description, labels, references, thought experiments), without `id`, `time` and the keys of the settings |
+| `dims` | no | The model's named dimensions ([Dimensions](#dimensions)); left out for a model without dimensions |
 
 **IR-DOC-2**{ #IR-DOC-2 } moniac writes the document in one form, so that the text of a
 model changes only where the model does: keys sorted, two spaces of indentation, each
@@ -90,7 +91,9 @@ apply is left out. A flow and an auxiliary have an `equation`, a constant a `val
 | `points` | lookup | A lookup's points, interpolated linearly in between |
 | `extrapolate` | lookup | Whether a lookup extends its first and last segments beyond its points; by default it holds the end values |
 | `data` | data | The values of a data element that the model carries with it ([Data](#data)) |
-| `dims` | all | The names of the element's dimensions; left out for a single value. In version 0.1 every element is a single value, and moniac writes no `dims` |
+| `dims` | all | The names of the element's dimensions ([IR-DIM-2](#IR-DIM-2)); left out for a single value |
+| `values` | stock, const | The value of a constant, or the initial value of a stock, for every combination of elements ([IR-DIM-2](#IR-DIM-2)) |
+| `cases` | stock, flow, aux, const | The equations of an element defined part by part ([IR-DIM-3](#IR-DIM-3)) |
 | `owner` | all | Expanded IR only ([IR-EXP-1](#IR-EXP-1)): for an element that a stateful function added, the element whose equation called the function |
 
 **IR-ELEM-2**{ #IR-ELEM-2 } The names of the elements are unique: reading a document in
@@ -122,6 +125,49 @@ flow.
 | `# comment` | `doc` |
 | front matter | `name`, `settings`, `meta` |
 
+### Dimensions
+
+**IR-DIM-1**{ #IR-DIM-1 } The document's `dims` lists the model's dimensions (`dimension`
+in the schema) in the order they were defined, each with its `name` and its `elements`,
+which are text (`label` in the schema). The rules of
+[LANG-DIM-1](language.md#LANG-DIM-1) hold for the names and the elements, and both are
+what they are after NFKC ([LANG-LEX-5](language.md#LANG-LEX-5)). Text that cannot be an
+element, in `dims` or in the `subs` of a subscript or of a part, and a dimension defined
+twice are errors when the document is read; a document that breaks another of these rules
+is an error when it is compiled.
+
+| Key | Meaning |
+|---|---|
+| `name` | The dimension's name |
+| `elements` | The names of its elements, in order |
+
+**IR-DIM-2**{ #IR-DIM-2 } An element's `dims` names its dimensions in order, each a
+dimension of the model and each once; a stock, a flow, an auxiliary and a constant may
+have them. `values` holds a number for every combination of the elements of these
+dimensions, the last dimension changing fastest: the value of a constant, or the initial
+value of a stock, in place of `value` or `equation`. The IR always states an element's
+dimensions: a model built in Python without them gets the dimensions of its equations
+when it is lowered.
+
+**IR-DIM-3**{ #IR-DIM-3 } `cases` holds the parts of an element that is defined part by
+part (`case` in the schema), in place of `equation`: each has `subs`, one subscript for
+each dimension of the element in their order, which is an element of that dimension or
+the dimension's name for all of its elements, and the `equation` of the part. Every
+combination of elements belongs to exactly one part.
+
+| Key | Meaning |
+|---|---|
+| `subs` | One subscript for each dimension of the element |
+| `equation` | The equation of the part; for a stock, its initial value |
+
+| SD-Markdown | IR |
+|---|---|
+| `dim region: seoul, busan` | `dims` of the document: `{name, elements}` |
+| `stock population[region] = 100` | `dims`, `equation` |
+| `const mortality[age] = 0.001, 0.002, 0.05` | `dims`, `values` |
+| `aux weight[seoul] = 1` and `aux weight[busan] = 0.5` | `dims`, `cases` |
+| `population[seoul]`, `population[region!]` | a `subscript` node |
+
 ### Data
 
 | Key | Meaning |
@@ -133,13 +179,14 @@ A data element without `data` gets its values when the model runs.
 
 ## Expressions
 
-**IR-EXPR-1**{ #IR-EXPR-1 } An equation (`expression` in the schema) is a tree of eight
+**IR-EXPR-1**{ #IR-EXPR-1 } An equation (`expression` in the schema) is a tree of nine
 node types and no others. Each node is an object whose `type` says which:
 
 | `type` | Fields | Meaning |
 |---|---|---|
 | `number` | `value` | A number literal. A minus sign in an equation is a `unary` node |
 | `name` | `id` | A reference to an element, or to a reserved name ([LANG-EXPR-6](language.md#LANG-EXPR-6)), as written |
+| `subscript` | `value`, `subs`, `reduce` | A variable with subscripts ([LANG-DIM-6](language.md#LANG-DIM-6)): `value` is the `name` node of the variable, `subs` the subscripts as written, and `reduce` those among them that are marked with `!`; left out when none is |
 | `call` | `func`, `args`, `site` | A call of a built-in function, a lookup or a Python function of the model: `func` is the name as written, `args` the arguments in order. `site` belongs to the expanded IR ([IR-EXP-1](#IR-EXP-1)) |
 | `unary` | `op`, `operand` | `+`, `-` or `not` |
 | `binary` | `op`, `left`, `right` | `+`, `-`, `*`, `/`, `//` (floor division), `%` (remainder), `**` (power), or the logical `and` and `or`. A chain such as `a and b and c` nests to the left |
@@ -165,7 +212,7 @@ model; it is not a model to read back, and `mn.from_ir` refuses it.
 ## Versions
 
 **IR-VER-1**{ #IR-VER-1 } A document carries the IR version as `"moniac_ir": "MAJOR.MINOR"`.
-moniac 0.2 writes `"0.1"`.
+moniac 0.3 writes `"0.2"`; moniac 0.2 wrote `"0.1"`.
 
 **IR-VER-2**{ #IR-VER-2 } A reader accepts a document of its own major version with a
 minor version up to its own, and refuses any other version, and a version it cannot read,
@@ -173,11 +220,12 @@ with an error that names it.
 
 A minor version may add optional fields and node types whose absence keeps the meaning of
 version 0.1; a document that uses none of them reads the same in both versions. Any other
-change makes a new major version.
+change makes a new major version. Version 0.2 adds the document's `dims`, the fields
+`values` and `cases` of an element and the `subscript` node.
 
-## Limits of version 0.1
+## Limits of version 0.2
 
 A model that calls a Python function (`@mn.vectorize`) has an IR whose `call` node names
 the function, but the function's code is not part of the model: saving such a model to a
-file is an error. The IR holds some parts of a model that SD-Markdown 0.1 cannot write
+file is an error. The IR holds some parts of a model that SD-Markdown 0.2 cannot write
 ([LANG-LIMIT-1](language.md#LANG-LIMIT-1)).

@@ -13,10 +13,13 @@ import pytest
 import moniac as mn
 from moniac import ir
 from moniac.io import xmile_expr
+from moniac.io.pysd import xmile_for_pysd
 from moniac.io.xmile_functions import BadArguments, UnknownFunction, read_call
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = sorted(p.stem for p in (ROOT / "src" / "moniac" / "library" / "models").glob("*.md"))
+MODELS = sorted(p.stem for p in (ROOT / "src" / "moniac" / "library" / "models").glob("*.md"))
+WITH_DIMS = [n for n in MODELS if mn.load(n).dims]  # the arrays of XMILE are not written yet
+LIBRARY = [n for n in MODELS if n not in WITH_DIMS]
 NS = 'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"'
 
 
@@ -469,6 +472,18 @@ def test_model_text_is_never_evaluated():
 # --------------------------------------------------------------------------
 # writing
 # --------------------------------------------------------------------------
+
+
+def test_a_model_with_dimensions_is_refused_with_a_way_out():
+    assert "regional_migration" in WITH_DIMS
+    m = mn.load("regional_migration")
+    with pytest.raises(mn.ModelError, match=r"dimensions to XMILE yet.*region.*m\.save"):
+        m.to_xmile()
+    with pytest.raises(mn.ModelError, match="region"):
+        xmile_for_pysd(m)  # PySD gets its document from the same writer
+    mn.set_lang("ko")
+    with pytest.raises(mn.ModelError, match=r"차원은 region입니다.*SD-Markdown"):
+        m.to_xmile()
 
 
 @pytest.mark.parametrize("name", LIBRARY)

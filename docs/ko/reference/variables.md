@@ -71,6 +71,12 @@
       toc_label: "Variable.element"
       heading_level: 2
 
+::: moniac.core.symbolic.Variable.dims
+    options:
+      heading: "Variable.dims"
+      toc_label: "Variable.dims"
+      heading_level: 2
+
 ::: moniac.Expr
     options:
       heading: "mn.Expr"
@@ -130,6 +136,54 @@
     options:
       heading: "Expr.clip"
       toc_label: "Expr.clip"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.dims
+    options:
+      heading: "Expr.dims"
+      toc_label: "Expr.dims"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.sel
+    options:
+      heading: "Expr.sel"
+      toc_label: "Expr.sel"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.isel
+    options:
+      heading: "Expr.isel"
+      toc_label: "Expr.isel"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.sum
+    options:
+      heading: "Expr.sum"
+      toc_label: "Expr.sum"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.mean
+    options:
+      heading: "Expr.mean"
+      toc_label: "Expr.mean"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.min
+    options:
+      heading: "Expr.min"
+      toc_label: "Expr.min"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.max
+    options:
+      heading: "Expr.max"
+      toc_label: "Expr.max"
+      heading_level: 2
+
+::: moniac.core.symbolic.Expr.prod
+    options:
+      heading: "Expr.prod"
+      toc_label: "Expr.prod"
       heading_level: 2
 
 ::: moniac.Condition

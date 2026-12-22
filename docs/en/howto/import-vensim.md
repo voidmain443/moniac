@@ -93,8 +93,9 @@ because moniac has no gaming mode.
 Subscripts, macros, data equations and time settings that are not constants stop the
 import with a `ParseError` that names the line. An unknown function passes the import and
 stops the first run with an error that names the function and the variable. For a model
-that needs these features, PySD, a separate package, runs the full Vensim language. Named
-dimensions and modules are planned for moniac itself.
+that needs these features, PySD, a separate package, runs the full Vensim language. moniac
+has [named dimensions](../language.md#dimensions) of its own, and does not yet read the
+subscripts of a Vensim or XMILE file into them. That and modules are planned.
 
 ## The import report { #report }
 
@@ -223,8 +224,8 @@ back = mn.read_xmile("population.xmile", strict=True)
 ```
 
 The same model always gives the same text, so the file can be kept under version control.
-Every model of the library comes back from XMILE with the same results. XMILE holds less
-than a moniac model, and this is what happens to the rest:
+Every model of the library without dimensions comes back from XMILE with the same
+results. XMILE holds less than a moniac model, and this is what happens to the rest:
 
 | In the model | In the XMILE file |
 |---|---|
@@ -237,6 +238,7 @@ than a moniac model, and this is what happens to the rest:
 | The save interval | The attribute `moniac:saveper` of `<sim_specs>` |
 | Labels, references, thought experiments, the layout of the diagram | Not written. XMILE has no place for them, and the file has no `<views>`: the other tool draws its own diagram |
 | Python functions (`mn.vectorize`) | An error: only the SD-Markdown language is written |
+| [Dimensions](../language.md#dimensions) | An error: moniac does not write the arrays of XMILE yet. `m.save("model.md")` and `m.to_ir().to_json()` keep them |
 | Two names that differ only in case | An error: XMILE does not tell them apart |
 
 ## Give the model to PySD { #pysd }

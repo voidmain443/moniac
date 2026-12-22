@@ -31,6 +31,20 @@ class ModelError(MoniacError):
     """The model structure is not valid (undefined names, loops, wiring)."""
 
 
+class DimensionError(ModelError):
+    """A dimension, an element of one or a subscript does not fit the model.
+
+    ``name`` is the variable the error concerns (None when it concerns a dimension
+    itself), and ``line`` the number of the line that defines it, when the error comes
+    from reading a model file.
+    """
+
+    def __init__(self, message: str, name: str | None = None, line: int | None = None):
+        super().__init__(message)
+        self.name = name
+        self.line = line
+
+
 class UndefinedNameError(ModelError):
     """An equation refers to a name that is not defined."""
 

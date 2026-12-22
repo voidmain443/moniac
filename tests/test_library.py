@@ -50,7 +50,8 @@ def test_thought_experiments_run(name):
         assert res.question
         table = res.table()
         assert list(table.index) == ["baseline", spec["id"]]
-        assert set(spec["watch"]) <= set(table.columns)
+        # a watched variable with dimensions gives a column for each element
+        assert {str(c).split("[")[0] for c in table.columns} == set(spec["watch"])
 
 
 def test_population_is_exponential():
@@ -169,3 +170,38 @@ def test_library_text_round_trips():
         m = mn.load(name)
         again = mn.parse(m.to_markdown())
         assert set(again.elements) == set(m.elements)
+
+
+def test_regional_migration_settles_at_the_square_root_shares():
+    m = mn.load("regional_migration")
+    assert m.dims["region"].elements == ("capital", "provinces")
+    df = m.run()
+    # births equal deaths and migration only moves people: the total stays
+    assert df["total_population"].to_numpy() == pytest.approx(50, rel=1e-12)
+    # population in proportion to sqrt(amenity * capacity)
+    want = math.sqrt(1.5) / (math.sqrt(1.5) + 1)
+    assert df["population_share[capital]"].iloc[-1] == pytest.approx(want, abs=1e-4)
+    eq = m.equilibrium()  # any total is at rest (births equal deaths); the shares are fixed
+    assert eq.values["population_share[capital]"] == pytest.approx(want, rel=1e-8)
+    # mobility changes the speed, not the destination
+    fast = m.run(params={"mobility": 0.1})
+    assert fast["population_share[capital]"].iloc[80] > df["population_share[capital]"].iloc[80]
+    assert fast["population_share[capital]"].iloc[-1] == pytest.approx(want, abs=1e-6)
+    # equal amenity and capacity: half each
+    even = m.run(params={"amenity": 1})
+    assert even["population_share[capital]"].iloc[-1] == pytest.approx(0.5, abs=1e-3)
+    # the same model with each region written out gives the same numbers
+    copies = mn.parse(
+        """
+        stock pc = 20
+        stock pp = 30
+        flow oc: pc -> = pc * 0.05
+        flow op: pp -> = pp * 0.05
+        flow ic: -> pc = (oc + op) * ac / (ac + ap)
+        flow ip: -> pp = (oc + op) * ap / (ac + ap)
+        aux ac = 1.5 * 30 / pc
+        aux ap = 1 * 30 / pp
+        @sim start=0 stop=100 dt=0.25 method=rk4
+        """
+    ).run()
+    assert df["population[capital]"].to_numpy() == pytest.approx(copies["pc"].to_numpy(), rel=1e-12)

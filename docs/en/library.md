@@ -183,3 +183,20 @@ Thought experiments:
 Sources:
 
 - Soros, G. (1987). The Alchemy of Finance: Reading the Mind of the Market. Simon & Schuster.
+
+## Migration between two regions
+
+`regional_migration` · Behaviour: goal seeking
+
+Every year a share of each region's people moves, and the movers choose a region by its attractiveness, which falls as the region fills. The population settles where each region keeps as many people as it draws. The model shows named dimensions, with one equation for both regions.
+
+Thought experiments:
+
+- `equal_amenity`: Where does the population settle when both regions are equally pleasant to live in?
+- `more_mobile`: If people move twice as often, does the capital end up with a larger share, or does it only get there sooner?
+- `build_in_the_provinces`: How far does the capital's share fall when the capacity of the provinces doubles?
+
+Sources:
+
+- Forrester, J. W. (1969). Urban Dynamics. MIT Press.
+- Sterman, J. D. (2000). Business Dynamics: Systems Thinking and Modeling for a Complex World. Irwin/McGraw-Hill.

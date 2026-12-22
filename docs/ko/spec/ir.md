@@ -1,6 +1,6 @@
 # 모형 IR
 
-IR 버전 0.1.
+IR 버전 0.2.
 
 이 페이지는 영어 명세 [Model IR](https://voidmain443.github.io/moniac/spec/ir/) 페이지의
 번역이다. 영어 원문과 번역이 다르면 영어 원문을 따른다.
@@ -26,6 +26,7 @@ IR 버전 0.1.
 | `settings` | 예 | 시뮬레이션 설정([설정](#settings)) |
 | `elements` | 예 | 요소. 정의한 순서대로 나열한다([요소](#elements)) |
 | `meta` | 아니요 | JSON 값으로 된 그 밖의 정보. 모형 파일의 머리말(제목, 설명, 표시 이름, 참고 문헌, 사고실험)에서 `id`, `time`, 설정 키를 뺀 것이다 |
+| `dims` | 아니요 | 모형의 이름 있는 차원([차원](#dimensions)). 차원이 없는 모형에는 없다 |
 
 **IR-DOC-2**{ #IR-DOC-2 } moniac은 문서를 한 가지 모양으로만 쓴다. 그래서 모형이 바뀐 곳에서만 텍스트가
 바뀐다. 키는 정렬하고, 들여쓰기는 공백 두 칸이며, 식 하나, 점 목록 하나, 이름 목록 하나는 각각 한
@@ -88,7 +89,9 @@ IR 버전 0.1.
 | `points` | 표 함수 | 표 함수의 점. 점 사이는 선형 보간한다 |
 | `extrapolate` | 표 함수 | 점 바깥에서 첫 구간과 끝 구간을 연장할지 여부. 기본은 양 끝 값을 유지한다 |
 | `data` | 자료 변수 | 모형이 함께 가지고 다니는 자료 변수의 값([자료](#data)) |
-| `dims` | 모두 | 요소의 차원 이름. 값 하나인 요소에는 없다. 버전 0.1에서는 모든 요소가 값 하나이고, moniac은 `dims`를 쓰지 않는다 |
+| `dims` | 모두 | 요소의 차원 이름([IR-DIM-2](#IR-DIM-2)). 값 하나인 요소에는 없다 |
+| `values` | 저량, 상수 | 상수의 값이나 저량의 초기값을 원소 조합마다 하나씩 적은 것([IR-DIM-2](#IR-DIM-2)) |
+| `cases` | 저량, 유량, 보조변수, 상수 | 부분별로 정의한 요소의 식([IR-DIM-3](#IR-DIM-3)) |
 | `owner` | 모두 | 확장된 IR에만 있다([IR-EXP-1](#IR-EXP-1)). 상태 함수가 더한 요소에서, 그 함수를 호출한 식의 주인인 요소 |
 
 **IR-ELEM-2**{ #IR-ELEM-2 } 요소의 이름은 서로 다르다. 두 요소가 같은 이름을 쓰는 문서를 읽으면 오류다.
@@ -116,6 +119,44 @@ IR 버전 0.1.
 | `# comment` | `doc` |
 | 머리말 | `name`, `settings`, `meta` |
 
+### 차원 { #dimensions }
+
+**IR-DIM-1**{ #IR-DIM-1 } 문서의 `dims`는 모형의 차원(스키마의 `dimension`)을 정의한 순서대로
+나열한다. 차원마다 `name`과 `elements`가 있고, 원소는 텍스트(스키마의 `label`)다. 이름과 원소에는
+[LANG-DIM-1](language.md#LANG-DIM-1)의 규칙을 적용하며, 둘 다 NFKC로 정규화한 형태로
+다룬다([LANG-LEX-5](language.md#LANG-LEX-5)). 원소가 될 수 없는 텍스트가 `dims`나 첨자, 부분의 `subs`에
+있는 문서와 같은 차원을 두 번 정의한 문서는 읽을 때 오류다. 그 밖의 규칙을 어긴 문서는 컴파일할 때
+오류다.
+
+| 키 | 뜻 |
+|---|---|
+| `name` | 차원의 이름 |
+| `elements` | 차원의 원소 이름. 순서대로 나열한다 |
+
+**IR-DIM-2**{ #IR-DIM-2 } 요소의 `dims`는 그 요소의 차원 이름을 순서대로 적는다. 이름은 모두 모형의
+차원이고 한 번씩만 나온다. 저량, 유량, 보조변수, 상수가 차원을 가질 수 있다. `values`는 이
+차원들의 원소 조합마다 숫자를 하나씩 담으며, 마지막 차원이 가장 빨리 바뀐다. 상수의 값이나 저량의
+초기값을 `value`나 `equation` 대신 이렇게 적는다. IR은 요소의 차원을 항상 밝혀 적는다. 파이썬에서
+차원을 주지 않고 만든 모형은 IR로 낮출 때 식의 차원을 받는다.
+
+**IR-DIM-3**{ #IR-DIM-3 } `cases`는 부분별로 정의한 요소의 부분(스키마의 `case`)을 `equation` 대신
+담는다. 부분마다 `subs`와 `equation`이 있다. `subs`는 요소의 차원마다 그 순서대로 첨자를 하나씩
+적은 것이고, 첨자는 그 차원의 원소이거나 차원의 모든 원소를 뜻하는 차원 이름이다. 원소 조합은
+모두 정확히 한 부분에 속한다.
+
+| 키 | 뜻 |
+|---|---|
+| `subs` | 요소의 차원마다 하나씩 적은 첨자 |
+| `equation` | 그 부분의 식. 저량에서는 초기값이다 |
+
+| SD-Markdown | IR |
+|---|---|
+| `dim region: seoul, busan` | 문서의 `dims`: `{name, elements}` |
+| `stock population[region] = 100` | `dims`, `equation` |
+| `const mortality[age] = 0.001, 0.002, 0.05` | `dims`, `values` |
+| `aux weight[seoul] = 1`과 `aux weight[busan] = 0.5` | `dims`, `cases` |
+| `population[seoul]`, `population[region!]` | `subscript` 노드 |
+
 ### 자료 { #data }
 
 | 키 | 뜻 |
@@ -127,13 +168,14 @@ IR 버전 0.1.
 
 ## 식 { #expressions }
 
-**IR-EXPR-1**{ #IR-EXPR-1 } 식(스키마의 `expression`)은 여덟 가지 노드로만 이루어진 트리다. 노드는
+**IR-EXPR-1**{ #IR-EXPR-1 } 식(스키마의 `expression`)은 아홉 가지 노드로만 이루어진 트리다. 노드는
 객체이고, `type`이 노드의 종류를 밝힌다.
 
 | `type` | 필드 | 뜻 |
 |---|---|---|
 | `number` | `value` | 숫자 리터럴. 식 안의 빼기 부호는 `unary` 노드다 |
 | `name` | `id` | 쓴 그대로의 요소나 예약된 이름([LANG-EXPR-6](language.md#LANG-EXPR-6))에 대한 참조 |
+| `subscript` | `value`, `subs`, `reduce` | 첨자가 붙은 변수([LANG-DIM-6](language.md#LANG-DIM-6)). `value`는 그 변수의 `name` 노드, `subs`는 쓴 그대로의 첨자, `reduce`는 그 가운데 `!`가 붙은 첨자다. `!`가 붙은 첨자가 없으면 `reduce`는 없다 |
 | `call` | `func`, `args`, `site` | 내장 함수, 표 함수, 모형의 파이썬 함수 호출. `func`는 쓴 그대로의 이름, `args`는 순서대로 나열한 인수다. `site`는 확장된 IR에만 있다([IR-EXP-1](#IR-EXP-1)) |
 | `unary` | `op`, `operand` | `+`, `-`, `not` |
 | `binary` | `op`, `left`, `right` | `+`, `-`, `*`, `/`, `//`(내림 나눗셈), `%`(나머지), `**`(거듭제곱), 그리고 논리 연산 `and`와 `or`. `a and b and c` 같은 연쇄는 왼쪽으로 중첩한다 |
@@ -156,17 +198,18 @@ IR 버전 0.1.
 
 ## 버전 { #versions }
 
-**IR-VER-1**{ #IR-VER-1 } 문서는 IR 버전을 `"moniac_ir": "MAJOR.MINOR"`로 담는다. moniac 0.2는
-`"0.1"`을 쓴다.
+**IR-VER-1**{ #IR-VER-1 } 문서는 IR 버전을 `"moniac_ir": "MAJOR.MINOR"`로 담는다. moniac 0.3은
+`"0.2"`를 쓴다. moniac 0.2는 `"0.1"`을 썼다.
 
 **IR-VER-2**{ #IR-VER-2 } 읽는 쪽은 주 버전이 자기와 같고 부 버전이 자기 것 이하인 문서를 받아들인다.
 다른 버전과 읽을 수 없는 버전은 그 버전을 밝히는 오류로 거부한다.
 
 부 버전은 선택 필드와 노드 종류를 더할 수 있되, 그것이 없을 때 버전 0.1의 뜻이 유지되어야 한다.
 그런 것을 하나도 쓰지 않은 문서는 두 버전에서 똑같이 읽힌다. 그 밖의 변경은 새 주 버전이 된다.
+버전 0.2는 문서의 `dims`, 요소의 `values`와 `cases` 필드, `subscript` 노드를 더했다.
 
-## 버전 0.1의 한계 { #limits-of-version-01 }
+## 버전 0.2의 한계 { #limits-of-version-02 }
 
 파이썬 함수(`@mn.vectorize`)를 호출하는 모형의 IR에는 그 함수의 이름을 담은 `call` 노드가 있지만,
-함수의 코드는 모형에 들어 있지 않다. 그래서 이런 모형을 파일로 저장하면 오류다. SD-Markdown 0.1로는
+함수의 코드는 모형에 들어 있지 않다. 그래서 이런 모형을 파일로 저장하면 오류다. SD-Markdown 0.2로는
 쓸 수 없지만 IR에는 담기는 부분도 있다([LANG-LIMIT-1](language.md#LANG-LIMIT-1)).

@@ -619,6 +619,109 @@ def test_truth_values_compute_as_numbers(text, value, ensemble):
     assert _close(_first_value(text, ensemble), value)
 
 
+# A model with dimensions is computed by code of its own, so the same cases are computed
+# there: as single values beside a variable with dimensions, and for every element
+_BESIDE_DIMENSIONS = (
+    "dim d: a, b\nstock z[d] = 1\nflow g[d]: -> z = 0\n"
+    "stock s = 1\nflow f: -> s = k * 0\nconst k = 1\n"
+)
+_EVERY_ELEMENT = (
+    "dim d: a, b\ndim e: p, q, r\nstock s[d] = 1\nflow f[d]: -> s = k * 0\nconst k = 1\n"
+    "const w[d, e] = 1, 2, 3; 4, 5, 6\n"
+)
+
+
+def _first_values(model: mn.Model, ensemble: bool) -> list[float]:
+    """The first value of ``y``, or of each of its elements, in every run."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        if not ensemble:
+            frame = model.run(stop=1)
+            return [float(frame[c].iloc[0]) for c in frame.columns if c.split("[")[0] == "y"]
+        runs = model.run(stop=1, k=np.array([1.0, 2.0, 3.0]))
+    names = [n for n in runs.names if n.split("[")[0] == "y"]
+    return [float(v) for n in names for v in np.asarray(runs[n])[0]]
+
+
+@pytest.mark.spec("SEM-VAL-1", "SEM-VAL-3")
+@pytest.mark.parametrize("ensemble", [False, True], ids=["one run", "ensemble"])
+@pytest.mark.parametrize("every", [False, True], ids=["beside dimensions", "every element"])
+@pytest.mark.parametrize("text,value", NOT_DOUBLES_ON_THEIR_OWN + TRUTH_VALUES_AS_NUMBERS)
+def test_values_are_doubles_in_a_model_with_dimensions(text, value, every, ensemble):
+    if every:  # every variable of the case gets the dimension d
+        text = "\n".join(
+            line.replace(" =", "[d] =", 1) if line.startswith(("aux ", "const ")) else line
+            for line in text.split("\n")
+        )
+        model = mn.parse(_EVERY_ELEMENT + text)
+    else:
+        model = mn.parse(_BESIDE_DIMENSIONS + text)
+    got = _first_values(model, ensemble)
+    assert len(got) == (2 if every else 1) * (3 if ensemble else 1)
+    assert all(_close(v, value) for v in got)
+
+
+# What only a model with dimensions has: the functions over dimensions, the number of
+# elements, one element picked out, and constants given element by element
+DOUBLES_OVER_DIMENSIONS = [
+    ("aux y = SUM(s[d!] > 0) / 0", math.inf),
+    ("aux y = 1 / SUM(s[d!] > 5)", math.inf),
+    ("aux y = SUM(s[d!] > 0) + SUM(s[d!] < 5)", 4),
+    ("aux y = PROD(s[d!] > 0) / PROD(s[d!] > 5)", math.inf),
+    ("aux y = PROD(w[d!, e!] * 10) ** 400", math.inf),
+    ("aux y = VMAX(w[d!, e!]) ** 400", math.inf),
+    ("aux y = 1 / VMIN(s[d!] - 1)", math.inf),
+    ("aux y = SUM(w[d!, e!] > 3) ** -1", 1 / 3),
+    ("aux y = SUM(w[d!, e!]) // 0 + SUM(s[d!]) % 2", math.inf),
+    ("aux y = ELMCOUNT(d) / 0", math.inf),
+    ("aux y = -ELMCOUNT(d) / 0", -math.inf),
+    ("aux y = ELMCOUNT(d) ** 2000", math.inf),
+    ("aux y = ELMCOUNT(d) % 0", math.nan),
+    ("aux y = ELMCOUNT(d) // 0", math.inf),
+    ("aux y = 1 / (ELMCOUNT(d) - ELMCOUNT(d))", math.inf),
+    ("aux y = ELMCOUNT(e) ** -1", 1 / 3),
+    ("aux y = s[a] / (s[b] - 1)", math.inf),
+    ("aux y = (s[a] > 0) + (s[b] > 0)", 2),
+    ("aux y = -(s[a] > 0)", -1),
+    ("aux y = (w[a, p] > 0) / (w[b, r] > 9)", math.inf),
+    ("aux y[d] = SUM(w[d, e!] > 0) / (s - 1)", math.inf),
+    ("aux y[d] = ELMCOUNT(e) / (s - 1)", math.inf),
+    ("aux y[d] = (SUM(w[d, e!]) > 0) + (s > 0)", 2),
+    ("aux y[e] = SUM(w[d!, e] > 0) ** -1", 0.5),
+    ("aux y[d] = 1 / (s[a] - 1)", math.inf),
+    ("aux y[d] = 7 // 2 + 7 % 2 + 7 / 2", 7.5),
+    ("aux y[d] = 1 / 0", math.inf),
+    ("aux y[d] = 10 ** 400", math.inf),
+    ("const c[d] = 0, 0\naux y[d] = 1 / c", math.inf),
+    ("const c[d] = 3, 3\naux y[d] = c ** 50", 3.0**50),
+    ("const c[d] = 3, 3\naux y = c[a] ** 50 / (c[b] - 3)", math.inf),
+    ("aux y[d] = s[b] if s[a] > 5 else 1 / (s - 1)", math.inf),
+    ("aux y[d] = IF_THEN_ELSE(s > 5, s[a], 1 / (s - 1))", math.inf),
+]
+
+
+@pytest.mark.spec("SEM-VAL-1", "SEM-VAL-3")
+@pytest.mark.parametrize("ensemble", [False, True], ids=["one run", "ensemble"])
+@pytest.mark.parametrize("text,value", DOUBLES_OVER_DIMENSIONS)
+def test_values_over_dimensions_are_doubles(text, value, ensemble):
+    got = _first_values(mn.parse(_EVERY_ELEMENT + text), ensemble)
+    assert got and all(_close(v, value) for v in got)
+
+
+@pytest.mark.spec("SEM-VAL-1")
+def test_the_code_of_a_model_with_dimensions_computes_with_doubles():
+    model = mn.parse(_EVERY_ELEMENT + "aux y[d, e] = w ** 400 * (s > 0)\naux n = ELMCOUNT(e)")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        frame = model.run(stop=1)
+    powers = [1.0, 2.0**400, 3.0**400, 4.0**400, 5.0**400, math.inf]
+    assert [frame[f"y[{d},{e}]"].iloc[0] for d in "ab" for e in "pqr"] == powers
+    assert frame.to_numpy().dtype == np.float64 and frame["n"].iloc[0] == 3.0
+    source = model.source()
+    assert "_np.float64(3)" in source  # the number of elements is a double, not a count
+    assert "_as_float(v_s > 0)" in source  # and so is a truth value that is computed with
+
+
 @pytest.mark.spec("SEM-VAL-4")
 def test_the_branch_not_taken():
     with warnings.catch_warnings():

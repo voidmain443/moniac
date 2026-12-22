@@ -1,6 +1,6 @@
 # Built-in functions
 
-This page defines every built-in function of version 0.1. Formulas use `t` for the time
+This page defines every built-in function of version 0.2. Formulas use `t` for the time
 being computed, `dt` for the time step and `start` for the start of the run. Functions with
 memory are defined by the hidden stocks they add to the model; those stocks are integrated
 with the model's method like any other stock.
@@ -219,3 +219,31 @@ to the nearer bound, so the bounds themselves have a probability.
 `mean + sd * sqrt((2 - a) / a) * Z`, with `a = dt / τ` and `Z` standard normal
 ([FN-RAND-2](#FN-RAND-2)). Its value is `P`. Under `euler`, `P` keeps the mean `mean` and
 tends to the standard deviation `sd` whatever `dt` is. Python: `mn.pink_noise`.
+
+## Functions over dimensions
+
+**FN-DIM-1**{ #FN-DIM-1 } `SUM(x)`, `PROD(x)`, `VMIN(x)` and `VMAX(x)` give the sum, the
+product, the smallest and the largest value of `x` over the dimensions marked with `!`
+in `x` ([LANG-DIM-6](language.md#LANG-DIM-6)), and keep the other dimensions of `x`:
+`SUM(population[region!, age])` has the dimension `age`. A mark belongs to the innermost
+of these functions around it, and to all of its argument: a variable in the argument that
+has a marked dimension is added up over it whether or not the mark is written on it. A
+call without a mark is an error. Python: `x.sum("region")`, `x.prod()`, `x.min()`,
+`x.max()`, and `x.mean()` for the sum divided by the number of elements.
+
+**FN-DIM-2**{ #FN-DIM-2 } `ELMCOUNT(d)` is the number of elements of the dimension `d`.
+Its argument is the name of a dimension; anything else is an error.
+
+**FN-DIM-3**{ #FN-DIM-3 } A function with memory ([FN-STATE-1](#FN-STATE-1)) called with
+values that have dimensions keeps state for every element: its hidden stocks, stored
+values and hidden auxiliaries have the dimensions of the call, and each element gives
+the numbers the function gives for that element alone. A `!` inside the arguments of such
+a function does not reach a `SUM` around the call: sum first, in an auxiliary, or sum
+the result of the function.
+
+**FN-DIM-4**{ #FN-DIM-4 } A random function in an equation with dimensions draws an
+independent number for every element of the equation's variable at every step, all from
+the stream of the call ([FN-RAND-2](#FN-RAND-2)). The numbers therefore differ from those
+of a model that writes every element out as its own variable, where each call has its
+own stream.
+

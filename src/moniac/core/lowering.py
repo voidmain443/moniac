@@ -13,15 +13,19 @@ import copy
 import datetime as _dt
 import math
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from .. import ir
 from ..errors import ModelError
 from ..i18n import msg
+from ..ir.nodes import label_text
 from . import functions as F
+from .dims import Space
 from .elements import Element
 from .expr import parse_ir
 from .timeutil import time_function
@@ -68,36 +72,73 @@ def data_ref(series: Any, name: str) -> ir.DataRef | None:
     return ir.DataRef(points=tuple((float(t), float(v)) for t, v in zip(fn.t, fn.v)))
 
 
-def element_to_ir(e: Element, *, full: bool = True) -> ir.Element:
-    """The IR of one element; ``full=False`` leaves out the values of data elements."""
+def _cases(e: Element) -> tuple[ir.Case, ...]:
+    return tuple(
+        ir.Case(tuple(subs), parse_ir(text, e.name)) for subs, text in (e.cases or {}).items()
+    )
+
+
+def _values(e: Element) -> tuple[float, ...]:
+    return tuple(float(v) for v in np.asarray(e.value, dtype=float).reshape(-1))
+
+
+def infer_element_dims(model: Model, e: Element) -> tuple[str, ...]:
+    """The dimensions of an element built without ``dims=``: those of its equation (for
+    a stock, of its initial value), in the order the equation brings them."""
+    if e.equation in (None, "") or e.kind not in ("aux", "flow", "const", "stock"):
+        return ()
+    tree = parse_ir(e.equation, e.name)
+    of = {n: model.dims_of(n) for n in ir.names(tree) if n in model.elements}
+    if not any(of.values()):
+        return ()
+    space = Space((d.to_ir() for d in model.dims.values()), of, model.lookup_names)
+    return space.infer(tree, e.name)
+
+
+def element_to_ir(
+    e: Element, *, full: bool = True, dims: Sequence[str] | None = None
+) -> ir.Element:
+    """The IR of one element; ``full=False`` leaves out the values of data elements.
+
+    ``dims`` are the element's dimensions when the element itself does not name them.
+    """
     common: dict[str, Any] = {
         "unit": e.unit,
         "doc": _text(e.doc),
         "label": _text(e.label),
+        "dims": tuple(e.dims if e.dims is not None else (dims or ())),
     }
     if e.kind in ("aux", "flow"):
         return ir.Element(
             e.name,
             e.kind,
-            equation=parse_ir(e.equation or "", e.name),
+            equation=None if e.cases else parse_ir(e.equation or "", e.name),
+            cases=_cases(e),
             source=e.source,
             target=e.target,
             **common,
         )
     if e.kind == "stock":
         init = e.equation if e.equation not in (None, "") else "0"
+        given = bool(e.cases) or e.is_array
         return ir.Element(
             e.name,
             "stock",
-            equation=parse_ir(init, e.name),
+            equation=None if given else parse_ir(init, e.name),
+            values=_values(e) if e.is_array else (),
+            cases=_cases(e),
             rate=None if e.net is None else parse_ir(e.net, e.name),
             inflows=tuple(e.inflows),
             outflows=tuple(e.outflows),
             **common,
         )
     if e.kind == "const":
+        if e.is_array:
+            return ir.Element(e.name, "const", values=_values(e), **common)
         if e.value is not None:
             return ir.Element(e.name, "const", value=float(e.value), **common)
+        if e.cases:
+            return ir.Element(e.name, "const", cases=_cases(e), **common)
         return ir.Element(e.name, "const", equation=parse_ir(e.equation or "", e.name), **common)
     if e.kind == "lookup":
         points = tuple((float(x), float(y)) for x, y in (e.points or ()))
@@ -123,23 +164,51 @@ def model_to_ir(model: Model, *, full: bool = True) -> ir.Model:
         method=model.method,
         time_unit=model.time_unit,
     )
-    elements = tuple(element_to_ir(e, full=full) for e in model.elements.values())
+    registry = model.dims
+    if registry:
+        elements = tuple(
+            element_to_ir(e, full=full, dims=model.dims_of(e.name)) for e in model.elements.values()
+        )
+    else:
+        elements = tuple(element_to_ir(e, full=full) for e in model.elements.values())
     meta: dict[str, Any] = {}
     if full:
         meta = {k: json_value(v) for k, v in model.meta.items() if k not in SETTING_KEYS}
-    return ir.Model(model.name, settings, elements, meta)
+    dims = tuple(d.to_ir() for d in registry.values())
+    return ir.Model(model.name, settings, elements, meta, dims)
 
 
-def element_from_ir(e: ir.Element) -> Element:
-    """A model element for an element of the IR, with its equations as text."""
+def element_from_ir(e: ir.Element, sizes: Mapping[str, int] | None = None) -> Element:
+    """A model element for an element of the IR, with its equations as text.
+
+    ``sizes`` gives the number of elements of every dimension of the model, for an
+    element with ``values``.
+    """
     if e.owner is not None:
         raise ModelError(msg("ir_expanded", name=e.name))
     common: dict[str, Any] = {
         "unit": e.unit,
         "doc": copy.deepcopy(e.doc),
         "label": copy.deepcopy(e.label),
+        "dims": tuple(label_text(d) for d in e.dims),
+        "cases": {tuple(map(label_text, c.subs)): str(c.equation) for c in e.cases} or None,
     }
     eq = None if e.equation is None else str(e.equation)
+    array = None
+    if e.values:
+        shape = tuple((sizes or {}).get(label_text(d), -1) for d in e.dims)
+        try:
+            array = np.array(e.values, dtype=float).reshape(shape)
+        except ValueError:
+            raise ModelError(
+                msg(
+                    "values_count",
+                    owner=e.name,
+                    expected="×".join(map(str, shape)),
+                    dims=ir.model.subscript_text(e.dims),
+                    got=len(e.values),
+                )
+            ) from None
     if e.kind in ("aux", "flow"):
         return Element(e.name, e.kind, equation=eq, source=e.source, target=e.target, **common)
     if e.kind == "stock":
@@ -147,12 +216,15 @@ def element_from_ir(e: ir.Element) -> Element:
             e.name,
             "stock",
             equation=eq,
+            value=array,
             net=None if e.rate is None else str(e.rate),
             inflows=list(e.inflows),
             outflows=list(e.outflows),
             **common,
         )
     if e.kind == "const":
+        if array is not None:
+            return Element(e.name, "const", value=array, **common)
         if e.value is not None:
             if math.isnan(e.value):
                 raise ModelError(msg("const_nan", name=e.name))
@@ -209,8 +281,13 @@ def from_ir(model_ir: ir.Model) -> Model:
         time_unit=s.time_unit,
         meta=copy.deepcopy(dict(model_ir.meta)),
     )
+    for d in model_ir.dims:
+        if label_text(d.name) in model.dims:  # defined once (LANG-DIM-1)
+            raise ModelError(msg("ir_duplicate_dim", name=d.name))
+        model.dim(d.name, d.elements)
+    sizes = {name: len(dim.elements) for name, dim in model.dims.items()}
     for e in model_ir.elements:
-        model.add(element_from_ir(e))
+        model.add(element_from_ir(e, sizes))
     return model
 
 

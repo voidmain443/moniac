@@ -194,6 +194,207 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is not a constant, lookup or data variable of this model.{hint}",
         "ko": "'{name}'는 이 모형의 상수, 표 함수, 자료 변수가 아닙니다.{hint}",
     },
+    # --- named dimensions ---------------------------------------------------
+    "dim_bad_name": {
+        "en": "'{name}' cannot be used as the name of a dimension",
+        "ko": "'{name}' 이름은 차원 이름으로 쓸 수 없습니다",
+    },
+    "dim_bad_label": {
+        "en": "'{label}' cannot be an element of dimension '{dim}': an element is words of visible characters with one blank between them, without commas, square brackets, quotes, backslashes or ! # ; : =",
+        "ko": "'{label}'는 차원 '{dim}'의 원소가 될 수 없습니다. 원소 이름은 눈에 보이는 문자로 된 낱말을 공백 하나로 구분해 적으며, 쉼표, 대괄호, 따옴표, 역슬래시와 ! # ; : = 를 쓸 수 없습니다",
+    },
+    "dim_empty": {
+        "en": "dimension '{dim}' has no elements",
+        "ko": "차원 '{dim}'에 원소가 없습니다",
+    },
+    "dim_label_twice": {
+        "en": "dimension '{dim}' has the element '{label}' twice",
+        "ko": "차원 '{dim}'에 원소 '{label}'가 두 번 나옵니다",
+    },
+    "dim_no_label": {
+        "en": "'{label}' is not an element of dimension '{dim}' ({elements})",
+        "ko": "'{label}'는 차원 '{dim}'의 원소가 아닙니다 ({elements})",
+    },
+    "dim_type": {
+        "en": "a dimension is a moniac.Dim or its name, not {what}",
+        "ko": "차원은 moniac.Dim 객체나 그 이름으로 지정합니다. {what}는 쓸 수 없습니다",
+    },
+    "dim_redefined": {
+        "en": "dimension '{dim}' is already defined with other elements",
+        "ko": "차원 '{dim}'는 이미 다른 원소로 정의되어 있습니다",
+    },
+    "dim_name_clash": {
+        "en": "'{name}' is the name of a dimension and of a variable; give one of them another name",
+        "ko": "'{name}'가 차원 이름이면서 변수 이름입니다. 둘 중 하나의 이름을 바꾸십시오",
+    },
+    "dim_label_clash": {
+        "en": "'{label}', an element of dimension '{dim}', is also the name of a dimension; give one of them another name",
+        "ko": "차원 '{dim}'의 원소 '{label}'가 차원 이름과 같습니다. 둘 중 하나의 이름을 바꾸십시오",
+    },
+    "dim_unknown": {
+        "en": "'{owner}' has the unknown dimension '{dim}'.{hint}",
+        "ko": "'{owner}'에 정의되지 않은 차원 '{dim}'가 있습니다.{hint}",
+    },
+    "dim_twice": {
+        "en": "'{owner}' has the dimension '{dim}' twice",
+        "ko": "'{owner}'에 차원 '{dim}'가 두 번 나옵니다",
+    },
+    "dim_not_allowed": {
+        "en": "'{owner}' is a {kind} and cannot have dimensions",
+        "ko": "'{owner}'는 {kind} 요소이므로 차원을 가질 수 없습니다",
+    },
+    "dims_needed": {
+        "en": "'{owner}' is given values or equations by element, so it needs its dimensions (dims=, or [dimension] after its name)",
+        "ko": "'{owner}'에 원소별 값이나 식을 주려면 차원을 지정해야 합니다(dims= 또는 이름 뒤의 [차원])",
+    },
+    "dim_none": {"en": "none", "ko": "없음"},
+    "dim_mismatch": {
+        "en": "the equation of '{owner}' has the dimension {extra}, which '{owner}' does not have (its dimensions: {have}). Give '{owner}' that dimension, select one element (x[element]), or remove the dimension with SUM(x[dimension!])",
+        "ko": "'{owner}'의 식에 차원 {extra}가 있지만 '{owner}'에는 그 차원이 없습니다('{owner}'의 차원: {have}). '{owner}'에 그 차원을 주거나, 원소 하나를 고르거나(x[원소]), SUM(x[차원!])으로 차원을 없애십시오",
+    },
+    "flow_dims": {
+        "en": "flow '{flow}' has the dimension {extra}, which its stock '{stock}' does not have",
+        "ko": "유량 '{flow}'에 차원 {extra}가 있지만 연결된 저량 '{stock}'에는 그 차원이 없습니다",
+    },
+    "sub_no_dims": {
+        "en": "'{var}' has no dimensions, so {text} cannot be read (used in '{owner}')",
+        "ko": "'{var}'에는 차원이 없으므로 {text}를 읽을 수 없습니다 (사용 위치: '{owner}')",
+    },
+    "sub_unknown": {
+        "en": "'{sub}' in {text} (used in '{owner}') is neither a dimension of '{var}' ({dims}) nor one of their elements.{hint}",
+        "ko": "{text}의 '{sub}'는 '{var}'의 차원({dims})도 그 원소도 아닙니다 (사용 위치: '{owner}').{hint}",
+    },
+    "sub_ambiguous": {
+        "en": "'{sub}' in {text} (used in '{owner}') is an element of more than one dimension of '{var}': {dims}",
+        "ko": "{text}의 '{sub}'는 '{var}'의 여러 차원({dims})에 있는 원소입니다 (사용 위치: '{owner}')",
+    },
+    "sub_twice": {
+        "en": "{text} (used in '{owner}') gives the dimension '{dim}' twice",
+        "ko": "{text}에 차원 '{dim}'가 두 번 나옵니다 (사용 위치: '{owner}')",
+    },
+    "sub_mark_element": {
+        "en": "{text} (used in '{owner}'): '!' marks a dimension, and '{sub}' is an element",
+        "ko": "{text}: '!'는 차원에 붙이는 표시인데 '{sub}'는 원소입니다 (사용 위치: '{owner}')",
+    },
+    "mark_outside": {
+        "en": "'{dim}!' in '{owner}' is not inside SUM, PROD, VMIN or VMAX: write SUM({text}), or leave out the '!'",
+        "ko": "'{owner}'의 '{dim}!'가 SUM, PROD, VMIN, VMAX 안에 있지 않습니다. SUM({text})처럼 쓰거나 '!'를 지우십시오",
+    },
+    "reduce_no_mark": {
+        "en": "{func}() in '{owner}' does not say which dimension it removes: mark it with '!', as in {func}(x[region!])",
+        "ko": "'{owner}'의 {func}()가 어느 차원을 없애는지 알 수 없습니다. {func}(x[region!])처럼 차원에 '!'를 붙이십시오",
+    },
+    "elmcount_arg": {
+        "en": "ELMCOUNT() in '{owner}' takes the name of a dimension",
+        "ko": "'{owner}'의 ELMCOUNT()에는 차원 이름을 넣어야 합니다",
+    },
+    "dim_as_value": {
+        "en": "'{name}' is a dimension, not a variable (used in '{owner}'); ELMCOUNT({name}) gives the number of its elements",
+        "ko": "'{name}'는 변수가 아니라 차원입니다 (사용 위치: '{owner}'). 원소 수는 ELMCOUNT({name})로 구합니다",
+    },
+    "values_count": {
+        "en": "'{owner}' needs {expected} values, one for each element of {dims}, and has {got}",
+        "ko": "'{owner}'에는 {dims}의 원소마다 하나씩 값 {expected}개가 필요한데 {got}개가 있습니다",
+    },
+    "values_number": {
+        "en": "the values of '{owner}' by element must be numbers, not {value}",
+        "ko": "'{owner}'의 원소별 값은 숫자여야 합니다 ({value})",
+    },
+    "values_levels": {
+        "en": "the value of '{owner}' has {got} index level(s); its dimensions {dims} need one level each",
+        "ko": "'{owner}'에 준 값의 인덱스 수준이 {got}개입니다. 차원 {dims}마다 수준이 하나씩 있어야 합니다",
+    },
+    "values_missing": {
+        "en": "the value of '{owner}' has no entry for {text}",
+        "ko": "'{owner}'에 준 값에 {text}의 값이 없습니다",
+    },
+    "values_shape": {
+        "en": "the value of '{owner}' has the shape {got}; its dimensions {dims} need {expected}",
+        "ko": "'{owner}'에 준 값의 모양이 {got}입니다. 차원 {dims}에는 {expected}이어야 합니다",
+    },
+    "key_unknown": {
+        "en": "'{sub}' is not an element of the dimensions of '{owner}' ({dims}).{hint}",
+        "ko": "'{sub}'는 '{owner}'의 차원({dims})에 있는 원소가 아닙니다.{hint}",
+    },
+    "case_count": {
+        "en": "'{owner}' is written {text}, but its dimensions are {dims}",
+        "ko": "'{owner}'를 {text}로 썼지만 차원은 {dims}입니다",
+    },
+    "case_unknown": {
+        "en": "'{sub}' is not an element of dimension '{dim}' (in the definition of '{owner}').{hint}",
+        "ko": "'{sub}'는 차원 '{dim}'의 원소가 아닙니다 ('{owner}'의 정의).{hint}",
+    },
+    "cases_missing": {
+        "en": "{text} has no equation: '{owner}' is defined element by element, and every element needs one",
+        "ko": "{text}의 식이 없습니다. '{owner}'는 원소별로 정의했으므로 모든 원소에 식이 있어야 합니다",
+    },
+    "cases_twice": {
+        "en": "{text} has more than one equation in the definition of '{owner}'",
+        "ko": "'{owner}'의 정의에서 {text}의 식이 두 번 이상 나옵니다",
+    },
+    "stock_net_cases": {
+        "en": "stock '{name}' has net= and initial values given as an expression for each element; give the initial values as numbers, or through a constant with dimensions",
+        "ko": "저량 '{name}'에 net=과 원소별 초기값 식을 함께 줄 수 없습니다. 초기값을 숫자로 주거나 차원이 있는 상수로 주십시오",
+    },
+    "dim_override": {
+        "en": "'{name}' has dimensions: give it a number, values by element (a dictionary, a pandas Series or an array), or an array with one more axis in front for the runs of an ensemble; a constant with dimensions cannot vary in time",
+        "ko": "'{name}'에는 차원이 있습니다. 숫자, 원소별 값(딕셔너리, pandas Series, 배열), 또는 앙상블 실행 축을 맨 앞에 더한 배열을 주십시오. 차원이 있는 상수는 시간에 따라 바꿀 수 없습니다",
+    },
+    "expr_no_dim": {
+        "en": "'{expr}' has no dimension '{dim}' (its dimensions: {dims})",
+        "ko": "'{expr}'에는 차원 '{dim}'가 없습니다 (차원: {dims})",
+    },
+    "expr_reduce_inside": {
+        "en": "the dimension '{dim}' of '{expr}' comes only from inside another SUM, PROD, VMIN or VMAX; make that part an auxiliary of its own first",
+        "ko": "'{expr}'의 차원 '{dim}'는 다른 SUM, PROD, VMIN, VMAX 안에서만 나옵니다. 그 부분을 먼저 보조변수로 따로 만드십시오",
+    },
+    "expr_sel_many": {
+        "en": "sel() and isel() take one element for each dimension; '{value}' is not one",
+        "ko": "sel()과 isel()에는 차원마다 원소 하나를 줍니다. '{value}'는 원소 하나가 아닙니다",
+    },
+    "parse_dim": {
+        "en": "line {line}: cannot read this dimension: {text}. Write: dim region: seoul, busan",
+        "ko": "{line}번째 줄: 차원 정의를 읽을 수 없습니다: {text}. 예: 차원 지역: 서울, 부산",
+    },
+    "parse_values": {
+        "en": "line {line}: the values of '{name}' must be numbers separated by commas: {text}",
+        "ko": "{line}번째 줄: '{name}'의 값은 쉼표로 나눈 숫자여야 합니다: {text}",
+    },
+    "parse_subscript_unit": {
+        "en": "line {line}: {error} A unit before the '=' needs a blank in front of its bracket in a model with dimensions: {name} [unit] = ...",
+        "ko": "{line}번째 줄: {error} 차원이 있는 모형에서 '=' 앞에 단위를 쓰려면 대괄호 앞에 빈칸을 두십시오: {name} [단위] = ...",
+    },
+    "parse_case_kind": {
+        "en": "line {line}: '{name}' is defined as {first} on line {first_line} and as {second} here",
+        "ko": "{line}번째 줄: '{name}'를 {first_line}번째 줄에서는 {first}로, 여기서는 {second}로 정의했습니다",
+    },
+    "parse_case_differs": {
+        "en": "line {line}: the parts of '{name}' must have the same {what}; line {first_line} has another",
+        "ko": "{line}번째 줄: '{name}'의 부분들은 {what}가 같아야 합니다. {first_line}번째 줄과 다릅니다",
+    },
+    "parse_case_dims": {"en": "dimensions", "ko": "차원"},
+    "parse_case_ends": {"en": "source and target", "ko": "출발 저량과 도착 저량"},
+    "parse_case_unit": {"en": "unit", "ko": "단위"},
+    "parse_case_whole": {
+        "en": "line {line}: '{name}' is defined for all elements on line {first_line}; it cannot also be defined element by element",
+        "ko": "{line}번째 줄: '{name}'는 {first_line}번째 줄에서 모든 원소에 대해 정의했으므로 원소별로 다시 정의할 수 없습니다",
+    },
+    "parse_case_integ": {
+        "en": "line {line}: INTEG() defines '{name}' for all its elements at once: write {name}[dimension] = INTEG(rate, initial), with a number for each element after the rate if the initial values differ",
+        "ko": "{line}번째 줄: INTEG()는 '{name}'의 모든 원소를 한꺼번에 정의합니다. {name}[차원] = INTEG(변화율, 초기값)으로 쓰고, 초기값이 원소마다 다르면 변화율 뒤에 원소별 숫자를 나열하십시오",
+    },
+    "equilibrium_guess": {
+        "en": "'{name}' in guess= is not a stock of this model; stocks: {stocks}",
+        "ko": "guess=의 '{name}'는 이 모형의 저량이 아닙니다. 저량: {stocks}",
+    },
+    "ensemble_family": {
+        "en": "'{name}' has dimensions; ask for one of its columns, such as '{example}', or use to_xarray()",
+        "ko": "'{name}'에는 차원이 있습니다. '{example}' 같은 열 하나를 고르거나 to_xarray()를 쓰십시오",
+    },
+    "sd_get_unknown": {
+        "en": "'{name}' is not a variable of this table.{hint}",
+        "ko": "'{name}'는 이 표에 있는 변수가 아닙니다.{hint}",
+    },
     # --- Python expressions (moniac.Variable, moniac.Expr) -------------------
     "expr_bool": {
         "en": "'{expr}' has no True/False value while the model is being built: it is computed at every time step of a run. Use mn.where(condition, a, b) instead of if/else, mn.minimum/mn.maximum instead of min/max, and & | ~ instead of and/or/not (with parentheses around each comparison).",
@@ -374,6 +575,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{name}() draws a new number at every time step and cannot be used in '{owner}' here; use it in an auxiliary",
         "ko": "{name}() 함수는 타임스텝마다 새 값을 뽑으므로 '{owner}'의 이 위치에서 쓸 수 없습니다. 보조변수에서 쓰십시오",
     },
+    "ir_duplicate_dim": {
+        "en": "the model IR defines the dimension '{name}' twice; a dimension is defined once",
+        "ko": "모형 IR에 차원 '{name}' 정의가 두 번 나옵니다. 차원은 한 번만 정의합니다",
+    },
     "ir_duplicate": {
         "en": "the model IR defines '{name}' twice; element names must be unique",
         "ko": "모형 IR에 '{name}' 정의가 두 번 나옵니다. 요소 이름은 서로 달라야 합니다",
@@ -418,7 +623,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "explain_initial": {
         "en": "Initial values, in order",
-        "ko": "초깃값을 계산하는 순서",
+        "ko": "초기값을 계산하는 순서",
     },
     "explain_step": {
         "en": "At every time step, in order",
@@ -778,6 +983,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_gf": {
         "en": "{where}: cannot read the graphical function ({detail})",
         "ko": "{where}: 표 함수를 읽을 수 없습니다({detail})",
+    },
+    "xmile_dims": {
+        "en": 'moniac does not write dimensions to XMILE yet, and this model has {dims}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
+        "ko": '차원이 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형의 차원은 {dims}입니다. 차원을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
     },
     "xmile_case": {
         "en": "'{first}' and '{second}' differ only in case, and XMILE names ignore case; rename one before writing XMILE",

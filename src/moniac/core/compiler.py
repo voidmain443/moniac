@@ -8,8 +8,13 @@ Steps
    matches for typos), expand stateful built-ins (``SMOOTH``, ``DELAY3``, ``TREND`` ...)
    into hidden stocks and auxiliaries exactly as Vensim defines them, and order the
    equations, which also finds algebraic loops.
+   A model with named dimensions is checked in between
+   (:func:`moniac.core.dims.check_dims`): every equation must fit the dimensions of its
+   variable.
 3. Generate one Python function from the expanded IR that computes all rates for a
-   given state. The generated source is kept in :attr:`CompiledModel.sources` so
+   given state. A variable with dimensions is an array with one axis for each of them,
+   after the axis of the runs of an ensemble; operands are laid out by the names of
+   their dimensions before NumPy combines them. The generated source is kept in :attr:`CompiledModel.sources` so
    learners can read exactly what the simulator does.
 """
 
@@ -29,6 +34,7 @@ from ..errors import EquationError, UndefinedNameError
 from ..i18n import msg
 from ..ir.nodes import binary_op, chain, compare_op, number_ast
 from . import functions as F
+from .dims import REDUCERS, Space, check_dims, union
 from .expr import reserved_kind
 from .lowering import model_to_ir
 from .passes import (
@@ -82,10 +88,14 @@ class Node:
     df_delay: ir.Expr | None = None
     df_init: ir.Expr | None = None
     user: bool = True
+    dims: tuple[str, ...] = ()
+    cases: tuple[ir.Case, ...] = ()
+    values: tuple[float, ...] = ()
 
 
 def _node(e: ir.Element, kind: str) -> Node:
     node = Node(e.name, kind, owner=e.owner, user=e.owner is None)
+    node.dims, node.cases, node.values = e.dims, e.cases, e.values
     if kind in STOCK_KINDS:
         node.init, node.rate = e.equation, e.rate
     elif kind == "dfixed":
@@ -113,6 +123,14 @@ class CompiledModel:
         The expanded IR and the stateful calls it came from (:mod:`moniac.core.stateful`).
     order:
         The evaluation order (:class:`moniac.core.passes.Order`).
+    space:
+        The model's dimensions and those of every element, hidden ones included
+        (:class:`moniac.core.dims.Space`); false for a model without dimensions.
+    columns:
+        The names of the columns of a run: ``record_names``, with a variable that has
+        dimensions as one column for each element, ``population[seoul,0-14]``.
+    state_names:
+        The names of the values of the state: ``stock_names`` written out the same way.
     """
 
     def __init__(self, model):
@@ -123,7 +141,8 @@ class CompiledModel:
         self._factories: dict[frozenset, Callable] = {}
         self.ir: ir.Model = model_to_ir(model, full=False)
         resolve_names(self.ir, self.functions)
-        self.expanded: Expanded = expand_stateful(self.ir)
+        self.space: Space = check_dims(self.ir)
+        self.expanded: Expanded = expand_stateful(self.ir, self.space)
         self.order: Order = sort_equations(self.expanded.model)
         self._read(self.expanded.model)
 
@@ -150,6 +169,28 @@ class CompiledModel:
         self.const_order = list(self.order.constants)
         self.dfixed = [n for n, v in self.nodes.items() if v.kind == "dfixed"]
         self.samples = [n for n, v in self.nodes.items() if v.kind == "sample"]
+        self.columns: list[str] = list(self.record_names)
+        self.state_names: list[str] = list(self.stock_names)
+        if self.space:
+            self.columns = [c for n in self.record_names for c in self.space.columns(n)]
+            self.state_names = [c for n in self.stock_names for c in self.space.columns(n)]
+
+    def families(self) -> dict[str, tuple[str, ...]]:
+        """The recorded variables that have dimensions, each with its dimensions."""
+        if not self.space:
+            return {}
+        return {n: self.nodes[n].dims for n in self.record_names if self.nodes[n].dims}
+
+    def layout(self, names: list[str]) -> tuple[tuple[int, int, tuple[int, ...]], ...]:
+        """Where the values of ``names`` sit in one packed array: ``(start, stop, shape)``
+        for each."""
+        out, start = [], 0
+        for n in names:
+            shape = self.space.shape(self.nodes[n].dims)
+            stop = start + self.space.size(self.nodes[n].dims)
+            out.append((start, stop, shape))
+            start = stop
+        return tuple(out)
 
     @cached_property
     def user_trees(self) -> dict[str, ast.AST]:
@@ -157,58 +198,119 @@ class CompiledModel:
         trees, before expansion (for :mod:`moniac.analysis.loops` and the diagrams)."""
         out: dict[str, ast.AST] = {}
         for e in self.ir.elements:
-            if e.kind in ("aux", "flow") and e.equation is not None:
+            if e.kind in ("aux", "flow") and e.cases:
+                # an element defined part by part: its equations together, as a tuple
+                parts = [ir.to_ast(c.equation) for c in e.cases]
+                out[e.name] = ast.Tuple(elts=parts, ctx=ast.Load())
+            elif e.kind in ("aux", "flow") and e.equation is not None:
                 out[e.name] = ir.to_ast(e.equation)
         for e in self.ir.elements:
             if e.kind == "stock" and e.rate is not None:
                 out[e.name] = ir.to_ast(e.rate)
         return out
 
+    def user_parts(self, name: str) -> list[tuple[ast.AST, tuple[str, ...]]]:
+        """The equations that define ``name`` in :attr:`user_trees`, each with the
+        dimensions of its value: one equation, or one for each part of a variable
+        defined part by part."""
+        tree = self.user_trees[name]
+        e = next(x for x in self.ir.elements if x.name == name)
+        if e.cases and e.kind in ("aux", "flow") and isinstance(tree, ast.Tuple):
+            return [
+                (part, self.space.case_dims(name, case.subs))
+                for part, case in zip(tree.elts, e.cases)
+            ]
+        return [(tree, e.dims)]
+
     # ------------------------------------------------------------------
     # code generation
     # ------------------------------------------------------------------
-    def code(self, tree: ir.Expr | ast.AST | None) -> str:
+    def code(
+        self, tree: ir.Expr | ast.AST | None, dims: tuple[str, ...] = (), fill: bool = False
+    ) -> str:
         """Python source for an IR expression (or a checked Python syntax tree), as the
-        generated functions use it."""
+        generated functions use it.
+
+        In a model with dimensions, ``dims`` are the dimensions of the variable the
+        expression is for: the code lays the value out along them, and with ``fill``
+        it has one value for every element.
+        """
         assert tree is not None, "a compiled node is missing its equation"
         if isinstance(tree, ast.AST):
             tree = ir.from_ast(tree)
-        return ast.unparse(_CodeGen(self).visit(tree))
+        if not self.space:
+            return ast.unparse(_CodeGen(self).visit(tree))
+        return ast.unparse(_DimCodeGen(self, dims).fitted(tree, fill))
 
-    def value(self, tree: ir.Expr | None) -> str:
+    def value(self, tree: ir.Expr | None, dims: tuple[str, ...] = (), fill: bool = False) -> str:
         """Python source for the whole value of a variable, which is a double also when
-        the equation is one number (SEM-VAL-1)."""
+        the equation is one number (SEM-VAL-1). A variable with ``dims`` has an array of
+        doubles, with one value for every element when ``fill`` is set."""
         assert tree is not None, "a compiled node is missing its equation"
-        return ast.unparse(_CodeGen(self).value(tree))
+        if not self.space:
+            return ast.unparse(_CodeGen(self).value(tree))
+        return ast.unparse(_DimCodeGen(self, dims).fitted(tree, fill, whole=True))
 
-    def compile_expr(self, tree: ir.Expr | ast.AST, filename: str = "<moniac expr>") -> CodeType:
+    def compile_expr(
+        self,
+        tree: ir.Expr | ast.AST,
+        filename: str = "<moniac expr>",
+        dims: tuple[str, ...] = (),
+    ) -> CodeType:
         """A code object for one equation tree, for ``eval`` in :meth:`namespace`.
 
         Variables are read as ``v_<name>`` and lookups as ``_lk_<name>``; the caller puts
         them in the namespace. :mod:`moniac.analysis.loops` uses it to evaluate single
-        equations.
+        equations. ``dims`` are the dimensions of the variable the equation defines.
         """
-        return compile(self.code(tree), filename, "eval")
+        return compile(self.code(tree, dims, fill=bool(dims)), filename, "eval")
+
+    def value_code(self, name: str, tree: ir.Expr | None = None) -> str:
+        """The code of the value of ``name`` from its equation (or ``tree``), its parts
+        or its numbers."""
+        node = self.nodes[name]
+        if node.values:
+            return f"_V_{name}"
+        if node.cases:
+            parts = []
+            for case in node.cases:
+                index = self.space.case_index(name, case.subs)
+                stay = self.space.case_dims(name, case.subs)
+                picked = ", ".join("None" if isinstance(i, slice) else str(i) for i in index)
+                shape = self.space.shape(stay)
+                parts.append(f"(({picked},), {self.code(case.equation, stay, fill=True)}, {shape})")
+            shape = self.space.shape(node.dims)
+            return f"_F__CASES({shape}, ({', '.join(parts)},))"
+        return self.value(tree if tree is not None else node.expr, node.dims, fill=bool(node.dims))
 
     def _stmt(self, name: str) -> str:
         node = self.nodes[name]
         if node.kind in STOCK_KINDS:
+            if node.dims:
+                return f"v_{name} = {self.value_code(name, node.init)}"
             return f"v_{name} = _as_float({self.code(node.init)})"
         if node.kind == "data":
             return f"v_{name} = _as_float(_dy_{name}(t))"
         if node.kind == "dfixed":
-            got = f"_ctx.df_get({node.site}, t, {self.code(node.df_delay)}, {self.code(node.df_init)})"
-            return f"v_{name} = _as_float({got})"
+            delay = self.code(node.df_delay, node.dims)
+            init = self.code(node.df_init, node.dims)
+            value = f"_as_float(_ctx.df_get({node.site}, t, {delay}, {init}))"
+            if node.dims:
+                value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
+            return f"v_{name} = {value}"
         if node.kind == "sample":
             assert isinstance(node.expr, ir.Call)
-            args = ", ".join(self.code(a) for a in node.expr.args)
-            return f"v_{name} = _as_float(_ctx.sample({node.site}, {args}))"
-        return f"v_{name} = {self.value(node.expr)}"
+            args = ", ".join(self.code(a, node.dims) for a in node.expr.args)
+            value = f"_as_float(_ctx.sample({node.site}, {args}))"
+            if node.dims:
+                value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
+            return f"v_{name} = {value}"
+        return f"v_{name} = {self.value_code(name)}"
 
     def _deps(self, name: str) -> list[str]:
         node = self.nodes[name]
-        assert node.expr is not None
-        return [n for n in ir.names(node.expr) if n in self.nodes]
+        trees = [c.equation for c in node.cases] if node.cases else [node.expr]
+        return [n for t in trees if t is not None for n in ir.names(t) if n in self.nodes]
 
     def source(self, dynamic: frozenset = frozenset()) -> str:
         """Generated Python source for the given set of time-varying inputs."""
@@ -240,32 +342,53 @@ class CompiledModel:
         for c in self.const_order:
             if c not in dyn:
                 given = f"_as_float(_p[{c!r}]) if {c!r} in _p"
-                L.append(f"    v_{c} = {given} else ({self.value(self.nodes[c].expr)})")
+                L.append(f"    v_{c} = {given} else ({self.value_code(c)})")
         for d in dyn_literal + data_vars:
             L.append(f"    _dy_{d} = _dyn[{d!r}]")
         per_time = [f"v_{c} = _as_float(_dy_{c}(t))" for c in dyn_literal]
-        per_time += [f"v_{c} = {self.value(self.nodes[c].expr)}" for c in dyn_computed]
+        per_time += [f"v_{c} = {self.value_code(c)}" for c in dyn_computed]
+        packed = bool(self.space)
+        state = self.layout(self.stock_names) if packed else ()
         L.append("    def __init(t):")
         L.append("        t = _as_float(t)")
         L.extend("        " + s for s in per_time)
         L.extend("        " + self._stmt(n) for n in self.init_order)
-        L.append(f"        return [{', '.join('v_' + s for s in self.stock_names)}]")
+        stocks = ", ".join("v_" + s for s in self.stock_names)
+        if packed:
+            # one array for the state: a row for every element of every stock
+            L.append(f"        return _F__PACK(_ctx, {state!r}, ({stocks}{',' if stocks else ''}))")
+        else:
+            L.append(f"        return [{stocks}]")
         L.append("    def __eval(t, _s):")
         L.append("        t = _as_float(t)")
-        if self.stock_names:
+        if packed:
+            for s, (start, stop, shape) in zip(self.stock_names, state):
+                if shape:
+                    L.append(f"        v_{s} = _F__UNPACK(_s, {start}, {stop}, {shape!r})")
+                else:
+                    L.append(f"        v_{s} = _s[{start}]")
+        elif self.stock_names:
             L.append(f"        {', '.join('v_' + s for s in self.stock_names)}, = _s")
         L.extend("        " + s for s in per_time)
         L.extend("        " + self._stmt(n) for n in self.eval_order)
         for n in self.dfixed:
             node = self.nodes[n]
-            L.append(
-                f"        if _ctx.primary: _ctx.df_put({node.site}, {self.code(node.df_input)})"
-            )
+            put = self.code(node.df_input, node.dims, fill=bool(node.dims))
+            L.append(f"        if _ctx.primary: _ctx.df_put({node.site}, {put})")
         for n in self.samples:
             L.append(f"        if _ctx.primary: _ctx.hold({self.nodes[n].site}, v_{n})")
-        rates = ", ".join(self.code(self.nodes[s].rate) for s in self.stock_names)
+        rates = ", ".join(
+            self.code(self.nodes[s].rate, self.nodes[s].dims) for s in self.stock_names
+        )
         recs = ", ".join("v_" + r for r in self.record_names)
-        L.append(f"        return [{rates}], ({recs}{',' if recs else ''})")
+        if packed:
+            records = self.layout(self.record_names)
+            L.append(
+                f"        return _F__PACK(_ctx, {state!r}, ({rates}{',' if rates else ''})), "
+                f"_F__PACK(_ctx, {records!r}, ({recs}{',' if recs else ''}))"
+            )
+        else:
+            L.append(f"        return [{rates}], ({recs}{',' if recs else ''})")
         L.append("    return __init, __eval")
         return "\n".join(L) + "\n"
 
@@ -301,6 +424,10 @@ class CompiledModel:
         ns = F.namespace()
         for name, fn in self.functions.items():
             ns["_U_" + name] = fn.evaluate
+        for name, node in self.nodes.items():
+            if node.values and node.kind in STOCK_KINDS:  # initial values given as numbers
+                shape = self.space.shape(node.dims)
+                ns["_V_" + name] = np.array(node.values, dtype=float).reshape(shape)
         return ns
 
 
@@ -483,3 +610,196 @@ class _CodeGen:
             args = [_name("t"), _name("_ctx"), ast.Constant(expr.site), *args]
         code = _call("_F_" + up, args)
         return code if up in _GIVES_DOUBLE or (tested and up in _LOGICAL) else _as_double(code)
+
+
+def _truth(code: ast.expr, tested: bool) -> ast.expr:
+    """The code of a truth value: as it is where it is only tested, else the double 1 or
+    0 (SEM-VAL-3)."""
+    return code if tested else _as_double(code)
+
+
+class _DimCodeGen(_CodeGen):
+    """The code generator of a model with dimensions.
+
+    Every operand gets the layout of the operation's result: an operand without one of
+    its dimensions gets an axis of length 1 there (``_F__AL``), so NumPy combines the
+    operands by the names of their dimensions, whatever their order and whether or not
+    an axis of runs comes first.
+
+    The values follow the rules of :class:`_CodeGen`. The code of an expression computes
+    doubles, an array of them for a value with dimensions, or is a number literal, and a
+    truth value is the double 1 or 0 except where it is only tested (SEM-VAL-1,
+    SEM-VAL-3).
+    """
+
+    def __init__(self, comp: CompiledModel, context: tuple[str, ...] = ()):
+        super().__init__(comp)
+        self.space = comp.space
+        self.context = context
+        self.marks: set[str] | None = None
+
+    def fitted(self, expr: ir.Expr, fill: bool = False, whole: bool = False) -> ast.expr:
+        """The code of ``expr`` laid out along the dimensions of its variable.
+
+        With ``fill`` the code has one value for every element. With ``whole`` it is the
+        whole value of a variable: a double also where the equation is one number.
+        """
+        code, dims = self.dimmed(expr)
+        code = self.align(code, dims, self.context, expr)
+        if fill and self.context and not self.full(expr, dims, self.context):
+            # _F__FILL makes doubles of what it gets
+            return _call("_F__FILL", [code, _shape_ast(self.space.shape(self.context))])
+        if whole and ir.literal_number(expr) is not None:
+            code = _double(code)
+        return code
+
+    def full(self, expr: ir.Expr, dims: tuple[str, ...], target: tuple[str, ...]) -> bool:
+        """True when the value of ``expr`` is known to have one value for every element."""
+        return dims == target and isinstance(expr, (ir.Name, ir.Subscript))
+
+    def align(
+        self, code: ast.expr, dims: tuple[str, ...], target: tuple[str, ...], expr: ir.Expr
+    ) -> ast.expr:
+        if dims == target or ir.literal_number(expr) is not None:
+            return code
+        spec = tuple(dims.index(d) if d in dims else -1 for d in target)
+        return _call("_F__AL", [code, _shape_ast(spec)])
+
+    def visit(self, expr: ir.Expr) -> ast.expr:
+        return self.dimmed(expr)[0]
+
+    def value(self, expr: ir.Expr) -> ast.expr:
+        return self.fitted(expr, fill=bool(self.context), whole=True)
+
+    def truth(self, expr: ir.Expr) -> ast.expr:
+        return self.dimmed(expr, tested=True)[0]
+
+    def operands(
+        self, parts: tuple[ir.Expr, ...], tested: tuple[bool, ...] | bool = False
+    ) -> tuple[list[ast.expr], tuple[str, ...]]:
+        """The code of several operands, laid out along the dimensions they have together.
+
+        ``tested`` says, for all of them or for each, whether the value is only tested
+        for being true.
+        """
+        flags = (tested,) * len(parts) if isinstance(tested, bool) else tested
+        done = [self.dimmed(p, t) for p, t in zip(parts, flags)]
+        dims = union(*(d for _, d in done))
+        return [self.align(c, d, dims, p) for (c, d), p in zip(done, parts)], dims
+
+    def dimmed(self, expr: ir.Expr, tested: bool = False) -> tuple[ast.expr, tuple[str, ...]]:
+        """The code of ``expr`` and its dimensions.
+
+        With ``tested`` the value is only tested for being true, and a truth value stays
+        what NumPy makes of it.
+        """
+        if isinstance(expr, ir.Number):
+            return super().visit(expr), ()
+        if isinstance(expr, ir.Name):
+            return super().visit(expr), self.space.of.get(expr.id, ())
+        if isinstance(expr, ir.Subscript):
+            return self.subscript(expr)
+        if isinstance(expr, ir.Call):
+            return self.call_dimmed(expr, tested)
+        if isinstance(expr, ir.Unary):
+            if expr.op == "not":
+                code, dims = self.dimmed(expr.operand, tested=True)
+                return _truth(_call("_F_NOT", [code]), tested), dims
+            code, dims = self.dimmed(expr.operand)
+            op = ast.USub() if expr.op == "-" else ast.UAdd()
+            return ast.UnaryOp(op=op, operand=code), dims
+        if isinstance(expr, ir.Binary):
+            if expr.op in ("and", "or"):
+                codes, dims = self.operands(tuple(chain(expr.op, expr)), tested=True)
+                fn = "_F_AND" if expr.op == "and" else "_F_OR"
+                return _truth(_call(fn, codes), tested), dims
+            (left, right), dims = self.operands((expr.left, expr.right))
+            if _literal(expr) and ir.literal_number(expr.left) is not None:
+                left = _double(left)  # arithmetic on literals alone, as in _CodeGen.visit
+            return ast.BinOp(left=left, op=binary_op(expr.op), right=right), dims
+        if isinstance(expr, ir.Compare):
+            codes, dims = self.operands(expr.operands)
+            parts: list[ast.expr] = [
+                ast.Compare(left=a, ops=[compare_op(op)], comparators=[b])
+                for a, op, b in zip(codes, expr.ops, codes[1:])
+            ]
+            code = parts[0] if len(parts) == 1 else _call("_F_AND", parts)
+            return _truth(code, tested), dims
+        if isinstance(expr, ir.Conditional):
+            parts3 = (expr.test, expr.then, expr.orelse)
+            codes, dims = self.operands(parts3, tested=(True, False, False))
+            return _as_double(_call("_F_IF_THEN_ELSE", codes)), dims
+        raise EquationError(msg("equation_unsupported", owner="?", what=type(expr).__name__))
+
+    def subscript(self, expr: ir.Subscript) -> tuple[ast.expr, tuple[str, ...]]:
+        index, stay, marked = self.space.resolve(expr, "?")
+        if self.marks is not None:
+            self.marks.update(marked)
+        code = super().visit(expr.value)
+        if all(i is None for i in index):
+            return code, stay
+        items: list[ast.expr] = [ast.Constant(Ellipsis)]
+        items += [ast.Slice() if i is None else ast.Constant(i) for i in index]
+        picked = ast.Subscript(
+            value=code, slice=ast.Tuple(elts=items, ctx=ast.Load()), ctx=ast.Load()
+        )
+        return picked, stay
+
+    def reduction(self, up: str, expr: ir.Call) -> tuple[ast.expr, tuple[str, ...]]:
+        outer, context = self.marks, self.context
+        self.marks, self.context = set(), ()
+        arg = expr.args[0]
+        code, dims = self.dimmed(arg)
+        marks, self.marks, self.context = self.marks, outer, context
+        if not self.full(arg, dims, dims):
+            code = _call("_F__FILL", [code, _shape_ast(self.space.shape(dims))])
+        axes = tuple(i - len(dims) for i, d in enumerate(dims) if d in marks)
+        stay = tuple(d for d in dims if d not in marks)
+        return _as_double(_call("_F_" + up, [code, _shape_ast(axes)])), stay
+
+    def call_dimmed(self, expr: ir.Call, tested: bool = False) -> tuple[ast.expr, tuple[str, ...]]:
+        """The code of a call and its dimensions; with ``tested`` its value is only tested
+        for being true."""
+        fname = expr.func
+        up = None if fname in self.comp.lookups else F.canonical(fname)
+        if up in REDUCERS:
+            return self.reduction(up, expr)
+        if up == "ELMCOUNT":
+            arg = expr.args[0]
+            assert isinstance(arg, ir.Name)
+            return _double(ast.Constant(len(self.space.labels[arg.id]))), ()
+        if up in _LOGICAL:
+            flags = [True] * len(expr.args)
+        else:
+            flags = [up == "IF_THEN_ELSE" and i == 0 for i in range(len(expr.args))]
+        done = [self.dimmed(p, t) for p, t in zip(expr.args, flags)]
+        dims = union(*(d for _, d in done))
+        random = up is not None and F.BUILTINS[up].kind == "random"
+        if random:  # one draw for every element of the equation it is written in
+            dims = union(self.context, dims)
+        args = [self.align(c, d, dims, p) for (c, d), p in zip(done, expr.args)]
+        if fname in self.comp.lookups:
+            return _as_double(_call("_lk_" + fname, args)), dims
+        if up is None:
+            if fname not in self.comp.functions:  # as in _CodeGen.call
+                raise UndefinedNameError(msg("unknown_function", name=fname, owner="?", hint=""))
+            return _as_double(_call("_U_" + fname, args)), dims
+        b = F.BUILTINS[up]
+        if b.kind == "time":
+            args = [_name("t"), _name("_ctx"), *args]
+        elif b.kind == "random":
+            if expr.site is None:  # the passes number a random call wherever they allow one
+                raise EquationError(msg("random_here", name=up, owner="?"))
+            site: ast.expr = ast.Constant(expr.site)
+            if dims:
+                site = ast.Tuple(elts=[site, _shape_ast(self.space.shape(dims))], ctx=ast.Load())
+            args = [_name("t"), _name("_ctx"), site, *args]
+        code = _call("_F_" + up, args)
+        if up in _GIVES_DOUBLE or (tested and up in _LOGICAL):
+            return code, dims
+        return _as_double(code), dims
+
+
+def _shape_ast(values: tuple[int, ...]) -> ast.expr:
+    """A tuple of whole numbers as a literal."""
+    return ast.Tuple(elts=[number_ast(v) for v in values], ctx=ast.Load())

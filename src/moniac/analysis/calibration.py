@@ -351,7 +351,8 @@ def calibrate(
     params, targets, weights = plain(params), plain(targets), plain(weights)
     obs = table.to_frame(table.name or "value") if isinstance(table, pd.Series) else table.copy()
     obs.index = pd.Index(time_values(obs.index), name="time")
-    targets = dict(targets or {c: c for c in obs.columns if c in model.elements})
+    known = {*model.elements, *model.compiled.columns}  # and the elements of a variable
+    targets = dict(targets or {c: c for c in obs.columns if c in known})
     if not targets:
         raise ModelError(
             "no data column matches a model variable; pass targets={'model_var': 'column'}"

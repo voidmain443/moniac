@@ -91,6 +91,53 @@ Names with spaces from Vensim (`average lifetime`) are written with underscores
 (`average_lifetime`). Function names are case-insensitive, and `IF THEN ELSE` with spaces
 is accepted.
 
+## Dimensions
+
+A `dim` line names a dimension and its elements. A variable with the dimension in brackets
+after its name has one value for each element, and its equation is written once:
+
+```sd
+dim region: seoul, busan
+dim age: "0-14", "15-64", "65+"
+
+stock population[region, age] = 1.0, 6.5, 1.8; 0.3, 2.2, 0.8   [million people]
+flow deaths[region, age]: population -> = population * mortality   [million people/year]
+const mortality[age] = 0.0003, 0.002, 0.04   [1/year]
+aux by_region[region] = SUM(population[age!])   [million people]
+aux total = SUM(population[region!, age!])   [million people]
+aux old_share[region] = population["65+"] / by_region
+```
+
+- An element is a name, or text in quotation marks when it is not a name (`"0-14"`).
+  The text is words with one blank between them, without commas, square brackets,
+  quotation marks or backslashes; [LANG-DIM-1](spec/language.md#LANG-DIM-1) has the
+  whole rule. `차원` is the Korean keyword.
+- The brackets of the subscripts touch the name. In a model with dimensions, a unit after
+  the name needs a blank in front of it: `stock x[region] [people] = 1`.
+- A list of numbers gives a constant or the initial value of a stock one value for each
+  element, in the order of the dimensions. A `;` may end each row.
+- Values are matched by the names of their dimensions. `population * mortality` multiplies
+  every region by the mortality of each age group.
+- `population[seoul]` picks an element, in any order of the subscripts. `SUM`, `PROD`,
+  `VMIN` and `VMAX` work over the dimensions marked with `!`, and `ELMCOUNT(region)` is the
+  number of elements.
+- A variable needs every dimension of its equation, so `aux total = population` is an
+  error that names `total` and its line.
+
+A variable can be defined part by part, with an element in place of a dimension:
+
+```sd
+dim region: seoul, busan
+stock population[region] = 9, 3
+aux weight[seoul] = 1
+aux weight[busan] = population[busan] / 10
+```
+
+The results have a column for each element, `population[seoul,65+]`. The
+[Python guide](python.md#dimensions) shows how to read them, and the
+[specification](spec/language.md#dimensions) has the rules. Lookups and data variables have
+no dimensions, and there are no subranges or mappings between dimensions.
+
 ## Built-in functions
 
 | Function | Result |
@@ -117,6 +164,7 @@ is accepted.
 | `RANDOM_NORMAL(lo, hi, mean, sd[, seed])` | One normal draw per time step, clipped to `[lo, hi]` |
 | `PINK_NOISE(mean, sd, τ[, seed])` | First-order autocorrelated noise with standard deviation `sd` |
 | `WITH_LOOKUP(x, ((x1, y1), (x2, y2), ...))` | An inline table function |
+| `SUM(x[d!])`, `PROD(x[d!])`, `VMIN(x[d!])`, `VMAX(x[d!])`, `ELMCOUNT(d)` | Sum, product, smallest and largest value over the [dimensions](#dimensions) marked with `!`; the number of elements of a dimension |
 
 The smoothing functions, the material delays (`DELAY1`, `DELAY3`, `DELAYN` and their `I`
 forms), `TREND`, `FORECAST`, `INITIAL`, `NPV` and `PINK_NOISE` add hidden stocks to the

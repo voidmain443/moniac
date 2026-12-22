@@ -49,8 +49,14 @@ class Layout(Skeleton, Routing):
             node = Node(e.name, e.kind, wrap(label, 118.0, size))
             if e.kind == "const":
                 v = values.get(e.name, e.value)
-                node.value = None if v is None else f"{float(v):.4g}"
-                node.changed = v is not None and e.value is not None and float(v) != float(e.value)
+                if v is not None and np.ndim(v) > 0:  # a constant with dimensions: its range
+                    lo, hi = float(np.min(v)), float(np.max(v))
+                    node.value = f"{lo:.4g}" if lo == hi else f"{lo:.4g} … {hi:.4g}"
+                else:
+                    node.value = None if v is None else f"{float(v):.4g}"
+                    node.changed = (
+                        v is not None and np.ndim(e.value) == 0 and e.value is not None
+                    ) and float(v) != float(e.value)
             self._size(node)
             self.nodes[e.name] = node
         self.link_table = list(links or [])

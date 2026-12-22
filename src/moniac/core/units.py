@@ -337,6 +337,8 @@ class _Inferrer:
             if rk:
                 return self.time
             return self.units.get(node.id)
+        if isinstance(node, ir.Subscript):  # an element has the unit of its variable
+            return self.units.get(node.value.id)
         if isinstance(node, ir.Unary):
             if node.op == "not":
                 return DIMLESS
@@ -382,9 +384,15 @@ class _Inferrer:
                 self.infer(a, owner)
             return self.units.get(fname)
         up = F.canonical(fname)
+        if up == "ELMCOUNT":  # its argument is a dimension, and the count is a number
+            return DIMLESS
         args = [self.infer(a, owner) for a in node.args]
         if up is None:
             return None
+        if up in ("SUM", "VMIN", "VMAX"):
+            return args[0]
+        if up == "PROD":  # a unit to the power of the number of elements: only 1 is known
+            return DIMLESS if args[0] == DIMLESS else None
         if up == "IF_THEN_ELSE":
             return self.same(args[1], args[2], owner)
         if up in ("MIN", "MAX"):
@@ -522,7 +530,13 @@ def infer_units(
         declared = inf.units.get(name)
         if e.kind in ("stock", "flow", "aux", "const") and declared is None:
             missing.append(name)
-        if e.kind in ("aux", "flow") and e.equation is not None:
+        if e.cases and e.kind in ("aux", "flow", "const", "stock"):
+            for case in e.cases:  # every part has the unit of the variable
+                got = inf.infer(case.equation, name)
+                if _definite(got) is not None or name not in report.inferred:
+                    report.inferred[name] = _definite(got)
+                inf.compare_declared(name, declared, got)
+        elif e.kind in ("aux", "flow") and e.equation is not None:
             got = inf.infer(e.equation, name)
             report.inferred[name] = _definite(got)
             inf.compare_declared(name, declared, got)
@@ -534,6 +548,7 @@ def infer_units(
             got = inf.infer(e.equation if e.equation is not None else ir.Number(0), name)
             report.inferred[name] = _definite(got)
             inf.compare_declared(name, declared, got)
+        if e.kind == "stock":
             if e.rate is not None and inf.time is not None and declared is not None:
                 inf.compare_declared(name, declared / inf.time, inf.infer(e.rate, name))
     if inf.time is not None:

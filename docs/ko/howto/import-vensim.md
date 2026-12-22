@@ -91,8 +91,9 @@ df = m.run()
 
 첨자, 매크로, 자료 방정식, 상수가 아닌 시간 설정을 만나면 가져오기가 멈추고 해당 줄을 밝힌 `ParseError`가
 난다. 모르는 함수는 가져오기를 통과하지만, 첫 실행에서 함수와 변수를 밝힌 오류가 난다. 이런 기능이 필요한
-모형이라면 별도 패키지인 PySD가 Vensim 언어 전체를 실행한다. 이름 붙은 차원과 모듈은 moniac에도 들어올
-계획이다.
+모형이라면 별도 패키지인 PySD가 Vensim 언어 전체를 실행한다. moniac에도
+[이름 붙은 차원](../language.md#dimensions)이 있지만, Vensim이나 XMILE 파일의 첨자를 차원으로 읽어 오지는
+못한다. 이 기능과 모듈은 추가할 계획이다.
 
 ## 가져오기 보고서 { #report }
 
@@ -215,8 +216,9 @@ back = mn.read_xmile("population.xmile", strict=True)
 (back.run() - df).abs().max().max()     # 0.0
 ```
 
-같은 모형은 언제나 같은 텍스트가 되므로 파일을 버전 관리에 넣을 수 있다. 라이브러리의 모형은 모두 XMILE을
-거쳐 돌아와도 결과가 같다. XMILE에 담을 수 있는 것은 moniac 모형보다 적다. 나머지는 다음과 같이 된다.
+같은 모형은 언제나 같은 텍스트가 되므로 파일을 버전 관리에 넣을 수 있다. 라이브러리의 모형 가운데 차원이
+없는 것은 모두 XMILE을 거쳐 돌아와도 결과가 같다. XMILE에 담을 수 있는 것은 moniac 모형보다 적다.
+나머지는 다음과 같이 된다.
 
 | 모형에 있는 것 | XMILE 파일에서 |
 |---|---|
@@ -229,6 +231,7 @@ back = mn.read_xmile("population.xmile", strict=True)
 | 저장 간격 | `<sim_specs>`의 `moniac:saveper` 속성 |
 | 라벨, 참고 문헌, 사고실험, 구조도 배치 | 쓰지 않는다. XMILE에는 둘 자리가 없고, 파일에 `<views>`도 없다. 다른 도구가 구조도를 새로 그린다 |
 | 파이썬 함수(`mn.vectorize`) | 오류. SD-Markdown 언어로 쓴 것만 내보낸다 |
+| [차원](../language.md#dimensions) | 오류. moniac은 아직 XMILE의 배열을 쓰지 못한다. `m.save("model.md")`와 `m.to_ir().to_json()`은 차원을 그대로 담는다 |
 | 대소문자만 다른 두 이름 | 오류. XMILE은 둘을 구별하지 않는다 |
 
 ## 모형을 PySD로 넘기기 { #pysd }

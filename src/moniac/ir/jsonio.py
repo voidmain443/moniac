@@ -1,7 +1,7 @@
 """The JSON form of the model IR.
 
 The document is an object with the keys ``moniac_ir`` (the IR version), ``name``,
-``settings``, ``elements`` and ``meta``. Keys are sorted and indented by two spaces, and
+``settings``, ``elements``, ``meta`` and, for a model with named dimensions, ``dims``. Keys are sorted and indented by two spaces, and
 each equation and each list of points sits on one line, so a changed equation is one
 changed line in a diff. Fields at their default value are left out. Numbers use Python's
 shortest round-trip form (the same on every platform); the values JSON cannot hold are
@@ -19,7 +19,7 @@ from typing import Any
 
 from ..errors import ModelError
 from ..i18n import msg
-from .model import IR_VERSION, DataRef, Element, Model, Settings
+from .model import IR_VERSION, Case, DataRef, Dimension, Element, Model, Settings
 from .nodes import (
     NODE_TYPES,
     Binary,
@@ -30,7 +30,10 @@ from .nodes import (
     Name,
     Number,
     Points,
+    Subscript,
     Unary,
+    is_label,
+    label_text,
 )
 
 _NONFINITE = {"Infinity": math.inf, "-Infinity": -math.inf, "NaN": math.nan}
@@ -61,6 +64,15 @@ def expr_json(expr: Expr) -> dict[str, Any]:
         return {"type": "number", "value": number(expr.value)}
     if isinstance(expr, Name):
         return {"type": "name", "id": expr.id}
+    if isinstance(expr, Subscript):
+        sub: dict[str, Any] = {
+            "type": "subscript",
+            "value": expr_json(expr.value),
+            "subs": list(expr.subs),
+        }
+        if expr.reduce:
+            sub["reduce"] = list(expr.reduce)
+        return sub
     if isinstance(expr, Call):
         out: dict[str, Any] = {
             "type": "call",
@@ -114,6 +126,12 @@ def element_json(e: Element) -> dict[str, Any]:
         out["rate"] = _Inline(expr_json(e.rate))
     if e.value is not None:
         out["value"] = number(e.value)
+    if e.values:
+        out["values"] = _Inline([number(v) for v in e.values])
+    if e.cases:
+        out["cases"] = [
+            _Inline({"subs": list(c.subs), "equation": expr_json(c.equation)}) for c in e.cases
+        ]
     for key in ("unit", "source", "target", "owner"):
         if getattr(e, key) is not None:
             out[key] = getattr(e, key)
@@ -165,13 +183,16 @@ def _plain(value):
 
 def document(model: Model) -> dict[str, Any]:
     """The JSON document of ``model`` as Python values (one-line parts wrapped)."""
-    return {
+    out = {
         "moniac_ir": IR_VERSION,
         "name": model.name,
         "settings": settings_json(model.settings),
         "elements": [element_json(e) for e in model.elements],
         "meta": _plain(model.meta),
     }
+    if model.dims:
+        out["dims"] = [_Inline({"name": d.name, "elements": list(d.elements)}) for d in model.dims]
+    return out
 
 
 def _write(value, level: int, out: list[str]) -> None:
@@ -242,6 +263,12 @@ def expr_from_json(raw) -> Expr:
             return Number(_num(raw["value"]))
         if kind == "name":
             return Name(str(raw["id"]))
+        if kind == "subscript":
+            value = expr_from_json(raw["value"])
+            if not isinstance(value, Name):
+                raise ModelError(msg("ir_bad", what=f"subscript of {raw['value']!r}"))
+            subs = _labels(raw["subs"])
+            return Subscript(value, subs, _labels(raw.get("reduce", ())))
         if kind == "call":
             args = tuple(expr_from_json(a) for a in raw.get("args", ()))
             return Call(str(raw["func"]), args, raw.get("site"))
@@ -295,9 +322,26 @@ def element_from_json(raw: Mapping[str, Any]) -> Element:
         points=_points(raw.get("points", ())),
         extrapolate=bool(raw.get("extrapolate", False)),
         data=ref,
-        dims=tuple(raw.get("dims", ())),
+        dims=tuple(label_text(d) for d in raw.get("dims", ())),
+        values=tuple(_float(v) for v in raw.get("values", ())),
+        cases=tuple(
+            Case(_labels(c["subs"]), expr_from_json(c["equation"])) for c in raw.get("cases", ())
+        ),
         owner=raw.get("owner"),
     )
+
+
+def _labels(raw) -> tuple[str, ...]:
+    """Names of dimensions and of their elements, each as a model holds it (IR-DIM-1).
+
+    Text that could not stand between the quotes of a subscript is refused here: written
+    into an equation, it would read as something else.
+    """
+    out = tuple(label_text(s) for s in raw)
+    for label in out:
+        if not is_label(label):
+            raise ModelError(msg("ir_bad", what=f"the element name {label[:60]!r}"))
+    return out
 
 
 def _check_version(version) -> None:
@@ -341,9 +385,19 @@ def loads(text: str) -> Model:
         if name in seen:  # IR-ELEM-2
             raise ModelError(msg("ir_duplicate", name=e.name))
         seen.add(name)
+    try:
+        dims = tuple(
+            Dimension(label_text(d["name"]), _labels(d["elements"])) for d in raw.get("dims", ())
+        )
+    except (KeyError, TypeError):
+        raise ModelError(msg("ir_bad", what="a dimension without name or elements")) from None
+    for i, d in enumerate(dims):  # a dimension is defined once (LANG-DIM-1)
+        if d.name in {other.name for other in dims[:i]}:
+            raise ModelError(msg("ir_duplicate_dim", name=d.name))
     return Model(
         name=str(raw.get("name", "model")),
         settings=settings,
         elements=elements,
         meta=dict(raw.get("meta") or {}),
+        dims=dims,
     )

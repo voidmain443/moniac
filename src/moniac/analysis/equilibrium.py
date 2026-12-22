@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
+from ..core.dims import as_values
 from ..core.model import Model, prepare_inputs
 from ..core.symbolic import plain
 from ..errors import SimulationError
@@ -144,8 +145,22 @@ def equilibrium(
     t_eval = model.start if t is None else float(t)
     with np.errstate(all="ignore"):
         x0 = np.array(init(model.start), dtype=float)
+    state = comp.state_names
     for name, v in (guess or {}).items():
-        x0[comp.stock_names.index(name)] = float(v)
+        if name in state:
+            x0[state.index(name)] = float(v)
+            continue
+        # a stock with dimensions: one number for all its elements, or values by element
+        dims = comp.nodes[name].dims if comp.space and name in comp.nodes else ()
+        if not dims or name not in comp.stock_names:
+            raise SimulationError(msg("equilibrium_guess", name=name, stocks=", ".join(state)))
+        columns = comp.space.columns(name)
+        start = state.index(columns[0])
+        space = [model.dims[d] for d in dims]
+        base = x0[start : start + len(columns)].reshape(comp.space.shape(dims))
+        x0[start : start + len(columns)] = np.broadcast_to(
+            as_values(v, space, name, base=base), base.shape
+        ).reshape(-1)
 
     def f(x):
         with np.errstate(all="ignore"):
@@ -159,19 +174,22 @@ def equilibrium(
     eig = np.linalg.eigvals(J) if len(x) else np.array([])
     stability, period = classify(eig, scale=float(np.max(np.abs(J))) if J.size else 1.0)
     labels = []
+    user = []
     for s in comp.stock_names:
         node = comp.nodes[s]
-        labels.append(s if node.user else f"{node.owner}·{s.strip('_')}")
+        columns = comp.space.columns(s) if comp.space else [s]
+        user += [node.user] * len(columns)
+        labels += columns if node.user else [f"{node.owner}·{c.strip('_')}" for c in columns]
     with np.errstate(all="ignore"):  # an infinity is a value here, as in a run
         _, rec = ev(t_eval, x)
     return EquilibriumResult(
         model=model,
         success=success,
         stocks=pd.Series(
-            {s: x[i] for i, s in enumerate(comp.stock_names) if comp.nodes[s].user},
+            {s: x[i] for i, s in enumerate(state) if user[i]},
             name="equilibrium",
         ),
-        values=pd.Series(dict(zip(comp.record_names, map(float, rec))), name="equilibrium"),
+        values=pd.Series(dict(zip(comp.columns, map(float, rec))), name="equilibrium"),
         eigenvalues=eig,
         jacobian=pd.DataFrame(J, index=labels, columns=labels),
         stability=stability,

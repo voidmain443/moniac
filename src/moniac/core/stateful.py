@@ -25,6 +25,7 @@ from .. import ir
 from ..errors import EquationError
 from ..i18n import msg
 from . import functions as F
+from .dims import Space
 from .passes import check_arity, wiring
 
 
@@ -73,6 +74,8 @@ class Expanded:
 class _State:
     constants: dict[str, float]
     lookups: set[str]
+    space: Space | None = None  # None for a model without dimensions
+    context: tuple[str, ...] = ()  # the dimensions of the equation being expanded
     k: itertools.count = field(default_factory=lambda: itertools.count(1))
     site: itertools.count = field(default_factory=lambda: itertools.count(1))
     pending: list[ir.Element] = field(default_factory=list)
@@ -82,9 +85,23 @@ class _State:
         out, self.pending = self.pending, []
         return out
 
-    def expand(self, tree: ir.Expr, owner: str) -> ir.Expr:
-        """``tree`` with every stateful call replaced, inner calls first."""
+    def expand(self, tree: ir.Expr, owner: str, context: tuple[str, ...] = ()) -> ir.Expr:
+        """``tree`` with every stateful call replaced, inner calls first.
+
+        ``context`` are the dimensions of the equation that ``tree`` is.
+        """
+        self.context = context
         return ir.transform(tree, lambda node: self._visit(node, owner))
+
+    def dims(self, expr: ir.Expr, owner: str) -> tuple[str, ...]:
+        """The dimensions of ``expr`` (none in a model without dimensions)."""
+        return () if self.space is None else self.space.infer(expr, owner, self.context)
+
+    def add(self, element: ir.Element) -> None:
+        """Add a hidden element."""
+        self.pending.append(element)
+        if self.space is not None:
+            self.space.of[element.name] = element.dims
 
     def _visit(self, node: ir.Expr, owner: str) -> ir.Expr:
         if not isinstance(node, ir.Call) or node.func in self.lookups:
@@ -95,7 +112,7 @@ class _State:
         b = F.BUILTINS[up]
         check_arity(b, node, owner)
         if b.kind == "stateful":
-            ex = Expansion(self, owner)
+            ex = Expansion(self, owner, self.dims(node, owner))
             result = STATEFUL_EXPANDERS[up](ex, up, list(node.args))
             self.calls.append(StatefulCall(owner, up, node, tuple(ex.created), result))
             return result
@@ -105,6 +122,8 @@ class _State:
                 raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
             name = f"__wl{next(self.k)}"
             self.lookups.add(name)
+            if self.space is not None:
+                self.space.lookups.add(name)
             self.pending.append(ir.Element(name, "lookup", points=table.points, owner=owner))
             result = ir.Call(name, (node.args[0],))
             self.calls.append(StatefulCall(owner, up, node, (name,), result))
@@ -127,16 +146,19 @@ class Expansion:
         The name of the call's hidden elements, ``__<k>``; others add a suffix.
     created:
         The names added so far.
+    dims:
+        The dimensions of the call, which its hidden stocks have.
     """
 
-    def __init__(self, state: _State, owner: str):
+    def __init__(self, state: _State, owner: str, dims: tuple[str, ...] = ()):
         self.state = state
         self.owner = owner
+        self.dims = dims
         self.base = f"__{next(state.k)}"
         self.created: list[str] = []
 
     def _add(self, element: ir.Element) -> None:
-        self.state.pending.append(element)
+        self.state.add(element)
         self.created.append(element.name)
 
     def ref(self, arg: ir.Expr, suffix: str) -> ir.Expr:
@@ -144,16 +166,19 @@ class Expansion:
         if isinstance(arg, ir.Name) or ir.literal_number(arg) is not None:
             return arg
         name = f"{self.base}_{suffix}"
-        self.haux(name, arg)
+        self.haux(name, arg, self.state.dims(arg, self.owner))
         return ir.Name(name)
 
     def hstock(self, name: str, init: ir.Expr, rate: ir.Expr) -> None:
         """Add a hidden stock with an initial value and a rate of change."""
-        self._add(ir.Element(name, "stock", equation=init, rate=rate, owner=self.owner))
+        self._add(
+            ir.Element(name, "stock", equation=init, rate=rate, owner=self.owner, dims=self.dims)
+        )
 
-    def haux(self, name: str, expr: ir.Expr) -> None:
-        """Add a hidden auxiliary."""
-        self._add(ir.Element(name, "aux", equation=expr, owner=self.owner))
+    def haux(self, name: str, expr: ir.Expr, dims: tuple[str, ...] | None = None) -> None:
+        """Add a hidden auxiliary, with the dimensions of the call unless ``dims`` says otherwise."""
+        dims = self.dims if dims is None else dims
+        self._add(ir.Element(name, "aux", equation=expr, owner=self.owner, dims=dims))
 
     def site(self) -> int:
         """The next random-stream or history number."""
@@ -332,8 +357,26 @@ def net_flow(ins: list[str], outs: list[str]) -> ir.Expr:
     return _op("-", total(ins), total(outs))
 
 
-def expand_stateful(model: ir.Model) -> Expanded:
+def _expand_element(state: _State, e: ir.Element) -> ir.Element:
+    """``e`` with the stateful calls of its equation, or of its parts, expanded."""
+    if e.cases:
+        assert state.space is not None  # check_dims refused cases without dimensions
+        cases = tuple(
+            replace(
+                c, equation=state.expand(c.equation, e.name, state.space.case_dims(e.name, c.subs))
+            )
+            for c in e.cases
+        )
+        return replace(e, cases=cases)
+    assert e.equation is not None  # resolve_names checked it
+    return replace(e, equation=state.expand(e.equation, e.name, e.dims))
+
+
+def expand_stateful(model: ir.Model, space: Space | None = None) -> Expanded:
     """Pass 3: the expanded IR of a model whose names :func:`resolve_names` checked.
+
+    ``space`` holds the dimensions of a model that has any (:func:`moniac.core.dims.check_dims`);
+    the hidden elements get theirs and are added to it.
 
     Every stateful call becomes hidden elements (see the module docstring), every random
     call gets a site, ``WITH_LOOKUP`` tables become hidden lookups, and every stock gets
@@ -343,24 +386,23 @@ def expand_stateful(model: ir.Model) -> Expanded:
         e.name: e.value for e in model.elements if e.kind == "const" and e.value is not None
     }
     lookups = {e.name for e in model.elements if e.kind == "lookup"}
-    state = _State(constants, lookups)
+    state = _State(constants, lookups, space if space else None)
     out = [e for e in model.elements if e.kind in ("const", "data", "lookup")]
     for e in model.elements:
         if e.kind in ("aux", "flow"):
-            assert e.equation is not None  # resolve_names checked it
-            equation = state.expand(e.equation, e.name)
+            expanded = _expand_element(state, e)
             out.extend(state.take())
-            out.append(replace(e, equation=equation))
+            out.append(expanded)
     inflows, outflows = wiring(model)
     stocks = [e for e in model.elements if e.kind == "stock"]
     rates: dict[str, ir.Expr] = {}
     for e in stocks:
         if e.rate is not None:
-            rates[e.name] = state.expand(e.rate, e.name)
+            rates[e.name] = state.expand(e.rate, e.name, e.dims)
         else:
             rates[e.name] = net_flow(inflows[e.name], outflows[e.name])
     for e in stocks:
-        init = e.equation if e.equation is not None else _num(0)
+        init = e.equation if e.equation is not None or e.cases or e.values else _num(0)
         out.append(replace(e, equation=init, rate=rates[e.name]))
     out.extend(state.take())
     return Expanded(replace(model, elements=tuple(out)), tuple(state.calls))

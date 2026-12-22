@@ -97,3 +97,10 @@ issues gives an empty list.
 
 **UNIT-7**{ #UNIT-7 } Units do not change any value, and a model with unit issues runs
 like one without.
+
+**UNIT-8**{ #UNIT-8 } A variable with dimensions has one unit for all its elements, and a
+subscript does not change it. `SUM`, `VMIN` and `VMAX` have the unit of their argument,
+and `ELMCOUNT` is dimensionless; the unit of `PROD` is known only when its argument is
+dimensionless. Every part of a variable defined part by part is checked against the
+variable's unit.
+
