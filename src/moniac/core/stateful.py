@@ -18,16 +18,30 @@ the hidden elements the stock rates made.
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from .. import ir
-from ..errors import EquationError
+from ..errors import EquationError, ModelError
 from ..i18n import msg
 from . import functions as F
 from .dims import Space
 from .macros import arity_error, check_macros, expand_call
 from .passes import check_arity, wiring
+
+#: The most hidden elements that the stateful functions of one model add in all
+#: (FN-STATE-2). The stages of a ``SMOOTHN`` or a ``DELAYN`` are counted from the
+#: order, before one of them is made.
+MAX_HIDDEN = 100_000
+
+
+def _shown(count: int) -> str:
+    """``count`` as a message shows it: its digits, or a power of ten that it reaches
+    when it is too long to print."""
+    if count.bit_length() <= 64:
+        return str(count)
+    return f"1e{(count.bit_length() - 1) * 30103 // 100000}"
 
 
 @dataclass(frozen=True)
@@ -82,6 +96,7 @@ class _State:
     site: itertools.count = field(default_factory=lambda: itertools.count(1))
     pending: list[ir.Element] = field(default_factory=list)
     calls: list[StatefulCall] = field(default_factory=list)
+    hidden: int = 0  # the hidden elements that the stateful functions added so far
 
     def take(self) -> list[ir.Element]:
         out, self.pending = self.pending, []
@@ -104,6 +119,21 @@ class _State:
     def dims(self, expr: ir.Expr, owner: str) -> tuple[str, ...]:
         """The dimensions of ``expr`` (none in a model without dimensions)."""
         return () if self.space is None else self.space.infer(expr, owner, self.context)
+
+    def room(self, more: int, owner: str, function: str) -> None:
+        """Raise unless a call of ``function`` in ``owner`` may add ``more`` hidden
+        elements to those that the stateful functions added so far (FN-STATE-2)."""
+        if self.hidden + more > MAX_HIDDEN:
+            raise ModelError(
+                msg(
+                    "stateful_total",
+                    owner=owner,
+                    name=function,
+                    more=_shown(more),
+                    have=self.hidden,
+                    limit=MAX_HIDDEN,
+                )
+            )
 
     def add(self, element: ir.Element) -> None:
         """Add a hidden element."""
@@ -134,6 +164,8 @@ class _State:
         if b.kind == "stateful":
             ex = Expansion(self, owner, self.dims(node, owner))
             result = STATEFUL_EXPANDERS[up](ex, up, list(node.args))
+            self.room(len(ex.created), owner, up)
+            self.hidden += len(ex.created)
             self.calls.append(StatefulCall(owner, up, node, tuple(ex.created), result))
             return result
         if up == "WITH_LOOKUP":
@@ -204,15 +236,22 @@ class Expansion:
         """The next random-stream or history number."""
         return next(self.state.site)
 
-    def order(self, up: str, args: list[ir.Expr], fixed: dict[str, int]) -> int:
-        """The number of stages: fixed by the function's name, or its fourth argument."""
-        return fixed.get(up) or self._int_arg(args[3], up)
+    def order(self, up: str, args: list[ir.Expr], fixed: dict[str, int], each: int) -> int:
+        """The number of stages: fixed by the function's name, or its fourth argument.
+
+        A stage is ``each`` hidden elements. The stages are counted here, with what
+        the call added for its arguments, so that an order which passes the limit
+        of the model is an error before a stage is made (FN-STATE-2)."""
+        n = fixed.get(up) or self._int_arg(args[3], up)
+        self.state.room(len(self.created) + n * each, self.owner, up)
+        return n
 
     def _int_arg(self, node: ir.Expr, fname: str) -> int:
         value = ir.literal_number(node)
         if value is None and isinstance(node, ir.Name):
             value = self.state.constants.get(node.id)
-        if value is None or value < 1 or int(value) != value:
+        endless = isinstance(value, float) and not math.isfinite(value)
+        if value is None or endless or value < 1 or int(value) != value:
             raise EquationError(
                 msg(
                     "equation_unsupported",
@@ -241,7 +280,7 @@ def _smooth(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
     x = ex.ref(args[0], "in")
     tau = ex.ref(args[1], "tau")
     init = x if up in ("SMOOTH", "SMOOTH3") else ex.ref(args[2], "init")
-    n = ex.order(up, args, {"SMOOTH": 1, "SMOOTHI": 1, "SMOOTH3": 3, "SMOOTH3I": 3})
+    n = ex.order(up, args, {"SMOOTH": 1, "SMOOTHI": 1, "SMOOTH3": 3, "SMOOTH3I": 3}, 1)
     prev = x
     for i in range(1, n + 1):
         s = ex.base if n == 1 else f"{ex.base}_s{i}"
@@ -256,7 +295,7 @@ def _delay(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
     x = ex.ref(args[0], "in")
     tau = ex.ref(args[1], "tau")
     init = x if up in ("DELAY1", "DELAY3") else ex.ref(args[2], "init")
-    n = ex.order(up, args, {"DELAY1": 1, "DELAY1I": 1, "DELAY3": 3, "DELAY3I": 3})
+    n = ex.order(up, args, {"DELAY1": 1, "DELAY1I": 1, "DELAY3": 3, "DELAY3I": 3}, 2)
     stage = _op("/", tau, _num(n))
     inflow = x
     for i in range(1, n + 1):

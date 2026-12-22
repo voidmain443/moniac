@@ -176,6 +176,16 @@ stands with these functions because of where it may appear
 number becomes a hidden auxiliary, computed at every step; an argument that gives an
 initial value is used at the start.
 
+**FN-STATE-2**{ #FN-STATE-2 } The calls of these functions add at most 100,000 hidden
+elements to one model in all. The number is counted in the expanded IR
+([IR-EXP-1](ir.md#IR-EXP-1)): every hidden stock and hidden auxiliary that a call adds. A
+`SMOOTHN` of order `n` adds `n` and a `DELAYN` `2n`, a stock and what it passes on for
+each stage, besides the hidden auxiliaries of the arguments. The call that would pass the
+number is an error that names its variable, the function and the limit. The stages of a
+`SMOOTHN` and of a `DELAYN` are counted from the order, so the error comes before the call
+adds an element. The elements that the calls of macros copy have their own limit
+([SEM-MACRO-3](semantics.md#SEM-MACRO-3)).
+
 **FN-SMOOTH-1**{ #FN-SMOOTH-1 } `SMOOTHN(x, τ, init, n)` adds `n` stocks `S1 ... Sn`, each
 starting at `init`, with rates `(S(i-1) - Si) / (τ / n)`, where `S0` is `x`. Its value is
 `Sn`. `SMOOTH(x, τ)` is `SMOOTHN(x, τ, x, 1)`, `SMOOTHI(x, τ, init)` is

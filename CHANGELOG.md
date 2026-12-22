@@ -164,6 +164,14 @@ All notable changes are listed here. The format follows
   the file holds, the error is `ModelError`. A module path and a variable with its flat
   name (`plant.line1`, `plant__line1`) are refused in JSON as in text.
   `m.diagram(expand=5)` gives the error of a wrong argument.
+- The order of `SMOOTHN` and `DELAYN` has a limit. It had none, and every stage is a hidden
+  stock: a document of 53 bytes with an order of 40,000 took 2.8 s and 75 MB to compile,
+  and time and memory grew with the order. The smooths, delays and other stateful
+  functions of one model now add at most 100,000 hidden elements in all (FN-STATE-2),
+  counted from the order before a stage is made, so the call that passes the number is a
+  `ModelError` at once. A model at the limit compiles in about 2.5 s. An order of infinity
+  (`1e999`) is an `EquationError`, where it raised Python's `OverflowError`. Version 0.2.0
+  has both faults.
 - A sum of hundreds of terms and calls nested hundreds deep give `EquationError`, under
   every supported Python, where they raised `RecursionError` or `SyntaxError`. A sum of 300
   terms reads and runs as before.

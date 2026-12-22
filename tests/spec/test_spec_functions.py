@@ -430,6 +430,26 @@ def test_orders(order, ok):
             run(text, stop=1)
 
 
+@pytest.mark.spec("FN-STATE-2")
+def test_the_hidden_elements_of_one_model_have_a_limit(monkeypatch):
+    from moniac.core import stateful
+
+    text = "aux x = 1\naux y = SMOOTHN(x + 1, 2, 0, 4) + DELAYN(x, 2, 0, 3)"
+    expanded = mn.parse(text).explain(stage="expanded").ir
+    hidden = [e for e in expanded.elements if e.name.startswith("__")]
+    assert len(hidden) == (4 + 1) + 2 * 3  # the stages, and the argument that is no name
+    monkeypatch.setattr(stateful, "MAX_HIDDEN", 11)
+    run(text, stop=1)
+    monkeypatch.setattr(stateful, "MAX_HIDDEN", 10)
+    with pytest.raises(mn.ModelError, match="'y'.*DELAYN.*at most 10 "):
+        run(text, stop=1)
+    monkeypatch.undo()
+    with pytest.raises(mn.ModelError, match="'y'.*SMOOTHN.*100000"):
+        run("aux x = 1\naux y = SMOOTHN(x, 2, 0, 100001)", stop=1)
+    with pytest.raises(mn.EquationError):
+        run("aux x = 1\naux y = SMOOTHN(x, 2, 0, 1e999)", stop=1)
+
+
 @pytest.mark.spec("FN-DELAY-1")
 @pytest.mark.parametrize(
     "call,init,n",

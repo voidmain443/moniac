@@ -711,6 +711,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "a macro calls itself: {path}",
         "ko": "매크로가 자기 자신을 호출합니다: {path}",
     },
+    "stateful_total": {
+        "en": "'{owner}': this call of {name} would add {more} hidden variables, and the smooths, delays and other stateful functions of this model have added {have} so far; a model may have at most {limit} of them. Use a lower order, or fewer of these calls",
+        "ko": "'{owner}': {name}의 이 호출은 숨은 변수를 {more}개 더합니다. 이 모형의 평활, 지연과 그 밖의 상태 함수가 지금까지 {have}개를 더했고, 한 모형에서는 모두 {limit}개까지만 더할 수 있습니다. 차수를 낮추거나 이런 호출을 줄이십시오",
+    },
     "macro_total": {
         "en": "the calls of macros in this model would add {asked} hidden variables; a model may add at most {limit}, which the call in '{owner}' passes. Call the macros in fewer places, or make them smaller",
         "ko": "이 모형의 매크로 호출을 모두 전개하면 숨은 변수가 {asked}개 생깁니다. 한 모형에서는 {limit}개까지만 만들 수 있고, '{owner}'의 호출에서 이 수를 넘습니다. 매크로를 호출하는 곳을 줄이거나 매크로를 작게 만드십시오",

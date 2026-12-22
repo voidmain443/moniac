@@ -241,6 +241,12 @@ Open, each for a branch of its own before 0.3:
   counts is less than what the copies hold, and a copy of a module gives the checked tree
   other names without reading text again. The document of 12.6 KB that took 18 minutes
   and 1 GB is an error after 0.05 s. The task file has the measurements.
+- The order of `SMOOTHN` and `DELAYN`, found while the merge above was probed and fixed
+  on 23 December 2026. The order had no upper limit, in version 0.2.0 as well, and every
+  stage is a hidden stock: an order of 40,000 in a document of 53 bytes took 2.8 s and
+  75 MB to compile. The stateful functions of one model add at most 100,000 hidden
+  elements in all (FN-STATE-2), counted from the order before a stage is made. An order of
+  infinity is an `EquationError`, where it raised Python's `OverflowError`.
 - T11, item 5: the import of Vensim's `:MACRO:`, after the rest of T10 is merged.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.

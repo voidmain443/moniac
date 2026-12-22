@@ -1672,3 +1672,117 @@ def test_a_copy_of_an_element_keeps_the_tree_that_its_text_reads_as():
     copy = m.copy()
     copy.elements["b.y"].equation = "b.x + 1"
     assert copy.run()["b.y"].iloc[-1] == 2
+
+
+# --------------------------------------------------------------------------
+# the hidden elements of stateful functions
+# --------------------------------------------------------------------------
+
+
+def _hidden(m: mn.Model) -> int:
+    """The hidden stocks and auxiliaries in the expanded IR of ``m``."""
+    expanded = m.explain(stage="expanded").ir
+    return sum(e.name.startswith("__") and e.kind in ("stock", "aux") for e in expanded.elements)
+
+
+@pytest.mark.spec("FN-STATE-2")
+@pytest.mark.parametrize("function", ["SMOOTHN", "DELAYN"])
+def test_the_order_of_a_smooth_or_a_delay_stops_at_a_limit(function):
+    """The order had no upper limit, and every stage is a hidden stock: a document of 53
+    bytes with an order of 40,000 took 2.8 s and 75 MB to compile, and with ten million
+    it would take about 12 minutes and 19 GB. An order of infinity raised Python's
+    ``OverflowError``."""
+    base = "aux x = 1\nconst n = 10000000\nconst big = 1e999\n"
+    for order in ("10000000", "1e15", "1" + "0" * 300, "n"):
+        error = _measured(f"{base}aux y = {function}(x, 3, 0, {order})\n", 5, 5)
+        assert isinstance(error, mn.ModelError)
+        assert "'y'" in str(error) and function in str(error) and "100000" in str(error)
+        assert len(str(error)) < 400
+    for order in ("1e999", "big"):
+        error = _measured(f"{base}aux y = {function}(x, 3, 0, {order})\n", 5, 5)
+        assert isinstance(error, mn.EquationError)
+    m = mn.Model("python")
+    x = m.aux("x", 1)
+    m.aux("y", (mn.smooth if function == "SMOOTHN" else mn.delay)(x, 3, order=10**7))
+    with pytest.raises(mn.ModelError, match="100000"):
+        m.compiled  # noqa: B018
+    # an order that a model may have reads and runs as before
+    df = mn.parse(f"aux x = 1\naux y = {function}(x, 3, 1, 200)\n@sim stop=2").run()
+    assert df["y"].tolist() == [1, 1, 1]
+
+
+#: Documents with what their stateful functions add by FN-STATE-2, and the hidden
+#: elements that their macro calls copy besides. A SMOOTHN of order n adds n, a DELAYN
+#: 2n, and an argument that is no name and no number one more.
+_STATEFUL = {
+    "plain": (
+        "aux x = 1\n"
+        "aux y = SMOOTHN(x, 3, 0, 5) + DELAYN(x + 1, 3, 0, 4) + DELAY3(x, 3)\n"
+        "aux z = SMOOTH(x * 2, 4) + TREND(x, 3, 0) + DELAY_FIXED(x, 2, 0)\n",
+        5 + (8 + 1) + 6 + (1 + 1) + 2 + 1,
+        0,
+    ),
+    "nested": ("aux x = 1\naux y = SMOOTHN(DELAYN(x, 3, 0, 3), 2, 0, 4)\n", 6 + 4, 0),
+    "macro": (
+        "macro M(a):\n  aux d = DELAYN(a, 3, 0, 4)\n  return d\nend\n"
+        "aux x = 1\naux y = M(x) + M(x) + M(x)\n",
+        3 * 8,
+        3,
+    ),
+    "module": (
+        "module a:\n  aux x = 1\n  aux y = SMOOTHN(x, 3, 0, 6)\nend\n"
+        'module b from "a"\nmodule c from "a"\n',
+        3 * 6,
+        0,
+    ),
+    "dimension": (
+        "dim region: north, south, east\n"
+        "aux x[region] = 1\n"
+        "aux y[region] = DELAYN(x[region], 3, 0, 5)\n"
+        "aux z[region] = SMOOTHN(x, 3, 0, 2)\n",
+        (10 + 1) + 2,
+        0,
+    ),
+    "others": (
+        "aux x = 1\n"
+        "aux y = FORECAST(x, 3, 2) + INITIAL(x + 1) + NPV(x, 0.1, 0, 1) + PINK_NOISE(0, 1, 2)\n"
+        "aux z = SAMPLE_IF_TRUE(x > 0, x, 0) + DELAY_CONVEYOR(x, 2, 0) + QUEUE_FIFO(x, 1)\n"
+        "aux w = ACTIVE_INITIAL(x, 1) + DELAY1I(x, 2, 3) + SMOOTH3I(x * 2, 2, x + 1)\n",
+        2 + (1 + 1) + 2 + 2 + (1 + 1) + 1 + 1 + 1 + 2 + (3 + 2),
+        0,
+    ),
+}
+
+
+@pytest.mark.spec("FN-STATE-2")
+@pytest.mark.parametrize("name", sorted(_STATEFUL))
+def test_the_hidden_elements_of_stateful_functions_are_counted_over_the_model(name, monkeypatch):
+    """The limit is of the model, not of a call: it counts what every call adds, in a
+    macro, in the copy of a module and inside another call as well. With the limit at
+    what the rule counts the document reads, and with one less it is an error."""
+    from moniac.core import stateful
+
+    text, counted, copied = _STATEFUL[name]
+    assert _hidden(mn.parse(text)) == counted + copied
+    monkeypatch.setattr(stateful, "MAX_HIDDEN", counted)
+    mn.parse(text).compiled  # noqa: B018
+    monkeypatch.setattr(stateful, "MAX_HIDDEN", counted - 1)
+    with pytest.raises(mn.ModelError) as caught:
+        mn.parse(text).compiled  # noqa: B018
+    assert f"at most {counted - 1} " in str(caught.value)
+
+
+@pytest.mark.spec("FN-STATE-2")
+def test_a_model_at_the_limit_of_hidden_elements_compiles_in_seconds():
+    """What the limit accepts costs seconds: 100,000 hidden stocks take about 2.5 s and
+    115 MB to compile on a laptop under tracing. One more call is an error that names
+    its variable."""
+    at = "aux x = 1\n" + "".join(f"aux y{i} = SMOOTHN(x, 3, 0, 20000)\n" for i in range(5))
+    m = _measured(at, 60, 600)
+    assert isinstance(m, mn.Model) and _hidden(m) == 100_000
+    error = _measured(at + "aux z = SMOOTH(x, 3)\n", 60, 600)
+    assert isinstance(error, mn.ModelError) and "'z'" in str(error)
+    # many variables with a delay of a high order each: the sixth passes the limit
+    many = "aux x = 1\n" + "".join(f"aux y{i} = DELAYN(x, 3, 0, 10000)\n" for i in range(40))
+    error = _measured(many, 60, 600)
+    assert isinstance(error, mn.ModelError) and "'y5'" in str(error)
