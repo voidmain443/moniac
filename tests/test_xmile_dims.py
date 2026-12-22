@@ -325,3 +325,50 @@ def test_pysd_gets_marks_that_it_reads_and_initial_values_in_a_variable():
     assert "<eqn>SUM(s[region!])</eqn>" in text and "[*]" not in text
     assert '<aux name="s_initial">' in text and "<eqn>s_initial[region]</eqn>" in text
     assert "s_initial" not in m.to_xmile()
+
+
+# ---- the functions over dimensions of T18 ---------------------------------------------
+
+ARRAY_MODEL = """dim r: a, b, c
+dim q: d, e
+const x[q, r] = 3, 1, 2; 5, 9, 4
+const s[r] = 2, 0, 1
+const p[r] = 1, 2, 3
+aux chosen[q] = VECTOR_SELECT(s[r!], s[r!] * x[q, r!], -1, 0)
+aux order[q, r] = VECTOR_SORT_ORDER(x[q, r!], 1)
+aux rank[q, r] = VECTOR_RANK(x[q, r!], 0)
+aux share[q, r] = ALLOCATE_BY_PRIORITY(x[q, r!], p, 1, 4)
+aux total = SUM(order[q!, r!])
+"""
+
+
+def test_the_vector_functions_read_back_from_moniacs_namespace():
+    m = mn.parse(ARRAY_MODEL)
+    text = m.to_xmile()
+    assert "<eqn>moniac.VECTOR_SELECT(s[*], s[*] * x[q, *], -1, 0)</eqn>" in text
+    assert "<eqn>moniac.ALLOCATE_BY_PRIORITY(x[q, *], p[r], 1, 4)</eqn>" in text
+    back = mn.read_xmile(text)
+    assert back.meta["import"]["entries"] == []
+    assert back.to_ir().elements == m.to_ir().elements
+    pd.testing.assert_frame_equal(back.run(), m.run())
+
+
+@pytest.mark.parametrize(
+    "equation",
+    [
+        "VECTOR_SELECT(level[*], level[*], 0, 0)",
+        "VECTOR_SORT_ORDER(level, 1)",
+        "VECTOR_RANK(level, 1)",
+        "ALLOCATE_BY_PRIORITY(level, level, 1, 4)",
+        "RANK(level, 1)",  # XMILE's own: the place of one element, not a rank for each
+        "DELAY_CONVEYOR(level[south], 2, 0)",
+        "QUEUE_FIFO(level[south], 2)",
+    ],
+)
+def test_xmile_has_no_standard_form_of_these_functions(equation):
+    # outside moniac's namespace the name belongs to the tool that wrote the file, and
+    # its meaning is not moniac's: the file is refused, never read as moniac's function
+    level = arrayed("aux", "level", "<eqn>1</eqn>")
+    name = equation.split("(")[0]
+    with pytest.raises(mn.ParseError, match=f"no function '{name}'"):
+        read(level + arrayed("aux", "y", f"<eqn>{equation}</eqn>"))
