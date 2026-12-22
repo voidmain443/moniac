@@ -74,8 +74,9 @@ class _Static(ast.NodeTransformer):
     inside ``WITH_LOOKUP`` to the hidden lookup that the compiler made of it.
     """
 
-    def __init__(self, lookups: Mapping[str, F.LookupTable]):
+    def __init__(self, lookups: Mapping[str, F.LookupTable], macros: Mapping[str, Any] = {}):
         self.lookups = lookups
+        self.macros = macros
         self.delayed: set[str] = set()
 
     def _hidden_lookup(self, table: ast.expr) -> str | None:
@@ -93,6 +94,13 @@ class _Static(ast.NodeTransformer):
         fname = call_name(node)
         if fname not in self.lookups:
             up = F.canonical(fname)
+            if up is None and fname in self.macros:
+                # a macro has stocks of its own: its arguments act through them, as
+                # the input of SMOOTH does
+                for arg in node.args:
+                    names, _ = names_and_calls(arg)
+                    self.delayed.update(names)
+                return self.visit(node.args[0]) if node.args else ast.Constant(0)
             if up in _PASS_THROUGH:
                 for arg in node.args:
                     names, _ = names_and_calls(arg)
@@ -149,7 +157,7 @@ class _Evaluator:
 
 
 def _static_tree(model, tree):
-    tr = _Static(model.compiled.lookups)
+    tr = _Static(model.compiled.lookups, model.macro_records)
     return tr.visit(copy.deepcopy(tree)), tr.delayed
 
 
