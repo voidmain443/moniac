@@ -293,6 +293,7 @@ Feedback loops, causal links, stock-and-flow diagrams, the studio and causal loo
 | [`CLD.variables`][moniac.dsl.cld.CLD.variables] | Variable names in the order they first appear. |
 | [`CLD.table`][moniac.dsl.cld.CLD.table] | The links: source, target, polarity and whether they are delayed. |
 | [`CLD.loops`][moniac.dsl.cld.CLD.loops] | Feedback loops with their polarity (R = reinforcing, B = balancing). |
+| [`CLD.label`][moniac.dsl.cld.CLD.label] | The text a drawing shows for a variable. |
 | [`CLD.diagram`][moniac.dsl.cld.CLD.diagram] | The diagram: variables on a circle with curved signed links and loop markers (`style="sketch"`, SVG), or Mermaid text (`style="mermaid"`). |
 
 ## Analysis { #analysis }

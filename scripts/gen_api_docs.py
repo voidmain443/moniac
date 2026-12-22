@@ -426,6 +426,7 @@ SECTIONS = [
             ("CLD.variables", "moniac.dsl.cld.CLD.variables"),
             ("CLD.table", "moniac.dsl.cld.CLD.table"),
             ("CLD.loops", "moniac.dsl.cld.CLD.loops"),
+            ("CLD.label", "moniac.dsl.cld.CLD.label"),
             ("CLD.diagram", "moniac.dsl.cld.CLD.diagram"),
         ],
     ),

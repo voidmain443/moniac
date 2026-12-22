@@ -58,6 +58,12 @@
       toc_label: "CLD.loops"
       heading_level: 2
 
+::: moniac.dsl.cld.CLD.label
+    options:
+      heading: "CLD.label"
+      toc_label: "CLD.label"
+      heading_level: 2
+
 ::: moniac.dsl.cld.CLD.diagram
     options:
       heading: "CLD.diagram"

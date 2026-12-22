@@ -291,6 +291,7 @@ moniac의 공개 파이썬 API를 작업별로 모았다. 함수·클래스·메
 | [`CLD.variables`][moniac.dsl.cld.CLD.variables] | Variable names in the order they first appear. |
 | [`CLD.table`][moniac.dsl.cld.CLD.table] | The links: source, target, polarity and whether they are delayed. |
 | [`CLD.loops`][moniac.dsl.cld.CLD.loops] | Feedback loops with their polarity (R = reinforcing, B = balancing). |
+| [`CLD.label`][moniac.dsl.cld.CLD.label] | The text a drawing shows for a variable. |
 | [`CLD.diagram`][moniac.dsl.cld.CLD.diagram] | The diagram: variables on a circle with curved signed links and loop markers (`style="sketch"`, SVG), or Mermaid text (`style="mermaid"`). |
 
 ## 분석 { #analysis }
