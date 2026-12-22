@@ -582,6 +582,30 @@ def test_vensim_text_that_looks_like_that_is_read():
             mn.read_vensim(text=text + END)
 
 
+@pytest.mark.parametrize(
+    "body, value",
+    [
+        ("if then else(x > 1 :and: :not: (x > 5), 5, 2)", 5),
+        ("If Then Else(x > 1, 5, 2)", 5),
+        ("IF THEN ELSE(x > 1, 5, 2)", 5),
+        ("sample if true(x > 1, x * 3, 0)", 6),
+        ("Sample If True(x > 1, x * 3, 0)", 6),
+        ("delay fixed(x, 1, 7) + pulse train(0, 1, 2, 9)", 8),
+    ],
+)
+def test_a_function_of_several_words_is_read_in_any_case_in_a_macro_too(body, value):
+    """Vensim's names ignore case, and some of its functions hold the words ``if`` and
+    ``else``: in a macro they are the function, as in an equation of the model, and no
+    text of Python."""
+    in_model = read(f"x = 2 ~~|\ny = {body} ~~|")
+    in_macro = read(macro("M(x)", f"M = {body}") + "x = 2 ~~|\ny = M(x) ~~|")
+    assert in_model.run()["y"].iloc[0] == value, body
+    assert np.array_equal(in_macro.run()["y"].to_numpy(), in_model.run()["y"].to_numpy()), body
+    # the word alone, in front of a parenthesis, is still no function of Vensim
+    for word, instead in (("not", ":NOT:"), ("if", "IF THEN ELSE"), ("or", ":OR:")):
+        refused(macro("M(x)", f"M = {word} (x)") + "y = M(2) ~~|", 2, "'M'", instead)
+
+
 def test_the_entry_for_the_variables_that_a_macro_reads_names_all_of_them():
     m = read("k = 1 ~~|\nj = 2 ~~|\n" + macro("M()", "M = k$ + j$") + "y = M() ~~|")
     (entry,) = [e for e in m.meta["import"]["entries"] if e["what"] == "macro_parameter"]

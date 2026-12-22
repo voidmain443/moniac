@@ -651,7 +651,9 @@ class Macros:
                 return ident
             if known and key not in macro.tables and token[0] != '"':
                 if self.at is not None:
-                    self.reader.check_vensim(token, self.at)  # "not (x)" is no NOT(x)
+                    # "not (x)" is no NOT(x). The name is asked as an equation of the
+                    # model has it then, joined: "if then else" is no "if" of Python
+                    self.reader.check_vensim(spelled(token + "(")[:-1], self.at)
                 return function
         elif key in macro.names:
             return macro.names[key]
