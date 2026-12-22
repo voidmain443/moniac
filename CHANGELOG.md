@@ -95,6 +95,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The site of a call in an IR document is a whole number from 1. `mn.ir.Model.from_json`
+  refuses anything else there; it took any value.
 - A seed of a random function that is no finite number counts as 0; it was an error
   during the run.
 - The specification, the SD-Markdown language and the IR are version 0.2: rules

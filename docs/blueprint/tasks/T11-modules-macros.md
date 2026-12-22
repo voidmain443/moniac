@@ -103,3 +103,33 @@ hold today.
 - A macro used twice keeps two independent internal states.
 - Cycles between modules are reported with the module path in the message.
 - Python → SD-Markdown → Python keeps the module structure (equal IR).
+
+## State after the merge of 22 December 2026
+
+Items 1 to 4, 6 and 7 are merged, with 17 rules in the specification: LANG-MOD-1 to 7,
+LANG-MACRO-1 and 2, IR-MOD-1 to 3, SEM-MOD-1 and 2, SEM-MACRO-1 to 3. The acceptance
+criteria are tests in `tests/spec/test_spec_modules.py`.
+
+- A member of a module is named by a path with dots (`retailer.orders`) in the model, the
+  IR, the columns of a result and the keys that change a value. Generated code writes the
+  path with two underscores (`code_name` in `src/moniac/ir/nodes.py`), and a model cannot
+  define two names that become one there (LANG-MOD-5). A path names a variable and reads
+  no attribute of anything (LANG-MOD-4, LANG-EXPR-8).
+- `module NAME from "ID"` takes a module that the document defines above the line, or the
+  id of a library model, and never the path of a file (LANG-MOD-6). A program can name a
+  file: `m.module("labour", "labour.md")`.
+- Macros are written as a block. The equations of a macro use its parameters, its own
+  elements, reserved names, built-in functions and other macros. One call expands to at
+  most 1000 copies and 20 levels, and a macro that calls itself is an error
+  (SEM-MACRO-3). A parameter can stand for a lookup or a data variable (LANG-MACRO-2).
+- `m.diagram()` draws a module as one box with its ports, and `expand=` opens it.
+- The IR stays version 0.2, which is not released, with `modules`, `macros` and paths.
+- The library models run as fast as before; the new `solow_population` takes 8 ms.
+
+Not done:
+
+- Item 5, the import of Vensim's `:MACRO:`. It follows after the rest of T10 is merged,
+  because both change `src/moniac/io/vensim.py`.
+- XMILE: `to_xmile()` refuses a model with modules or macros, and the reader reads none.
+- The studio draws the variables of a module one by one, without the module's box.
+- The prompt of `mn.llm` does not mention modules and macros.
