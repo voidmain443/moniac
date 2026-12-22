@@ -8,6 +8,7 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import moniac as mn
@@ -18,8 +19,8 @@ from moniac.io.xmile_functions import BadArguments, UnknownFunction, read_call
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = sorted(p.stem for p in (ROOT / "src" / "moniac" / "library" / "models").glob("*.md"))
-WITH_DIMS = [n for n in MODELS if mn.load(n).dims]  # the arrays of XMILE are not written yet
-LIBRARY = [n for n in MODELS if n not in WITH_DIMS]
+WITH_DIMS = [n for n in MODELS if mn.load(n).dims]
+LIBRARY = MODELS
 NS = 'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"'
 
 
@@ -474,16 +475,25 @@ def test_model_text_is_never_evaluated():
 # --------------------------------------------------------------------------
 
 
-def test_a_model_with_dimensions_is_refused_with_a_way_out():
+def test_a_model_with_dimensions_is_written_with_dimensions_and_arrayed_variables():
     assert "regional_migration" in WITH_DIMS
     m = mn.load("regional_migration")
-    with pytest.raises(mn.ModelError, match=r"dimensions to XMILE yet.*region.*m\.save"):
-        m.to_xmile()
-    with pytest.raises(mn.ModelError, match="region"):
-        xmile_for_pysd(m)  # PySD gets its document from the same writer
-    mn.set_lang("ko")
-    with pytest.raises(mn.ModelError, match=r"차원은 region입니다.*SD-Markdown"):
-        m.to_xmile()
+    text = m.to_xmile()
+    assert '<dim name="region">' in text and '<elem name="capital"/>' in text
+    assert '<element subscript="capital">' in text  # a value for each element
+    assert "<eqn>population[region] * birth_rate</eqn>" in text  # subscripts are written
+    assert "<eqn>SUM(out_migration[*])</eqn>" in text  # a marked subscript is *
+    back = mn.read_xmile(text, strict=True)
+    assert back.meta["import"]["entries"] == []
+    ours, theirs = m.to_ir(), back.to_ir()
+    assert (theirs.dims, theirs.elements, theirs.settings) == (
+        ours.dims,
+        ours.elements,
+        ours.settings,
+    )
+    pd.testing.assert_frame_equal(back.run(), m.run())
+    # PySD gets the same document with the form of a mark that it reads
+    assert "<eqn>SUM(out_migration[region!])</eqn>" in xmile_for_pysd(m)
 
 
 @pytest.mark.parametrize("name", LIBRARY)

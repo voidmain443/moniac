@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 
 from .. import ir
-from ..core.dims import REDUCERS
+from ..core.dims import REDUCERS, shown_text
 from ..core.expr import is_number, number_value
 from ..dsl.parser import split_top_level
 from ..errors import ParseError
@@ -105,6 +105,18 @@ def range_head(body: str) -> tuple[str, str, bool] | None:
     if body[at : at + 2] == ":=" or _OPERATOR.match(body, at):
         return None
     return body[:at].strip(), body[at + 1 :].strip(), False
+
+
+def check_names(raw: str, line: int) -> None:
+    """Refuse a line break or a tab inside a name of a subscript range.
+
+    Vensim reads a blank there. An element with another name than the file has would be
+    a name that nobody wrote, so the reader says so and shows it.
+    """
+    for piece in re.split(r"<->|->|[,:()]", raw):
+        if any(not ch.isprintable() for ch in piece.strip()):
+            shown = shown_text(piece.strip())
+            raise ParseError(msg("import_bad_element", where=f"line {line}", text=shown), line)
 
 
 def split_name(

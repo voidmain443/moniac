@@ -37,7 +37,7 @@ from ..i18n import msg
 from .naming import canonical, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
-from .vensim_arrays import Arrays, Skip, range_head, read_numbers, split_name
+from .vensim_arrays import Arrays, Skip, check_names, range_head, read_numbers, split_name
 
 # The line that starts the sketch: three backslashes, or two in files that passed through
 # a tool that read the backslash as an escape
@@ -173,6 +173,7 @@ class _Reader:
             raise ParseError(msg("vensim_data", line=line, text=body[:60]), line)
         head = range_head(body)
         if head is not None:  # a subscript range: "region: seoul, busan"
+            check_names(fields[0], line)
             self.arrays.define(*head, line)
             return
         name, rhs = self.split(body, line)

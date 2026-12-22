@@ -290,9 +290,9 @@ class _Reader:
                 self.report.skipped("module", where, name)
             elif tag not in ("stock", "flow", "aux", "gf"):
                 self.report.skipped("element", where, name, tag=tag)
-            elif self.child(node, "dimensions") is not None and (
-                tag == "gf" or self.child(node, "gf") is not None
-            ):  # a table function of moniac has no dimensions
+            elif (dims := self.variable_dims(node)) is None or (
+                dims and (tag == "gf" or self.child(node, "gf") is not None)
+            ):  # a dimension the file does not define, or a table function with dimensions
                 self.report.skipped("array", where, name)
             elif self.child(node, "conveyor") is not None or self.child(node, "queue") is not None:
                 self.report.skipped("conveyor", where, name)
@@ -303,7 +303,7 @@ class _Reader:
             else:
                 key = canonical(name)
                 ident = identifier(name, used)
-                var = _Variable(node, tag, key, ident, where, dims=self.variable_dims(node, where))
+                var = _Variable(node, tag, key, ident, where, dims=dims)
                 if ident != name.strip():
                     self.report.changed("name", where, name, ident=ident)
                 self.variables[key] = var
@@ -404,14 +404,14 @@ class _Reader:
                 self.report.changed("name", where, shown_text(d.name), ident=d.ident)
         return tuple(ir.Dimension(d.ident, d.elements) for d in self.dims.values())
 
-    def variable_dims(self, node: ET.Element, where: str) -> tuple[_Dim, ...]:
+    def variable_dims(self, node: ET.Element) -> tuple[_Dim, ...] | None:
+        """The dimensions of a variable; None when it names one the file does not define."""
         box = self.child(node, "dimensions")
         out: list[_Dim] = []
         for dim in [] if box is None else self.children(box, "dim"):
             found = self.dims.get(canonical(dim.get("name", "")))
             if found is None or found in out:
-                detail = f"<dim name={shown_text(dim.get('name', ''))!r}>"
-                raise ParseError(msg("xmile_dim", where=where, detail=detail))
+                return None
             out.append(found)
         return tuple(out)
 

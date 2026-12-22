@@ -118,7 +118,7 @@ def test_time_settings_are_numbers_or_constants():
     [
         (":MACRO: DOUBLE(x)\nDOUBLE = 2 * x ~~|\n:END OF MACRO:\ny = 1 ~~|", "macro"),
         ("x[region] = 1 ~~|", "subscript"),
-        ("region: north, south ~~|", "subscript"),
+        ("region: north, south ~~|\nx[region, age] = 1 ~~|", "subscript"),
         ("x := GET XLS DATA('a.xls', 's', 'A', 'B2') ~~|", "data"),
         ("x ~~|", "equation"),
         ("x = 1 ~~|\nX = 2 ~~|", "twice"),
