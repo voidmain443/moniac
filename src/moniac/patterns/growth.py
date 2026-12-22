@@ -148,6 +148,7 @@ class OvershootAndCollapse(Pattern):
         "resource_capacity": "자원 수용 한계",
         "regeneration_rate": "재생률",
         "harvest_per_person": "1인당 수확량",
+        "initial_resource": "초기 자원",
     }
     references = (
         "Brander, J. A., & Taylor, M. S. (1998). The simple economics of Easter Island: "
@@ -165,6 +166,7 @@ class OvershootAndCollapse(Pattern):
         resource_capacity=12000,
         regeneration_rate=0.04,
         harvest_per_person=0.5,
+        initial_resource=None,
         unit="people",
         resource_unit="trees",
     ):
@@ -176,7 +178,13 @@ class OvershootAndCollapse(Pattern):
         regrowth = self.param("regeneration_rate", regeneration_rate, per("1", t))
         use = self.param("harvest_per_person", harvest_per_person, f"{resource_unit}/({unit}*{t})")
         population = self.stock("population", start, unit=unit)
-        resource = self.stock("resource", capacity, unit=resource_unit)
+        if initial_resource is not None:
+            initial_resource = self.param("initial_resource", initial_resource, resource_unit)
+        resource = self.stock(
+            "resource",
+            capacity if initial_resource is None else initial_resource,
+            unit=resource_unit,
+        )
         availability = self.aux("availability", resource / capacity, unit="1")
         self.flow(
             "births", population * fertility * availability, target=population, unit=per(unit, t)
@@ -286,6 +294,7 @@ def overshoot_and_collapse(
     resource_capacity: Any = 12000,
     regeneration_rate: Any = 0.04,
     harvest_per_person: Any = 0.5,
+    initial_resource: Any = None,
     unit: str = "people",
     resource_unit: str = "trees",
 ) -> OvershootAndCollapse:
@@ -296,6 +305,8 @@ def overshoot_and_collapse(
     logistically at ``regeneration_rate`` and loses ``harvest_per_person`` times the
     availability for every person. The population grows past what the resource can
     carry, the resource falls, and the population follows it down.
+
+    The resource starts at ``resource_capacity``, or at ``initial_resource``.
 
     Outputs: ``population`` and ``resource`` (the two stocks).
     """
@@ -308,6 +319,7 @@ def overshoot_and_collapse(
         resource_capacity=resource_capacity,
         regeneration_rate=regeneration_rate,
         harvest_per_person=harvest_per_person,
+        initial_resource=initial_resource,
         unit=unit,
         resource_unit=resource_unit,
     )

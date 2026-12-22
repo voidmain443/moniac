@@ -15,6 +15,7 @@ import math
 from numbers import Real
 from typing import Any
 
+from ..core.elements import normalize_name
 from ..core.modules import Module
 from ..core.symbolic import Variable
 from ..errors import ModelError
@@ -45,11 +46,10 @@ def times(unit: str, time: str) -> str:
 
 def count(value: Any, name: str, least: int = 1) -> int:
     """``value`` as a whole number of at least ``least``: the order of a delay."""
-    if isinstance(value, bool) or not isinstance(value, Real) or value != int(value):
+    number = float(value) if isinstance(value, Real) and not isinstance(value, bool) else math.nan
+    if not (math.isfinite(number) and number == int(number) and least <= number <= 100):
         raise ModelError(msg("pattern_count", name=name, least=least, value=str(value)[:40]))
-    if int(value) < least or int(value) > 100:
-        raise ModelError(msg("pattern_count", name=name, least=least, value=str(value)[:40]))
-    return int(value)
+    return int(number)
 
 
 class Pattern(Module):
@@ -84,10 +84,19 @@ class Pattern(Module):
         """The time unit of the model, which the units of flows and delays use."""
         return self.model.time_unit or "time"
 
+    def named(self, name: str, ko: str) -> dict[str, str]:
+        """The labels of the member ``name``: its path in English, and the module's
+        path with the Korean term ``ko`` in Korean."""
+        return {"en": f"{self.path}.{name}", "ko": f"{self.path}.{ko}"}
+
     def _options(self, name: str, options: dict) -> dict:
+        # Model.stock and the others replace a variable that exists; in a structure a
+        # second member of one name is a name of the caller's that meets another
+        if f"{self.path}.{normalize_name(name)}" in self.model.elements:
+            raise ModelError(msg("pattern_member_twice", module=self.path, name=name))
         ko = self.labels.get(name)
         if ko is not None and options.get("label") is None:
-            options["label"] = {"ko": f"{self.path}.{ko}"}
+            options["label"] = self.named(name, ko)
         return options
 
     def stock(self, name: str, initial: Any = 0.0, **options: Any) -> Variable:
@@ -109,18 +118,19 @@ class Pattern(Module):
     def param(self, name: str, value: Any, unit: str) -> Variable:
         """A parameter of the structure: a constant for a number, and an auxiliary for
         an expression of the model, which may change during the run."""
-        if isinstance(value, bool) or (isinstance(value, Real) and math.isnan(value)):
+        if isinstance(value, bool) or (isinstance(value, Real) and math.isnan(float(value))):
             raise ModelError(msg("pattern_param", module=self.path, name=name))
         if isinstance(value, Real):
-            return self.const(name, value, unit=unit)
+            return self.const(name, float(value), unit=unit)
         return self.aux(name, value, unit=unit)
 
     def port(self, variable: Variable, unit: str) -> Variable:
         """Give the input port ``variable`` its unit and its Korean label."""
         element = self.model.elements[variable.name]
         element.unit = unit
-        ko = self.labels.get(variable.name[len(self.path) + 1 :])
+        name = variable.name[len(self.path) + 1 :]
+        ko = self.labels.get(name)
         if ko is not None:
-            element.label = {"ko": f"{self.path}.{ko}"}
+            element.label = self.named(name, ko)
         self.model.invalidate()
         return variable

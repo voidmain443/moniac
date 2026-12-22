@@ -575,6 +575,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' has {given} values for {cohorts} cohorts: give one value for all cohorts, or one for each",
         "ko": "'{name}'에 준 값은 {given}개인데 코호트는 {cohorts}개입니다. 모든 코호트에 쓸 값 하나를 주거나 코호트마다 하나씩 주어야 합니다",
     },
+    "pattern_member_twice": {
+        "en": "the structure '{module}' would have two members called '{name}': give the cohort another name",
+        "ko": "구조 '{module}'에 '{name}'(이)라는 변수가 두 개 생깁니다. 코호트 이름을 바꿔야 합니다",
+    },
     "pattern_cohorts": {
         "en": 'the aging chain \'{module}\' needs the names of its cohorts, at least one: cohorts=["young", "old"]',
         "ko": '노화 사슬 \'{module}\'에는 코호트 이름을 하나 이상 주어야 합니다. 예: cohorts=["young", "old"]',

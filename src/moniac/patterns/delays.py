@@ -49,7 +49,9 @@ class MaterialDelay(Pattern):
             tau = self.aux("stage_time", tau / n, unit=t)
         start = inflow if initial is None else self.param("initial", initial, rate)
         stages = [
-            self.stock(f"stage_{k}", start * tau, unit=unit, label={"ko": self._ko(f"{k}단계")})
+            self.stock(
+                f"stage_{k}", start * tau, unit=unit, label=self.named(f"stage_{k}", f"{k}단계")
+            )
             for k in range(1, n + 1)
         ]
         self.flow("entering", inflow, target=stages[0], unit=rate)
@@ -60,16 +62,13 @@ class MaterialDelay(Pattern):
                 source=stage,
                 target=following,
                 unit=rate,
-                label={"ko": self._ko(f"{k}단계 이동량")},
+                label=self.named(f"transfer_{k}", f"{k}단계 이동량"),
             )
         self.flow("outflow", stages[-1] / tau, source=stages[-1], unit=rate)
         total = stages[0]
         for stage in stages[1:]:
             total = total + stage
         self.aux("in_transit", total, unit=unit)
-
-    def _ko(self, text: str) -> str:
-        return f"{self.path}.{text}"
 
 
 class InformationDelay(Pattern):
@@ -100,13 +99,15 @@ class InformationDelay(Pattern):
         start = actual if initial is None else self.param("initial", initial, unit)
         previous = actual
         for k in range(1, n):
-            stage = self.stock(f"stage_{k}", start, unit=unit, label={"ko": f"{self.path}.{k}단계"})
+            stage = self.stock(
+                f"stage_{k}", start, unit=unit, label=self.named(f"stage_{k}", f"{k}단계")
+            )
             self.flow(
                 f"change_{k}",
                 (previous - stage) / tau,
                 target=stage,
                 unit=per(unit, t),
-                label={"ko": f"{self.path}.{k}단계 변화"},
+                label=self.named(f"change_{k}", f"{k}단계 변화"),
             )
             previous = stage
         perceived = self.stock("perceived", start, unit=unit)

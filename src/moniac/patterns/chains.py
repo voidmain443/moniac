@@ -74,7 +74,7 @@ class AgingChain(Pattern):
                 self._label(loss, f"{c} 손실률")
             if start is None:  # in equilibrium with what arrives at the start of the run
                 start = arriving * tau if loss is None else arriving / (1 / tau + loss)
-            stock = self.stock(c, start, unit=unit)
+            stock = self.stock(c, start, unit=unit, label=self.named(c, c))
             stocks.append(stock)
             leaving.append(stock / tau)
             arriving = stock / tau
@@ -87,7 +87,7 @@ class AgingChain(Pattern):
                     source=stocks[i],
                     target=stocks[i + 1],
                     unit=rate,
-                    label={"ko": f"{self.path}.{c} 이동량"},
+                    label=self.named(f"aging_{c}", f"{c} 이동량"),
                 )
             else:
                 self.flow("outflow", leaving[i], source=stocks[i], unit=rate)
@@ -97,7 +97,7 @@ class AgingChain(Pattern):
                     stocks[i] * losses[i],
                     source=stocks[i],
                     unit=rate,
-                    label={"ko": f"{self.path}.{c} 손실량"},
+                    label=self.named(f"loss_{c}", f"{c} 손실량"),
                 )
         total = stocks[0]
         for stock in stocks[1:]:
@@ -105,7 +105,8 @@ class AgingChain(Pattern):
         self.aux("total", total, unit=unit)
 
     def _label(self, variable, text: str) -> None:
-        self.model.elements[variable.name].label = {"ko": f"{self.path}.{text}"}
+        name = variable.name[len(self.path) + 1 :]
+        self.model.elements[variable.name].label = self.named(name, text)
 
 
 class Coflow(Pattern):
