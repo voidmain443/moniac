@@ -531,6 +531,30 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' cannot be the name of a module: a module is named by a name, or by the path of the module it is in, a dot and a name, and that module comes first",
         "ko": "'{name}'은(는) 모듈 이름으로 쓸 수 없습니다. 모듈 이름은 이름 하나이거나, 그 모듈이 들어 있는 모듈의 경로에 점과 이름을 붙인 것이며, 바깥 모듈을 먼저 정의합니다",
     },
+    "module_holds_itself": {
+        "en": "the module '{module}' would be a copy of '{source}' inside '{source}' itself: a module cannot hold a copy of itself",
+        "ko": "모듈 '{module}'은(는) '{source}'의 사본인데 '{source}' 안에 놓입니다. 모듈 안에는 그 모듈의 사본을 둘 수 없습니다",
+    },
+    "module_copies": {
+        "en": "line {line}: the modules that this document makes with 'from' would add {asked} variables and modules in all; a document may add at most {limit} in this way",
+        "ko": "{line}번째 줄: 이 문서가 'from'으로 만드는 모듈에 변수와 모듈이 모두 {asked}개 들어갑니다. 한 문서에서 이렇게 더할 수 있는 변수와 모듈은 모두 {limit}개까지입니다",
+    },
+    "module_copy_names": {
+        "en": "line {line}: the paths of what this document makes with 'from' would have {asked} characters in all; a document may add paths of at most {limit} characters in this way",
+        "ko": "{line}번째 줄: 이 문서가 'from'으로 만드는 모듈과 변수의 경로가 모두 {asked}자가 됩니다. 한 문서에서 이렇게 더할 수 있는 경로는 모두 {limit}자까지입니다",
+    },
+    "module_deep": {
+        "en": "the module '{module}' would stand more than {limit} modules deep; modules nest at most {limit} deep",
+        "ko": "모듈 '{module}'이(가) {limit}단계보다 깊이 중첩됩니다. 모듈은 {limit}단계까지 중첩할 수 있습니다",
+    },
+    "module_long": {
+        "en": "the path of the module '{module}' would have {length} characters; the path of a module has at most {limit} characters",
+        "ko": "모듈 '{module}'의 경로가 {length}자입니다. 모듈의 경로는 {limit}자까지입니다",
+    },
+    "module_lookup": {
+        "en": "line {line}: the library model '{source}' calls {func}(), and the module '{module}' made from it would find the lookup '{lookup}' of this document under that name. A function that a library model calls is the function of the library: give the lookup another name",
+        "ko": "{line}번째 줄: 라이브러리 모형 '{source}'이(가) {func}()을(를) 호출하는데, 이 모형으로 만든 모듈 '{module}'에서는 그 이름이 이 문서의 표 함수 '{lookup}'을(를) 가리킵니다. 라이브러리 모형이 호출하는 함수는 라이브러리의 함수입니다. 표 함수의 이름을 바꾸십시오",
+    },
     "module_twice": {
         "en": "the module '{name}' is defined twice",
         "ko": "모듈 '{name}' 정의가 두 번 나옵니다",
@@ -611,6 +635,22 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the model '{source}' cannot become the module '{module}': {reason}",
         "ko": "모형 '{source}'을(를) 모듈 '{module}'(으)로 넣을 수 없습니다: {reason}",
     },
+    "write_bad_name": {
+        "en": "cannot write the model as text: '{name}' stands where a name belongs and is no name",
+        "ko": "모형을 글로 적을 수 없습니다. 이름이 올 자리에 있는 '{name}'은(는) 이름이 아닙니다",
+    },
+    "model_deep": {
+        "en": "an equation of this model is too long or nested too deep to compile: split it into several variables",
+        "ko": "이 모형의 식 하나가 너무 길거나 너무 깊게 중첩되어 컴파일할 수 없습니다. 변수 여러 개로 나누십시오",
+    },
+    "equation_deep": {
+        "en": "equation of '{owner}' is too long or nested too deep to read: split it into several variables",
+        "ko": "'{owner}' 식이 너무 길거나 너무 깊게 중첩되어 읽을 수 없습니다. 변수 여러 개로 나누십시오",
+    },
+    "expand_type": {
+        "en": "expand must be the path of a module, a list of paths or True, not {value}",
+        "ko": "expand에는 모듈 경로, 경로의 목록 또는 True를 주어야 합니다. {value}은(는) 줄 수 없습니다",
+    },
     "module_shadow": {
         "en": "cannot write '{owner}' as text: inside the module '{module}', '{name}' reads as '{local}'. Give one of the two another name",
         "ko": "'{owner}'을(를) 글로 적을 수 없습니다. 모듈 '{module}' 안에서는 '{name}'이(가) '{local}'(으)로 읽힙니다. 둘 중 하나의 이름을 바꾸십시오",
@@ -666,6 +706,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "macro_cycle": {
         "en": "a macro calls itself: {path}",
         "ko": "매크로가 자기 자신을 호출합니다: {path}",
+    },
+    "macro_total": {
+        "en": "the calls of macros in this model would add {asked} hidden variables; a model may add at most {limit}. Call the macros in fewer places, or make them smaller",
+        "ko": "이 모형의 매크로 호출을 모두 전개하면 숨은 변수가 {asked}개 생깁니다. 한 모형에서는 {limit}개까지만 만들 수 있습니다. 매크로를 호출하는 곳을 줄이거나 매크로를 작게 만드십시오",
+    },
+    "macro_lookup": {
+        "en": "macro '{macro}' calls {name}(), and the model has a lookup named '{name}', which would take the call. A macro uses nothing of the model: give the lookup another name, or hand it to the macro as an argument",
+        "ko": "매크로 '{macro}'이(가) {name}()을(를) 호출하는데, 모형에 '{name}'(이)라는 표 함수가 있어 그 호출이 표 함수 호출이 됩니다. 매크로는 모형의 것을 쓰지 않습니다. 표 함수의 이름을 바꾸거나 표 함수를 매크로의 인수로 넘기십시오",
     },
     "macro_growth": {
         "en": "the macro '{macro}' grows too large when it is expanded ({path}): one call may expand to at most {bodies} copies of macros, at most {depth} levels deep",

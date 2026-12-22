@@ -354,6 +354,9 @@ def include_model(
     def prefixed(name: str) -> str:
         return f"{path}.{name}" if name.split(".", 1)[0] in heads else name
 
+    ir.model.check_module_path("", path)  # LANG-MOD-8, before the model changes
+    for inner in source.module_records:
+        ir.model.check_module_path(path, inner)
     for dim in source.dims.values():
         model.dim(dim)
     for macro in source.macro_records.values():
@@ -400,6 +403,13 @@ def _bound(module: str, bindings: Mapping[str, Any] | None, kind_of: Callable) -
     return bound
 
 
+def not_inside(source: str, path: str) -> None:
+    """Raise :class:`ModelError` when the module ``path`` would stand inside the module
+    ``source`` of which it is a copy: a module cannot hold a copy of itself (LANG-MOD-8)."""
+    if path == source or path.startswith(source + "."):
+        raise ModelError(msg("module_holds_itself", module=path, source=source))
+
+
 def copy_module(
     model: Model, source: str, path: str, bindings: Mapping[str, Any] | None = None
 ) -> Module:
@@ -412,6 +422,7 @@ def copy_module(
     """
     parent, local = split_path(path)
     path = f"{parent}.{local_name(local)}" if parent else local_name(local)
+    not_inside(source, path)
     prefix = source + "."
 
     def moved(name: str) -> str:

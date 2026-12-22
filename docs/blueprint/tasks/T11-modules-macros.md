@@ -137,8 +137,8 @@ Not done:
 ## What the security review of the merge found
 
 A review of the merge on 22 December 2026 found no code execution, no file access and no
-HTML injection. It confirmed ten problems, each with a reproduction. They are not fixed
-in this commit: the fixes are a follow-up of this task, started the same day.
+HTML injection. It confirmed ten problems, each with a reproduction. A follow-up of this
+task fixed them that day; the section after this one says how.
 
 1. A module that copies itself, or that holds two copies of the module before it, doubles
    with every line: thirteen lines give 8192 elements in 4 s. Module copies have no limit.
@@ -160,7 +160,7 @@ in this commit: the fixes are a follow-up of this task, started the same day.
 9. `__result` in a macro passes the check and fails when the model starts.
 10. An IR document may hold a module `plant.line1` and a variable `plant__line1`.
 
-The decisions for the fixes:
+The decisions for the fixes, as they stood before the work:
 
 - A module cannot hold a copy of itself, and the `from` lines of one document add at most
   100,000 elements.
@@ -177,3 +177,77 @@ The decisions for the fixes:
 Older than T11 and found by the same review: `m.links()` takes 72 s for 5000 variables
 and `m.diagram()` 85 s for 2000, and a unit with an unbalanced parenthesis does not read
 back from saved text.
+
+## The fixes of the review, merged on 22 December 2026
+
+The follow-up fixed the ten problems, each with a rule and tests, and the smaller things
+the review listed. `tests/test_hardening.py` gained tests and lost none.
+
+| Problem | Rule | What happens now |
+|---|---|---|
+| 1 | LANG-MOD-8, new | A module cannot hold a copy of itself. The `from` lines of a document add at most 100,000 elements and modules, with paths of at most 5,000,000 characters. Modules nest at most 20 deep and the path of a module has at most 200 characters, in every model. Each is an error, with the line in a document, found before the copy is made |
+| 2 | SEM-MACRO-3 | The macro calls of one model copy at most 100,000 elements, counted from the definitions and the calls before anything is expanded |
+| 3 | LANG-MOD-6 | A later block of a module made with `from` knows every member that the copy brought |
+| 4 | LANG-MOD-6, LANG-DEF-1 | Defining such a member again is "defined twice", with both lines |
+| 5 | LANG-MACRO-1, LANG-MOD-6 | A macro that calls a function whose name is a lookup of the model is an error, and so is a module made from a library model that would find a lookup of the document under the name of a function the library model calls |
+| 6 | | A macro is checked with the macros it calls: 2000 macros take 0.03 s |
+| 7 | | The model keeps a table of the names that code gives its variables: 20,000 members take 0.8 s |
+| 8 | IR-EXPR-3, new | An IR document is checked when it is read: operators, the operands of a comparison, points, and the names in equations, of elements and at the ends of flows. Whatever the text holds, the error is `ModelError`. The compiler and the writer refuse such a tree too |
+| 9 | LANG-MACRO-1 | `__result` in a macro is an undefined name |
+| 10 | IR-MOD-2, LANG-MOD-5 | A module path and a variable with its flat name are refused in an IR document as in text |
+
+A sum of hundreds of terms and calls nested hundreds deep are `EquationError`; a sum of
+300 terms reads and runs as before. `m.diagram(expand=5)` is the error of a wrong argument.
+
+What the merge added, found by reading and probing the fixes:
+
+- The limit of copies counted elements only. Two modules that hold nothing but modules,
+  each given a copy of the other in turn, made 2,692,538 modules from 60 lines in 78 s and
+  1.8 GB, and four more pairs of lines took 18 GB. The limit counts modules too.
+- Copies that stand one module deeper each time made names that grow with the depth: 200
+  such lines took 1.3 s and 64 MB. Modules nest at most 20 deep.
+- The path of a module stands in the path of everything inside it and in every name that
+  an equation there writes. A module with a name of 10,000 characters took 318 MB for
+  10,000 members, from a document of 189 KB, and 122 s and 407 MB for one equation of
+  8000 names, from a document of 58 KB. The path of a module has at most 200 characters.
+  This limit and that of nesting are rules of every model, checked where a model adds a
+  module, so that a program or an IR document cannot make a model whose saved text does
+  not read back. A model that a program adds as a module is checked with its modules
+  before the model that takes it changes.
+- A copy writes the name of every element again. Ten levels of two copies of an element
+  with a name of 10,000 characters made 2047 elements from 10.6 KB and took 90 MB to read.
+  The paths of what copies add have at most 5,000,000 characters in all.
+- The worker's computer ran Python 3.14 only. Under Python 3.11 and 3.12 the parser of
+  Python itself raises `RecursionError` for a long sum, before the code that the fix had
+  wrapped: the equation reader catches that one too.
+- The error for `__result` named 'return' as the missing name; it names `__result` and the
+  element that uses it.
+- Korean wording of three messages and of LANG-MOD-8.
+
+Found while probing the merge and not fixed: the limits count elements, modules and the
+characters of paths, and not what comes with them. These are a follow-up of this task.
+
+- A copy brings the equations of its elements, written again with the paths of their names
+  and read through the whitelist again. Ten levels of two copies of a module with one
+  equation of 2000 terms made 4094 elements from a document of 12.6 KB: 556 s to read,
+  541 s to compile and 999 MB. The limit of 100,000 elements allows 24 times as many.
+- One call of a macro copies the equations of the macro and the names of its elements.
+  4000 copies of an element with a name of 10,000 characters took 94 MB from a document
+  of 21 KB, and 400 copies of an equation of 2000 terms took 7.6 s to compile and 47 MB
+  from a document of 12.7 KB. The limit of 100,000 elements allows 25 times and 250 times
+  as many.
+- At the limit of 200 characters, an equation of 8000 names in a module takes 3.4 s to
+  read and compile, from a document of 48 KB: the time grows with the number of names
+  times the length of the path, because an equation holds every name as a whole path.
+
+Left as it is, and for the maintainer to confirm:
+
+- The limits of LANG-MOD-8 and of SEM-MACRO-3 are not provisional rules, as the 1000
+  copies and the 20 levels of SEM-MACRO-3 were not. At the limit of copies a document of
+  838 characters reads in 5 s and takes 59 MB.
+- A later block may define, inside a module made with `from`, a lookup with the name of a
+  function that the copy calls. The copy keeps its function, the block's own equations
+  call the lookup, and such a model cannot be written as text: the writer names both
+  (LANG-MOD-7). A copy of a module of the document behaves the same way.
+- A later block may add ports to a module made with `from`.
+- `m.diagram("cld", expand=...)` ignores `expand` without a word.

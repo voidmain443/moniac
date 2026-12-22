@@ -234,4 +234,6 @@ and each such call inside a copy gets its own state. A macro that calls itself, 
 or through others, is an error that names the chain of macros. So is a macro one call of
 which expands to more than 1000 copies of macros, or to calls more than 20 levels deep,
 with the chain in the message. Both are found from the definitions, before anything is
-expanded.
+expanded. The calls of macros of one model copy at most 100,000 elements of macros in all:
+a model that asks for more is an error that names the limit and the number asked for,
+counted from the definitions and the calls before anything is expanded.

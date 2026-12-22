@@ -147,3 +147,16 @@ def test_names_of_modules_and_ports_are_escaped_as_labels_are():
             m.add_module("x", outputs=[bad])
         with pytest.raises(mn.MoniacError):
             m.add_module(bad)
+
+
+def test_a_wrong_expand_is_the_error_of_a_wrong_argument():
+    """`expand=5` raised TypeError from inside the drawing."""
+    m = mn.parse("module a:\n  aux x = 1\nend\naux y = a.x")
+    for bad in (5, 2.5, [5], object()):
+        with pytest.raises(ValueError, match="expand"):
+            m.diagram(expand=bad)
+    with pytest.raises(ValueError, match="kind"):
+        m.diagram(kind="zzz")
+    with pytest.raises(mn.ModelError, match="no module 'b'"):
+        m.diagram(expand="b")
+    assert m.diagram(expand=("a",))._repr_svg_().startswith("<svg")

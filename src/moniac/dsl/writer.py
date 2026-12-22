@@ -25,7 +25,7 @@ from ..core.modules import rename_element, resolve, scopes, shorten
 from ..errors import DimensionError, ModelError
 from ..i18n import msg, pick
 from ..ir.model import subscript_text
-from ..ir.nodes import is_label, is_plain_label
+from ..ir.nodes import is_label, is_path, is_plain_label
 
 # the start of a code block in Markdown, as the reader of model documents finds it
 _FENCE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
@@ -126,7 +126,8 @@ def definition_lines(e, dims=None) -> list[str]:
     word = {"stock": "stock", "flow": "flow", "const": "const"}.get(e.kind, "aux")
     ends = ""
     if e.kind == "flow":
-        ends = ": " + f"{_one_line(e.source or '')} -> {_one_line(e.target or '')}".strip()
+        source, target = (_one_name(end) if end else "" for end in (e.source, e.target))
+        ends = ": " + f"{source} -> {target}".strip()
     if e.cases:
         lines = [
             f"{word} {e.name}{_subscripts(subs, dims, e.name)}{ends} = {_equation(text)}"
@@ -171,8 +172,11 @@ def dimension_line(dim) -> str:
 
 
 def _one_name(text) -> str:
-    """A name as it stands in the head of a block: on its line."""
-    return _one_line(text)
+    """A name as it stands in the head of a block or at an end of a flow. Text that is
+    no name would be read as something else, so it is refused."""
+    if not is_path(text):
+        raise ModelError(msg("write_bad_name", name=shown_text(str(text))[:60]))
+    return text
 
 
 def macro_lines(macro) -> list[str]:

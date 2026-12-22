@@ -28,10 +28,15 @@ from .model import (
     Model,
     Module,
     Settings,
+    check_module_path,
     name_clash,
+    path_clash,
 )
 from .nodes import (
+    BINARY_OPS,
+    COMPARE_OPS,
     NODE_TYPES,
+    UNARY_OPS,
     Binary,
     Call,
     Compare,
@@ -42,6 +47,8 @@ from .nodes import (
     Points,
     Subscript,
     Unary,
+    check_compare,
+    checked_name,
     is_label,
     label_text,
 )
@@ -299,7 +306,25 @@ def _site(value) -> int | None:
 
 
 def _points(raw) -> tuple[tuple[float, float], ...]:
+    """Pairs of numbers, and nothing that only unpacks like them."""
+    if not isinstance(raw, (list, tuple)):
+        raise ModelError(msg("ir_bad", what=f"points expected, got {str(raw)[:60]!r}"))
+    for pair in raw:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ModelError(msg("ir_bad", what=f"a point expected, got {str(pair)[:60]!r}"))
     return tuple((_float(x), _float(y)) for x, y in raw)
+
+
+def _operator(op, allowed: tuple[str, ...]) -> str:
+    """An operator that the IR has for this kind of node (IR-EXPR-1)."""
+    if not isinstance(op, str) or op not in allowed:
+        raise ModelError(msg("ir_bad", what=f"the operator {str(op)[:20]!r}"))
+    return op
+
+
+def _end(value) -> str | None:
+    """The stock at an end of a flow, or a flow of a stock: a name or a path."""
+    return None if value is None else checked_name(value)
 
 
 def expr_from_json(raw) -> Expr:
@@ -311,7 +336,7 @@ def expr_from_json(raw) -> Expr:
         if kind == "number":
             return Number(_num(raw["value"]))
         if kind == "name":
-            return Name(str(raw["id"]))
+            return Name(checked_name(raw["id"]))
         if kind == "subscript":
             value = expr_from_json(raw["value"])
             if not isinstance(value, Name):
@@ -320,14 +345,19 @@ def expr_from_json(raw) -> Expr:
             return Subscript(value, subs, _labels(raw.get("reduce", ())))
         if kind == "call":
             args = tuple(expr_from_json(a) for a in raw.get("args", ()))
-            return Call(str(raw["func"]), args, _site(raw.get("site")))
+            return Call(checked_name(raw["func"]), args, _site(raw.get("site")))
         if kind == "unary":
-            return Unary(raw["op"], expr_from_json(raw["operand"]))
+            return Unary(_operator(raw["op"], UNARY_OPS), expr_from_json(raw["operand"]))
         if kind == "binary":
-            return Binary(raw["op"], expr_from_json(raw["left"]), expr_from_json(raw["right"]))
+            op = _operator(raw["op"], BINARY_OPS)
+            return Binary(op, expr_from_json(raw["left"]), expr_from_json(raw["right"]))
         if kind == "compare":
+            if not isinstance(raw["ops"], (list, tuple)) or isinstance(raw["operands"], str):
+                raise ModelError(msg("ir_bad", what="a comparison without lists"))
             operands = tuple(expr_from_json(o) for o in raw["operands"])
-            return Compare(tuple(raw["ops"]), operands)
+            compare = Compare(tuple(_operator(op, COMPARE_OPS) for op in raw["ops"]), operands)
+            check_compare(compare)
+            return compare
         if kind == "conditional":
             return Conditional(
                 expr_from_json(raw["test"]),
@@ -356,7 +386,7 @@ def element_from_json(raw: Mapping[str, Any]) -> Element:
         )
     value = raw.get("value")
     return Element(
-        name=str(raw["name"]),
+        name=checked_name(raw["name"]),
         kind=str(raw["kind"]),
         equation=expr_from_json(raw["equation"]) if "equation" in raw else None,
         rate=expr_from_json(raw["rate"]) if "rate" in raw else None,
@@ -364,10 +394,10 @@ def element_from_json(raw: Mapping[str, Any]) -> Element:
         unit=raw.get("unit"),
         doc=_text_from(raw.get("doc")),
         label=_text_from(raw.get("label")),
-        source=raw.get("source"),
-        target=raw.get("target"),
-        inflows=tuple(raw.get("inflows", ())),
-        outflows=tuple(raw.get("outflows", ())),
+        source=_end(raw.get("source")),
+        target=_end(raw.get("target")),
+        inflows=tuple(checked_name(f) for f in raw.get("inflows", ())),
+        outflows=tuple(checked_name(f) for f in raw.get("outflows", ())),
         points=_points(raw.get("points", ())),
         extrapolate=bool(raw.get("extrapolate", False)),
         data=ref,
@@ -404,7 +434,22 @@ def _check_version(version) -> None:
 
 
 def loads(text: str) -> Model:
-    """The IR of a JSON text written by :func:`dumps`."""
+    """The IR of a JSON text written by :func:`dumps`.
+
+    Whatever the text holds, the error is :class:`~moniac.ModelError`: an operator is
+    one that the IR has, a name in an equation or at an end of a flow is a name or a
+    path, and points are pairs of numbers (IR-JSON-3).
+    """
+    try:
+        return _loads(text)
+    except RecursionError:
+        raise ModelError(msg("ir_bad", what="nested too deep")) from None
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+        what = f"{type(exc).__name__}: {str(exc)[:120]}"
+        raise ModelError(msg("ir_bad", what=what)) from None
+
+
+def _loads(text: str) -> Model:
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -429,7 +474,10 @@ def loads(text: str) -> Model:
     # A name is what it is after NFKC (LANG-LEX-5): "a" and a full-width "a" are one
     # name, and the second of two such elements would silently replace the first. So are
     # a member of a module and the name that code gives it (IR-MOD-2)
-    clash = name_clash([e.name for e in elements])
+    modules = _modules(raw.get("modules", ()))
+    clash = name_clash([e.name for e in elements]) or path_clash(
+        [m.name for m in modules], [e.name for e in elements]
+    )
     if clash is not None:  # IR-ELEM-2
         if "." in clash[0] or "." in clash[1]:
             raise ModelError(msg("name_clash", first=clash[0], second=clash[1]))
@@ -449,7 +497,7 @@ def loads(text: str) -> Model:
         elements=elements,
         meta=dict(raw.get("meta") or {}),
         dims=dims,
-        modules=_modules(raw.get("modules", ())),
+        modules=modules,
         macros=_macros(raw.get("macros", ())),
     )
 
@@ -461,6 +509,13 @@ def _names(raw) -> tuple[str, ...]:
 
 
 def _modules(raw) -> tuple[Module, ...]:
+    modules = _module_records(raw)
+    for m in modules:  # LANG-MOD-8
+        check_module_path("", m.name)
+    return modules
+
+
+def _module_records(raw) -> tuple[Module, ...]:
     try:
         return tuple(
             Module(

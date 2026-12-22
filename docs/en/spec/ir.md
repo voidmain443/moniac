@@ -238,6 +238,16 @@ node types and no others. Each node is an object whose `type` says which:
 tree, and every spelling of an operator ([LANG-EXPR-2](language.md#LANG-EXPR-2)) gives the
 same tree. Two trees are equal when they have the same structure.
 
+**IR-EXPR-3**{ #IR-EXPR-3 } A reader takes a tree for nothing but what it is. The operator
+of a `unary`, a `binary` or a `compare` node is one of those that the table lists for it,
+a comparison has one operand more than it has operators, and `points` are pairs of
+numbers. The `id` of a `name` node and the `func` of a call are names or paths
+([LANG-MOD-4](language.md#LANG-MOD-4)), and so are the name of an element, the `source` and
+`target` of a flow and the flows of a stock, in the elements of the model, of a module and
+of a macro alike. A document that breaks one of these, or that is malformed in any other
+way, is an error when it is read, and never runs or is written as something else. The
+compiler and the SD-Markdown writer refuse such a tree too, when a program hands them one.
+
 ## The expanded IR
 
 **IR-EXP-1**{ #IR-EXP-1 } Before it runs a model, the compiler expands its IR: every

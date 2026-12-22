@@ -112,8 +112,12 @@ class _State:
             self.space.of[element.name] = element.dims
 
     def _visit(self, node: ir.Expr, owner: str) -> ir.Expr:
-        if not isinstance(node, ir.Call) or node.func in self.lookups:
+        if not isinstance(node, ir.Call):
             return node
+        if node.func in self.lookups:
+            # the call of a lookup keeps no state, whatever a document says of its site:
+            # with one it would pass for the call of the function of that name
+            return node if node.site is None else replace(node, site=None)
         up = F.canonical(node.func)
         if up is None:
             macro = self.macros.get(node.func)
