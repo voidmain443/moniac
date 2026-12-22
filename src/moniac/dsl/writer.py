@@ -323,6 +323,37 @@ def to_text(model, settings: bool = True) -> str:
     return "\n".join(out) + "\n"
 
 
+class _FrontMatter(yaml.SafeDumper):
+    """YAML in which every value stays on the line of its key."""
+
+
+# The characters at which a reader of YAML or of the document starts a new line
+_BREAKS = re.compile("[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
+def _one_line_text(dumper: yaml.SafeDumper, text: str) -> yaml.ScalarNode:
+    # a text with a line break is written in double quotes, where a break is an escape
+    style = '"' if _BREAKS.search(text) else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", text, style=style)
+
+
+_FrontMatter.add_representer(str, _one_line_text)
+
+
+def front_matter(values: dict) -> str:
+    """``values`` as the YAML of a front matter, without the lines of ``---`` around it.
+
+    No value is folded or broken over lines, whatever its length and its text: the front
+    matter ends at the first line that is ``---`` or ``...`` (LANG-DOC-2), and a text that
+    a file gave must never write such a line, or a line that the rest of the document
+    reads as its own.
+    """
+    text = yaml.dump(
+        values, Dumper=_FrontMatter, allow_unicode=True, sort_keys=False, width=float("inf")
+    )
+    return text.strip()
+
+
 def to_markdown(model) -> str:
     """A literate Markdown model document (front matter + ``sd`` block)."""
     front = {
@@ -338,7 +369,7 @@ def to_markdown(model) -> str:
         time["unit"] = model.time_unit
     front["time"] = time
     front["method"] = model.method
-    fm = yaml.safe_dump(front, allow_unicode=True, sort_keys=False).strip()
+    fm = front_matter(front)
     title = model.title
     desc = model.description
     body = [f"---\n{fm}\n---", "", f"# {_one_line(title)}", ""]

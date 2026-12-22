@@ -15,6 +15,7 @@ from xml.sax.saxutils import escape, quoteattr
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 import moniac as mn
 from moniac import i18n
@@ -1511,3 +1512,231 @@ def test_a_long_sum_is_an_equation_error_and_a_sum_of_300_terms_runs():
     for depth in (150, 1200):
         with pytest.raises(mn.EquationError):
             mn.parse("aux y = " + "ABS(" * depth + "1" + ")" * depth + "\n@sim stop=1").run()
+
+
+# ---- a saved Markdown model reads back as the model that was saved (LANG-DOC-2) ---------
+# The front matter holds text that a file gave: titles, descriptions, labels, the report of
+# an import. No such text may end the front matter early, or write a line that the rest of
+# the document reads as its own.
+
+_NB = "\u00a0"
+_INJECT = (
+    "A" * 81
+    + " ---"
+    + _NB * 80
+    + " ```sd"
+    + _NB * 80
+    + " const injected = 42"
+    + _NB * 80
+    + " @sim stop=3 dt=0.25"
+    + _NB * 80
+    + " ```"
+    + _NB * 80
+    + " end"
+)
+FRONT_MATTER_TEXTS = [
+    "A" * 81 + " ---",  # PyYAML folded a long value, and " ---" stood on a line of its own
+    "A" * 81 + " ...",
+    "a" * 80 + " ---",
+    _INJECT,
+    "---",
+    "...",
+    " ---",
+    "x\n---\ny",
+    "x\r---\ry",
+    "x\r\n---\r\ny",
+    "x\x85---\x85y",
+    "x\u2028---\u2028y",
+    "x\u2029---\u2029y",
+    "x\x0b---\x0cy",
+    "x\x1c---\x1d---\x1ey",
+    "a\n\n\n---\n\nb",
+    "'\n---\n'",
+    '"\n---\n"',
+    "key: 'v\n---\nid: other",
+    "x: |\n  ---\n",
+    "```sd\nconst injected = 42\n```",
+    "~~~sd\nconst injected = 42\n~~~",
+    "    ```sd\n    const injected = 42\n    ```",
+    "@sim stop=3 dt=0.25",
+    "a: b",
+    "- a",
+    "# x",
+    "'q'",
+    '"q"',
+    "a\\nb",
+    "{a: 1}",
+    "[1]",
+    "*a",
+    "&a",
+    "!!python/object/apply:os.system ['true']",
+    "|",
+    ">",
+    "%TAG ! tag:x,2000:",
+    "\ufeffx",
+    "a\tb",
+    "null",
+    "~",
+    "1e3",
+    "yes",
+    " lead",
+    "trail ",
+    "한글 --- 제목",
+    _NB * 200,
+]
+_IDS = [f"text{i}" for i in range(len(FRONT_MATTER_TEXTS))]
+_SPECS = "<start>0</start><stop>7</stop><dt>0.5</dt>"
+_VENSIM_7 = (
+    "INITIAL TIME = 0 ~~|\nFINAL TIME = 7 ~~|\nTIME STEP = 0.5 ~~|\nSAVEPER = TIME STEP ~~|\n"
+)
+
+
+def _as_markdown_holds(e):
+    """An element as SD-Markdown holds it: a unit and a description are one line each, a
+    unit has no bracket and no ``#``, and the display label is not saved."""
+
+    def one(text, drop=""):
+        if not isinstance(text, str):
+            return text
+        return " ".join(re.sub(drop, " ", text).split() if drop else text.split()) or None
+
+    return replace(e, label=None, unit=one(e.unit, r"[\[\]#]"), doc=one(e.doc))
+
+
+def assert_saved_model_is_the_model(m: mn.Model, tmp_path: Path) -> mn.Model:
+    path = tmp_path / "saved.md"
+    m.save(path)
+    back = mn.load(path)
+    ours, theirs = m.to_ir(), back.to_ir()
+    assert [e.name for e in theirs.elements] == [e.name for e in ours.elements]
+    assert tuple(map(_as_markdown_holds, theirs.elements)) == tuple(
+        map(_as_markdown_holds, ours.elements)
+    )
+    assert theirs.settings == ours.settings
+    assert (back.start, back.stop, back.dt) == (m.start, m.stop, m.dt)
+    assert back.title == m.title and back.description == m.description
+    assert back.meta.get("labels") == m.meta.get("labels")
+    assert back.meta.get("import") == m.meta.get("import")
+    assert "injected" not in back.elements
+    return back
+
+
+def _xmile_with(title="t", unit='"u"', name='"v"', doc="d", units="u") -> str:
+    return (
+        f'<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+        f"<header><name>{title}</name></header><sim_specs time_units={unit}>{_SPECS}</sim_specs>"
+        f"<model><variables><aux name={name}><eqn>5</eqn><doc>{doc}</doc><units>{units}</units>"
+        f'</aux><stock name="savings"><eqn>100</eqn><outflow>spend</outflow></stock>'
+        f'<flow name="spend"><eqn>savings*0.1</eqn></flow></variables></model></xmile>'
+    )
+
+
+@pytest.mark.parametrize("text", FRONT_MATTER_TEXTS, ids=_IDS)
+def test_lang_doc_2_a_model_from_xmile_saved_as_markdown_reads_back_the_same(text, tmp_path):
+    documents = [
+        _xmile_with(title=escape(text)),
+        _xmile_with(unit=quoteattr(text)),
+        _xmile_with(name=quoteattr(text)),
+        _xmile_with(doc=escape(text)),
+        _xmile_with(units=escape(text)),
+    ]
+    for i, document in enumerate(documents):
+        try:
+            m = mn.read_xmile(text=document)
+        except mn.MoniacError:
+            continue  # refused when it is read: nothing is saved
+        (tmp_path / str(i)).mkdir()
+        assert_saved_model_is_the_model(m, tmp_path / str(i))
+
+
+@pytest.mark.parametrize("text", FRONT_MATTER_TEXTS, ids=_IDS)
+def test_lang_doc_2_a_model_from_vensim_saved_as_markdown_reads_back_the_same(text, tmp_path):
+    quoted = '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    documents = [
+        f"{quoted} = 5 ~ u ~ d |\ny = 1 ~~|\n",
+        f"x = 5 ~ {text} ~ d |\ny = 1 ~~|\n",
+        f"x = 5 ~ u ~ {text} |\ny = 1 ~~|\n",
+        f"x = 5 ~ u ~ d ~ {text} |\ny = 1 ~~|\n",
+    ]
+    for i, document in enumerate(documents):
+        try:
+            m = mn.read_vensim(text=document + _VENSIM_7)
+        except mn.MoniacError:
+            continue
+        (tmp_path / str(i)).mkdir()
+        assert_saved_model_is_the_model(m, tmp_path / str(i))
+
+
+@pytest.mark.parametrize("text", FRONT_MATTER_TEXTS, ids=_IDS)
+def test_lang_doc_2_a_model_from_python_saved_as_markdown_reads_back_the_same(text, tmp_path):
+    for i, where in enumerate(("title", "description", "unit", "doc", "label", "labels", "key")):
+        model = {"title": "t", "description": "d"}
+        element = {"unit": "u", "doc": "d", "label": "l"}
+        if where in model:
+            model[where] = text
+        elif where in element:
+            element[where] = text
+        try:
+            m = mn.Model("m", start=0, stop=7, dt=0.5, **model)
+            m.const("v", 5, **element)
+        except mn.MoniacError:
+            continue
+        if where == "labels":
+            m.meta["labels"] = {"v": {"en": text, "ko": text}}
+        if where == "key":
+            m.meta["note"] = {text: [text, {"deep": text}]}
+        (tmp_path / str(i)).mkdir()
+        back = assert_saved_model_is_the_model(m, tmp_path / str(i))
+        assert back.meta.get("note") == m.meta.get("note")
+
+
+def test_lang_doc_2_the_six_files_of_the_review_read_back_as_they_were_saved(tmp_path):
+    stock = (
+        '<stock name="savings"><eqn>100</eqn><outflow>spend</outflow></stock>'
+        '<flow name="spend"><eqn>savings*0.1</eqn></flow>'
+    )
+
+    def xmile(title="", variables=stock):
+        header = f"<header><name>{title}</name></header>" if title else ""
+        return mn.read_xmile(
+            text='<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+            f"{header}<sim_specs>{_SPECS}</sim_specs><model><variables>{variables}</variables>"
+            "</model></xmile>"
+        )
+
+    long_name = "a" * 80 + " ---"
+    models = [
+        xmile("A" * 81 + " ---"),  # 2a: stop and dt fell back to 100 and 1
+        xmile(_INJECT),  # 2b: a constant and other settings were added
+        xmile("A&#10;---&#10;B"),  # 2c: an error of YAML
+        mn.read_vensim(text=f'"{long_name}" = 5 ~~|\ny = 1 ~~|\n' + _VENSIM_7),  # 2d
+        mn.read_vensim(text="x = 5 ~ u ~ doc ~ :SUPPLEMENTARY\n---\nmore |\n" + _VENSIM_7),  # 2e
+        xmile(variables=f'<aux name="{long_name}"><eqn>5</eqn></aux>'),  # 2f
+    ]
+    for i, m in enumerate(models):
+        (tmp_path / str(i)).mkdir()
+        back = assert_saved_model_is_the_model(m, tmp_path / str(i))
+        assert (back.start, back.stop, back.dt) == (0, 7, 0.5)
+
+
+def test_lang_doc_2_every_value_of_the_front_matter_stays_on_the_line_of_its_key():
+    from moniac.dsl.writer import front_matter
+
+    for text in FRONT_MATTER_TEXTS:
+        written = front_matter({"title": text, "labels": {"v": {"en": text}}, "list": [text]})
+        lines = written.split("\n")
+        assert len(lines) == 6 and len(written.splitlines()) == 6, ascii(text)
+        assert not any(line.rstrip(" \t") in ("---", "...") for line in lines)
+        assert yaml.safe_load(written)["title"] == text
+
+
+def test_lang_doc_2_the_front_matter_ends_at_a_mark_with_nothing_before_it():
+    # an indented --- continues a value, as it does in YAML: files that older versions
+    # wrote with folded values read as they always did
+    old = "---\nid: m\ntitle: AAAA\n  ---\ntime:\n  stop: 7\n  dt: 0.5\n---\nconst x = 1\n"
+    m = mn.parse(old)
+    assert (m.title, m.stop, m.dt, list(m.elements)) == ("AAAA ---", 7, 0.5, ["x"])
+    folded = "---\nid: m\ntitle: 'A\n\n  ---\n\n  B'\ntime: {stop: 7}\n---   \t\nconst x = 1\n"
+    m = mn.parse(folded)
+    assert (m.title, m.stop, list(m.elements)) == ("A\n---\nB", 7, ["x"])
+    assert mn.parse("---\nid: m\ntime: {stop: 7}\n...\nconst x = 1\n").stop == 7
