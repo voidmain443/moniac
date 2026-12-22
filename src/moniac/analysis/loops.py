@@ -166,22 +166,22 @@ def links(
             signs = []
             for i in picks:
                 row = df.iloc[i]
+                # doubles, as in a run: an equation that divides by zero at this
+                # point gives an infinity and no error (SEM-VAL-1)
                 env = dict(ev.ns_base)
-                env.update({"v_" + k: v for k, v in values.items()})
-                env.update({"v_" + c: float(row[c]) for c in df.columns})
-                t = float(df.index[i])
-                env.update(
-                    {
-                        "t": t,
-                        "_ctx": ctx,
-                        "_DT": dtv,
-                        "_T0": model.start,
-                        "_T1": model.stop,
-                        "_PI": np.pi,
-                        "_INF": np.inf,
-                        "_SAVEPER": dtv,
-                    }
-                )
+                env.update({"v_" + k: np.float64(v) for k, v in values.items()})
+                env.update({"v_" + c: np.float64(row[c]) for c in df.columns})
+                reserved = {
+                    "t": df.index[i],
+                    "_DT": dtv,
+                    "_T0": model.start,
+                    "_T1": model.stop,
+                    "_PI": np.pi,
+                    "_INF": np.inf,
+                    "_SAVEPER": dtv,
+                }
+                env.update({k: np.float64(v) for k, v in reserved.items()})
+                env["_ctx"] = ctx
                 x0 = env.get("v_" + src)
                 if x0 is None:
                     continue

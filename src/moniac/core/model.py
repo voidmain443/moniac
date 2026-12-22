@@ -472,7 +472,8 @@ class Model(ModelFacade):
             for name in comp.const_order:
                 code = comp.code(comp.nodes[name].expr)
                 ns = comp.namespace()
-                ns.update({"v_" + k: v for k, v in env.items()})
+                # doubles, as in a run: 1 / c is an infinity for c = 0 (SEM-VAL-1)
+                ns.update({"v_" + k: np.float64(v) for k, v in env.items()})
                 ns.update({"_lk_" + k: table for k, table in comp.lookups.items()})
                 reserved = (
                     self.dt,

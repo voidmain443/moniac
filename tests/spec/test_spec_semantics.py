@@ -400,6 +400,155 @@ def test_ieee_arithmetic_in_constants_and_initial_values(equation, value):
     assert _same(params["c"], value)
 
 
+def _first_value(text: str, ensemble: bool) -> float:
+    """The first value of ``y`` in a model with the stock ``s = 1``: from one run, or
+    from an ensemble, where ``s`` is an array and the runs must agree."""
+    model = mn.parse("stock s = 1\nflow f: -> s = k * 0\nconst k = 1\n" + text)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        if not ensemble:
+            return float(model.run(stop=1)["y"].iloc[0])
+        values = np.asarray(model.run(stop=1, k=np.array([1.0, 2.0, 3.0]))["y"])[0]
+    assert len(values) == 3 and all(_same(float(v), float(values[0])) for v in values)
+    return float(values[0])
+
+
+def _close(got: float, value: float) -> bool:
+    return _same(got, value) or got == pytest.approx(value, rel=1e-12)
+
+
+# Where a number of Python or a whole number of NumPy would compute in the place of a
+# double: a variable that is one literal, and what a function hands back
+NOT_DOUBLES_ON_THEIR_OWN = [
+    ("aux a = 0\naux y = 1 / a", math.inf),
+    ("aux a = 0.0\naux y = -1 / a", -math.inf),
+    ("aux a = 0\naux y = a ** -1", math.inf),
+    ("aux a = 5\naux y = a % 0", math.nan),
+    ("aux a = 5\naux y = a // 0", math.inf),
+    ("aux a = 10\naux y = a ** 400", math.inf),
+    ("aux a = 9\naux y = a ** a ** 7", math.inf),
+    ("aux a = 3\naux y = a ** 50", 3.0**50),
+    ("aux a = 7\naux b = 2\naux y = a // b + a % b + a / b", 7.5),
+    ("aux y = 1 / MAX(0, -s)", math.inf),
+    ("aux y = 1 / MIN(0, s)", math.inf),
+    ("aux y = MAX(2, 3) / 0", math.inf),
+    ("aux y = MAX(9, 9) ** MAX(9, 9) ** 7", math.inf),
+    ("aux y = 1 / IF_THEN_ELSE(s > 5, 1, 0)", math.inf),
+    ("aux y = 1 / (1 if s > 5 else 0)", math.inf),
+    ("aux y = (9 if s > 0 else 9) ** 400", math.inf),
+    ("aux y = 1 / STEP(1, 5)", math.inf),
+    ("aux y = 1 / RAMP(1, 5)", math.inf),
+    ("aux y = 1 / PULSE(5, 1)", math.inf),
+    ("aux y = 1 / PULSE_TRAIN(5, 1, 3, 9)", math.inf),
+    ("aux y = 1 / QUANTUM(0.5, 1)", math.inf),
+    ("aux y = QUANTUM(1 / (s - 1), 2)", math.inf),
+    ("aux y = QUANTUM((s - 1) / (s - 1), 2)", math.nan),
+    ("aux y = QUANTUM(7.5 * s, 2) + QUANTUM(-7.5, 2 * s) + QUANTUM(s, 0)", 1),
+    ("aux y = 1 / XIDZ(1, 0, 0)", math.inf),
+    ("aux y = 1 / ZIDZ(s, 0)", math.inf),
+    ("aux y = 1 / RANDOM_UNIFORM(0, 0, 1)", math.inf),
+    ("aux y = 1 / WITH_LOOKUP(0 * s, [(0, 0), (1, 1)])", math.inf),
+    ("aux y = SMOOTH(1 / STEP(1, 5), 2)", math.inf),
+    ("aux y = 1 / DELAY_FIXED(0, 2, 0)", math.inf),
+    ("aux y = 1 / SAMPLE_IF_TRUE(s > 5, 1, 0)", math.inf),
+    ("aux y = ABS(-3) ** 50", 3.0**50),
+    ("aux y = ROUND(10) ** 20", 1e20),
+    ("aux y = ABS(2) ** -1", 0.5),
+    ("aux y = SIGN(-3) ** -1", -1.0),
+    ("aux y = MODULO(7, 4) ** -2", 1 / 9),
+    ("aux y = INTEGER(7) ** -1", 1 / 7),
+    ("const c = MAX(0, 0)\naux y = 1 / c", math.inf),
+    ("aux y = 1 / TIME", math.inf),
+]
+
+
+@pytest.mark.spec("SEM-VAL-1")
+@pytest.mark.parametrize("ensemble", [False, True], ids=["one run", "ensemble"])
+@pytest.mark.parametrize("text,value", NOT_DOUBLES_ON_THEIR_OWN)
+def test_ieee_arithmetic_on_literal_variables_and_results_of_functions(text, value, ensemble):
+    assert _close(_first_value(text, ensemble), value)
+
+
+@pytest.mark.spec("SEM-VAL-1")
+def test_the_generated_code_computes_with_doubles():
+    from moniac.core.functions import _as_float
+
+    double = np.float64(2.5)
+    assert _as_float(double) is double
+    for plain in (3, 2.5, True, False, np.True_, np.int64(-3), np.float16(0.5), np.array(4)):
+        got = _as_float(plain)
+        assert type(got) is np.float64 and got == plain
+    assert _as_float(10**400) == math.inf and _as_float(-(10**400)) == -math.inf
+    doubles = np.array([1.0, 2.0])
+    assert _as_float(doubles) is doubles
+    for array in (np.array([1, 2]), np.array([True, False]), np.array([1, 2], dtype=np.float32)):
+        got = _as_float(array)
+        assert got.dtype == np.float64 and got.tolist() == array.tolist()
+    # in the code of a model: a variable, a call and a comparison are doubles
+    source = mn.parse("stock s = 1\nflow f: -> s = MAX(0, s) + (s > 0)\naux a = 0").source()
+    assert "v_f = _as_float(_F_MAX(0, v_s)) + _as_float(v_s > 0)" in source
+    assert "v_a = _np.float64(0)" in source
+    # and a value that is only tested for being true is left as it is
+    tested = mn.parse("stock s = 1\nflow f: -> s = 1 if s > 0 and not s > 5 else EXP(s)").source()
+    assert "_as_float(_F_IF_THEN_ELSE(_F_AND(v_s > 0, _F_NOT(v_s > 5)), 1, _F_EXP(v_s)))" in tested
+
+
+@pytest.mark.spec("SEM-VAL-1")
+def test_ieee_arithmetic_wherever_an_equation_is_computed():
+    """Computed constants, the links, a value set during a run and the search for an
+    equilibrium compute with doubles too, whatever numbers they are handed."""
+    text = (
+        "const z = 0\nconst k = 1 / z\nconst j = MAX(z, 0) ** -1\nconst b = (z > -1) + (z > -2)\n"
+        "stock s = 1\nflow f: -> s = s / TIME - s / z\naux y = s / (TIME - 1) + (s > 0)\n"
+    )
+    model = mn.parse(text)
+    assert model.params == {"z": 0, "k": math.inf, "j": math.inf, "b": 2}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        assert model.run(stop=3)["y"].iloc[0] == 0
+        links = model.links(run_kwargs={"stop": 3})
+        assert {(r.source, r.target) for r in links.itertuples()} >= {("s", "y"), ("z", "f")}
+        assert list(model.loops(run_kwargs={"stop": 3}).index)
+
+        game = mn.parse("stock s = 1\nflow f: -> s = 0\nconst z = 1\naux y = 1 / z + (z > 0)")
+        sim = mn.Simulator(game, stop=2)
+        sim.set(z=0)  # a whole number of Python
+        sim.step()
+        assert sim.history["y"].tolist() == [math.inf, math.inf]
+        assert game.run(stop=1, z=False)["y"].tolist() == [math.inf, math.inf]
+
+    still = mn.parse("stock s = 1\nflow f: -> s = (5 - s) * MIN(1, 1 / TIME)")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # NumPy's warnings stay off
+        found = still.equilibrium()  # at time 0, where 1 / TIME is an infinity
+    assert found.success and found.stocks["s"] == pytest.approx(5)
+
+
+def test_calls_inside_calls_are_generated_in_one_pass(monkeypatch):
+    """The code generator visits each part of an equation once: visiting the condition
+    of ``IF_THEN_ELSE`` twice would double the work at every level."""
+    from moniac.core import compiler
+
+    visits = 0
+    visit = compiler._CodeGen.visit
+
+    def counted(self, expr):
+        nonlocal visits
+        visits += 1
+        return visit(self, expr)
+
+    monkeypatch.setattr(compiler._CodeGen, "visit", counted)
+    depth = 18
+    equation = "s > 0"
+    for _ in range(depth):
+        equation = f"IF_THEN_ELSE(AND({equation}, NOT(OR(s < 9, 0))), 1, 0)"
+    model = mn.parse(f"stock s = 1\nflow f: -> s = 0\naux y = {equation}")
+    visits = 0
+    model.compiled.code(model.compiled.nodes["y"].expr)
+    assert visits < 40 * depth
+    assert model.run(stop=1)["y"].tolist() == [0, 0]
+
+
 @pytest.mark.spec("SEM-VAL-2")
 def test_a_warning_names_the_first_value_that_is_not_finite():
     with warnings.catch_warnings(record=True) as caught:
@@ -431,6 +580,43 @@ def test_a_warning_names_the_first_value_that_is_not_finite():
 )
 def test_truth_values(equation, value):
     assert run(f"aux y = {equation}", stop=1)["y"].iloc[0] == value
+
+
+# A truth value is the number 1 or 0 wherever an equation computes with it
+TRUTH_VALUES_AS_NUMBERS = [
+    ("aux y = (s > 0) + (s > 0)", 2),
+    ("aux y = (s > 0) - (s > 0)", 0),
+    ("aux y = -(s > 0)", -1),
+    ("aux y = 5 - (s > 0)", 4),
+    ("aux y = (s > 0) * 5", 5),
+    ("aux y = (s > 0) / (s > 5)", math.inf),
+    ("aux y = (s > 0) ** -1 + (s > 0) // 1 + (s > 0) % 2", 3),
+    ("aux y = (s > 0 and s < 5) + (s > 0)", 2),
+    ("aux y = (s > 0 or s > 5) + (s > 0)", 2),
+    ("aux y = (not s > 5) + (s > 0)", 2),
+    ("aux y = (0 < s < 5) + (s > 0)", 2),
+    ("aux y = AND(s > 0, s < 5) + OR(s > 0, 0)", 2),
+    ("aux y = 1 / AND(1, 0)", math.inf),
+    ("aux y = 1 / NOT(s)", math.inf),
+    ("aux y = -NOT(0)", -1),
+    ("aux y = (1 > 0) + (2 > 0)", 2),
+    ("aux y = 1 / (1 > 2)", math.inf),
+    ("aux big = s > 0\naux old = s < 5\naux y = big + old", 2),
+    ("aux big = s > 0\naux y = -big", -1),
+    ("aux big = s > 0\naux y = EXP(big)", math.e),
+    ("aux y = EXP(s > 0)", math.e),
+    ("aux y = SQRT(s > 0) + LN(s > 0) + SIN(s > 5)", 1),
+    ("aux y = ABS(s > 0) + MAX(s > 0, s > 5) + MIN(1, s > 0)", 3),
+    ("aux y = IF_THEN_ELSE(s > 0, s > 0, 0) + IF_THEN_ELSE(s > 5, 0, s > 0)", 2),
+    ("const c = 2 > 1\naux y = c + c", 2),
+]
+
+
+@pytest.mark.spec("SEM-VAL-3")
+@pytest.mark.parametrize("ensemble", [False, True], ids=["one run", "ensemble"])
+@pytest.mark.parametrize("text,value", TRUTH_VALUES_AS_NUMBERS)
+def test_truth_values_compute_as_numbers(text, value, ensemble):
+    assert _close(_first_value(text, ensemble), value)
 
 
 @pytest.mark.spec("SEM-VAL-4")

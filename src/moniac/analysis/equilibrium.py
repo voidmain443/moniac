@@ -162,7 +162,8 @@ def equilibrium(
     for s in comp.stock_names:
         node = comp.nodes[s]
         labels.append(s if node.user else f"{node.owner}·{s.strip('_')}")
-    _, rec = ev(t_eval, x)
+    with np.errstate(all="ignore"):  # an infinity is a value here, as in a run
+        _, rec = ev(t_eval, x)
     return EquilibriumResult(
         model=model,
         success=success,

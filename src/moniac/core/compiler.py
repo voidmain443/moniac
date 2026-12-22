@@ -175,6 +175,12 @@ class CompiledModel:
             tree = ir.from_ast(tree)
         return ast.unparse(_CodeGen(self).visit(tree))
 
+    def value(self, tree: ir.Expr | None) -> str:
+        """Python source for the whole value of a variable, which is a double also when
+        the equation is one number (SEM-VAL-1)."""
+        assert tree is not None, "a compiled node is missing its equation"
+        return ast.unparse(_CodeGen(self).value(tree))
+
     def compile_expr(self, tree: ir.Expr | ast.AST, filename: str = "<moniac expr>") -> CodeType:
         """A code object for one equation tree, for ``eval`` in :meth:`namespace`.
 
@@ -189,14 +195,15 @@ class CompiledModel:
         if node.kind in STOCK_KINDS:
             return f"v_{name} = _as_float({self.code(node.init)})"
         if node.kind == "data":
-            return f"v_{name} = _dy_{name}(t)"
+            return f"v_{name} = _as_float(_dy_{name}(t))"
         if node.kind == "dfixed":
-            return f"v_{name} = _ctx.df_get({node.site}, t, {self.code(node.df_delay)}, {self.code(node.df_init)})"
+            got = f"_ctx.df_get({node.site}, t, {self.code(node.df_delay)}, {self.code(node.df_init)})"
+            return f"v_{name} = _as_float({got})"
         if node.kind == "sample":
             assert isinstance(node.expr, ir.Call)
             args = ", ".join(self.code(a) for a in node.expr.args)
-            return f"v_{name} = _ctx.sample({node.site}, {args})"
-        return f"v_{name} = {self.code(node.expr)}"
+            return f"v_{name} = _as_float(_ctx.sample({node.site}, {args}))"
+        return f"v_{name} = {self.value(node.expr)}"
 
     def _deps(self, name: str) -> list[str]:
         node = self.nodes[name]
@@ -226,23 +233,25 @@ class CompiledModel:
         # lookups first: a computed constant may call one (LANG-DEF-6)
         for lk in self.lookups:
             L.append(f"    _lk_{lk} = _lk[{lk!r}]")
+        # whoever calls hands over the constants and the time: doubles from here on
         for c in consts:
             if c not in dyn:
-                L.append(f"    v_{c} = _p[{c!r}]")
+                L.append(f"    v_{c} = _as_float(_p[{c!r}])")
         for c in self.const_order:
             if c not in dyn:
-                L.append(
-                    f"    v_{c} = _p[{c!r}] if {c!r} in _p else ({self.code(self.nodes[c].expr)})"
-                )
+                given = f"_as_float(_p[{c!r}]) if {c!r} in _p"
+                L.append(f"    v_{c} = {given} else ({self.value(self.nodes[c].expr)})")
         for d in dyn_literal + data_vars:
             L.append(f"    _dy_{d} = _dyn[{d!r}]")
-        per_time = [f"v_{c} = _dy_{c}(t)" for c in dyn_literal]
-        per_time += [f"v_{c} = {self.code(self.nodes[c].expr)}" for c in dyn_computed]
+        per_time = [f"v_{c} = _as_float(_dy_{c}(t))" for c in dyn_literal]
+        per_time += [f"v_{c} = {self.value(self.nodes[c].expr)}" for c in dyn_computed]
         L.append("    def __init(t):")
+        L.append("        t = _as_float(t)")
         L.extend("        " + s for s in per_time)
         L.extend("        " + self._stmt(n) for n in self.init_order)
         L.append(f"        return [{', '.join('v_' + s for s in self.stock_names)}]")
         L.append("    def __eval(t, _s):")
+        L.append("        t = _as_float(t)")
         if self.stock_names:
             L.append(f"        {', '.join('v_' + s for s in self.stock_names)}, = _s")
         L.extend("        " + s for s in per_time)
@@ -342,11 +351,70 @@ def _double(code: ast.expr) -> ast.expr:
     return ast.Call(func=func, args=[code], keywords=[])
 
 
+def _as_double(code: ast.expr) -> ast.expr:
+    """``_as_float(code)``: the value of ``code`` as a double, whatever it computes."""
+    return _call("_as_float", [code])
+
+
+# NumPy gives a double from these for doubles and for the literals of an equation, so
+# their result is used as it is. Every other call may hand back one of its arguments (a
+# literal of Python: MAX(0, x)), a truth value (AND) or a whole number (ABS(-3)).
+_GIVES_DOUBLE = frozenset(
+    {
+        "EXP",
+        "LN",
+        "LOG",
+        "LOG10",
+        "SQRT",
+        "SIN",
+        "COS",
+        "TAN",
+        "ARCSIN",
+        "ARCCOS",
+        "ARCTAN",
+        "TANH",
+        "POWER",
+    }
+)
+_LOGICAL = frozenset({"AND", "OR", "NOT"})
+
+
 class _CodeGen:
-    """Turn an IR expression into the Python syntax tree of the generated code."""
+    """Turn an IR expression into the Python syntax tree of the generated code.
+
+    The code that :meth:`visit` returns computes an IEEE double (an array of doubles in
+    an ensemble) or is a number literal: a variable, a call, a comparison and a logical
+    operation are doubles, so an operation that has one of them on either side follows
+    IEEE rules, and :meth:`visit` makes a double of the left side where both sides are
+    literals. :meth:`value` covers an equation that is one literal (SEM-VAL-1). A truth
+    value is the double 1 or 0 (SEM-VAL-3); only where a value is just tested for being
+    true, in :meth:`truth`, does it stay what Python and NumPy make of it.
+    """
 
     def __init__(self, comp: CompiledModel):
         self.comp = comp
+
+    def value(self, expr: ir.Expr) -> ast.expr:
+        """Code for the whole value of a variable: a double even for one literal."""
+        code = self.visit(expr)
+        return _double(code) if ir.literal_number(expr) is not None else code
+
+    def truth(self, expr: ir.Expr) -> ast.expr:
+        """Code for a value that is only tested for being true (the condition of
+        ``IF_THEN_ELSE``, an operand of ``and``, ``or`` and ``not``)."""
+        if isinstance(expr, ir.Compare):
+            return self.compare(expr)
+        if isinstance(expr, ir.Unary) and expr.op == "not":
+            return _call("_F_NOT", [self.truth(expr.operand)])
+        if isinstance(expr, ir.Binary) and expr.op in ("and", "or"):
+            return self.logical(expr)
+        if isinstance(expr, ir.Call):
+            return self.call(expr, tested=True)
+        return self.visit(expr)
+
+    def logical(self, expr: ir.Binary) -> ast.expr:
+        fn = "_F_AND" if expr.op == "and" else "_F_OR"
+        return _call(fn, [self.truth(v) for v in chain(expr.op, expr)])
 
     def visit(self, expr: ir.Expr) -> ast.expr:
         if isinstance(expr, ir.Number):
@@ -362,13 +430,12 @@ class _CodeGen:
             return self.call(expr)
         if isinstance(expr, ir.Unary):
             if expr.op == "not":
-                return _call("_F_NOT", [self.visit(expr.operand)])
+                return _as_double(self.truth(expr))
             op = ast.USub() if expr.op == "-" else ast.UAdd()
             return ast.UnaryOp(op=op, operand=self.visit(expr.operand))
         if isinstance(expr, ir.Binary):
             if expr.op in ("and", "or"):
-                fn = "_F_AND" if expr.op == "and" else "_F_OR"
-                return _call(fn, [self.visit(v) for v in chain(expr.op, expr)])
+                return _as_double(self.logical(expr))
             left = self.visit(expr.left)
             if _literal(expr) and ir.literal_number(expr.left) is not None:
                 # Python's int and float rules would raise on 1 / 0 or 10 ** 400; a double
@@ -376,10 +443,10 @@ class _CodeGen:
                 left = _double(left)
             return ast.BinOp(left=left, op=binary_op(expr.op), right=self.visit(expr.right))
         if isinstance(expr, ir.Compare):
-            return self.compare(expr)
+            return _as_double(self.compare(expr))
         if isinstance(expr, ir.Conditional):
-            args = [self.visit(expr.test), self.visit(expr.then), self.visit(expr.orelse)]
-            return _call("_F_IF_THEN_ELSE", args)
+            args = [self.truth(expr.test), self.visit(expr.then), self.visit(expr.orelse)]
+            return _as_double(_call("_F_IF_THEN_ELSE", args))
         raise EquationError(msg("equation_unsupported", owner="?", what=type(expr).__name__))
 
     def compare(self, expr: ir.Compare) -> ast.expr:
@@ -390,16 +457,23 @@ class _CodeGen:
         ]
         return parts[0] if len(parts) == 1 else _call("_F_AND", parts)
 
-    def call(self, expr: ir.Call) -> ast.expr:
+    def call(self, expr: ir.Call, tested: bool = False) -> ast.expr:
+        """Code for a call; with ``tested`` its value is only tested for being true."""
         fname = expr.func
-        args = [self.visit(a) for a in expr.args]
-        if fname in self.comp.lookups:
-            return _call("_lk_" + fname, args)
-        if fname in self.comp.functions and F.canonical(fname) is None:
-            return _call("_U_" + fname, args)
         up = F.canonical(fname)
+        if fname in self.comp.lookups or (fname in self.comp.functions and up is None):
+            prefix = "_lk_" if fname in self.comp.lookups else "_U_"
+            return _as_double(_call(prefix + fname, [self.visit(a) for a in expr.args]))
         if up is None:  # resolve_names lets only known functions through to the model's code
             raise UndefinedNameError(msg("unknown_function", name=fname, owner="?", hint=""))
+        # an argument is visited once: twice would double the work at every level of
+        # calls inside calls
+        if up in _LOGICAL:
+            args = [self.truth(a) for a in expr.args]
+        elif up == "IF_THEN_ELSE":
+            args = [self.truth(a) if i == 0 else self.visit(a) for i, a in enumerate(expr.args)]
+        else:
+            args = [self.visit(a) for a in expr.args]
         b = F.BUILTINS[up]
         if b.kind == "time":
             args = [_name("t"), _name("_ctx"), *args]
@@ -407,4 +481,5 @@ class _CodeGen:
             if expr.site is None:  # the passes number a random call wherever they allow one
                 raise EquationError(msg("random_here", name=up, owner="?"))
             args = [_name("t"), _name("_ctx"), ast.Constant(expr.site), *args]
-        return _call("_F_" + up, args)
+        code = _call("_F_" + up, args)
+        return code if up in _GIVES_DOUBLE or (tested and up in _LOGICAL) else _as_double(code)

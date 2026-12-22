@@ -104,7 +104,8 @@ def QUANTUM(x, q):
     if _isarr(x, q):
         q = np.asarray(q, dtype=float)
         return np.where(q > 0, q * np.trunc(np.asarray(x) / np.where(q > 0, q, 1.0)), x)
-    return q * math.trunc(x / q) if q > 0 else x
+    # np.trunc: an infinity or NaN stays one, where math.trunc raises (SEM-VAL-1)
+    return q * np.trunc(x / q) if q > 0 else x
 
 
 def MODULO(a, b):
@@ -270,9 +271,26 @@ def canonical(name: str) -> str | None:
     return up if up in BUILTINS else None
 
 
+_DOUBLE = np.float64
+
+
 def _as_float(x):
-    """Numpy scalar for plain numbers, so arithmetic follows IEEE rules (1/0 -> inf)."""
-    return np.float64(x) if np.ndim(x) == 0 else x
+    """``x`` as an IEEE double, and an array as an array of doubles (SEM-VAL-1).
+
+    The generated code passes through here whatever may not be a double: a number of
+    Python (``1 / 0`` raises, and a whole number has no upper limit, so that a power
+    can take for ever), a truth value (``True + True`` is ``True`` in NumPy, and
+    ``-True`` an error) and a whole number of NumPy (which wraps around past 2 ** 63
+    and takes no negative power).
+    """
+    if type(x) is _DOUBLE:  # what nearly every value is already
+        return x
+    if isinstance(x, _ARR) and x.ndim:
+        return x if x.dtype == _DOUBLE else x.astype(_DOUBLE)
+    try:
+        return _DOUBLE(x)
+    except OverflowError:  # a whole number of Python too large for a double
+        return _DOUBLE(math.inf if x > 0 else -math.inf)
 
 
 def namespace() -> dict:

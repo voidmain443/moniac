@@ -284,7 +284,7 @@ def test_infinite_constants_work_end_to_end(tmp_path):
     m.aux("x", "MIN(cap, 3) + MAX(floor, 1)")
     assert m.params == {"cap": math.inf, "floor": -math.inf}
     assert m.run()["x"].tolist() == [4, 4, 4]
-    assert "v_cap = _p['cap']" in m.source()
+    assert "v_cap = _as_float(_p['cap'])" in m.source()
     text = m.to_markdown()
     assert "const cap = INF" in text and "const floor = -INF" in text
     assert mn.parse(text).to_ir().elements == m.to_ir().elements
