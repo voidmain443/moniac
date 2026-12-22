@@ -307,3 +307,82 @@ Not done: a variable with dimensions has no chart and no slider in the studio, l
 and data variables cannot have dimensions, and the readers skip what the conformance
 page lists as not supported.
 
+## What the review of the fixes found
+
+A second reviewer read the fixes (`de89efc..54caae9`) after the merge and probed them. It
+found no code execution, no access to files or to the network, nothing that got a
+document type or an entity through, and no regression: the conformance numbers and 291
+files compared with the code before the fixes are the same. It confirmed 25 findings,
+each with a reproduction, and all of them show on the merged code. Most are on lines
+older than the fixes; F20, F21 and F25 are on lines of the fixes. F03 and F04 are the
+values of a model and are fixed (SEM-DIM-8, above). The rest is the second follow-up of
+this task, in progress on the branch of the task since 23 December 2026. Seven are in
+version 0.2.0 as well: F06, F11, F14, F18, F19 and parts of F13 and F15.
+
+A model that changes without a word:
+
+- F11. `to_markdown()` leaves out a flow that a stock names from its side (`inflows`,
+  `outflows`). The XMILE reader makes such stocks for a flow that several stocks name, so
+  a file that is read and saved reads back with stocks that do not change; four public
+  test models do (`test_non_negative_*`). LANG-LIMIT-1 says today that SD-Markdown loses
+  these links.
+- F19. A chain of comparisons `3 > 2 > 1` is 1 from the Vensim reader, which reads it as
+  SD-Markdown defines a chain (LANG-EXPR-3), and 0 from the XMILE reader, which reads it
+  left to right.
+- F18. Digits other than 0 to 9 are read as numbers where a reader calls `float()` or
+  `int()`: in Vensim constants, lists, settings, lookups and numbered ranges, in
+  SD-Markdown constants, lists, `@sim`, the front matter and lookups, and in the
+  `save_interval` of XMILE.
+- F17. A variable given for a subrange is saved as Markdown that `mn.parse` refuses; 11
+  public Vensim models are.
+
+A file of a few hundred bytes that costs hundreds of megabytes, because something is
+written again for each level of nesting or for each call:
+
+- F01. XMILE `DELAY`, `DELAYN` and `SMTHN` write their first argument twice: 17 levels in
+  422 bytes take 2.6 s and 386 MB.
+- F02. Vensim `VECTOR SELECT` writes its selection twice: 16 levels in 638 bytes take
+  4.0 s and 508 MB.
+- F05. `to_xmile()` writes an argument up to three times, for `INTEGER`, `ZIDZ`, `XIDZ`,
+  `PULSE` and a chain of comparisons: 14 levels in 221 bytes become 108,000,000
+  characters and take 682 MB.
+- F06. YAML aliases in the front matter are written out in full: 18 lines in 417 bytes
+  become a JSON form of 92,000,000 characters.
+- F07. Ranges inside each other are counted when a range is finished: 32 levels in 1 KB
+  take 3.9 s and 673 MB before the `ParseError`.
+- F09. XMILE: the table of a variable is written into every call of it: 1000 points and
+  800 calls in 6.5 KB take 3.5 s and 232 MB.
+- F08. A saved value of a run costs 20 to 24 bytes in a table of many rows and 176 to
+  207 in a table of two rows, so the 100,000,000 values of SEM-RUN-5 can take 2 GB and
+  more. This one is a decision for the maintainer and not part of the follow-up.
+
+An exception that is not moniac's:
+
+- F12. `read_vensim` raises `RecursionError` for `VECTOR SELECT` 72 levels deep around a
+  sum of 170 terms, which is under the limit of nesting.
+- F13. A file at the limits of nesting ends in `RecursionError` when the caller is 172
+  to 244 frames deep, and it reads but cannot run from a caller 8 frames deeper.
+- F14. `mn.parse` lets errors of YAML through, and `ValueError`, `TypeError` and
+  `OverflowError` from the number of a setting in the front matter.
+- F15. IR documents: `OverflowError` for a setting of 400 digits, `ValueError` at compile
+  for a lookup without points, and `KeyError`, `IndexError` and `AttributeError` in
+  `to_xmile()`.
+- F16. `to_xmile()` raises `IndexError` or `KeyError` for a file that a reader accepted
+  and the compiler refuses: a call with the wrong number of arguments, a flow into a
+  stock that is not there.
+
+Time that grows with the square of the file:
+
+- F10. Vensim `:EXCEPT:` checks every element against every exception: 40,000 elements
+  and 400 exceptions in 3 KB take 3.9 s.
+- F20. XMILE arrays with `moniac:part`: 4000 variables take 2.7 s.
+- F21. Vensim ranges that share their first element: 16,000 ranges take 14.3 s.
+- F22. Many dimensions, in every reader and in SD-Markdown: 8000 dimensions take 1.5 s.
+- F23. One Vensim variable with an equation for each element: 16,000 equations take
+  1.8 s.
+- F24. XMILE `LOOKUP(g, x)`: 1000 variables of 50 calls take 7.2 s.
+
+XML:
+
+- F25. A wrong name of the encoding goes unnoticed in four spellings. No effect was
+  found, since the reader decodes the bytes itself.
