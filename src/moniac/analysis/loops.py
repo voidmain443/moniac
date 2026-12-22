@@ -45,6 +45,8 @@ _PASS_THROUGH = {
     "NPV": 0,
     "PINK_NOISE": 0,
     "SAMPLE_IF_TRUE": 1,
+    "DELAY_CONVEYOR": 0,
+    "GET_DATA_AT_TIME": 0,  # the data variable, at another time
 }
 
 
@@ -62,7 +64,40 @@ def _centre(up: str, args: list[ast.expr]) -> ast.expr | None:
         )
     if up == "RANDOM_NORMAL":  # (lo, hi, mean, sd[, seed]): the mean, held inside the limits
         return _call("MIN", _call("MAX", args[2], args[0]), args[1])
-    return None
+    # the other distributions: (lo, hi, parameters..., shift, stretch[, seed]), and the
+    # centre is shift + stretch * the centre of the distribution, held inside the limits
+    if up == "RANDOM_TRIANGULAR":  # (lo, hi, start, peak, end[, seed])
+        centre = _op(_op(_op(args[2], "+", args[3]), "+", args[4]), "/", 3)
+        return _call("MIN", _call("MAX", centre, args[0]), args[1])
+    if up not in _DISTRIBUTION_CENTRES:
+        return None
+    of, count = _DISTRIBUTION_CENTRES[up]
+    shift, stretch = args[2 + count], args[3 + count]
+    centre = _op(shift, "+", _op(stretch, "*", of(*args[2 : 2 + count])))
+    return _call("MIN", _call("MAX", centre, args[0]), args[1])
+
+
+_OPS = {"+": ast.Add, "*": ast.Mult, "/": ast.Div}
+
+
+def _op(left: ast.expr | float, op: str, right: ast.expr | float) -> ast.expr:
+    a, b = (x if isinstance(x, ast.AST) else ast.Constant(x) for x in (left, right))
+    return ast.BinOp(left=a, op=_OPS[op](), right=b)
+
+
+#: The centre of the distribution before shift and stretch, as a function of its
+#: parameters, and the number of parameters: the mean, or for Weibull the median.
+_DISTRIBUTION_CENTRES: dict = {
+    "RANDOM_EXPONENTIAL": (lambda: ast.Constant(1.0), 0),
+    "RANDOM_POISSON": (lambda mean: mean, 1),
+    "RANDOM_GAMMA": (lambda order: order, 1),
+    "RANDOM_BETA": (lambda a, b: _op(a, "/", _op(a, "+", b)), 2),
+    "RANDOM_BINOMIAL": (lambda p, n: _op(p, "*", n), 2),
+    "RANDOM_WEIBULL": (
+        lambda shape: _call("POWER", _call("LN", ast.Constant(2.0)), _op(1.0, "/", shape)),
+        1,
+    ),
+}
 
 
 class _Static(ast.NodeTransformer):
@@ -97,6 +132,10 @@ class _Static(ast.NodeTransformer):
                     names, _ = names_and_calls(arg)
                     self.delayed.update(names)
                 return self.visit(node.args[_PASS_THROUGH[up]])
+            if up == "ACTIVE_INITIAL":  # at a step it is its first argument
+                return self.visit(node.args[0])
+            if up == "QUEUE_FIFO":  # what passes: the input, or the rate when more waits
+                return _call("MIN", self.visit(node.args[1]), self.visit(node.args[0]))
             if up == "WITH_LOOKUP":
                 hidden = self._hidden_lookup(node.args[1])
                 if hidden is None:
@@ -117,6 +156,9 @@ class _Evaluator:
         self.ns_base = self.comp.namespace()
         for name, table in self.comp.lookups.items():
             self.ns_base["_lk_" + name] = table
+        # the series of the data variables, which GET_DATA_AT_TIME reads at other times
+        for name, series in prepare_inputs(model, None, None, need_data=False)[1].items():
+            self.ns_base["_dy_" + name] = series
 
     def compile(self, tree, dims=()):
         return self.comp.compile_expr(tree, "<moniac link>", dims)

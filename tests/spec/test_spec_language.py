@@ -502,6 +502,50 @@ def test_function_names():
         assert values(f"aux y = {written}", rng=1) == values(f"aux y = {plain}", rng=1), written
 
 
+NAMES_WITH_BLANKS = [
+    "DELAY CONVEYOR(x, 2, 1, 5)",
+    "QUEUE FIFO(x, 0.5, 2)",
+    "ACTIVE INITIAL(x, 7)",
+    "LOOKUP FORWARD(tab, x / 2)",
+    "LOOKUP BACKWARD(tab, x / 2)",
+    "LOOKUP INVERT(tab, x)",
+    "LOOKUP AREA(tab, 0, x)",
+    "GET DATA AT TIME(series, 2 - x)",
+    "RANDOM EXPONENTIAL(0, 9, 0, 1)",
+    "RANDOM POISSON(0, 9, 2, 0, 1)",
+    "RANDOM GAMMA(0, 9, 2, 0, 1)",
+    "RANDOM BETA(0, 1, 2, 2, 0, 1)",
+    "RANDOM BINOMIAL(0, 9, 0.5, 4, 0, 1)",
+    "RANDOM WEIBULL(0, 9, 2, 0, 1)",
+    "RANDOM TRIANGULAR(0, 9, 1, 2, 3)",
+    "VECTOR SELECT(v[r!] > 1, v[r!], 0, 0)",
+    "VECTOR SORT ORDER(v, 1)",
+    "VECTOR RANK(v[r!], x - 1)",
+    "ALLOCATE BY PRIORITY(v, v, 1, x)",
+]
+
+
+@pytest.mark.spec("LANG-EXPR-7")
+@pytest.mark.parametrize("written", NAMES_WITH_BLANKS)
+def test_function_names_with_blanks(written):
+    name = written.split("(")[0]
+    context = (
+        "dim r: a, b, c\nconst v[r] = 3, 1, 2\nlookup tab = (0, 0), (1, 2), (3, 3)\n"
+        "data series = 4\naux x = time + 1\n"
+    )
+    along = name.startswith(("VECTOR SORT", "VECTOR RANK", "ALLOCATE"))  # they keep a dimension
+    line = "aux k[r] = {}\naux y = SUM(k[r!] * v[r!])" if along else "aux y = {}"
+    forms = (
+        written,
+        written.replace(name, name.replace(" ", "_")),
+        written.replace(name, name.lower()),
+    )
+    got = [values(context + line.format(form), rng=1) for form in forms]
+    assert got[0] == got[1] == got[2], written
+    model = mn.parse(context + line.format(written))
+    assert str(model.to_ir()["k" if along else "y"].equation).startswith(name.replace(" ", "_"))
+
+
 @pytest.mark.spec("LANG-EXPR-8")
 @pytest.mark.parametrize(
     "expr",

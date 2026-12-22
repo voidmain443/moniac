@@ -43,7 +43,28 @@ _MULTIWORD = (
     "INITIAL TIME",
     "FINAL TIME",
     "PINK NOISE",
+    "DELAY CONVEYOR",
+    "QUEUE FIFO",
+    "ACTIVE INITIAL",
+    "LOOKUP FORWARD",
+    "LOOKUP BACKWARD",
+    "LOOKUP INVERT",
+    "LOOKUP AREA",
+    "ALLOCATE BY PRIORITY",
+    "RANDOM POISSON",
+    "RANDOM EXPONENTIAL",
+    "RANDOM GAMMA",
+    "RANDOM BETA",
+    "RANDOM TRIANGULAR",
+    "RANDOM BINOMIAL",
+    "RANDOM WEIBULL",
+    "VECTOR SELECT",
+    "VECTOR SORT ORDER",
+    "VECTOR RANK",
+    "GET DATA AT TIME",
 )
+# Those of them that are names of values, not functions.
+_MULTIWORD_NAMES = ("TIME STEP", "INITIAL TIME", "FINAL TIME")
 _MULTIWORD_RE = [
     (
         re.compile(r"(?<!\w)" + r"[ \t]+".join(word.split()) + r"(?!\w)", re.IGNORECASE),
@@ -73,13 +94,13 @@ _MULTIWORD_NOT_CALLED_RE = re.compile(
     "|".join(
         r"(?<!\w)" + r"[ \t]+".join(word.split()) + r"(?!\w)(?![ \t]*\()"
         for word in _MULTIWORD
-        if not word.endswith(("TIME", "STEP"))  # TIME STEP and the others are names
+        if word not in _MULTIWORD_NAMES  # TIME STEP and the others are names
     )
     + "|"
     + "|".join(
         r"(?<!\w)" + r"[ \t]+".join(word.split()) + r"(?!\w)(?=[ \t]*\()"
         for word in _MULTIWORD
-        if word.endswith(("TIME", "STEP"))  # ... and not functions
+        if word in _MULTIWORD_NAMES  # ... and not functions
     ),
     re.IGNORECASE,
 )

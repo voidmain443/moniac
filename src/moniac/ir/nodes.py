@@ -118,7 +118,8 @@ class Call(Expr):
         The arguments, in order.
     site:
         In the expanded IR only: the number of the call's random stream (random
-        functions), history (``DELAY_FIXED``) or held value (``SAMPLE_IF_TRUE``). None
+        functions), history (``DELAY_FIXED``), held value (``SAMPLE_IF_TRUE``) or kept
+        amounts (``DELAY_CONVEYOR``, ``QUEUE_FIFO``), and of an ``ACTIVE_INITIAL``. None
         before expansion.
     """
 

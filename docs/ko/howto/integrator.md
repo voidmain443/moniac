@@ -11,7 +11,8 @@
 - 시험에 떨어졌는데 `dt`를 더 줄이면 너무 느려진다면 `rk4`를 쓴다.
 - 비선형이 강해 변화율이 아주 가팔라지는 모형에는 `rk45` 같은 적응형 적분기를 쓰고, 다른 적분기
   하나와 결과를 비교한다.
-- 난수, `DELAY_FIXED`, `SAMPLE_IF_TRUE`, `TIME_STEP`, 짧은 펄스가 있는 모형은 고정 타임스텝이 필요하다.
+- 난수, `DELAY_FIXED`, `DELAY_CONVEYOR`, `QUEUE_FIFO`, `SAMPLE_IF_TRUE`, `TIME_STEP`, 짧은 펄스가 있는 모형은
+  고정 타임스텝이 필요하다.
   오일러 방법을 쓴다.
 
 ## 적분 방법
@@ -112,7 +113,8 @@ watch = ["wage_share", "employment_rate", "debt_ratio"]
 
 적응형 적분기로 모든 모형을 실행할 수 있지는 않다. 다음 경우에는 고정 타임스텝이 필요하다.
 
-- 난수 함수는 걸음마다 수를 하나씩 뽑고, `DELAY_FIXED`, `SAMPLE_IF_TRUE`, `TIME_STEP`은 걸음을 기준으로
+- 난수 함수는 걸음마다 수를 하나씩 뽑고, `DELAY_FIXED`, `DELAY_CONVEYOR`, `QUEUE_FIFO`, `SAMPLE_IF_TRUE`,
+  `TIME_STEP`은 걸음을 기준으로
   정의된다. 적응형 적분기는 이런 모형을 실행하지 않고 해당 함수를 밝힌 `SimulationError`를 낸다.
 - 켜졌다 꺼지는 시간 함수(`STEP`, `PULSE`, `PULSE_TRAIN`)는 고정 타임스텝 실행의 걸음에 맞춰져 있다.
   적응형 적분기는 짧은 펄스를 보지 못하고 건너뛸 수 있다. `rk2`와 `rk4`는 걸음 중간의 계산에서 전환을

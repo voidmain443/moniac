@@ -51,7 +51,9 @@ every computed constant that uses it.
 (including the hidden stocks of stateful functions) and the value of every auxiliary, flow
 and data variable once, each after the values it uses, with `time` equal to the start. An
 initial value may therefore use the initial values of other stocks and auxiliaries
-computed from them.
+computed from them. In this computation `ACTIVE_INITIAL(active, initial)` is `initial`
+([FN-AINIT-1](functions.md#FN-AINIT-1)); the values recorded for the start are those of
+the first step ([SEM-STEP-1](#SEM-STEP-1)), where it is `active`.
 
 **SEM-INIT-4**{ #SEM-INIT-4 } An initial value may not call a stateful or a random function,
 and a computed constant may use only what [LANG-DEF-6](language.md#LANG-DEF-6) allows;
@@ -76,9 +78,10 @@ one another within a step, with no stock on the way. Running a model with one is
 that names the cycle; a hidden element appears in it as its owner, `name(…)`. A cycle that
 passes through a stock, or through a stateful function whose result is a hidden stock
 (`SMOOTH`, `SMOOTHI`, `SMOOTH3`, `SMOOTH3I`, `SMOOTHN`, `DELAY1`, `DELAY1I`, `DELAY3`,
-`DELAY3I`, `DELAYN`, `INITIAL`, `NPV`, `PINK_NOISE`), or through `DELAY_FIXED`, is not an
-algebraic loop. `TREND`, `FORECAST` and `SAMPLE_IF_TRUE` use their input within the step,
-so a cycle through them is one.
+`DELAY3I`, `DELAYN`, `INITIAL`, `NPV`, `PINK_NOISE`), or through `DELAY_FIXED` or
+`DELAY_CONVEYOR`, is not an algebraic loop. `TREND`, `FORECAST`, `SAMPLE_IF_TRUE`,
+`QUEUE_FIFO` and `ACTIVE_INITIAL` use their input within the step, so a cycle through
+them is one.
 
 ## Integration methods
 
@@ -98,16 +101,18 @@ step: `s[k+1] = s[k] + dt * f(t[k], s[k])`.
 the stage's time and state; the values a run records are those of the first stage
 ([SEM-STEP-1](#SEM-STEP-1)). Some functions see a step as a whole: random functions draw
 once per step ([FN-RAND-2](functions.md#FN-RAND-2)), `DELAY_FIXED` stores one input per step
-([FN-FIXED-1](functions.md#FN-FIXED-1)) and `SAMPLE_IF_TRUE` updates its value once per step
-([FN-SAMPLE-1](functions.md#FN-SAMPLE-1)). Time functions see the stage's time
+([FN-FIXED-1](functions.md#FN-FIXED-1)), `SAMPLE_IF_TRUE` updates its value once per step
+([FN-SAMPLE-1](functions.md#FN-SAMPLE-1)), and `DELAY_CONVEYOR` and `QUEUE_FIFO` move
+their material once per step ([FN-CONVEYOR-1](functions.md#FN-CONVEYOR-1),
+[FN-QUEUE-1](functions.md#FN-QUEUE-1)). Time functions see the stage's time
 ([FN-TIME-6](functions.md#FN-TIME-6)).
 
 **SEM-INT-5**{ #SEM-INT-5 } The adaptive methods `rk45`, `rk23`, `dop853`, `radau`, `bdf`
 and `lsoda` are those of SciPy's `solve_ivp`, with a relative tolerance of 1e-6 and an
 absolute tolerance of 1e-9. The values a run records are computed from the solver's
 solution at the saved times. A model that uses a random function, `DELAY_FIXED`,
-`SAMPLE_IF_TRUE`, or `dt` (or `time_step`) in an equation cannot run with them, and trying
-is an error.
+`DELAY_CONVEYOR`, `QUEUE_FIFO`, `SAMPLE_IF_TRUE`, or `dt` (or `time_step`) in an equation
+cannot run with them, and trying is an error that names what the model uses.
 
 **SEM-INT-6**{ #SEM-INT-6 } When an adaptive method stops before the end, the run warns, and
 the times it did not reach hold NaN.

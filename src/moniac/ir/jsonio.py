@@ -249,6 +249,16 @@ def _float(value) -> float:
     return float(_num(value))
 
 
+def _site(value) -> int | None:
+    """The number of a call site. The compiler writes it into the code it generates, so
+    it is a whole number or nothing, whatever the document holds."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ModelError(msg("ir_bad", what=f"site {value!r} of a call"))
+    return value
+
+
 def _points(raw) -> tuple[tuple[float, float], ...]:
     return tuple((_float(x), _float(y)) for x, y in raw)
 
@@ -271,7 +281,7 @@ def expr_from_json(raw) -> Expr:
             return Subscript(value, subs, _labels(raw.get("reduce", ())))
         if kind == "call":
             args = tuple(expr_from_json(a) for a in raw.get("args", ()))
-            return Call(str(raw["func"]), args, raw.get("site"))
+            return Call(str(raw["func"]), args, _site(raw.get("site")))
         if kind == "unary":
             return Unary(raw["op"], expr_from_json(raw["operand"]))
         if kind == "binary":

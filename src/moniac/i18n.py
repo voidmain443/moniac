@@ -162,6 +162,52 @@ MESSAGES: dict[str, dict[str, str]] = {
     "arg_order": {"en": "an order", "ko": "차수"},
     "arg_rate": {"en": "a discount rate", "ko": "할인율"},
     "arg_factor": {"en": "a factor", "ko": "계수"},
+    "arg_capacity": {"en": "a capacity", "ko": "용량"},
+    "arg_flow": {"en": "a rate of flow", "ko": "유량"},
+    "expr_table": {
+        "en": "{name}() takes a lookup (what m.lookup() returns) as its first argument, not {what}",
+        "ko": "{name}()의 첫 인수는 표 함수(m.lookup()이 돌려준 것)여야 하는데 {what}을(를) 넣었습니다",
+    },
+    "expr_data": {
+        "en": "get_data_at_time() takes a data variable (what m.data() returns) as its first argument, not {what}",
+        "ko": "get_data_at_time()의 첫 인수는 자료 변수(m.data()가 돌려준 것)여야 하는데 {what}을(를) 넣었습니다",
+    },
+    "expr_action": {
+        "en": "vector_select() has no action '{action}'; use one of {actions}",
+        "ko": "vector_select()에 '{action}'(이)라는 동작은 없습니다. {actions} 가운데 하나를 쓰십시오",
+    },
+    "table_argument": {
+        "en": "the first argument of {name}() in '{owner}' is the name of a lookup, not '{arg}'",
+        "ko": "'{owner}'에서 {name}()의 첫 인수는 표 함수의 이름이어야 하는데 '{arg}'을(를) 넣었습니다",
+    },
+    "data_argument": {
+        "en": "the first argument of {name}() in '{owner}' is the name of a data variable, not '{arg}'",
+        "ko": "'{owner}'에서 {name}()의 첫 인수는 자료 변수의 이름이어야 하는데 '{arg}'을(를) 넣었습니다",
+    },
+    "select_action": {
+        "en": "the fourth argument of VECTOR_SELECT() in '{owner}' is one of the numbers 0 (sum), 1 (product), 2 (smallest), 3 (largest) and 4 (mean), not '{arg}'",
+        "ko": "'{owner}'에서 VECTOR_SELECT()의 넷째 인수는 0(합), 1(곱), 2(최솟값), 3(최댓값), 4(평균) 가운데 하나여야 하는데 '{arg}'을(를) 넣었습니다",
+    },
+    "select_dims": {
+        "en": "'{arg}' in VECTOR_SELECT() in '{owner}' has the dimension {extra}, which the selected values do not keep",
+        "ko": "'{owner}'의 VECTOR_SELECT()에서 '{arg}'에 차원 {extra}이(가) 있는데, 고른 값에는 이 차원이 남지 않습니다",
+    },
+    "array_no_dims": {
+        "en": "{func}() in '{owner}' works on the elements of a dimension, and this model has none",
+        "ko": "'{owner}'의 {func}()는 차원의 원소를 다루는 함수인데 이 모형에는 차원이 없습니다",
+    },
+    "along_dim": {
+        "en": "{func}() in '{owner}' does not say which dimension it works along: mark exactly one with '!', as in {func}(x[region!], ...)",
+        "ko": "'{owner}'의 {func}()가 어느 차원을 따라 계산하는지 알 수 없습니다. {func}(x[region!], ...)처럼 차원 하나에만 '!'를 붙이십시오",
+    },
+    "allocate_dims": {
+        "en": "'{arg}' in ALLOCATE_BY_PRIORITY() in '{owner}' has the dimension '{dim}' of the requesters: the width and the supply are the same for all of them",
+        "ko": "'{owner}'의 ALLOCATE_BY_PRIORITY()에서 '{arg}'에 요청자의 차원 '{dim}'이(가) 있습니다. 폭과 공급량은 모든 요청자에게 같은 값이어야 합니다",
+    },
+    "conveyor_limit": {
+        "en": "DELAY_CONVEYOR(): the transit time is not a number, or it is more than {limit} time steps",
+        "ko": "DELAY_CONVEYOR(): 통과 시간이 수가 아니거나 타임스텝 {limit}개보다 깁니다",
+    },
     "stateful_here": {
         "en": "{name}() keeps its own state and cannot be used in '{owner}' here",
         "ko": "{name}() 함수는 내부에 저량을 두므로 '{owner}'의 이 위치에서 쓸 수 없습니다",
@@ -1047,6 +1093,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_data": {
         "en": "data variable '{name}' gets its values at run time, which XMILE cannot hold; give it values in the model first",
         "ko": "자료 변수 '{name}'은(는) 실행할 때 값을 받는데, XMILE에는 이를 담을 수 없습니다. 먼저 모형 안에서 값을 주십시오",
+    },
+    "xmile_get_data": {
+        "en": "GET_DATA_AT_TIME reads a data variable, which XMILE does not have; write the series as a lookup and call it with the time",
+        "ko": "GET_DATA_AT_TIME은 자료 변수를 읽는데, XMILE에는 자료 변수가 없습니다. 시계열을 표 함수로 적고 시간으로 호출하십시오",
     },
     "pysd_missing": {
         "en": 'to_pysd() needs PySD: pip install "moniac[interop]"',

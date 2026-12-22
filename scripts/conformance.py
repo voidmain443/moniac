@@ -51,6 +51,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import numpy as np  # noqa: E402
 
 import moniac as mn  # noqa: E402
+from moniac.core import functions as F  # noqa: E402
 
 REPO = "SDXorg/test-models"
 PIN = "21aab02739dc5187bc9564e4d3de14e575905d2f"  # master on 2025-03-14
@@ -130,11 +131,14 @@ RULES: dict[str, dict[str, str]] = {
         "en": "`RANDOM_NORMAL(lo, hi, mean, sd)`. Vensim draws from the normal distribution "
         "truncated to `[lo, hi]`. moniac clips draws outside the range to `lo` or `hi`, "
         "which puts probability on the bounds and moves the mean: for "
-        "`RANDOM NORMAL(-100, 10, 5, 5)` the mean is 3.56 in Vensim and 4.58 in moniac.",
+        "`RANDOM NORMAL(-100, 10, 5, 5)` the mean is 3.56 in Vensim and 4.58 in moniac. "
+        "The other distributions with bounds, such as `RANDOM_EXPONENTIAL`, clip in the "
+        "same way.",
         "ko": "`RANDOM_NORMAL(lo, hi, mean, sd)`. Vensim은 `[lo, hi]`에서 잘린 정규분포에서 "
         "값을 뽑는다. moniac은 범위를 벗어난 값을 `lo`나 `hi`로 바꾸므로 양 끝에 확률이 "
         "몰리고 평균이 달라진다. `RANDOM NORMAL(-100, 10, 5, 5)`의 평균은 Vensim에서 "
-        "3.56이고 moniac에서 4.58이다.",
+        "3.56이고 moniac에서 4.58이다. `RANDOM_EXPONENTIAL`처럼 경계가 있는 다른 분포도 "
+        "같은 방식으로 값을 바꾼다.",
     },
     "pulse_train_interval": {
         "en": "`PULSE_TRAIN` with an interval of zero or less. moniac now gives one pulse, the "
@@ -270,6 +274,21 @@ NOTES: dict[str, Note] = {
         "고쳤다. 반복 간격이 0인 `PULSE TRAIN`이 펄스를 전혀 내지 않았다. 기준 결과를 만든 "
         "도구는 기록돼 있지 않다.",
         ("pulse_train_interval", "random_steps"),
+    ),
+    "random/random_exponential/": Note(
+        SEMANTIC,
+        "Vensim truncates the exponential distribution at the bounds; moniac clips "
+        "([FN-RAND-5](spec/functions.md#FN-RAND-5)). The draws agree where the bounds are "
+        "far from the distribution: `RANDOM EXPONENTIAL(0, 10000, 0, 1)` and "
+        "`RANDOM EXPONENTIAL(0, 100, 2, 0.5)` have the mean and the variance of the "
+        "reference. For `RANDOM EXPONENTIAL(2, 100, 0, 1)` the mean is 3 in Vensim and "
+        "2.14 in moniac, where 86% of the draws lie on the lower bound.",
+        "Vensim은 지수분포를 범위에서 자르고, moniac은 범위 밖의 값을 경계값으로 바꾼다"
+        "([FN-RAND-5](spec/functions.md#FN-RAND-5)). 경계가 분포에서 멀면 두 결과는 일치한다. "
+        "`RANDOM EXPONENTIAL(0, 10000, 0, 1)`과 `RANDOM EXPONENTIAL(0, 100, 2, 0.5)`의 평균과 "
+        "분산은 기준과 같다. `RANDOM EXPONENTIAL(2, 100, 0, 1)`의 평균은 Vensim에서 3이고 "
+        "moniac에서 2.14다. moniac에서는 뽑은 값의 86%가 아래쪽 경계값이다.",
+        ("random_normal",),
     ),
     "random/random_normal/": Note(
         SEMANTIC,
@@ -502,7 +521,6 @@ CONSTRUCTS = [
         "an order of `{0}` that is not a constant",
         "상수가 아닌 `{0}`의 차수",
     ),
-    (r"syntax error: .*?(ACTIVE INITIAL)", "the function `{0}` (T18)", "`{0}` 함수(T18)"),
     (r":NA:", "the missing value `:NA:`", "결측값 `:NA:`"),
     (r"has no equation", "variables without an equation", "방정식이 없는 변수"),
     (r"not well-formed XML", "a file that is not well-formed XML", "올바른 XML이 아닌 파일"),
@@ -517,7 +535,7 @@ CONSTRUCTS = [
         "`{0}` 함수",
     ),
 ]
-EXPONENTIAL = ("`RANDOM EXPONENTIAL` (T18)", "`RANDOM EXPONENTIAL`(T18)")
+NO_RANDOM = ("random functions that moniac does not have", "moniac에 없는 난수 함수")
 
 
 def construct(message: str) -> tuple[str, str]:
@@ -821,7 +839,7 @@ def run_random(folder: Path, base: Path) -> Result:
     for j, call in enumerate(header[1:]):
         m = _CALL.match(call)
         name = m.group(1).upper().replace(" ", "_") if m else ""
-        if name not in ("RANDOM_UNIFORM", "RANDOM_NORMAL"):
+        if not name.startswith("RANDOM_") or name not in F.BUILTINS:
             skipped.append(call.strip())
             continue
         model = mn.parse(f"aux x = {name}({m.group(2)})\n@sim stop=1 dt=1")
@@ -859,7 +877,7 @@ def run_random(folder: Path, base: Path) -> Result:
     )
     if not compared:
         result.status = UNSUPPORTED
-        result.en, result.ko = EXPONENTIAL
+        result.en, result.ko = NO_RANDOM
     elif skipped:
         names = ", ".join(f"`{s}`" for s in skipped)
         result.en = f"{compared} calls compared; not supported: {names}"

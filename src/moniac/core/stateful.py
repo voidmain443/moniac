@@ -328,6 +328,38 @@ def _delay_fixed(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
     return _N(ex.base)
 
 
+def _active_initial(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """ACTIVE_INITIAL: one equation at every step, another while the initial values are
+    computed.
+
+    The hidden element keeps the call with both equations as they are written: an
+    auxiliary for the first would be computed with the initial values as well, and the
+    cycle that the function is there to break would stay.
+    """
+    ex.haux(ex.base, ir.Call("ACTIVE_INITIAL", (args[0], args[1]), site=ex.site()))
+    return _N(ex.base)
+
+
+def _delay_conveyor(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """DELAY_CONVEYOR: a belt that gives back what it took in one transit time later.
+
+    The hidden element keeps the call, with a site: the engine keeps what is on the belt
+    and what waits in front of it. Without a capacity the belt takes everything.
+    """
+    x, time, init = ex.ref(args[0], "in"), ex.ref(args[1], "time"), ex.ref(args[2], "init")
+    capacity = ex.ref(args[3], "capacity") if len(args) > 3 else _N("INF")
+    ex.haux(ex.base, ir.Call("DELAY_CONVEYOR", (x, time, init, capacity), site=ex.site()))
+    return _N(ex.base)
+
+
+def _queue_fifo(ex: Expansion, up: str, args: list[ir.Expr]) -> ir.Expr:
+    """QUEUE_FIFO: a queue that lets at most a rate pass; the engine keeps what waits."""
+    x, rate = ex.ref(args[0], "in"), ex.ref(args[1], "rate")
+    init = ex.ref(args[2], "init") if len(args) > 2 else _num(0)
+    ex.haux(ex.base, ir.Call("QUEUE_FIFO", (x, rate, init), site=ex.site()))
+    return _N(ex.base)
+
+
 #: The expander of every stateful built-in, by canonical name. A new stateful built-in
 #: in :mod:`moniac.core.functions` needs an entry here.
 STATEFUL_EXPANDERS: dict[str, Expander] = {
@@ -340,6 +372,9 @@ STATEFUL_EXPANDERS: dict[str, Expander] = {
     "PINK_NOISE": _pink_noise,
     "SAMPLE_IF_TRUE": _sample_if_true,
     "DELAY_FIXED": _delay_fixed,
+    "ACTIVE_INITIAL": _active_initial,
+    "DELAY_CONVEYOR": _delay_conveyor,
+    "QUEUE_FIFO": _queue_fifo,
 }
 
 

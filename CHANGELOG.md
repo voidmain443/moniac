@@ -23,6 +23,16 @@ All notable changes are listed here. The format follows
   gives PySD a model with dimensions when the names of its dimensions and elements are
   ASCII letters, digits and underscores, and raises a `ModelError` that lists the names
   otherwise: PySD writes these names into Python code.
+- More built-in functions, each with its rule in the specification, in SD-Markdown (with
+  Vensim's names with blanks) and in Python: the conveyor `DELAY_CONVEYOR` and the queue
+  `QUEUE_FIFO`, which give their outflow and lose nothing; `ACTIVE_INITIAL`, which breaks
+  a circle of initial values; `LOOKUP_FORWARD`, `LOOKUP_BACKWARD`, `LOOKUP_INVERT` and
+  `LOOKUP_AREA`; `GET_DATA_AT_TIME`; the random functions `RANDOM_EXPONENTIAL`,
+  `RANDOM_POISSON`, `RANDOM_GAMMA`, `RANDOM_BETA`, `RANDOM_BINOMIAL`, `RANDOM_WEIBULL` and
+  `RANDOM_TRIANGULAR`, which give NaN for a parameter outside its range; and, over
+  dimensions, `VECTOR_SELECT`, `VECTOR_SORT_ORDER`, `VECTOR_RANK` and
+  `ALLOCATE_BY_PRIORITY`. `read_xmile` reads `EXPRND` and `POISSON`, and `to_xmile` writes
+  them. `mn.FUNCTION_GROUPS` has the new groups `lookup` and `array`.
 - Named dimensions (subscripts). `mn.Dim` and `Model.dim()` name a dimension and its
   elements, and `dims=` gives a stock, flow, auxiliary or constant one value for each
   element; values come as a number, a dictionary, a pandas Series or DataFrame, or an
@@ -87,6 +97,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- A seed of a random function that is no finite number counts as 0; it was an error
+  during the run.
 - The specification, the SD-Markdown language and the IR are version 0.2: rules
   `LANG-DIM`, `IR-DIM`, `SEM-DIM`, `FN-DIM` and `UNIT-8`, the `dims`, `values` and `cases`
   fields and the `subscript` node. A reader of IR 0.2 reads 0.1 documents unchanged.

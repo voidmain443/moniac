@@ -42,7 +42,15 @@ from .dims import did_you_mean
 from .expr import reserved_kind
 
 #: Node kinds whose value is computed from an expression at every step.
-EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed", "sample")
+EVAL_KINDS = ("flow", "aux", "data", "haux", "dfixed", "sample", "ainit", "conveyor", "queue")
+#: The kind of the hidden element that keeps a call, by the function it calls.
+CALL_KINDS = {
+    "DELAY_FIXED": "dfixed",
+    "SAMPLE_IF_TRUE": "sample",
+    "ACTIVE_INITIAL": "ainit",
+    "DELAY_CONVEYOR": "conveyor",
+    "QUEUE_FIFO": "queue",
+}
 #: Node kinds that hold state.
 STOCK_KINDS = ("stock", "hstock")
 #: Reserved names a computed constant may use.
@@ -61,6 +69,8 @@ PARAMETERS: dict[str, tuple[tuple[str, str], ...]] = {
     "TREND": (_TIME, ("initial", "init_trend")),
     "FORECAST": (_TIME, ("time", "horizon")),
     "NPV": (("rate", "rate"), _INIT, ("factor", "factor")),
+    "DELAY_CONVEYOR": (_TIME, _INIT, ("capacity", "capacity")),
+    "QUEUE_FIFO": (("flow", "rate"), _INIT),
 }
 
 
@@ -212,8 +222,33 @@ def _counted(tree: ir.Expr, scope: _Scope) -> set[str]:
     }
 
 
+def named_table(call: ir.Call, lookups: Iterable[str]) -> str | None:
+    """The kind of thing that the first argument of ``call`` names instead of a value:
+    ``"table"`` (a lookup) or ``"data"`` (a data variable); None for any other call."""
+    up = None if call.func in lookups else F.canonical(call.func)
+    kind = F.BUILTINS[up].kind if up is not None else None
+    return kind if kind in ("table", "data") else None
+
+
+def _read_tables(tree: ir.Expr, scope: _Scope) -> set[str]:
+    """The lookups that ``tree`` names only as the table of ``LOOKUP_INVERT`` and the
+    like, where a lookup stands without an input."""
+    as_table: dict[str, int] = {}
+    for call in ir.calls(tree):
+        first = call.args[0] if call.args else None
+        if named_table(call, scope.lookups) == "table" and isinstance(first, ir.Name):
+            as_table[first.id] = as_table.get(first.id, 0) + 1
+    if not as_table:
+        return set()
+    seen: dict[str, int] = {}
+    for node in ir.walk(tree):
+        if isinstance(node, ir.Name) and node.id in as_table:
+            seen[node.id] = seen.get(node.id, 0) + 1
+    return {name for name, n in as_table.items() if seen.get(name) == n}
+
+
 def _check_names(tree: ir.Expr, owner: str, scope: _Scope) -> None:
-    counted = _counted(tree, scope)
+    counted = _counted(tree, scope) | (_read_tables(tree, scope) & scope.lookups)
     for nm in ir.names(tree):
         if reserved_kind(nm) or nm in counted:
             continue
@@ -257,6 +292,19 @@ def _check_calls(tree: ir.Expr, owner: str, scope: _Scope, *, equation: bool) ->
         check_arity(b, call, owner)
         if up == "WITH_LOOKUP":
             tables.add(id(call.args[1]))
+        first = call.args[0]
+        if b.kind == "table" and not (isinstance(first, ir.Name) and first.id in scope.lookups):
+            raise EquationError(msg("table_argument", name=up, owner=owner, arg=str(first)))
+        if b.kind == "data" and not (
+            isinstance(first, ir.Name)
+            and first.id in scope.elements
+            and scope.elements[first.id].kind == "data"
+        ):
+            raise EquationError(msg("data_argument", name=up, owner=owner, arg=str(first)))
+        if up == "VECTOR_SELECT":
+            action = ir.literal_number(call.args[3])
+            if action is None or action not in range(len(F.SELECT_ACTIONS)):
+                raise EquationError(msg("select_action", owner=owner, arg=str(call.args[3])))
     for node in ir.walk(tree):
         if isinstance(node, ir.Points) and id(node) not in tables:
             raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
@@ -268,7 +316,7 @@ def _check_constant(e: ir.Element, tree: ir.Expr, scope: _Scope) -> None:
         if up is not None and F.BUILTINS[up].kind == "time":
             # a time function changes with the time, which a constant does not see (FN-CALL-3)
             raise EquationError(msg("time_function_const", name=up, owner=e.name))
-    counted = _counted(tree, scope)
+    counted = _counted(tree, scope) | (_read_tables(tree, scope) & scope.lookups)
     for nm in ir.names(tree):
         rk = reserved_kind(nm)
         if rk in CONST_RESERVED or nm in counted:
@@ -357,6 +405,15 @@ def _hidden_call(e: ir.Element, function: str) -> bool:
     )
 
 
+def call_kind(e: ir.Element) -> str | None:
+    """The kind of a hidden element that keeps the call of its function
+    (:data:`CALL_KINDS`), or None."""
+    eq = e.equation
+    if e.owner is None or not isinstance(eq, ir.Call) or eq.site is None:
+        return None
+    return CALL_KINDS.get(F.canonical(eq.func) or "")
+
+
 def is_delay_fixed(e: ir.Element) -> bool:
     """True for the hidden element of a ``DELAY_FIXED`` call in the expanded IR."""
     return _hidden_call(e, "DELAY_FIXED")
@@ -372,7 +429,9 @@ def node_kind(e: ir.Element) -> str | None:
 
     ``const`` (a number), ``cexpr`` (a computed constant), ``data``, ``aux``, ``flow``,
     ``stock``, and for hidden elements ``hstock``, ``haux``, ``dfixed`` (the
-    history of a ``DELAY_FIXED``) and ``sample`` (the held value of a ``SAMPLE_IF_TRUE``).
+    history of a ``DELAY_FIXED``), ``sample`` (the held value of a ``SAMPLE_IF_TRUE``),
+    ``ainit`` (an ``ACTIVE_INITIAL``), ``conveyor`` (the belt of a ``DELAY_CONVEYOR``)
+    and ``queue`` (what waits in a ``QUEUE_FIFO``).
     """
     if e.kind == "lookup":
         return None
@@ -381,9 +440,7 @@ def node_kind(e: ir.Element) -> str | None:
     if e.owner is not None:
         if e.kind == "stock":
             return "hstock"
-        if is_delay_fixed(e):
-            return "dfixed"
-        return "sample" if is_sample(e) else "haux"
+        return call_kind(e) or "haux"
     return e.kind
 
 
@@ -391,9 +448,15 @@ def trees(e: ir.Element, *, init: bool = False, step: bool = False) -> list[ir.E
     """The expressions an element's value depends on: at the start (``init``), within a
     step (``step``) or over the whole run (neither)."""
     kind = node_kind(e)
-    if kind == "dfixed":
+    if kind in ("dfixed", "conveyor"):
+        # the value comes from what was stored at earlier steps: only the time and
+        # the initial value are read now
         assert isinstance(e.equation, ir.Call)
         return [e.equation.args[1], e.equation.args[2]]
+    if kind == "ainit":
+        assert isinstance(e.equation, ir.Call)
+        active, initial = e.equation.args
+        return [initial] if init else [active] if step else [active, initial]
     written = [c.equation for c in e.cases] if e.cases else []
     if e.equation is not None:
         written.append(e.equation)
