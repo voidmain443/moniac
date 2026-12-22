@@ -292,7 +292,17 @@ def _num(value) -> float:
 
 
 def _float(value) -> float:
-    return float(_num(value))
+    try:
+        return float(_num(value))
+    except OverflowError:  # a whole number too large for a double
+        raise ModelError(msg("ir_bad", what=f"the number {str(value)[:20]}...")) from None
+
+
+def _optional_text(value, what: str) -> str | None:
+    """A field that is text or nothing: a unit, the owner of a hidden element."""
+    if value is None or isinstance(value, str):
+        return value
+    raise ModelError(msg("ir_bad", what=f"{what} expected as text, got {str(value)[:60]!r}"))
 
 
 def _site(value) -> int | None:
@@ -391,7 +401,7 @@ def element_from_json(raw: Mapping[str, Any]) -> Element:
         equation=expr_from_json(raw["equation"]) if "equation" in raw else None,
         rate=expr_from_json(raw["rate"]) if "rate" in raw else None,
         value=None if value is None else _float(value),
-        unit=raw.get("unit"),
+        unit=_optional_text(raw.get("unit"), "a unit"),
         doc=_text_from(raw.get("doc")),
         label=_text_from(raw.get("label")),
         source=_end(raw.get("source")),
@@ -406,7 +416,7 @@ def element_from_json(raw: Mapping[str, Any]) -> Element:
         cases=tuple(
             Case(_labels(c["subs"]), expr_from_json(c["equation"])) for c in raw.get("cases", ())
         ),
-        owner=raw.get("owner"),
+        owner=_optional_text(raw.get("owner"), "an owner"),
     )
 
 
@@ -465,7 +475,7 @@ def _loads(text: str) -> Model:
         dt=_float(s.get("dt", 1.0)),
         saveper=None if saveper is None else _float(saveper),
         method=str(s.get("method", "euler")),
-        time_unit=s.get("time_unit"),
+        time_unit=_optional_text(s.get("time_unit"), "the unit of time"),
     )
     try:
         elements = tuple(element_from_json(e) for e in raw.get("elements", ()))

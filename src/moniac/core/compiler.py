@@ -30,7 +30,7 @@ from types import CodeType
 import numpy as np
 
 from .. import ir
-from ..errors import DimensionError, EquationError, UndefinedNameError
+from ..errors import DimensionError, EquationError, ModelError, UndefinedNameError
 from ..i18n import msg
 from ..ir.nodes import binary_op, chain, checked_name, code_name, compare_op, number_ast
 from . import functions as F
@@ -157,6 +157,8 @@ class CompiledModel:
         for e in expanded.elements:
             kind = node_kind(e)
             if kind is None:
+                if not e.points:  # a table from a document that gave it no points
+                    raise ModelError(msg("lookup_no_points", name=e.name))
                 self.lookups[e.name] = F.LookupTable(e.points, e.extrapolate)
             else:
                 self.nodes[e.name] = _node(e, kind)

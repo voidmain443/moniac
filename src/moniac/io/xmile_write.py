@@ -411,6 +411,9 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     functions, has modules or macros, has a data variable without values or has two names
     that differ only in case raises :class:`~moniac.ModelError`.
     """
+    # what is written is a model that compiles: the names, the wiring and the number of
+    # arguments of every call are checked here, with the errors of the compiler
+    model.compiled  # noqa: B018
     text = document(model)
     found = _NOT_XML.search(text)
     if found:  # a description or a unit with a character that no XML document may hold

@@ -542,6 +542,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is a table function: call it with an input, like {name}(x)",
         "ko": "'{name}'는 표 함수입니다. {name}(x)처럼 입력값을 넣어 쓰십시오",
     },
+    "lookup_no_points": {
+        "en": "the table function '{name}' has no points; a table needs at least one",
+        "ko": "표 함수 '{name}'에 점이 없습니다. 표에는 점이 하나 이상 있어야 합니다",
+    },
     "lookup_empty": {
         "en": "a table function needs points: [(x1, y1), (x2, y2), ...] or x=..., y=...",
         "ko": "표 함수에는 점이 필요합니다: [(x1, y1), (x2, y2), ...] 또는 x=..., y=...",
