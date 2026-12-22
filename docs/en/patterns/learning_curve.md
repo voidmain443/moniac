@@ -2,7 +2,9 @@
 
 Function: `pt.learning_curve` · Group: Competition and learning
 
-The more of a product a firm has made, the cheaper it makes the next unit: workers learn, processes are improved, designs are simplified. The learning curve states the regularity that each doubling of cumulative production cuts the unit cost to a fixed share, the progress ratio. Experience is a stock that production fills and nothing drains, so the cost can only fall; but each doubling takes twice the output of the one before, so the cost falls ever more slowly in time. In a model of a market the structure closes a reinforcing loop: a lower cost allows a lower price, a lower price sells more, and more sales add experience faster.
+The more of a product a firm has made, the cheaper it makes the next unit: workers learn, processes are improved, designs are simplified. The learning curve states the regularity that each doubling of cumulative production cuts the unit cost to a fixed share, the progress ratio. Experience is a stock that production fills and nothing drains, so the cost can only fall; but each doubling takes twice the output of the one before, so the cost falls ever more slowly in time.
+
+In a model of a market the structure closes a reinforcing loop: a lower cost allows a lower price, a lower price sells more, and more sales add experience faster.
 
 ## Add it to a model
 

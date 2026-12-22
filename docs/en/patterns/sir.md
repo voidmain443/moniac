@@ -2,7 +2,9 @@
 
 Function: `pt.sir` · Group: Diffusion
 
-In a closed population everyone is susceptible, infectious or recovered and immune. Infection moves people from the first stock to the second: each susceptible person meets `contact_rate` people per unit of time, a share of them infectious, and a contact infects with the probability `infectivity`. Recovery moves them on after `duration`. More infectious people infect more, a reinforcing loop, while the shrinking number of susceptible people and recovery are balancing loops. Which one dominates is decided by the reproduction number, `contact_rate * infectivity * duration`: the number of people one case infects in a population that is wholly susceptible. Above 1 an epidemic grows, peaks when the susceptible share has fallen to 1 over that number, and ends with some people never infected.
+In a closed population everyone is susceptible, infectious or recovered and immune. Infection moves people from the first stock to the second: each susceptible person meets `contact_rate` people per unit of time, a share of them infectious, and a contact infects with the probability `infectivity`. Recovery moves them on after `duration`. More infectious people infect more, a reinforcing loop, while the shrinking number of susceptible people and recovery are balancing loops.
+
+Which one dominates is decided by the reproduction number, `contact_rate * infectivity * duration`: the number of people one case infects in a population that is wholly susceptible. Above 1 an epidemic grows, peaks when the susceptible share has fallen to 1 over that number, and ends with some people never infected.
 
 ## Add it to a model
 

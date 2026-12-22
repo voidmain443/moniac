@@ -2,7 +2,9 @@
 
 Function: `pt.adaptive_expectations` · Group: Delays and expectations
 
-Under adaptive expectations people expect what they have seen, and revise the expectation by a fraction of each error. The equations are those of a first-order information delay; the name says what the stock stands for: expected inflation, expected demand, expected price. Two properties matter in models. After a change that lasts, the expectation arrives at the new value. While the variable keeps rising, the expectation stays below it by the rise per unit of time multiplied by `adjustment_time`, so it is wrong in the same direction for as long as the trend lasts.
+Under adaptive expectations people expect what they have seen, and revise the expectation by a fraction of each error. The equations are those of a first-order information delay; the name says what the stock stands for: expected inflation, expected demand, expected price.
+
+Two properties matter in models. After a change that lasts, the expectation arrives at the new value. While the variable keeps rising, the expectation stays below it by the rise per unit of time multiplied by `adjustment_time`, so it is wrong in the same direction for as long as the trend lasts.
 
 ## Add it to a model
 

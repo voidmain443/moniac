@@ -2,7 +2,9 @@
 
 Function: `pt.aging_chain` · Group: Chains
 
-An aging chain splits a stock into cohorts that are passed through in order: age groups, school years, the ranks of a firm, the stages of a project. What leaves one cohort enters the next, after staying `residence_time` on average, and a cohort may also lose a fraction of itself (`loss_rate`, such as deaths). A change at the entrance reaches the cohorts one after the other, each with the delay of all cohorts before it, so the composition of the total changes long before the total does. The cohorts are stocks of the module under the names you give, as many as you name. Each cohort empties at a rate proportional to its content, which mixes ages inside it; more and narrower cohorts follow a birth cohort more sharply.
+An aging chain splits a stock into cohorts that are passed through in order: age groups, school years, the ranks of a firm, the stages of a project. What leaves one cohort enters the next, after staying `residence_time` on average, and a cohort may also lose a fraction of itself (`loss_rate`, such as deaths).
+
+A change at the entrance reaches the cohorts one after the other, each with the delay of all cohorts before it, so the composition of the total changes long before the total does. The cohorts are stocks of the module under the names you give, as many as you name. Each cohort empties at a rate proportional to its content, which mixes ages inside it; more and narrower cohorts follow a birth cohort more sharply.
 
 ## Add it to a model
 

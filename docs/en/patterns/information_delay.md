@@ -2,7 +2,9 @@
 
 Function: `pt.information_delay` · Group: Delays and expectations
 
-People act on what they believe a value to be, and beliefs follow the facts gradually: reports are collected, averaged and discussed before anyone trusts a change. An information delay is that belief as a stock, corrected by a fraction of its error in every unit of time (exponential smoothing). It is a balancing loop like goal seeking, with the actual value as its goal. Unlike a material delay it conserves nothing: a belief is revised, it does not travel, and the perceived value can change without anything flowing anywhere. The same structure filters noise, which is why a longer delay gives a calmer but later picture. `order=3` passes the value through three stocks; the built-in `mn.smooth` computes the same.
+People act on what they believe a value to be, and beliefs follow the facts gradually: reports are collected, averaged and discussed before anyone trusts a change. An information delay is that belief as a stock, corrected by a fraction of its error in every unit of time (exponential smoothing). It is a balancing loop like goal seeking, with the actual value as its goal.
+
+Unlike a material delay it conserves nothing: a belief is revised, it does not travel, and the perceived value can change without anything flowing anywhere. The same structure filters noise, which is why a longer delay gives a calmer but later picture. `order=3` passes the value through three stocks; the built-in `mn.smooth` computes the same.
 
 ## Add it to a model
 

@@ -2,7 +2,9 @@
 
 Function: `pt.capacity_expansion` · Group: Decisions
 
-Capacity is a stock that is expensive to change and slow to build. A firm wants enough of it to serve the demand it expects at its target utilisation. It starts construction to replace what wears out, to close the gap between desired and actual capacity, and to keep the right amount under construction. This is stock management with capacity in the place of inventory and the construction delay in the place of the acquisition delay, and it behaves alike: after a rise in demand the plant runs above its target utilisation until the new capacity is finished, and a firm that forgets what it has under construction builds too much.
+Capacity is a stock that is expensive to change and slow to build. A firm wants enough of it to serve the demand it expects at its target utilisation. It starts construction to replace what wears out, to close the gap between desired and actual capacity, and to keep the right amount under construction.
+
+This is stock management with capacity in the place of inventory and the construction delay in the place of the acquisition delay, and it behaves alike: after a rise in demand the plant runs above its target utilisation until the new capacity is finished, and a firm that forgets what it has under construction builds too much.
 
 ## Add it to a model
 

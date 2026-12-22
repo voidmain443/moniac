@@ -2,7 +2,9 @@
 
 Function: `pt.coflow` · Group: Chains
 
-A stock counts people, machines or loans; a model often needs to know something about them as well: their average skill, age or interest rate. A co-flow keeps the total of that attribute in a second stock beside the first. Whatever enters the stock adds its own attribute to the total, and whatever leaves takes the current average with it. The average is the total divided by the stock. It moves towards the attribute of the inflow at the pace at which the stock is replaced, so a stock that turns over slowly remembers for a long time what it was made of. The stock and its flows stay in your model: the structure reads them through its input ports.
+A stock counts people, machines or loans; a model often needs to know something about them as well: their average skill, age or interest rate. A co-flow keeps the total of that attribute in a second stock beside the first. Whatever enters the stock adds its own attribute to the total, and whatever leaves takes the current average with it.
+
+The average is the total divided by the stock. It moves towards the attribute of the inflow at the pace at which the stock is replaced, so a stock that turns over slowly remembers for a long time what it was made of. The stock and its flows stay in your model: the structure reads them through its input ports.
 
 ## Add it to a model
 

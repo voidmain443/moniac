@@ -2,7 +2,9 @@
 
 Function: `pt.bass_diffusion` · Group: Diffusion
 
-A new product spreads through two channels. Some people adopt it because of advertising, at the rate `innovation` (the coefficient p) of those who have not adopted yet. Others adopt because they meet adopters: `imitation` (the coefficient q) times the share of the market that has adopted. Word of mouth is a reinforcing loop, since adopters make adopters, and the shrinking pool of potential adopters is a balancing loop that ends the growth. Advertising starts the process when there is no adopter to imitate, which logistic growth cannot do. Adoption, the sales of a product bought once, rises to a peak and falls; the adopters follow an S-shaped curve. The library model `bass_diffusion` has the same equations as a file.
+A new product spreads through two channels. Some people adopt it because of advertising, at the rate `innovation` (the coefficient p) of those who have not adopted yet. Others adopt because they meet adopters: `imitation` (the coefficient q) times the share of the market that has adopted. Word of mouth is a reinforcing loop, since adopters make adopters, and the shrinking pool of potential adopters is a balancing loop that ends the growth.
+
+Advertising starts the process when there is no adopter to imitate, which logistic growth cannot do. Adoption, the sales of a product bought once, rises to a peak and falls; the adopters follow an S-shaped curve. The library model `bass_diffusion` has the same equations as a file.
 
 ## Add it to a model
 

@@ -33,6 +33,31 @@ def settled(series, band: float = 0.02) -> float:
     return float(outside.index[-1]) if len(outside) else float(series.index[0])
 
 
+#: Where the first paragraph of a page ends: the words that open its second paragraph.
+BREAKS = {
+    "overshoot_and_collapse": {"en": "In logistic growth", "ko": "로지스틱 성장에서는"},
+    "material_delay": {"en": "Each stock empties with", "ko": "각 저량은 시간 상수"},
+    "information_delay": {"en": "Unlike a material delay", "ko": "물질 지연과 달리"},
+    "adaptive_expectations": {
+        "en": "Two properties matter",
+        "ko": "모형에서는 두 가지 성질이",
+    },
+    "trend_extrapolation": {
+        "en": "For a variable that grows at a constant rate",
+        "ko": "변수가 일정한 비율로 성장하면",
+    },
+    "aging_chain": {"en": "A change at the entrance", "ko": "입구에서 생긴 변화는"},
+    "coflow": {"en": "The average is the total", "ko": "평균은 총량을"},
+    "stock_management": {"en": "Stages in a row", "ko": "여러 단계가 이어지면"},
+    "capacity_expansion": {"en": "This is stock management", "ko": "재고 관리 구조에서"},
+    "bass_diffusion": {"en": "Advertising starts the process", "ko": "따라 할 채택자가"},
+    "sir": {"en": "Which one dominates", "ko": "어느 쪽이 지배하는지는"},
+    "learning_curve": {"en": "In a model of a market", "ko": "시장 모형에서 이 구조는"},
+    "market_share": {"en": "Customers do not switch", "ko": "고객이 한꺼번에"},
+    "capital_accumulation": {"en": "This is the core", "ko": "노동력이 일정한 솔로"},
+    "debt_dynamics": {"en": "What a borrower can carry", "ko": "차입자가 감당할 수 있는"},
+}
+
 #: The topic of the textbook chapters that a group follows, for the index page.
 TOPICS = {
     "growth": {
@@ -603,8 +628,8 @@ m.run()[["people.young", "people.adult", "people.old"]].sd.plot()""",
             "its inflow, here 400 people a year, times its residence time. The run with "
             "25 years starts with {start:,.0f}, because the chain starts in equilibrium "
             "with the residence times it is given.",
-            "ko": "실행이 끝날 때 노년층은 {base:,.0f}명이 아니라 {long:,.0f}명이고, 사슬이 "
-            "안정된 뒤에는 6,000명이 아니라 10,000명이다. 균형점에서 코호트의 크기는 유입량"
+            "ko": "실행이 끝날 때 노년층은 {long:,.0f}명으로, 체류 시간이 15년일 때의 "
+            "{base:,.0f}명보다 많다. 사슬이 안정된 뒤에는 각각 10,000명과 6,000명이 된다. 균형점에서 코호트의 크기는 유입량"
             "(여기서는 연 400명)에 체류 시간을 곱한 값이기 때문이다. 체류 시간이 25년인 실행은 "
             "{start:,.0f}명에서 출발한다. 사슬이 주어진 체류 시간의 균형점에서 시작하기 "
             "때문이다.",
@@ -673,7 +698,7 @@ m.run()[[staff, s.average]].sd.plot()""",
             "{end:.2f}. The gap to the old average of 1 is the gap of the inflow, "
             "diluted by the people who were there before, so it scales with 1 minus the "
             "skill of a new hire.",
-            "ko": "3분의 2를 막는다. 실행이 끝날 때 평균은 {end:.2f}건이 아니라 {trained:.2f}건이다. "
+            "ko": "3분의 2를 막는다. 실행이 끝날 때 평균은 {trained:.2f}건으로, 교육이 없을 때의 {end:.2f}건보다 높다. "
             "예전 평균 1과의 차이는 유입분과의 차이가 기존 직원에 섞여 옅어진 것이므로, 1에서 "
             "신입의 처리량을 뺀 값에 비례한다.",
         },
@@ -1024,7 +1049,7 @@ m.run()[[s.market_share, "product.indicated_share"]].sd.plot()""",
             "ko": "고객은 제품을 비교한다. 이 구조는 제품마다 매력도를 둔다. 매력도는 가격, 품질, "
             "납기처럼 고객이 따지는 요소로 모형이 만드는 양수다. 한 제품의 점유율은 그 제품의 "
             "매력도를 모든 제품의 매력도 합으로 나눈 값이다. 그러면 점유율의 합은 언제나 1이고, "
-            "중요한 것은 매력도의 크기가 아니라 다른 제품과 비교한 상대적인 크기다. 고객이 "
+            "점유율은 다른 제품과 비교한 매력도로 정해진다. 고객이 "
             "한꺼번에 옮겨 가지는 않으므로 시장 점유율은 매력도에 따른 점유율에 "
             "`adjustment_time`에 걸쳐 다가가는 저량이다. 학습 곡선이나 사용자 네트워크처럼 "
             "점유율이 높을수록 좋아지는 변수에서 매력도를 가져오면, 큰 제품이 더 커지는 강화 "
@@ -1052,7 +1077,7 @@ m.run()[[s.market_share, "product.indicated_share"]].sd.plot()""",
             "began, since 2 against 6 is 1 against 3. Until year 5 that run shows what "
             "standing still costs: a share of {before:.1%} against competitors who "
             "improved alone.",
-            "ko": "실행이 끝날 때 점유율은 {end:.1%}가 아니라 {answer:.1%}로, 처음 수준으로 "
+            "ko": "실행이 끝날 때 점유율은 {answer:.1%}로, 처음 수준으로 "
             "돌아간다. 2 대 6은 1 대 3과 같기 때문이다. 이 실행의 5년까지는 가만히 있을 때 잃는 "
             "것을 보여 준다. 경쟁 제품만 좋아진 동안 점유율은 {before:.1%}였다.",
         },

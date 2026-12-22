@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from catalog_pages import ENTRIES, TOPICS  # noqa: E402
+from catalog_pages import BREAKS, ENTRIES, TOPICS  # noqa: E402
 from make_gallery import figure_of, run_code  # noqa: E402
 
 import moniac as mn  # noqa: E402
@@ -373,10 +373,15 @@ def page(entry: dict, lang: str, folder: Path, write: bool) -> str:
     assert model.check() == [], (name, model.check())
 
     group = pt.GROUPS[cls.group][lang]
+    about = entry["about"][lang]
+    if name in BREAKS:  # the long descriptions are two paragraphs
+        opening = BREAKS[name][lang]
+        assert about.count(" " + opening) == 1, (name, lang, opening)
+        about = about.replace(" " + opening, "\n\n" + opening)
     parts = [
         f"# {title}",
         f"{words['function']}: `pt.{name}` · {words['group']}: {group}",
-        entry["about"][lang],
+        about,
         f"## {words['add']}",
         f"```python\n{SETUP}\n\n{entry['code']}\n```",
         f"![{words['alt_run'].format(title=title)}](../assets/patterns/{name}_run.png)",

@@ -2,7 +2,9 @@
 
 Function: `pt.material_delay` · Group: Delays and expectations
 
-Goods that are shipped, people in training and buildings under construction spend time on the way. A material delay holds what flows in inside a chain of stocks and lets it out later; nothing is lost and nothing is added, so what is in transit is the inflow times the delay time once the flows have settled. Each stock empties with the time constant `delay_time / order`. With one stock the first units of a step arrive at once and the rest trickle in. With more stocks the arrivals gather around the delay time, and a very high order approaches a conveyor belt (`mn.delay_conveyor`). The order is a number of stocks that you choose, `stage_1` to `stage_n`, and the built-in `mn.delay` computes the same outflow without showing the stocks.
+Goods that are shipped, people in training and buildings under construction spend time on the way. A material delay holds what flows in inside a chain of stocks and lets it out later; nothing is lost and nothing is added, so what is in transit is the inflow times the delay time once the flows have settled.
+
+Each stock empties with the time constant `delay_time / order`. With one stock the first units of a step arrive at once and the rest trickle in. With more stocks the arrivals gather around the delay time, and a very high order approaches a conveyor belt (`mn.delay_conveyor`). The order is a number of stocks that you choose, `stage_1` to `stage_n`, and the built-in `mn.delay` computes the same outflow without showing the stocks.
 
 ## Add it to a model
 

@@ -2,7 +2,9 @@
 
 Function: `pt.overshoot_and_collapse` · Group: Growth and adjustment
 
-A population lives on a resource that grows back, such as a forest. People are born faster when the resource is plentiful, and each person harvests from it. Growth of the population is a reinforcing loop; the shrinking resource closes a balancing loop around it, but only after the damage is done, because the resource is a stock that takes long to grow back. In logistic growth the limit is fixed and the stock stops below it. Here the population itself wears the limit down, so it grows past what the resource can carry and then falls with it.
+A population lives on a resource that grows back, such as a forest. People are born faster when the resource is plentiful, and each person harvests from it. Growth of the population is a reinforcing loop; the shrinking resource closes a balancing loop around it, but only after the damage is done, because the resource is a stock that takes long to grow back.
+
+In logistic growth the limit is fixed and the stock stops below it. Here the population itself wears the limit down, so it grows past what the resource can carry and then falls with it.
 
 ## Add it to a model
 

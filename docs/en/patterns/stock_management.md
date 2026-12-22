@@ -2,7 +2,9 @@
 
 Function: `pt.stock_management` · Group: Decisions
 
-Whoever keeps a stock at a goal while filling it takes time manages two stocks: the inventory, and the supply line of what is ordered and has not arrived. The orders of this structure have three parts: the demand that is expected, a share of the gap between the desired and the actual inventory, and a share of the gap of the supply line, weighted by `supply_line_weight`. Each gap closes a balancing loop. The loop through the inventory contains the acquisition delay, and a balancing loop with a delay oscillates when it is pushed hard. The loop through the supply line has no delay and damps the first: it stops the stage from ordering again what is already on its way. Stages in a row pass their orders on as demand, so each stage sees a larger swing than its customer caused. The example is the supply chain of the beer game, four stages chained through `orders`.
+Whoever keeps a stock at a goal while filling it takes time manages two stocks: the inventory, and the supply line of what is ordered and has not arrived. The orders of this structure have three parts: the demand that is expected, a share of the gap between the desired and the actual inventory, and a share of the gap of the supply line, weighted by `supply_line_weight`. Each gap closes a balancing loop. The loop through the inventory contains the acquisition delay, and a balancing loop with a delay oscillates when it is pushed hard. The loop through the supply line has no delay and damps the first: it stops the stage from ordering again what is already on its way.
+
+Stages in a row pass their orders on as demand, so each stage sees a larger swing than its customer caused. The example is the supply chain of the beer game, four stages chained through `orders`.
 
 ## Add it to a model
 

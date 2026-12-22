@@ -2,7 +2,9 @@
 
 Function: `pt.debt_dynamics` · Group: Economy
 
-Debt grows for two reasons: new borrowing, here a fixed share of income, and interest on the debt that exists. Interest is a reinforcing loop, since debt makes interest and unpaid interest makes debt. What a borrower can carry depends on income, so the variable to watch is the debt ratio, debt divided by income. Income that grows pulls the ratio down while interest pushes it up. The ratio settles at `deficit_ratio / (growth - interest_rate)` when income grows faster than the interest rate, and rises without limit when it does not. Because income is a flow per unit of time, the ratio is counted in units of time: 0.5 is half a year's income, or 50% of annual income. The example takes its income from another structure, `pt.exponential_growth`.
+Debt grows for two reasons: new borrowing, here a fixed share of income, and interest on the debt that exists. Interest is a reinforcing loop, since debt makes interest and unpaid interest makes debt.
+
+What a borrower can carry depends on income, so the variable to watch is the debt ratio, debt divided by income. Income that grows pulls the ratio down while interest pushes it up. The ratio settles at `deficit_ratio / (growth - interest_rate)` when income grows faster than the interest rate, and rises without limit when it does not. Because income is a flow per unit of time, the ratio is counted in units of time: 0.5 is half a year's income, or 50% of annual income. The example takes its income from another structure, `pt.exponential_growth`.
 
 ## Add it to a model
 

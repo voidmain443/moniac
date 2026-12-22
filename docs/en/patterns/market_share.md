@@ -2,7 +2,9 @@
 
 Function: `pt.market_share` · Group: Competition and learning
 
-Customers compare. This structure gives each product an attractiveness, a positive number that the model makes from price, quality, delivery delay or whatever customers weigh, and says that a product's share is its attractiveness divided by the sum over all products. Shares then always add up to one, and what counts is the attractiveness relative to the others, not its size. Customers do not switch at once, so the market share is a stock that approaches the indicated share over `adjustment_time`. Feed the attractiveness from a variable that the share itself improves, such as a learning curve or a network of users, and the structure becomes the reinforcing loop by which the larger product gets larger.
+Customers compare. This structure gives each product an attractiveness, a positive number that the model makes from price, quality, delivery delay or whatever customers weigh, and says that a product's share is its attractiveness divided by the sum over all products. Shares then always add up to one, and what counts is the attractiveness relative to the others, not its size.
+
+Customers do not switch at once, so the market share is a stock that approaches the indicated share over `adjustment_time`. Feed the attractiveness from a variable that the share itself improves, such as a learning curve or a network of users, and the structure becomes the reinforcing loop by which the larger product gets larger.
 
 ## Add it to a model
 

@@ -2,7 +2,9 @@
 
 Function: `pt.trend_extrapolation` · Group: Delays and expectations
 
-A planner who expects growth to continue needs a growth rate, and has only the past to read it from. This structure compares a perceived present value (the actual value, smoothed over `perception_time`) with a reference, the same value smoothed again over `historical_horizon`. The fractional gap between the two, divided by the horizon, is the growth rate they indicate, and the perceived trend follows it over `trend_time`. The forecast extends the perceived value by the trend. For a variable that grows at a constant rate the trend settles at exactly that rate; after a change of pace it lags, and a forecast made from it overshoots a turning point. The built-in `mn.trend` and `mn.forecast` are shorter forms of the same idea.
+A planner who expects growth to continue needs a growth rate, and has only the past to read it from. This structure compares a perceived present value (the actual value, smoothed over `perception_time`) with a reference, the same value smoothed again over `historical_horizon`. The fractional gap between the two, divided by the horizon, is the growth rate they indicate, and the perceived trend follows it over `trend_time`. The forecast extends the perceived value by the trend.
+
+For a variable that grows at a constant rate the trend settles at exactly that rate; after a change of pace it lags, and a forecast made from it overshoots a turning point. The built-in `mn.trend` and `mn.forecast` are shorter forms of the same idea.
 
 ## Add it to a model
 

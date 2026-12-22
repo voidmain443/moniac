@@ -2,7 +2,9 @@
 
 Function: `pt.capital_accumulation` · Group: Economy
 
-Capital produces output, a share of output is saved and invested, and investment adds to capital: a reinforcing loop. Capital also wears out in proportion to itself, a balancing loop. Whether growth goes on depends on how much output an extra unit of capital adds. With diminishing returns (`capital_share` below 1) each addition yields less, investment grows more slowly than depreciation, and capital approaches the steady state at which the two are equal. This is the core of the growth model of Solow with a constant labour force; the library model `solow_growth` adds population growth and technical progress. Output is written relative to a reference point, `productivity * (capital / reference_capital) ** capital_share`, so that every number has a unit that can be checked.
+Capital produces output, a share of output is saved and invested, and investment adds to capital: a reinforcing loop. Capital also wears out in proportion to itself, a balancing loop. Whether growth goes on depends on how much output an extra unit of capital adds. With diminishing returns (`capital_share` below 1) each addition yields less, investment grows more slowly than depreciation, and capital approaches the steady state at which the two are equal.
+
+This is the core of the growth model of Solow with a constant labour force; the library model `solow_growth` adds population growth and technical progress. Output is written relative to a reference point, `productivity * (capital / reference_capital) ** capital_share`, so that every number has a unit that can be checked.
 
 ## Add it to a model
 
