@@ -228,6 +228,7 @@ class _Reader:
                 raise ParseError(msg("vensim_duplicate", line=d.line, name=d.name), d.line)
             if key not in self.idents:
                 self.idents[key] = identifier(d.name, used)
+        self.arrays.variables = set(self.idents.values())
         labels = set(self.arrays.labels.values())
         for r in self.arrays.ranges.values():
             r.ident = identifier(r.name, used)

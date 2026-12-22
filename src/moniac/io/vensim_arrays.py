@@ -111,8 +111,10 @@ def check_names(raw: str, line: int) -> None:
     """Refuse a line break or a tab inside a name of a subscript range.
 
     Vensim reads a blank there. An element with another name than the file has would be
-    a name that nobody wrote, so the reader says so and shows it.
+    a name that nobody wrote, so the reader says so and shows it. A backslash at the end
+    of a line is Vensim's way to go on in the next line, and stays one blank.
     """
+    raw = re.sub(r"\\[ \t\r]*\n\s*", " ", raw)  # a line that goes on: Vensim's own syntax
     for piece in re.split(r"<->|->|[,:()]", raw):
         if any(not ch.isprintable() for ch in piece.strip()):
             shown = shown_text(piece.strip())
@@ -202,6 +204,7 @@ class Arrays:
         self.family: dict[str, tuple[str, ...] | None] = {}  # identifier -> its ranges
         self.table: list[tuple[str, str]] = []  # the subscripts met in equations
         self.by_ident: dict[str, Range] = {}
+        self.variables: set[str] = set()  # the identifiers of the model's variables
 
     # ---- ranges ---------------------------------------------------------
     def define(self, name: str, rest: str, copy: bool, line: int) -> None:
@@ -379,7 +382,14 @@ class Arrays:
         """The ranges that ``tree`` has to be written out over: a range of the left side
         stands for itself, and a range mapped onto one of them for that one."""
         bound: dict[str, str] = {}
+        counted: set[int] = set()  # the arguments of ELMCOUNT name a range, not a number
         for node in ir.walk(tree):
+            if isinstance(node, ir.Call) and node.func.upper() == "ELMCOUNT":
+                counted.update(id(arg) for arg in node.args)
+            if isinstance(node, ir.Name) and node.id in self.by_ident and id(node) not in counted:
+                key = self.by_ident[node.id].key  # a range as a number: the place of the element
+                if key in subs:
+                    bound[key] = key
             if not isinstance(node, ir.Subscript):
                 continue
             for key, _, marked, own in self._items(node, line, name):
@@ -396,13 +406,41 @@ class Arrays:
                     bound[key] = onto[0]
         return bound
 
+    @staticmethod
+    def _size(r: Range) -> int:
+        return len(r.elements or ())
+
+    def place(self, r: Range, label: str) -> int:
+        """The number that Vensim gives an element when a range is used as a value: its
+        place, counted from 1, in the largest range that holds the range (the first of
+        them in the file when several are as large)."""
+        own = set(r.elements or ())
+        best = r
+        for other in self.ranges.values():
+            if own <= set(other.elements or ()) and len(other.elements or ()) > len(
+                best.elements or ()
+            ):
+                best = other
+        first = next(
+            o for o in self.ranges.values() if set(o.elements or ()) == set(best.elements or ())
+        )
+        return (first.elements or ()).index(label) + 1
+
     def write(self, node: ir.Expr, binding: dict[str, str], line: int, name: str) -> ir.Expr:
         """``node`` with its subscripts written for moniac: ``binding`` gives the element
         that each range written out stands for in this part."""
         if isinstance(node, ir.Subscript):
             return self._subscript(node, binding, line, name)
         if isinstance(node, ir.Name) and node.id in self.by_ident:
-            raise Skip("subscript_value", text=self.by_ident[node.id].name)
+            r = self.by_ident[node.id]
+            if r.key not in binding:
+                raise Skip("subscript_value", text=r.name)
+            return ir.Number(float(self.place(r, binding[r.key])))
+        if isinstance(node, ir.Name) and node.id not in self.variables:
+            label = self.labels.get(canonical(node.id))
+            holders = [r for r in self.ranges.values() if label in (r.elements or ())]
+            if label is not None and holders:  # an element as a value: its number
+                return ir.Number(float(self.place(max(holders, key=self._size), label)))
         if isinstance(node, ir.Call) and node.func.upper() == "ELMCOUNT" and len(node.args) == 1:
             arg = node.args[0]
             if isinstance(arg, ir.Name) and arg.id in self.by_ident:
