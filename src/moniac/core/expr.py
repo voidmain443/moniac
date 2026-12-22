@@ -296,8 +296,9 @@ def _checked_tree(tree: ast.Expression, source: str, text: str, owner: str) -> a
         tree = _PathJoiner(source).visit(tree)
     tables = _read_tables(tree, source, owner)
     inside = _check_subscripts(tree, source, owner)
+    known = tables | inside  # made once: a table may have many points
     for node in ast.walk(tree):  # a tuple or list anywhere else (LANG-EXPR-8)
-        if isinstance(node, (ast.Tuple, ast.List)) and id(node) not in tables | inside:
+        if isinstance(node, (ast.Tuple, ast.List)) and id(node) not in known:
             raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
     for node in ast.walk(tree):
         if id(node) in inside:

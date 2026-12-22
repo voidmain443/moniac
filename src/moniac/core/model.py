@@ -1166,6 +1166,11 @@ def resolve_time(
         saveper if saveper is not None else (model.saveper if model.saveper is not None else step)
     )
     save = max(float(save), step)
+    # each setting is a number that a run can count steps with (SEM-TIME-7)
+    if not math.isfinite(step) or not math.isfinite((t1 - t0) / step):
+        raise SimulationError(msg("bad_setting", setting="dt", value=step))
+    if not math.isfinite(save):
+        raise SimulationError(msg("bad_setting", setting="saveper", value=save))
     return t0, t1, step, save
 
 

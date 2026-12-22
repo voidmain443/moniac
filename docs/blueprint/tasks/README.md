@@ -166,7 +166,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 | [T51](T51-specification.md) | Specification: SD-Markdown, the model IR and simulation semantics | 1, done | T14 | L |
 | [T52](T52-glossary.md) | Bilingual glossary of system dynamics terms | 1, done | none | M |
 | [T05](T05-split-viz.md) | Split the diagram module and the studio script without changing their output | 2, done | T04 | M |
-| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, item 6 before its merge | T14, T15 | L |
+| [T10](T10-subscripts.md) | Named dimensions (subscripts) | 2, merged, with item 6 and the fixes of its review | T14, T15 | L |
 | [T11](T11-modules-macros.md) | Modules and macros | 2, merged, with the fixes of its review and the limits on the size of copies; item 5 open | T10 | L |
 | [T12](T12-xmile-pysd.md) | XMILE import and export, better Vensim import, PySD bridge | 2, done | T14 | M |
 | [T17](T17-structure-catalog.md) | Structure catalog, first batch (`moniac.patterns`) | 2, done | T11 | L |
@@ -224,30 +224,33 @@ after the merge.
   made from a model shows labels in the language of the diagram, as the stock-and-flow
   diagram does. The glossary has the five terms that the catalog added.
 
+Merged on 23 December 2026:
+
+- T11: the size of what copies add, with what its merge fixed. The limits of LANG-MOD-8
+  and SEM-MACRO-3 count the nodes of the equations that copies bring (300,000) and the
+  characters of their text (5,000,000: paths, units, descriptions, and the names,
+  subscripts and numbers of the equations), none of the counts is less than what the
+  copies hold, and a copy of a module gives the checked tree other names without reading
+  text again. The document of 12.6 KB that took 18 minutes and 1 GB is an error after
+  0.05 s. The task file has the measurements.
+- The order of `SMOOTHN` and `DELAYN`, found while that merge was probed. The order had no
+  upper limit, in version 0.2.0 as well, and every stage is a hidden stock: an order of
+  40,000 in a document of 53 bytes took 2.8 s and 75 MB to compile. The stateful
+  functions of one model add at most 100,000 hidden elements in all (FN-STATE-2), counted
+  from the order before a stage is made. An order of infinity is an `EquationError`, where
+  it raised Python's `OverflowError`.
+- T10, item 6, with the fixes of its security review. The Vensim and XMILE readers, the
+  XMILE writer and the PySD bridge know dimensions, and 175 of the 283 test models pass.
+  The review confirmed ten groups of problems. The follow-up fixed them, with the limits
+  of the readers in one place of the guide and three new rules (SEM-TIME-7, SEM-RUN-5,
+  SEM-DIM-7), and the task file records the fixes. One of the ten is in version 0.2.0: a
+  model saved as Markdown reads back as another model when a title or a name of 72
+  letters or more ends in three hyphens after a space.
+
 Open, each for a branch of its own before 0.3:
 
-- T10, item 6: done on its branch, where the Vensim and XMILE readers, the XMILE writer
-  and the PySD bridge know dimensions and 175 of the 283 test models pass, with T18 and
-  T11 merged into it and what follows from the three tasks meeting. A security review of
-  the branch confirmed ten groups of problems, which the task file lists with the
-  decisions for the fixes. One of them is in version 0.2.0: a model saved as Markdown
-  reads back as another model when a title or a name of 72 letters or more ends in
-  three hyphens after a space. The fixes are a follow-up on the branch, and the merge
-  follows them.
-- T11: the size of what copies add. Merged on 23 December 2026 with what its merge
-  fixed: the limits of LANG-MOD-8 and SEM-MACRO-3 count the nodes of the equations that
-  copies bring (300,000) and the characters of their text (5,000,000: paths, units,
-  descriptions, and the names, subscripts and numbers of the equations), none of the
-  counts is less than what the copies hold, and a copy of a module gives the checked tree
-  other names without reading text again. The document of 12.6 KB that took 18 minutes
-  and 1 GB is an error after 0.05 s. The task file has the measurements.
-- The order of `SMOOTHN` and `DELAYN`, found while the merge above was probed and fixed
-  on 23 December 2026. The order had no upper limit, in version 0.2.0 as well, and every
-  stage is a hidden stock: an order of 40,000 in a document of 53 bytes took 2.8 s and
-  75 MB to compile. The stateful functions of one model add at most 100,000 hidden
-  elements in all (FN-STATE-2), counted from the order before a stage is made. An order of
-  infinity is an `EquationError`, where it raised Python's `OverflowError`.
-- T11, item 5: the import of Vensim's `:MACRO:`, after the rest of T10 is merged.
+- T11, item 5: the import of Vensim's `:MACRO:`. It can start, since the rest of T10 is
+  merged.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.
 - The studio draws no chart and no slider for a variable with dimensions, and it draws

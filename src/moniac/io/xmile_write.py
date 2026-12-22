@@ -23,12 +23,24 @@ What XMILE has no place for:
   (:mod:`moniac.io.xmile_functions`); other tools will not know them.
 - No diagram is written: the tool that opens the file lays the model out.
 
+A model with dimensions is written with ``<dimensions>`` and arrayed variables. A
+variable with dimensions is always written with its subscripts (``population[region]``),
+and a subscript marked for ``SUM``, ``PROD``, ``VMIN`` or ``VMAX`` as ``*``; ``VMIN`` and
+``VMAX`` are the ``MIN`` and ``MAX`` of XMILE with one argument. Values and equations for
+parts become one ``<element>`` for each element of the variable. A part that an equation
+defines for a whole dimension is written out for every element, and the first of them
+carries the part as moniac holds it (``moniac:part``, ``moniac:eqn``), so that moniac
+reads the same model back and other tools read the elements.
+
 Names in XMILE do not distinguish case, so a model with two names that differ only in
-case cannot be written.
+case cannot be written. The same holds for the dimensions and for the elements of one
+dimension, where a blank and an underscore are the same character too.
 """
 
 from __future__ import annotations
 
+import itertools
+import re
 from collections.abc import Callable
 from os import PathLike
 from pathlib import Path
@@ -36,12 +48,14 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .. import ir
 from .._version import __version__
+from ..core.dims import shown_text
 from ..core.expr import reserved_kind
 from ..core.integrator import ADAPTIVE
 from ..core.model import Model
 from ..errors import ModelError
 from ..i18n import msg
-from .xmile_expr import RESERVED_WORDS, Writer, number_text
+from .naming import canonical
+from .xmile_expr import RESERVED_WORDS, Writer, map_references, number_text
 from .xmile_functions import MONIAC_NAMESPACE, NAMESPACE, STANDARD_NAMES, write_call
 
 _METHOD_NAMES = {"euler": "Euler", "rk2": "RK2", "rk4": "RK4"}
@@ -71,11 +85,20 @@ def _unique(base: str, taken: set[str]) -> str:
     return name
 
 
-class _Document:
-    """Builds the text of one XMILE document from a model's IR."""
+_PLAIN_LABEL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*|[0-9]+")
 
-    def __init__(self, model: Model):
+
+class _Document:
+    """Builds the text of one XMILE document from a model's IR.
+
+    ``mark`` is how a subscript over which a function runs is written: ``*`` in XMILE,
+    and the name of the dimension with ``!`` for PySD, whose reader knows no ``*``.
+    """
+
+    def __init__(self, model: Model, mark: str = "*", reserved: dict[str, str] | None = None):
+        self.reserved = {**_RESERVED_TEXT, **(reserved or {})}
         self.model = model
+        self.mark = mark
         self.ir = model.to_ir()
         self.names = {e.name for e in self.ir}
         self.taken = {n.lower() for n in self.names}
@@ -87,16 +110,76 @@ class _Document:
                 seen[n.lower()] = n
         self.lookups = {e.name for e in self.ir if e.kind == "lookup"}
         self.fixed_step = self.ir.settings.method not in ADAPTIVE
-        self.writer = Writer(self.name, self.call)
+        self.dims = {d.name: d.elements for d in self.ir.dims}
+        self.shape = {e.name: e.dims for e in self.ir if e.dims}
+        self.check_dims()
+        self.writer = Writer(self.name, self.call, self.subscript)
         self.tables: list[str] = []  # graphical functions made from tables in equations
         self.owner = ""
 
+    def check_dims(self) -> None:
+        """Names of XMILE do not distinguish case, nor a blank from an underscore."""
+        seen = {n.lower(): n for n in self.names}
+        for dim, elements in self.dims.items():
+            if dim.lower() in seen:
+                raise ModelError(msg("xmile_case", first=seen[dim.lower()], second=dim))
+            seen[dim.lower()] = dim
+            labels = {canonical(dim): dim}
+            for label in elements:
+                key = canonical(label)
+                if key in labels:
+                    raise ModelError(msg("xmile_case", first=labels[key], second=label))
+                labels[key] = label
+        self.taken |= {d.lower() for d in self.dims}
+
     # ---- equations ------------------------------------------------------
     def name(self, name: str) -> str:
+        """A name in an equation; a variable with dimensions comes with its subscripts."""
+        if name in self.shape:
+            return f"{self.plain(name)}[{', '.join(self.plain(d) for d in self.shape[name])}]"
+        return self.plain(name)
+
+    def label(self, label: str) -> str:
+        """An element of a dimension as a subscript in an equation."""
+        plain = _PLAIN_LABEL.fullmatch(label) and label.lower() not in RESERVED_WORDS
+        return label if plain else f'"{label}"'
+
+    def subscript(self, node: ir.Subscript) -> str:
+        """``x[a, region]``: the subscripts in the order of the dimensions of ``x``."""
+        name = node.value.id
+        items = []
+        for dim in self.shape.get(name, ()):
+            picked = next((s for s in node.subs if s != dim and s in self.dims[dim]), None)
+            if picked is not None:
+                items.append(self.label(picked))
+            elif dim in node.reduce:
+                items.append(self.mark.replace("{dim}", self.plain(dim)))
+            else:
+                items.append(self.plain(dim))
+        return f"{self.plain(name)}[{', '.join(items)}]"
+
+    def bind(self, expr: ir.Expr, binding: dict[str, str]) -> ir.Expr:
+        """``expr`` for one element: the dimensions of ``binding`` become its elements."""
+
+        def one(node: ir.Expr) -> ir.Expr:
+            if isinstance(node, ir.Name) and node.id in self.shape:
+                node = ir.Subscript(node, self.shape[node.id], ())
+            if not isinstance(node, ir.Subscript):
+                return node
+            subs = tuple(s if s in node.reduce else binding.get(s, s) for s in node.subs)
+            if all(s in self.dims for s in subs) and not node.reduce:
+                return node.value  # as before: every dimension by its name
+            return ir.Subscript(node.value, subs, node.reduce)
+
+        return map_references(expr, one)
+
+    def plain(self, name: str) -> str:
+        if "." in name:  # the path of a member of a module: XMILE gets no such name
+            raise ModelError(msg("xmile_modules", names=name))
         if name not in self.names:
             kind = reserved_kind(name)
             if kind is not None:
-                return _RESERVED_TEXT[kind]
+                return self.reserved[kind]
         reserved = name.lower() in RESERVED_WORDS or name.lower() in STANDARD_NAMES
         return f'"{name}"' if reserved else name
 
@@ -109,8 +192,11 @@ class _Document:
                 return f"{name}({write(call.args[0])})"
         args = [write(a) for a in call.args]
         if call.func in self.lookups:
-            return f"{self.name(call.func)}({', '.join(args)})"
-        return write_call(call, args, fixed_step=self.fixed_step)
+            return f"{self.plain(call.func)}({', '.join(args)})"
+        if call.func in ("SUM", "PROD", "VMIN", "VMAX") and len(args) == 1:
+            # the array functions of XMILE (3.7.1): MIN and MAX of one array are VMIN, VMAX
+            return f"{call.func.removeprefix('V')}({args[0]})"
+        return write_call(call, args, fixed_step=self.fixed_step, dt=self.reserved["dt"])
 
     def equation(self, owner: str, expr: ir.Expr) -> str:
         self.owner = owner
@@ -137,11 +223,16 @@ class _Document:
     def variable(self, tag: str, e: ir.Element, body: list[str]) -> str:
         # XMILE has no constants; the mark keeps a computed constant one when moniac
         # reads the document back, and other tools ignore it
-        mark = ' moniac:kind="const"' if e.kind == "const" and e.value is None else ""
+        computed = e.kind == "const" and e.value is None and not e.values
+        mark = ' moniac:kind="const"' if computed else ""
         lines = [f"      <{tag} name={quoteattr(e.name)}{mark}>"]
         doc = _doc(e.doc)
         if doc:
             lines.append(f"        <doc>{escape(doc)}</doc>")
+        if e.dims:
+            lines.append("        <dimensions>")
+            lines += [f"          <dim name={quoteattr(d)}/>" for d in e.dims]
+            lines.append("        </dimensions>")
         lines += body
         if e.unit:
             lines.append(f"        <units>{escape(e.unit)}</units>")
@@ -163,6 +254,41 @@ class _Document:
             ]
         return [f"        <eqn>{escape(self.equation(owner, expr))}</eqn>"]
 
+    def body(self, e: ir.Element, expr: ir.Expr | None) -> list[str]:
+        """The equation of ``e``: ``<eqn>``, or one ``<element>`` for each element of a
+        variable that has values or parts."""
+        if not e.dims:
+            assert expr is not None
+            return self.eqn(e.name, expr)
+        if not e.values and not e.cases:
+            assert expr is not None
+            return [f"        <eqn>{escape(self.equation(e.name, expr))}</eqn>"]
+        lists = [self.dims[d] for d in e.dims]
+        lines: list[str] = []
+
+        def element(subs: tuple[str, ...], text: str, hint: str = "") -> None:
+            # PySD splits the attribute at each comma and keeps a blank after it
+            written = (", " if self.mark == "*" else ",").join(subs)
+            lines.append(f"        <element subscript={quoteattr(written)}{hint}>")
+            lines.append(f"          <eqn>{escape(text)}</eqn>")
+            lines.append("        </element>")
+
+        for subs, value in zip(itertools.product(*lists), e.values):
+            element(subs, number_text(value))
+        for case in e.cases:
+            free = [d for d, s in zip(e.dims, case.subs) if s == d]
+            if not free:
+                element(case.subs, self.equation(e.name, case.equation))
+                continue
+            whole = self.equation(e.name, case.equation)
+            hint = f" moniac:part={quoteattr(', '.join(case.subs))} moniac:eqn={quoteattr(whole)}"
+            for combo in itertools.product(*(self.dims[d] for d in free)):
+                binding = dict(zip(free, combo))
+                subs = tuple(binding.get(s, s) for s in case.subs)
+                element(subs, self.equation(e.name, self.bind(case.equation, binding)), hint)
+                hint = ""
+        return lines
+
     def variables(self) -> list[str]:
         inflows: dict[str, list[str]] = {e.name: list(e.inflows) for e in self.ir}
         outflows: dict[str, list[str]] = {e.name: list(e.outflows) for e in self.ir}
@@ -175,25 +301,27 @@ class _Document:
         out: list[str] = []
         for e in self.ir:
             if e.kind == "stock":
-                body = self.eqn(e.name, e.equation if e.equation is not None else ir.Number(0))
+                initial = e.equation
+                if initial is None and not e.values and not e.cases:
+                    initial = ir.Number(0)
+                body = self.body(e, initial)
                 extra = None
                 if e.rate is not None:
                     net = _unique(f"{e.name}_net_flow", self.taken)
                     inflows[e.name].append(net)
-                    flow = ir.Element(net, "flow", unit=None)
-                    extra = self.variable("flow", flow, self.eqn(net, e.rate))
+                    flow = ir.Element(net, "flow", unit=None, dims=e.dims)
+                    extra = self.variable("flow", flow, self.body(flow, e.rate))
                 body += [
-                    f"        <inflow>{escape(self.name(f))}</inflow>" for f in inflows[e.name]
+                    f"        <inflow>{escape(self.plain(f))}</inflow>" for f in inflows[e.name]
                 ]
                 body += [
-                    f"        <outflow>{escape(self.name(f))}</outflow>" for f in outflows[e.name]
+                    f"        <outflow>{escape(self.plain(f))}</outflow>" for f in outflows[e.name]
                 ]
                 out.append(self.variable("stock", e, body))
                 if extra:
                     out.append(extra)
             elif e.kind == "flow":
-                assert e.equation is not None
-                out.append(self.variable("flow", e, self.eqn(e.name, e.equation)))
+                out.append(self.variable("flow", e, self.body(e, e.equation)))
             elif e.kind == "lookup":
                 out.append(self.gf(e.name, e.points, e.extrapolate))
             elif e.kind == "data":
@@ -201,12 +329,11 @@ class _Document:
             elif e.value is not None:
                 out.append(self.variable("aux", e, [f"        <eqn>{number_text(e.value)}</eqn>"]))
             else:
-                assert e.equation is not None
-                out.append(self.variable("aux", e, self.eqn(e.name, e.equation)))
+                out.append(self.variable("aux", e, self.body(e, e.equation)))
         return out + self.tables
 
     def data(self, e: ir.Element) -> str:
-        if e.data is None:
+        if e.data is None or e.dims:
             raise ModelError(msg("xmile_data", name=e.name))
         if e.data.value is not None:
             return self.variable("aux", e, [f"        <eqn>{number_text(e.data.value)}</eqn>"])
@@ -224,6 +351,14 @@ class _Document:
         if s.saveper is not None:
             specs += f" moniac:saveper={quoteattr(number_text(s.saveper))}"
         variables = self.variables()
+        dims: list[str] = []
+        if self.dims:
+            dims.append("  <dimensions>")
+            for dim, elements in self.dims.items():
+                dims.append(f"    <dim name={quoteattr(dim)}>")
+                dims += [f"      <elem name={quoteattr(x)}/>" for x in elements]
+                dims.append("    </dim>")
+            dims.append("  </dimensions>")
         lines = [
             '<?xml version="1.0" encoding="utf-8"?>',
             f'<xmile version="1.0" xmlns="{NAMESPACE}" xmlns:moniac="{MONIAC_NAMESPACE}">',
@@ -238,6 +373,7 @@ class _Document:
             f"    <stop>{number_text(s.stop)}</stop>",
             f"    <dt>{number_text(s.dt)}</dt>",
             "  </sim_specs>",
+            *dims,
             "  <model>",
             "    <variables>",
             *variables,
@@ -248,22 +384,37 @@ class _Document:
         return "\n".join(lines) + "\n"
 
 
+def document(model: Model, mark: str = "*", reserved: dict[str, str] | None = None) -> str:
+    """The text of the XMILE document of ``model``. ``mark`` is how a subscript that a
+    function runs over is written: ``*`` in XMILE; ``{dim}!``, the name of the dimension
+    with ``!``, is the form that PySD reads."""
+    if model.functions:
+        raise ModelError(msg("function_save", names=", ".join(sorted(model.functions))))
+    if model.module_records or model.macro_records:  # modules and macros are not written yet
+        names = ", ".join([*model.module_records, *model.macro_records])
+        raise ModelError(msg("xmile_modules", names=names))
+    return _Document(model, mark, reserved).text()
+
+
+# The characters that XML 1.0 has no way to write: a document with one of them is not
+# well-formed, and no tool reads it
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
 def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     """``model`` as an XMILE 1.0 document; written to ``path`` when one is given.
 
     Returns the text of the document. The same model always gives the same text. See
     the module's description for what XMILE has no place for; a model that calls Python
-    functions, has dimensions, modules or macros, has a data variable without values or has two names that
-    differ only in case raises :class:`~moniac.ModelError`.
+    functions, has modules or macros, has a data variable without values or has two names
+    that differ only in case raises :class:`~moniac.ModelError`.
     """
-    if model.functions:
-        raise ModelError(msg("function_save", names=", ".join(sorted(model.functions))))
-    if model.dims:  # arrays of XMILE are not written yet: say so before any equation is
-        raise ModelError(msg("xmile_dims", dims=", ".join(model.dims)))
-    if model.module_records or model.macro_records:  # nor are its modules and macros
-        names = ", ".join([*model.module_records, *model.macro_records])
-        raise ModelError(msg("xmile_modules", names=names))
-    text = _Document(model).text()
+    text = document(model)
+    found = _NOT_XML.search(text)
+    if found:  # a description or a unit with a character that no XML document may hold
+        around = text[max(0, found.start() - 30) : found.start()]
+        code = f"U+{ord(found.group()):04X}"
+        raise ModelError(msg("xmile_character", code=code, text=shown_text(around)))
     if path is not None:
         Path(path).write_text(text, encoding="utf-8")
     return text

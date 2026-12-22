@@ -1,15 +1,21 @@
 """Safety and release checks: where files go, what error messages show, the error
 classes, the public names and the version number in every place that carries it."""
 
+import importlib.util
 import json
 import re
+import time
+import unicodedata
 import urllib.error
+import warnings
 from dataclasses import replace
 from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
 
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 import moniac as mn
 from moniac import i18n
@@ -351,6 +357,16 @@ NOT_ELEMENTS = [
     *("a\uff0cb", "a\uff02b", "a\uff3cb", "a\uff1db"),  # NFKC makes a comma, a quote, \ and =
 ]
 DIMS = "dim d: a, zz\nstock s[d] = 1\nflow f[d]: -> s = 0\n"
+VENSIM_END = (
+    "INITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\nTIME STEP = 1 ~~|\nSAVEPER = TIME STEP ~~|\n"
+)
+XMILE_DIMS = (
+    '<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+    "<sim_specs><start>0</start><stop>2</stop><dt>1</dt></sim_specs>"
+    "<dimensions>%s</dimensions><model><variables>"
+    '<aux name="x"><dimensions><dim name="region"/></dimensions><eqn>1</eqn></aux>'
+    "</variables></model></xmile>"
+)
 
 
 @pytest.mark.spec("LANG-DIM-1", "IR-DIM-1")
@@ -388,6 +404,145 @@ def test_what_cannot_name_an_element_is_refused_wherever_it_comes_from(label):
     ):
         with pytest.raises(mn.MoniacError):
             mn.parse(text)
+
+
+@pytest.mark.spec("LANG-DIM-1", "IR-DIM-1")
+@pytest.mark.parametrize("label", NOT_ELEMENTS, ids=[ascii(x) for x in NOT_ELEMENTS])
+def test_a_file_cannot_name_an_element_that_the_language_refuses(label):
+    # T10, item 6: a name from a file names an element only if it passes LANG-DIM-1. The
+    # readers end in a ParseError that shows the name, never in another name.
+    quoted = f'region: zz, "{label}" ~~|\nx[region] = 1 ~~|\n' + VENSIM_END
+    with pytest.raises(mn.ParseError, match="line 1") as info:
+        mn.read_vensim(quoted)
+    assert "\n" not in str(info.value) and "\r" not in str(info.value)
+    xmile = (
+        XMILE_DIMS % f'<dim name="region"><elem name="zz"/><elem name={quoteattr(label)}/></dim>'
+    )
+    with pytest.raises(mn.ParseError) as info:
+        mn.read_xmile(xmile)
+    assert "\n" not in str(info.value) and "\r" not in str(info.value)
+    # the same name without quotes is either refused or, where the characters are syntax
+    # of Vensim (a comma, nothing at all), read as what Vensim reads: elements that pass
+    try:
+        m = mn.read_vensim(f"region: zz, {label} ~~|\nx[region] = 1 ~~|\n" + VENSIM_END)
+    except mn.ParseError:
+        return
+    assert label in ("a,b", "", " ", "\t")
+    assert m.dims["region"].elements in (("zz", "a", "b"), ("zz",))
+
+
+@pytest.mark.parametrize("name", ["so\nuth", 'so"uth', "so\\uth", "so[uth", "so]uth"])
+def test_an_element_name_from_a_file_with_a_break_a_quote_a_backslash_or_a_bracket(name):
+    started = time.perf_counter()
+    for text in (
+        f'region: north, "{name}" ~~|\nx[region] = 1 ~~|\n' + VENSIM_END,
+        f"region: north, {name} ~~|\nx[region] = 1 ~~|\n" + VENSIM_END,
+    ):
+        with pytest.raises(mn.ParseError):
+            mn.read_vensim(text)
+    # as a subscript in an equation it is an element that the range lacks, or an
+    # equation that cannot be read
+    used = f"region: north, south ~~|\nx[region] = 1 ~~|\ny = x[{name}] ~~|\n" + VENSIM_END
+    with pytest.raises((mn.ParseError, mn.EquationError)):
+        mn.read_vensim(used)
+    dims = f'<dim name="region"><elem name="north"/><elem name={quoteattr(name)}/></dim>'
+    with pytest.raises(mn.ParseError, match="cannot name an element"):
+        mn.read_xmile(XMILE_DIMS % dims)
+    part = f"<element subscript={quoteattr(name)}><eqn>1</eqn></element>"
+    with pytest.raises(mn.ParseError):
+        mn.read_xmile(
+            (XMILE_DIMS % '<dim name="region"><elem name="north"/></dim>').replace(
+                "<eqn>1</eqn>", part
+            )
+        )
+    # in an equation of XMILE a subscript that is no name leaves the variable out, with
+    # an entry of the report, or is an equation that cannot be read
+    used = (XMILE_DIMS % '<dim name="region"><elem name="north"/></dim>').replace(
+        "</variables>", f'<aux name="y"><eqn>{escape("x[" + name + "]")}</eqn></aux></variables>'
+    )
+    try:
+        m = mn.read_xmile(used)
+    except mn.ParseError:
+        pass
+    else:
+        assert "y" not in m.elements
+        assert [e["action"] for e in m.meta["import"]["entries"]] == ["skipped"]
+    assert time.perf_counter() - started < 1
+
+
+def test_a_file_cannot_ask_for_more_elements_than_the_readers_build():
+    from moniac.io.arrays import MAX_CELLS, MAX_ELEMENTS, MAX_PARTS
+
+    big = 10**9
+    files = [
+        f"region: (a1-a{big}) ~~|\nx[region] = 1 ~~|\n",
+        f"region: north, (a1-a{big}), (b1-b{big}) ~~|\nx[region] = 1 ~~|\n",
+        f"region: (a1-a{10**30}) ~~|\nx[region] = 1 ~~|\n",
+        f"inner: (a1-a{MAX_ELEMENTS}) ~~|\nouter: inner, b ~~|\nx[outer] = 1 ~~|\n",
+        # no dimension is too large, the variable is
+        "a: (a1-a2000) ~~|\nb: (b1-b2000) ~~|\nx[a, b] = 1 ~~|\n",
+    ]
+    for text in files:
+        started = time.perf_counter()
+        with pytest.raises(mn.ParseError, match=r"line \d+.*at most"):
+            mn.read_vensim(text + VENSIM_END)
+        assert time.perf_counter() - started < 1, text[:40]
+    documents = [
+        XMILE_DIMS % f'<dim name="region" size="{big}"/>',
+        XMILE_DIMS % f'<dim name="region" size="{MAX_ELEMENTS + 1}"/>',
+        (XMILE_DIMS % '<dim name="region" size="2000"/><dim name="b" size="2000"/>').replace(
+            '<dim name="region"/>', '<dim name="region"/><dim name="b"/>'
+        ),
+    ]
+    for text in documents:
+        started = time.perf_counter()
+        with pytest.raises(mn.ParseError, match="at most"):
+            mn.read_xmile(text)
+        assert time.perf_counter() - started < 1, text[-200:]
+    # a size that is no whole number of ASCII digits is no size
+    for size in ("1e9", "-1", "0", "\uff13", "9" * 40, ""):
+        with pytest.raises(mn.ParseError, match="dimension"):
+            mn.read_xmile(XMILE_DIMS % f'<dim name="region" size="{size}"/>')
+    assert MAX_ELEMENTS == MAX_PARTS == 100_000 and MAX_CELLS == 1_000_000
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match=f"원소가 {big}개인 차원.*{MAX_ELEMENTS}개까지"):
+        mn.read_xmile(documents[0])
+
+
+def test_a_dimension_at_the_limit_is_read_in_time():
+    from moniac.io.arrays import MAX_ELEMENTS
+
+    n = MAX_ELEMENTS
+    started = time.perf_counter()
+    m = mn.read_vensim(
+        f"region: (r1-r{n}) ~~|\nsub: (r1-r{n - 1}) ~~|\nx[region] = 1 ~~|\n"
+        f"y[sub] = x[sub] + region ~~|\ny[r{n}] = 3 ~~|\n" + VENSIM_END
+    )
+    assert len(m.dims["region"].elements) == n
+    back = mn.read_xmile(XMILE_DIMS % f'<dim name="region" size="{n}"/>')
+    assert back.dims["region"].elements[-1] == str(n)
+    assert time.perf_counter() - started < 20  # seconds, where a quadratic pass takes minutes
+
+
+def test_pysd_gets_no_name_of_a_dimension_or_an_element_that_it_would_not_escape():
+    # PySD 3.15 writes the name of a dimension between two quotes of generated Python
+    # code as it is; see moniac.io.pysd
+    from moniac.io.pysd import xmile_for_pysd
+
+    for label in ("a'b", "a b", "0-14", "a.b", "é", "1"):
+        m = mn.Model("t", stop=1)
+        try:
+            m.dim("region", ["zz", label])
+        except mn.DimensionError:
+            continue  # no element of any model
+        m.const("x", 1, dims="region")
+        with pytest.raises(mn.ModelError, match="PySD"):
+            xmile_for_pysd(m)
+    m = mn.Model("t", stop=1)
+    m.dim("지역", ["a", "b"])
+    m.const("x", 1, dims="지역")
+    with pytest.raises(mn.ModelError, match="지역"):
+        xmile_for_pysd(m)
 
 
 @pytest.mark.spec("LANG-DIM-1", "LANG-LEX-5")
@@ -743,6 +898,122 @@ def test_the_site_of_a_call_in_an_ir_document_is_a_whole_number():
             list(numbered(hostile))[i]["site"] = bad
             with pytest.raises(mn.ModelError, match="site"):
                 mn.ir.Model.from_json(json.dumps(hostile))
+
+
+# Since T11 a dot in a name is the path of a member of a module (retailer.orders). A file
+# of another tool has no modules of moniac, so no name of a file is such a path.
+FULL_STOPS = [c for c in map(chr, range(0x110000)) if "." in unicodedata.normalize("NFKC", c)]
+
+
+def _paths(model: mn.Model) -> list[str]:
+    """Every name with a dot that the model holds: variables, dimensions, references."""
+    tree = model.to_ir()
+    names = [e.name for e in tree.elements] + [d.name for d in tree.dims]
+    for e in tree.elements:
+        for expr in (e.equation, e.rate, *(c.equation for c in e.cases)):
+            for node in mn.ir.walk(expr) if expr is not None else ():
+                if isinstance(node, mn.ir.Name):
+                    names.append(node.id)
+                elif isinstance(node, mn.ir.Call):
+                    names.append(node.func)
+    return [n for n in names if "." in unicodedata.normalize("NFKC", n)]
+
+
+def _read_or_refuse(reader, text: str) -> mn.Model | None:
+    try:
+        model = reader(text)
+    except (mn.ParseError, mn.EquationError):
+        return None
+    assert _paths(model) == [], ascii(text)
+    assert not model.modules and not model.to_ir().modules
+    return model
+
+
+def test_the_characters_that_become_a_full_stop_are_known():
+    assert {".", "\uff0e", "\u2024", "\ufe52"} <= set(FULL_STOPS) and len(FULL_STOPS) == 32
+
+
+@pytest.mark.parametrize("dot", FULL_STOPS, ids=[f"U+{ord(c):04X}" for c in FULL_STOPS])
+def test_a_name_from_a_vensim_file_is_never_the_path_of_a_module(dot):
+    end = "\n" + VENSIM_END
+    # a variable, with and without quotes: an identifier, and the report says so
+    for name in (f"a{dot}b", f'"a{dot}b"'):
+        m = _read_or_refuse(mn.read_vensim, f"{name} = 1 ~~|\ny = {name} * 2 ~~|{end}")
+        if m is not None:
+            assert list(m.elements) == ["y"] or "y" in m.elements
+            assert all("." not in n for n in m.elements)
+            assert m.run()["y"].iloc[-1] == 2
+    # a name that the file does not define, and a function: the variable is left out
+    for equation in (f"x + retailer{dot}orders", f"retailer{dot}orders(x)", f"x{dot}real"):
+        m = _read_or_refuse(mn.read_vensim, f"x = 1 ~~|\ny = {equation} ~~|{end}")
+        if m is not None:
+            assert "y" not in m.elements
+            entry = m.meta["import"]["entries"][-1]
+            assert (entry["action"], entry["what"]) == ("skipped", "dotted_name")
+            assert "'y'" in entry["message"]["en"] and "'y'" in entry["message"]["ko"]
+    # a dimension and an element
+    m = _read_or_refuse(
+        mn.read_vensim,
+        f"re{dot}gion: n, s ~~|\nx[re{dot}gion] = 1 ~~|\ny = SUM(x[re{dot}gion!]) ~~|{end}",
+    )
+    if m is not None:
+        assert all("." not in d for d in m.dims) and m.run()["y"].iloc[-1] == 2
+    for label in (f"n{dot}e", f'"n{dot}e"'):
+        text = f"region: {label}, s ~~|\nx[region] = 1, 2 ~~|\ny = x[{label}] ~~|{end}"
+        m = _read_or_refuse(mn.read_vensim, text)
+        if m is not None:  # an element is a label, never a name: it stays text in brackets
+            back = mn.parse(m.to_markdown())
+            assert not back.modules and back.to_ir().elements == m.to_ir().elements
+            assert m.run()["y"].iloc[-1] == 1
+
+
+@pytest.mark.parametrize("dot", FULL_STOPS, ids=[f"U+{ord(c):04X}" for c in FULL_STOPS])
+def test_a_name_from_an_xmile_file_is_never_the_path_of_a_module(dot):
+    def document(dims: str, variables: str) -> str:
+        return XMILE_DIMS.replace("%s", dims).replace(
+            '<aux name="x"><dimensions><dim name="region"/></dimensions><eqn>1</eqn></aux>',
+            variables,
+        )
+
+    for use in (f'"a{dot}b" * 2', f"a{dot}b * 2", f"retailer{dot}orders + 1", f"f{dot}g(1)"):
+        variables = f'<aux name="a{dot}b"><eqn>1</eqn></aux><aux name="y"><eqn>{use}</eqn></aux>'
+        m = _read_or_refuse(mn.read_xmile, document("", variables))
+        if m is not None:
+            assert all("." not in n for n in m.elements)
+            if "y" not in m.elements:
+                assert [e["action"] for e in m.meta["import"]["entries"]][-1] == "skipped"
+    dims = f'<dim name="re{dot}gion"><elem name="n{dot}e"/><elem name="s"/></dim>'
+    variables = (
+        f'<aux name="x"><dimensions><dim name="re{dot}gion"/></dimensions><eqn>1</eqn></aux>'
+        f'<aux name="y"><eqn>SUM(x[*]) + x["n{dot}e"]</eqn></aux>'
+    )
+    m = _read_or_refuse(mn.read_xmile, document(dims, variables))
+    if m is not None:
+        assert all("." not in d for d in m.dims)
+        back = mn.read_xmile(m.to_xmile())
+        assert not back.modules and _paths(back) == []
+
+
+def test_xmile_and_pysd_get_no_model_with_modules_with_or_without_dimensions():
+    from moniac.io.pysd import xmile_for_pysd
+
+    plain = mn.load("solow_population")
+    arrayed = mn.parse(
+        "dim region: north, south\n"
+        "const growth = 0.1\n"
+        "module one:\n  input rate = growth\n  stock level[region] = 1\n"
+        "  flow change[region]: -> level = level * rate\n  output level\nend\n"
+        "aux total = SUM(one.level[region!])\n"
+    )
+    assert arrayed.dims and arrayed.modules and arrayed.run()["total"].iloc[-1] > 2
+    with_pysd = importlib.util.find_spec("pysd") is not None  # an optional package
+    for m in (plain, arrayed):
+        writers = [m.to_xmile, lambda m=m: xmile_for_pysd(m), *([m.to_pysd] if with_pysd else [])]
+        for write in writers:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # of PySD's own imports
+                with pytest.raises(mn.ModelError, match="modules and macros to XMILE yet"):
+                    write()
 
 
 # --------------------------------------------------------------------------
@@ -1818,3 +2089,1331 @@ def test_a_model_at_the_limit_of_hidden_elements_compiles_in_seconds():
     many = "aux x = 1\n" + "".join(f"aux y{i} = DELAYN(x, 3, 0, 10000)\n" for i in range(40))
     error = _measured(many, 60, 600)
     assert isinstance(error, mn.ModelError) and "'y5'" in str(error)
+
+
+# ---- a saved Markdown model reads back as the model that was saved (LANG-DOC-2) ---------
+# The front matter holds text that a file gave: titles, descriptions, labels, the report of
+# an import. No such text may end the front matter early, or write a line that the rest of
+# the document reads as its own.
+
+_NB = "\u00a0"
+_INJECT = (
+    "A" * 81
+    + " ---"
+    + _NB * 80
+    + " ```sd"
+    + _NB * 80
+    + " const injected = 42"
+    + _NB * 80
+    + " @sim stop=3 dt=0.25"
+    + _NB * 80
+    + " ```"
+    + _NB * 80
+    + " end"
+)
+FRONT_MATTER_TEXTS = [
+    "A" * 81 + " ---",  # PyYAML folded a long value, and " ---" stood on a line of its own
+    "A" * 81 + " ...",
+    "a" * 80 + " ---",
+    _INJECT,
+    "---",
+    "...",
+    " ---",
+    "x\n---\ny",
+    "x\r---\ry",
+    "x\r\n---\r\ny",
+    "x\x85---\x85y",
+    "x\u2028---\u2028y",
+    "x\u2029---\u2029y",
+    "x\x0b---\x0cy",
+    "x\x1c---\x1d---\x1ey",
+    "a\n\n\n---\n\nb",
+    "'\n---\n'",
+    '"\n---\n"',
+    "key: 'v\n---\nid: other",
+    "x: |\n  ---\n",
+    "```sd\nconst injected = 42\n```",
+    "~~~sd\nconst injected = 42\n~~~",
+    "    ```sd\n    const injected = 42\n    ```",
+    "@sim stop=3 dt=0.25",
+    "a: b",
+    "- a",
+    "# x",
+    "'q'",
+    '"q"',
+    "a\\nb",
+    "{a: 1}",
+    "[1]",
+    "*a",
+    "&a",
+    "!!python/object/apply:os.system ['true']",
+    "|",
+    ">",
+    "%TAG ! tag:x,2000:",
+    "\ufeffx",
+    "a\tb",
+    "null",
+    "~",
+    "1e3",
+    "yes",
+    " lead",
+    "trail ",
+    "한글 --- 제목",
+    _NB * 200,
+]
+_IDS = [f"text{i}" for i in range(len(FRONT_MATTER_TEXTS))]
+_SPECS = "<start>0</start><stop>7</stop><dt>0.5</dt>"
+_VENSIM_7 = (
+    "INITIAL TIME = 0 ~~|\nFINAL TIME = 7 ~~|\nTIME STEP = 0.5 ~~|\nSAVEPER = TIME STEP ~~|\n"
+)
+
+
+def _as_markdown_holds(e):
+    """An element as SD-Markdown holds it: a unit and a description are one line each, a
+    unit has no bracket and no ``#``, and the display label is not saved."""
+
+    def one(text, drop=""):
+        if not isinstance(text, str):
+            return text
+        return " ".join(re.sub(drop, " ", text).split() if drop else text.split()) or None
+
+    return replace(e, label=None, unit=one(e.unit, r"[\[\]#]"), doc=one(e.doc))
+
+
+def assert_saved_model_is_the_model(m: mn.Model, tmp_path: Path) -> mn.Model:
+    path = tmp_path / "saved.md"
+    m.save(path)
+    back = mn.load(path)
+    ours, theirs = m.to_ir(), back.to_ir()
+    assert [e.name for e in theirs.elements] == [e.name for e in ours.elements]
+    assert tuple(map(_as_markdown_holds, theirs.elements)) == tuple(
+        map(_as_markdown_holds, ours.elements)
+    )
+    assert theirs.settings == ours.settings
+    assert (back.start, back.stop, back.dt) == (m.start, m.stop, m.dt)
+    assert back.title == m.title and back.description == m.description
+    assert back.meta.get("labels") == m.meta.get("labels")
+    assert back.meta.get("import") == m.meta.get("import")
+    assert "injected" not in back.elements
+    return back
+
+
+def _xmile_with(title="t", unit='"u"', name='"v"', doc="d", units="u") -> str:
+    return (
+        f'<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+        f"<header><name>{title}</name></header><sim_specs time_units={unit}>{_SPECS}</sim_specs>"
+        f"<model><variables><aux name={name}><eqn>5</eqn><doc>{doc}</doc><units>{units}</units>"
+        f'</aux><stock name="savings"><eqn>100</eqn><outflow>spend</outflow></stock>'
+        f'<flow name="spend"><eqn>savings*0.1</eqn></flow></variables></model></xmile>'
+    )
+
+
+@pytest.mark.parametrize("text", FRONT_MATTER_TEXTS, ids=_IDS)
+def test_lang_doc_2_a_model_from_xmile_saved_as_markdown_reads_back_the_same(text, tmp_path):
+    documents = [
+        _xmile_with(title=escape(text)),
+        _xmile_with(unit=quoteattr(text)),
+        _xmile_with(name=quoteattr(text)),
+        _xmile_with(doc=escape(text)),
+        _xmile_with(units=escape(text)),
+    ]
+    for i, document in enumerate(documents):
+        try:
+            m = mn.read_xmile(text=document)
+        except mn.MoniacError:
+            continue  # refused when it is read: nothing is saved
+        (tmp_path / str(i)).mkdir()
+        assert_saved_model_is_the_model(m, tmp_path / str(i))
+
+
+@pytest.mark.parametrize("text", FRONT_MATTER_TEXTS, ids=_IDS)
+def test_lang_doc_2_a_model_from_vensim_saved_as_markdown_reads_back_the_same(text, tmp_path):
+    quoted = '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    documents = [
+        f"{quoted} = 5 ~ u ~ d |\ny = 1 ~~|\n",
+        f"x = 5 ~ {text} ~ d |\ny = 1 ~~|\n",
+        f"x = 5 ~ u ~ {text} |\ny = 1 ~~|\n",
+        f"x = 5 ~ u ~ d ~ {text} |\ny = 1 ~~|\n",
+    ]
+    for i, document in enumerate(documents):
+        try:
+            m = mn.read_vensim(text=document + _VENSIM_7)
+        except mn.MoniacError:
+            continue
+        (tmp_path / str(i)).mkdir()
+        assert_saved_model_is_the_model(m, tmp_path / str(i))
+
+
+@pytest.mark.parametrize("text", FRONT_MATTER_TEXTS, ids=_IDS)
+def test_lang_doc_2_a_model_from_python_saved_as_markdown_reads_back_the_same(text, tmp_path):
+    for i, where in enumerate(("title", "description", "unit", "doc", "label", "labels", "key")):
+        model = {"title": "t", "description": "d"}
+        element = {"unit": "u", "doc": "d", "label": "l"}
+        if where in model:
+            model[where] = text
+        elif where in element:
+            element[where] = text
+        try:
+            m = mn.Model("m", start=0, stop=7, dt=0.5, **model)
+            m.const("v", 5, **element)
+        except mn.MoniacError:
+            continue
+        if where == "labels":
+            m.meta["labels"] = {"v": {"en": text, "ko": text}}
+        if where == "key":
+            m.meta["note"] = {text: [text, {"deep": text}]}
+        (tmp_path / str(i)).mkdir()
+        back = assert_saved_model_is_the_model(m, tmp_path / str(i))
+        assert back.meta.get("note") == m.meta.get("note")
+
+
+def test_lang_doc_2_the_six_files_of_the_review_read_back_as_they_were_saved(tmp_path):
+    stock = (
+        '<stock name="savings"><eqn>100</eqn><outflow>spend</outflow></stock>'
+        '<flow name="spend"><eqn>savings*0.1</eqn></flow>'
+    )
+
+    def xmile(title="", variables=stock):
+        header = f"<header><name>{title}</name></header>" if title else ""
+        return mn.read_xmile(
+            text='<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+            f"{header}<sim_specs>{_SPECS}</sim_specs><model><variables>{variables}</variables>"
+            "</model></xmile>"
+        )
+
+    long_name = "a" * 80 + " ---"
+    models = [
+        xmile("A" * 81 + " ---"),  # 2a: stop and dt fell back to 100 and 1
+        xmile(_INJECT),  # 2b: a constant and other settings were added
+        xmile("A&#10;---&#10;B"),  # 2c: an error of YAML
+        mn.read_vensim(text=f'"{long_name}" = 5 ~~|\ny = 1 ~~|\n' + _VENSIM_7),  # 2d
+        mn.read_vensim(text="x = 5 ~ u ~ doc ~ :SUPPLEMENTARY\n---\nmore |\n" + _VENSIM_7),  # 2e
+        xmile(variables=f'<aux name="{long_name}"><eqn>5</eqn></aux>'),  # 2f
+    ]
+    for i, m in enumerate(models):
+        (tmp_path / str(i)).mkdir()
+        back = assert_saved_model_is_the_model(m, tmp_path / str(i))
+        assert (back.start, back.stop, back.dt) == (0, 7, 0.5)
+
+
+def test_lang_doc_2_every_value_of_the_front_matter_stays_on_the_line_of_its_key():
+    from moniac.dsl.writer import front_matter
+
+    for text in FRONT_MATTER_TEXTS:
+        written = front_matter({"title": text, "labels": {"v": {"en": text}}, "list": [text]})
+        lines = written.split("\n")
+        assert len(lines) == 6 and len(written.splitlines()) == 6, ascii(text)
+        assert not any(line.rstrip(" \t") in ("---", "...") for line in lines)
+        assert yaml.safe_load(written)["title"] == text
+
+
+def test_lang_doc_2_the_front_matter_ends_at_a_mark_with_nothing_before_it():
+    # an indented --- continues a value, as it does in YAML: files that older versions
+    # wrote with folded values read as they always did
+    old = "---\nid: m\ntitle: AAAA\n  ---\ntime:\n  stop: 7\n  dt: 0.5\n---\nconst x = 1\n"
+    m = mn.parse(old)
+    assert (m.title, m.stop, m.dt, list(m.elements)) == ("AAAA ---", 7, 0.5, ["x"])
+    folded = "---\nid: m\ntitle: 'A\n\n  ---\n\n  B'\ntime: {stop: 7}\n---   \t\nconst x = 1\n"
+    m = mn.parse(folded)
+    assert (m.title, m.stop, list(m.elements)) == ("A\n---\nB", 7, ["x"])
+    assert mn.parse("---\nid: m\ntime: {stop: 7}\n...\nconst x = 1\n").stop == 7
+
+
+# ---------------------------------------------------------------------------------------
+# What the security review of the importers found: whatever a file holds, reading it ends
+# in an error of moniac's that names what is wrong, or in the model that the file says,
+# in a time that grows with the size of the file and of what is built.
+# ---------------------------------------------------------------------------------------
+def _entries(m: mn.Model) -> list[tuple[str, str, str | None]]:
+    return [(e["action"], e["what"], e["name"]) for e in m.meta["import"]["entries"]]
+
+
+def _last(m: mn.Model) -> dict:
+    return m.run(include_constants=True).iloc[-1].to_dict()
+
+
+def _xmile(variables: str, dims: str = "", specs: str = "<start>0</start><stop>2</stop><dt>1</dt>"):
+    dims = f"<dimensions>{dims}</dimensions>" if dims else ""
+    return (
+        '<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0" '
+        'xmlns:moniac="https://voidmain443.github.io/moniac/xmile">'
+        f"<sim_specs>{specs}</sim_specs>{dims}"
+        f"<model><variables>{variables}</variables></model></xmile>"
+    )
+
+
+def _refuses(read, seconds: float, megabytes: float | None, match: str, error=mn.ParseError) -> str:
+    """``read()`` ends in ``error`` within ``seconds`` at the pace of this machine
+    (:func:`_pace`), and with ``megabytes`` given before it took that much memory. The
+    memory is traced in a second call, which the tracing makes several times slower."""
+    import tracemalloc
+
+    began = time.perf_counter()
+    with pytest.raises(error, match=match) as caught:
+        read()
+    taken = time.perf_counter() - began
+    assert taken < seconds * _pace(), f"{taken:.1f} s"
+    if megabytes is not None:
+        tracemalloc.start()
+        try:
+            with pytest.raises(error, match=match):
+                read()
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < megabytes * 2**20, f"{peak / 2**20:.0f} MB"
+    return str(caught.value)
+
+
+def _in_time(seconds: float, read):
+    """What ``read()`` returns, within ``seconds`` at the pace of this machine
+    (:func:`_pace`)."""
+    began = time.perf_counter()
+    out = read()
+    taken = time.perf_counter() - began
+    assert taken < seconds * _pace(), f"{taken:.1f} s"
+    return out
+
+
+def test_the_limits_of_the_readers_are_the_numbers_of_the_guide():
+    from moniac.core import dims, integrator
+    from moniac.io import arrays, xmile, xmile_expr
+
+    assert (arrays.MAX_ELEMENTS, arrays.MAX_PARTS, arrays.MAX_CELLS) == (100_000, 100_000, 10**6)
+    assert (arrays.MAX_FILE_ELEMENTS, arrays.MAX_WRITTEN) == (200_000, 2_000_000)
+    assert (arrays.MAX_RANGE_DIGITS, arrays.MAX_RANGE_DEPTH) == (11, 100)
+    assert (arrays.MAX_NESTED, arrays.MAX_ROW) == (80, 250)
+    assert (xmile.MAX_WHOLE_PARTS, xmile_expr.MAX_NESTING) == (1000, 80)
+    assert (dims.MAX_NUMBERS, integrator.MAX_SAVED) == (10_000_000, 100_000_000)
+    for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        for number in ("100,000", "200,000", "1,000,000", "2,000,000", "10,000,000", "250", "80"):
+            assert number in text, (page, number)
+
+
+def test_parts_times_terms_of_one_variable_have_one_limit_asked_before_they_are_built():
+    """Finding 1b: 800 parts of the left side, each a VMAX over 800 elements of a subrange,
+    were 640,000 terms from 205 bytes: 3.5 s and 177 MB. Each factor passed the limit."""
+
+    def text(n: int) -> str:
+        return (
+            f"region: (r1-r{n + 1}) ~~|\nsub: (r1-r{n}) ~~|\nsub2: (r2-r{n + 1}) ~~|\n"
+            f"x[region] = 1 ~~|\ny[sub] = VMAX(x[sub2!]) ~~|\ny[r{n + 1}] = 0 ~~|\n" + VENSIM_END
+        )
+
+    message = _refuses(lambda: mn.read_vensim(text(800)), 2, 30, r"line 5.*at most 100000")
+    assert "parts of one variable" in message
+    m = _in_time(5, lambda: mn.read_vensim(text(200)))  # 200 parts and 40,000 terms
+    assert _last(m)["y[r1]"] == 1 and _last(m)["y[r201]"] == 0
+
+
+def test_the_parts_of_a_variable_are_counted_over_all_its_definitions():
+    """Finding 1c: ten definitions of 89,999 parts each were built and kept (2.2 s,
+    283 MB); the limit of 100,000 was asked of one definition at a time."""
+    head = "a: (a1-a300) ~~|\nb: (b1-b300) ~~|\n"
+    line = "x[a, b] :EXCEPT: [a1, b1] = 1 ~~|\n"
+    _refuses(lambda: mn.read_vensim(head + line * 10 + VENSIM_END), 2, 60, "at most 100000")
+    one = _in_time(5, lambda: mn.read_vensim(head + line + VENSIM_END))
+    assert _entries(one) == [("skipped", "subscript_cover", "x")]  # x[a1, b1] has no value
+
+
+def test_what_the_readers_write_out_for_a_file_has_a_limit():
+    """Many variables, each under the limit of its parts: what they are written out as
+    is counted for the file."""
+    head = "a: (a1-a300) ~~|\nb: (b1-b300) ~~|\nk[a, b] = 1 ~~|\n"
+    lines = "".join(f"x{i}[a, b] = k[a, b] + {i} ~~|\n" for i in range(12))
+    text = head + lines + VENSIM_END
+    assert len(_in_time(5, lambda: mn.read_vensim(text)).elements) == 13  # one equation each
+    parts = "".join(f"y{i}[a, b] :EXCEPT: [a1, b1] = k[a, b] * 2 + {i} ~~|\n" for i in range(12))
+    message = _refuses(lambda: mn.read_vensim(head + parts + VENSIM_END), 10, None, "2000000")
+    assert "write out" in message
+    mn.set_lang("ko")
+    _refuses(lambda: mn.read_vensim(head + parts + VENSIM_END), 5, None, "풀어 써야.*2000000개")
+
+
+def test_a_numbered_range_is_read_once_whatever_it_holds():
+    """Finding 1d: the pattern of a numbered range took 2.2 s on an item of 800 digits that
+    is no range, eight times as long for each doubling."""
+    for n in (800, 51_200):  # 51,200 digits: about a week before
+        text = "region: (" + "1" * n + "-" + "1" * n + "x), b ~~|\nx[region] = 1 ~~|\n" + VENSIM_END
+        m = _in_time(2, lambda text=text: mn.read_vensim(text))
+        assert len(m.dims["region"].elements) == 2
+    # a number that no range can have: the error says how many digits a number may have
+    text = "region: (a1-a" + "9" * 800 + ") ~~|\nx[region] = 1 ~~|\n" + VENSIM_END
+    message = _refuses(lambda: mn.read_vensim(text), 1, 5, "line 1.*more than 11 digits")
+    assert "at most 100000 elements" in message
+    mn.set_lang("ko")
+    _refuses(lambda: mn.read_vensim(text), 1, None, "1번째 줄.*11자리를 넘습니다")
+    mn.set_lang("en")
+    # the hyphen between the two elements is the middle one: names may hold hyphens
+    m = mn.read_vensim("age: (a-1-a-3) ~~|\nx[age] = 1, 2, 3 ~~|\n" + VENSIM_END)
+    assert m.dims["age"].elements == ("a-1", "a-2", "a-3")
+
+
+def test_a_numbered_range_keeps_the_zeros_that_the_file_writes():
+    # Vensim names the elements of (a01-a03) a01, a02, a03; the reader made a1, a2, a3
+    m = mn.read_vensim("r: (a01-a03), (b8-b10) ~~|\nx[r] = 1, 2, 3, 4, 5, 6 ~~|\n" + VENSIM_END)
+    assert m.dims["r"].elements == ("a01", "a02", "a03", "b8", "b9", "b10")
+    m = mn.read_vensim("r: (a01-a03) ~~|\nx[r] = 1, 2, 3 ~~|\ny = x[a02] ~~|\n" + VENSIM_END)
+    assert _last(m)["y"] == 2
+
+
+def test_the_elements_of_all_dimensions_of_a_file_have_one_limit():
+    """Finding 1e: forty ranges of 100,000 elements were 1,182 bytes, 4.9 s and 1,089 MB;
+    each range passed the limit of one dimension. Both readers count the file."""
+
+    def vensim(k: int) -> str:
+        ranges = "".join(f"r{i}: (e{i}x1-e{i}x100000) ~~|\n" for i in range(k))
+        return ranges + "y[r0] = 1 ~~|\nz[r1] = 2 ~~|\n" + VENSIM_END
+
+    def xmile(k: int) -> str:
+        dims = "".join(f'<dim name="d{i}" size="100000"/>' for i in range(k))
+        return _xmile('<aux name="x"><eqn>1</eqn></aux>', dims)
+
+    match = "300000 elements together.*200000"
+    _refuses(lambda: mn.read_vensim(vensim(40)), 3, 150, "line 3: .*" + match)
+    _refuses(lambda: mn.read_xmile(xmile(40)), 3, 150, "d2.*" + match)
+    m = _in_time(10, lambda: mn.read_vensim(vensim(2)))  # 200,000 elements: the limit
+    assert [len(d.elements) for d in m.dims.values()] == [100_000, 100_000]
+    assert len(_in_time(10, lambda: mn.read_xmile(xmile(2))).dims) == 2
+    mn.set_lang("ko")
+    _refuses(lambda: mn.read_xmile(xmile(3)), 3, None, "원소가 모두 300000개.*200000개를 넘습니다")
+
+
+def test_two_subranges_that_cover_a_range_are_found_in_time():
+    """Finding 1a: two subranges of 50,000 elements that cover a range took 15.1 s for 160
+    bytes: each element was looked up in a list."""
+    n = 50_000
+    text = f"a: (a1-a{n}) ~~|\nb: (b1-b{n}) ~~|\nall: a, b ~~|\nx[a] = 1 ~~|\nx[b] = 2 ~~|\n"
+    m = _in_time(1.5, lambda: mn.read_vensim(text + VENSIM_END))
+    assert len(m.dims["all"].elements) == 2 * n
+
+
+def test_ranges_used_as_numbers_are_read_in_time():
+    """Finding 1g: a set of every range was built for each range: 400 ranges took 0.73 s
+    and four times as long for each doubling (1,600 ranges: 12 s)."""
+    k = 1600
+    text = "".join(f"r{i}: (e{i}x1-e{i}x100) ~~|\n" for i in range(k))
+    text += "".join(f"x{i}[r{i}] = r{i} ~~|\n" for i in range(k))
+    m = _in_time(6, lambda: mn.read_vensim(text + VENSIM_END))
+    assert len(m.elements) == k
+
+
+def test_xmile_counts_the_numbers_of_a_variable_as_the_vensim_reader_does():
+    """Finding 1h: XMILE limited the length of the text of a list, not the count of its
+    numbers, and read 500,000 numbers for one variable."""
+
+    def text(rows: int) -> str:
+        n = rows * 1000
+        dims = f'<dim name="a" size="{rows}"/><dim name="b" size="1000"/>'
+        eqn = ",".join(["1"] * n)
+        shape = '<dimensions><dim name="a"/><dim name="b"/></dimensions>'
+        return _xmile(f'<aux name="x">{shape}<eqn>{eqn}</eqn></aux>', dims)
+
+    message = _refuses(lambda: mn.read_xmile(text(500)), 2, 40, "500000 numbers.*at most 100000")
+    assert "aux[@name='x']" in message
+    m = _in_time(5, lambda: mn.read_xmile(text(100)))  # 100,000 numbers: the limit
+    assert len(m.to_ir().elements[0].values) == 100_000
+    grid = "a: (a1-a400) ~~|\nb: (b1-b400) ~~|\n"
+    rows = ";".join([",".join(["1"] * 400)] * 400)
+    _refuses(
+        lambda: mn.read_vensim(grid + f"x[a, b] = {rows}; ~~|\n" + VENSIM_END),
+        2,
+        None,
+        "160000 numbers.*at most 100000",
+    )
+
+
+@pytest.mark.spec("SEM-DIM-7")
+def test_sem_dim_7_an_expression_computes_at_most_ten_million_numbers_at_a_time():
+    """Finding 1f: SUM(x[d0!, d1!] * y[d2!, d3!]) with four dimensions of 60 elements made
+    12,960,000 numbers (204 MB) at the run, from a file of 241 bytes. The limit of
+    1,000,000 was for one variable. The count comes from the shapes, before any array."""
+
+    def vensim(n: int) -> str:
+        ranges = "".join(f"d{i}: (e{i}x1-e{i}x{n}) ~~|\n" for i in range(4))
+        return (
+            ranges
+            + "x[d0, d1] = 1 ~~|\ny[d2, d3] = 2 ~~|\nt = SUM(x[d0!, d1!] * y[d2!, d3!]) ~~|\n"
+        )
+
+    def xmile(n: int) -> str:
+        dims = "".join(f'<dim name="d{i}" size="{n}"/>' for i in range(4))
+        x = '<aux name="x"><dimensions><dim name="d0"/><dim name="d1"/></dimensions><eqn>1</eqn></aux>'
+        y = '<aux name="y"><dimensions><dim name="d2"/><dim name="d3"/></dimensions><eqn>2</eqn></aux>'
+        return _xmile(x + y + '<aux name="t"><eqn>SUM(x[*, *] * y[*, *])</eqn></aux>', dims)
+
+    def run(m: mn.Model) -> float:
+        return float(m.run()["t"].iloc[-1])
+
+    match = "'t' computes 12960000 numbers at a time.*at most 10000000"
+    for read, text in ((mn.read_vensim, vensim(60) + VENSIM_END), (mn.read_xmile, xmile(60))):
+        _refuses(lambda read=read, text=text: run(read(text)), 2, 20, match, mn.DimensionError)
+    assert run(mn.read_vensim(vensim(40) + VENSIM_END)) == 2 * 40**4  # 2,560,000 numbers
+    assert run(mn.read_xmile(xmile(40))) == 2 * 40**4
+    # the same in a model written as text, and in a variable of that size
+    lines = "".join(
+        f"dim d{i}: " + ", ".join(f"e{i}x{j}" for j in range(60)) + "\n" for i in range(4)
+    )
+    text = lines + "const x[d0, d1] = 1\nconst y[d2, d3] = 2\n"
+    with pytest.raises(mn.DimensionError, match="12960000 numbers"):
+        mn.parse(text + "aux t = SUM(x[d0!, d1!] * y[d2!, d3!])\n@sim stop=1").run()
+    with pytest.raises(mn.DimensionError, match=r"'z' computes 12960000.*\[d0, d1, d2, d3\]"):
+        mn.parse(text + "aux z[d0, d1, d2, d3] = x[d0, d1] * y[d2, d3]\n@sim stop=1").run()
+    mn.set_lang("ko")
+    with pytest.raises(mn.DimensionError, match="한 번에 숫자를 12960000개.*10000000개까지"):
+        mn.parse(text + "aux t = SUM(x[d0!, d1!] * y[d2!, d3!])\n@sim stop=1").run()
+
+
+REGION = "region: north, south ~~|\nx[region] = 1, 2 ~~|\n"
+
+
+@pytest.mark.parametrize("sub", ["'(a)'", "'()7'", "'()0'", '"(a)"', "(a)", "s_1", "s_9", '"s_1"'])
+def test_a_subscript_is_an_element_or_a_range_of_the_file_or_an_error(sub):
+    """Finding 3: a subscript in quotes with a parenthesis reached int(): x['(a)'] was a
+    ValueError, x['()7'] an IndexError, and x['()0'] read as x[south] without a word."""
+    text = REGION + f"z = x[south] ~~|\ny = x[{sub}] ~~|\n" + VENSIM_END
+    with pytest.raises(mn.ParseError, match="line 4.*not a subscript range or an element"):
+        mn.read_vensim(text)
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match="4번째 줄"):
+        mn.read_vensim(text)
+
+
+def test_an_element_with_a_parenthesis_is_read_as_it_is_written():
+    text = 'region: north, s(x) ~~|\nx[region] = 1, 2 ~~|\ny = x["s(x)"] ~~|\nz = x[s(x)] ~~|\n'
+    m = mn.read_vensim(text + VENSIM_END)
+    assert m.dims["region"].elements == ("north", "s(x)")
+    assert (_last(m)["y"], _last(m)["z"]) == (2, 2)
+    text = 'region: "a,b", "c]d" ~~|\nx[region] = 1, 2 ~~|\ny = x["a,b"] ~~|\n' + VENSIM_END
+    with pytest.raises(mn.ParseError, match="cannot name an element"):
+        mn.read_vensim(text)  # LANG-DIM-1: no comma and no bracket in the name of an element
+
+
+def _documents(doctype: str = "") -> list[tuple[str, bytes | str]]:
+    """One document in every encoding that the reader names, with and without a mark."""
+    marks = {
+        "utf-8": b"\xef\xbb\xbf",
+        "utf-16-le": b"\xff\xfe",
+        "utf-16-be": b"\xfe\xff",
+        "utf-32-le": b"\xff\xfe\x00\x00",
+        "utf-32-be": b"\x00\x00\xfe\xff",
+    }
+    out: list[tuple[str, bytes | str]] = []
+    for codec, mark in marks.items():
+        declared = codec.rsplit("-", 1)[0] if codec != "utf-8" else codec
+        for with_line in (True, False):
+            text = XMILE.format(encoding=declared, doctype=doctype, name="t")
+            text = text if with_line else text.split("?>\n", 1)[1]
+            out.append((f"{codec}, no mark, line={with_line}", text.encode(codec)))
+            out.append((f"{codec}, mark, line={with_line}", mark + text.encode(codec)))
+    out.append(("str", XMILE.format(encoding="utf-8", doctype=doctype, name="t")))
+    out.append(
+        ("str that names utf-16", XMILE.format(encoding="utf-16", doctype=doctype, name="t"))
+    )
+    out.append(
+        ("str with a mark", "\ufeff" + XMILE.format(encoding="utf-8", doctype=doctype, name="t"))
+    )
+    return out
+
+
+def test_xmile_is_read_in_the_encodings_that_the_reader_names(tmp_path):
+    """Finding 4: the reader decodes the bytes itself, from UTF-8, UTF-16 and UTF-32 with
+    or without a byte-order mark, and the parser gets that text and never the bytes."""
+    from moniac.io import xmile
+
+    assert sorted(xmile.ENCODINGS) == ["utf-16", "utf-32", "utf-8"]
+    for label, document in _documents():
+        m = mn.read_xmile(text=document)
+        assert _last(m)["x"] == 5, label
+        if isinstance(document, bytes):
+            assert _last(mn.read_xmile(document))["x"] == 5, label
+            path = tmp_path / "model.xmile"
+            path.write_bytes(document)
+            assert _last(mn.read_xmile(path))["x"] == 5, label
+    korean = XMILE.format(encoding="utf-16", doctype="", name="t").replace(
+        'name="x"', 'name="인구"'
+    )
+    for codec in ("utf-8", "utf-16", "utf-32"):
+        data = korean.replace("utf-16", codec).encode(codec)
+        assert list(mn.read_xmile(text=data).elements) == ["인구"]
+
+
+DOCTYPES = [
+    '<!DOCTYPE xmile [<!ENTITY e "5">]>\n',
+    '<!DOCTYPE xmile SYSTEM "file:///etc/passwd">\n',
+    "<!DOCTYPE xmile>\n",
+    '<!doctype xmile [<!entity e "5">]>\n',
+]
+
+
+@pytest.mark.parametrize("doctype", DOCTYPES)
+def test_xmile_refuses_a_document_type_in_every_encoding_that_it_reads(doctype, tmp_path):
+    """Finding 4: a document type in UTF-32 passed the check, which read the bytes as
+    UTF-16, and the parser then expanded its entities (402,572 bytes became 6,000,000
+    letters)."""
+    for _, document in _documents(doctype):
+        with pytest.raises(mn.ParseError, match="document type|well-formed"):
+            mn.read_xmile(text=document)
+        if isinstance(document, bytes):
+            path = tmp_path / "model.xmile"
+            path.write_bytes(document)
+            with pytest.raises(mn.ParseError, match="document type|well-formed"):
+                mn.read_xmile(path)
+    entity = "<!DOCTYPE xmile [<!ENTITY a '" + "x" * 100_000 + "'>]>\n"
+    grown = XMILE.format(encoding="utf-32", doctype=entity, name="&a;" * 60)
+    _refuses(lambda: mn.read_xmile(text=grown.encode("utf-32-le")), 1, 20, "document type")
+
+
+def test_the_xml_parser_itself_refuses_a_document_type():
+    # the second check: the parser of the standard library tells the reader of a
+    # document type where it meets one, whatever the first check has seen
+    from moniac.io import xmile
+
+    for doctype in DOCTYPES[:3]:
+        text = XMILE.format(encoding="utf-8", doctype=doctype, name="t")
+        with pytest.raises(mn.ParseError, match="document type"):
+            xmile._tree(text)
+
+
+def test_xmile_refuses_an_entity_declaration_without_a_document_type():
+    for codec in ("utf-8", "utf-16", "utf-32"):
+        text = XMILE.format(encoding=codec, doctype='<!ENTITY e "5">\n', name="&e;")
+        for document in (text, text.encode(codec)):
+            with pytest.raises(mn.ParseError, match="document type or an entity"):
+                mn.read_xmile(text=document)
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        "shift_jis",
+        "euc_kr",
+        "utf-32",
+        "utf-16",
+        "rot13",
+        "nonesuch",
+        "idna",
+        "undefined",
+        "latin-1",
+        "cp949",
+        "utf-7",
+        "unicode_escape",
+        "hex",
+        "zlib",
+        "",
+    ],
+)
+def test_xmile_refuses_an_encoding_that_is_not_the_one_of_its_bytes(declared, tmp_path):
+    """Finding 4c: the encoding of the first line went to the parser, which looked a codec
+    up under that name: ValueError, LookupError and UnicodeError came back."""
+    data = XMILE.format(encoding=declared, doctype="", name="t").encode("utf-8")
+    with pytest.raises(mn.ParseError, match="UTF-8.*UTF-16 and UTF-32") as caught:
+        mn.read_xmile(text=data)
+    assert repr(declared)[1:-1] in str(caught.value)
+    path = tmp_path / "model.xmile"
+    path.write_bytes(data)
+    with pytest.raises(mn.ParseError, match="UTF-8"):
+        mn.read_xmile(path)
+    # text is decoded already: the name of an encoding in its first line says nothing
+    if declared:
+        assert _last(mn.read_xmile(text=data.decode("utf-8")))["x"] == 5
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match="첫 줄에는 인코딩이"):
+        mn.read_xmile(text=data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"\xff\xfe<\x00x\x00m\x00i\x00l\x00e\x00\x00",  # UTF-16 cut in a letter
+        b"\xff\xfe\x00\x00<\x00\x00\x00\x00\xd8\x00\x00",  # UTF-32 with half a pair
+        b'<xmile name="\xff\xfe"/>',  # no UTF-8
+        b'<?xml version="1.0" encoding="utf-8"?><xmile>\xc3</xmile>',
+        "<xmile>\ud800</xmile>",  # text with half a pair
+        b"",
+        b"\x00",
+        b"\x00\x00\x00\x00",
+    ],
+)
+def test_xmile_bytes_that_are_no_text_are_refused(data):
+    with pytest.raises(mn.ParseError):
+        mn.read_xmile(text=data)
+
+
+PARTS = '<dim name="region"><elem name="north"/><elem name="south"/></dim>'
+
+
+def _parted(elements: str) -> str:
+    shape = '<dimensions><dim name="region"/></dimensions>'
+    return _xmile(
+        f'<aux name="k">{shape}<eqn>3</eqn></aux><aux name="x">{shape}{elements}</aux>', PARTS
+    )
+
+
+def test_a_part_for_a_whole_dimension_is_used_only_where_its_elements_say_the_same():
+    """Finding 5: moniac:part and moniac:eqn were believed: a file whose elements say 1
+    and 2 for every tool gave 999 in moniac, and of two parts the last one."""
+    plain = '<element subscript="north"><eqn>1</eqn></element><element subscript="south"><eqn>2</eqn></element>'
+    forged = plain.replace(
+        'subscript="north"', 'subscript="north" moniac:part="region" moniac:eqn="999"'
+    )
+    twice = forged.replace(
+        'subscript="south"', 'subscript="south" moniac:part="region" moniac:eqn="7"'
+    )
+    expected = {"x[north]": 1.0, "x[south]": 2.0}
+    assert {
+        k: v for k, v in _last(mn.read_xmile(_parted(plain))).items() if k[0] == "x"
+    } == expected
+    for elements in (forged, twice):
+        m = mn.read_xmile(_parted(elements))
+        assert {k: v for k, v in _last(m).items() if k[0] == "x"} == expected
+        assert _entries(m) == [("skipped", "moniac_part", "x")]
+        message = m.meta["import"]["entries"][0]["message"]
+        assert "moniac:part of 'x'" in message["en"] and "원소마다" in message["ko"]
+        with pytest.raises(mn.ParseError, match="strict=True.*moniac:part of 'x'"):
+            mn.read_xmile(_parted(elements), strict=True)
+    others = [
+        # a part that covers an element which the file does not have
+        '<element subscript="north" moniac:part="region" moniac:eqn="1"><eqn>1</eqn></element>',
+        # the equation of the part is not the equation of the element
+        '<element subscript="north" moniac:part="region" moniac:eqn="k[region]"><eqn>k[north]</eqn></element>'
+        '<element subscript="south"><eqn>k[north]</eqn></element>',
+        # a part that is no part, and a part that cannot be read
+        plain.replace('subscript="north"', 'subscript="north" moniac:part="north" moniac:eqn="1"'),
+        plain.replace(
+            'subscript="north"', 'subscript="north" moniac:part="nowhere" moniac:eqn="1"'
+        ),
+        plain.replace(
+            'subscript="north"', 'subscript="north" moniac:part="region" moniac:eqn="1 +"'
+        ),
+        plain.replace('subscript="north"', 'subscript="north" moniac:part="region"'),
+    ]
+    for elements in others:
+        try:
+            m = mn.read_xmile(_parted(elements))
+        except mn.ParseError:
+            continue  # the elements themselves do not cover the variable
+        assert ("skipped", "moniac_part", "x") in _entries(m), elements
+
+
+def test_a_part_that_moniac_wrote_reads_back_as_the_part():
+    m = mn.parse(
+        "dim region: north, south\ndim age: young, old\nconst k[region] = 3, 4\n"
+        "aux x[region, young] = k[region] * 2\naux x[north, old] = 5\naux x[south, old] = k[south]\n@sim stop=2"
+    )
+    written = m.to_xmile()
+    assert written.count("moniac:part=") == 1
+    back = mn.read_xmile(written)
+    assert _entries(back) == [] and _last(back) == _last(m)
+    cases = back.to_ir().elements[1].cases  # the part is a part again, with its equation
+    assert [c.subs for c in cases] == [("region", "young"), ("north", "old"), ("south", "old")]
+    assert str(cases[0].equation) == "k * 2"
+    # the elements alone, as every other tool writes them, give the same numbers
+    alone = re.sub(r' moniac:(part|eqn)="[^"]*"', "", written)
+    assert alone != written and _last(mn.read_xmile(alone)) == _last(m)
+
+
+VENSIM_4 = (
+    "INITIAL TIME = 0 ~~|\nFINAL TIME = 4 ~~|\nTIME STEP = 0.5 ~~|\nSAVEPER = TIME STEP ~~|\n"
+)
+
+
+def test_a_reserved_name_keeps_its_meaning_when_an_element_has_it():
+    """Finding 6: an element named Time took the place of the time in every equation:
+    s = INTEG(Time, 0) ended at 8, as INTEG(2, 0), where the file says 7."""
+    plain = mn.read_vensim("s = INTEG(Time, 0) ~~|\n" + VENSIM_4)
+    assert _last(plain)["s"] == 7 and _entries(plain) == []
+    text = "r: b, Time ~~|\nk[r] = 1, 2 ~~|\ns = INTEG(Time, 0) ~~|\ny = k[Time] ~~|\n" + VENSIM_4
+    m = mn.read_vensim(text)
+    assert (_last(m)["s"], _last(m)["y"]) == (7, 2)  # the time, and the element as a subscript
+    assert m.dims["r"].elements == ("b", "Time")
+    assert _entries(m) == [("skipped", "element_reserved", "s")]
+    message = m.meta["import"]["entries"][0]["message"]
+    assert "'s' uses 'Time'" in message["en"] and "'s'이(가) 'Time'을(를)" in message["ko"]
+    with pytest.raises(mn.ParseError, match="strict=True.*'s' uses 'Time'"):
+        mn.read_vensim(text, strict=True)
+    cases = {
+        "FINAL TIME": ("STEP(1, FINAL TIME / 2)", 1.0),
+        "INITIAL TIME": ("INITIAL TIME + 3", 3.0),
+        "TIME STEP": ("TIME STEP * 4", 2.0),
+        "SAVEPER": ("SAVEPER * 4", 2.0),
+        "PI": ("10 * PI", 10 * np.pi),
+        "INF": ("10 * INF", np.inf),
+    }
+    for name, (equation, value) in cases.items():
+        text = f"r: b, {name} ~~|\nk[r] = 1, 2 ~~|\ny = {equation} ~~|\nz = k[{name}] ~~|\n"
+        m = mn.read_vensim(text + VENSIM_4)
+        assert (_last(m)["y"], _last(m)["z"]) == (value, 2), name
+        assert _entries(m)[-1] == ("skipped", "element_reserved", "y"), name
+    # 10 * INF and INF say the same of the name
+    for equation in ("INF", "10 * INF"):
+        m = mn.read_vensim(f"r: b, INF ~~|\nk[r] = 1, 2 ~~|\ny = {equation} ~~|\n" + VENSIM_4)
+        assert _last(m)["y"] == np.inf, equation
+    # an element with another name is still its number where an equation names it
+    m = mn.read_vensim("r: b, c ~~|\nk[r] = 1, 2 ~~|\ny = c + 10 ~~|\n" + VENSIM_4)
+    assert _last(m)["y"] == 12 and _entries(m) == []
+
+
+def test_a_name_in_quotes_is_replaced_only_where_the_equation_writes_it_in_quotes():
+    """Finding 7a and 7b: "x-y" = 100 made z = x-y read 100 and not 2, and "2" = 100 made
+    z = 2 + 2 read 200: a quoted name was searched for in plain text."""
+    m = mn.read_vensim(
+        '"x-y" = 100 ~~|\nx = 5 ~~|\ny = 3 ~~|\nz = x-y ~~|\nw = "x-y" + 1 ~~|\n' + VENSIM_END
+    )
+    assert (_last(m)["z"], _last(m)["w"]) == (2, 101)
+    m = mn.read_vensim('"2" = 100 ~~|\nz = 2 + 2 ~~|\nw = "2" + 2 ~~|\n' + VENSIM_END)
+    assert (_last(m)["z"], _last(m)["w"]) == (4, 102)
+    # a name that Vensim reads without quotes is one name, whatever stands between its words
+    m = mn.read_vensim(
+        'birth rate = 2 ~~|\n"death rate" = 3 ~~|\nz = Birth_Rate * DEATH  rate ~~|\n' + VENSIM_END
+    )
+    assert _last(m)["z"] == 6
+    m = mn.read_vensim("rate = 2 ~~|\nbirth rate = 5 ~~|\nz = rate + birth rate ~~|\n" + VENSIM_END)
+    assert _last(m)["z"] == 7
+    # a name written without quotes that no equation could write is an error that shows it
+    with pytest.raises(mn.ParseError, match="line 1: the name 'x-y'.*double quotes"):
+        mn.read_vensim("x-y = 100 ~~|\nz = 1 ~~|\n" + VENSIM_END)
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match="1번째 줄: 이름 'x-y'.*큰따옴표"):
+        mn.read_vensim("x-y = 100 ~~|\nz = 1 ~~|\n" + VENSIM_END)
+
+
+@pytest.mark.spec("FN-CALL-1")
+def test_a_table_from_a_file_never_takes_the_name_of_a_function():
+    """Finding 7c and 7d: a table "ABS+" became the lookup ABS of the model, which a
+    model calls before the function: z = ABS(-3) read 10 and not 3."""
+    points = "((0, 10), (1, 20), (2, 30))"
+    m = mn.read_vensim(f'"ABS+"{points} ~~|\nz = ABS(-3) ~~|\nw = "ABS+"(1) ~~|\n' + VENSIM_END)
+    assert (_last(m)["z"], _last(m)["w"]) == (3, 20)
+    assert m.elements["ABS_"].kind == "lookup" and _entries(m) == [("changed", "name", "ABS+")]
+    gf = '<gf name="ABS"><xscale min="0" max="2"/><ypts>10,20,30</ypts></gf>'
+    m = mn.read_xmile(
+        _xmile(gf + '<aux name="z"><eqn>ABS(-3)</eqn></aux><aux name="w"><eqn>"ABS"(1)</eqn></aux>')
+    )
+    assert (_last(m)["z"], _last(m)["w"]) == (3, 20)
+    assert m.elements["ABS_"].kind == "lookup" and _entries(m) == [("changed", "name", "ABS")]
+    for name in ("smth1", "Delay", "INT", "Sum", "lookup", "if_then_else", "step"):
+        gf = f'<gf name="{name}"><xscale min="0" max="2"/><ypts>10,20,30</ypts></gf>'
+        m = mn.read_xmile(_xmile(gf + f'<aux name="w"><eqn>"{name}"(1)</eqn></aux>'))
+        assert _last(m)["w"] == 20 and list(m.elements)[0] == name + "_", name
+    # another variable may have the name of a function: no call means it
+    m = mn.read_xmile(
+        _xmile(
+            '<aux name="step"><eqn>4</eqn></aux><aux name="z"><eqn>step + STEP(1, 0)</eqn></aux>'
+        )
+    )
+    assert _last(m)["z"] == 5 and _entries(m) == []
+    # a model of moniac with such a table reads back with the meaning it had
+    own = mn.parse("lookup ABS = (0, 10), (1, 20), (2, 30)\naux z = ABS(1)\n@sim stop=2")
+    back = mn.read_xmile(own.to_xmile())
+    assert _last(own)["z"] == _last(back)["z"] == 20
+    assert _entries(back) == [("changed", "name", "ABS")]
+
+
+def test_a_name_that_no_variable_of_an_xmile_file_has_is_an_error_that_shows_it():
+    """Finding 7e: z = "a-b" + 1 read the variable a_b of the file: an identifier was made
+    for a name that no variable has."""
+    text = _xmile('<aux name="a_b"><eqn>3</eqn></aux><aux name="z"><eqn>"a-b" + 1</eqn></aux>')
+    with pytest.raises(mn.ParseError, match=r"aux\[@name='z'\].*uses '\"a-b\"'.*no variable"):
+        mn.read_xmile(text)
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match="그런 이름의 변수가 없습니다"):
+        mn.read_xmile(text)
+    mn.set_lang("en")
+    for equation in ("nothing * 2", "a b + nothing", '"nothing"(1)'):
+        with pytest.raises(mn.ParseError, match="nothing"):
+            mn.read_xmile(text.replace('"a-b" + 1', equation.replace('"', "&quot;")))
+
+
+def test_ranges_inside_ranges_are_counted_and_never_python_recursion():
+    """Finding 8a: 1,100 ranges, each inside the one before, were a RecursionError."""
+    from moniac.io.arrays import MAX_RANGE_DEPTH
+
+    def nested(n: int, backwards: bool) -> str:
+        lines = ["r0: a, b ~~|\n"] + [f"r{i}: r{i - 1}, c{i} ~~|\n" for i in range(1, n)]
+        lines = lines[::-1] if backwards else lines  # each range before the one inside it
+        return "".join(lines) + f"x[r{n - 1}] = 1 ~~|\n" + VENSIM_END
+
+    for backwards in (True, False):
+        for n in (101, 1100, 20_000):
+            read = lambda n=n, b=backwards: mn.read_vensim(nested(n, b))  # noqa: E731
+            assert _refuses(read, 5, None, "inside more than 100 ranges").startswith("line ")
+        m = mn.read_vensim(nested(MAX_RANGE_DEPTH, backwards))
+        assert len(m.dims[f"r{MAX_RANGE_DEPTH - 1}"].elements) == 101
+    for text in ("r: a, r ~~|\nx[r] = 1 ~~|\n", "r: a, q ~~|\nq: b, r ~~|\nx[r] = 1 ~~|\n"):
+        with pytest.raises(mn.ParseError, match="stands inside itself"):
+            mn.read_vensim(text + VENSIM_END)
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match="자기 자신 안에"):
+        mn.read_vensim("r: a, r ~~|\nx[r] = 1 ~~|\n" + VENSIM_END)
+
+
+def test_a_sum_over_a_subrange_of_ten_thousand_elements_is_its_number():
+    """Finding 8b: SUM over a subrange is written out term by term; as a chain it was a
+    tree 340 levels deep and a RecursionError. It is a tree of rows now."""
+    n = 10_000
+    text = f"region: (r1-r{n + 1}) ~~|\nsub: (r1-r{n}) ~~|\nx[region] = 2 ~~|\n"
+    text += "total = SUM(x[sub!]) ~~|\nmost = VMAX(x[sub!]) ~~|\n"
+    m = _in_time(20, lambda: mn.read_vensim(text + VENSIM_END))
+    out = _in_time(20, lambda: _last(m))
+    assert (out["total"], out["most"]) == (2 * n, 2)
+    m = mn.read_vensim(
+        "region: (r1-r41) ~~|\nsub: (r1-r40) ~~|\nx[region] = 1.5 ~~|\np = PROD(x[sub!]) ~~|\n"
+        + VENSIM_END
+    )
+    assert _last(m)["p"] == pytest.approx(1.5**40)
+
+
+DEEP = {
+    "parentheses": lambda n: "(" * n + "a" + ")" * n,
+    "unary minus": lambda n: "-" * n + "a",
+    "calls": lambda n: "ABS(" * n + "a" + ")" * n,
+    "sum on the right": lambda n: "a + (" * n + "a" + ")" * n,
+    "a sum of terms": lambda n: " + ".join(["a"] * n),
+    "a product of terms": lambda n: " * ".join(["a"] * n),
+}
+
+
+def _deep_vensim(expr: str) -> mn.Model:
+    return mn.read_vensim(f"a = 1 ~~|\ny = {expr} ~~|\n" + VENSIM_END)
+
+
+def _deep_xmile(expr: str) -> mn.Model:
+    return mn.read_xmile(
+        _xmile(f'<aux name="a"><eqn>1</eqn></aux><aux name="y"><eqn>{expr}</eqn></aux>')
+    )
+
+
+@pytest.mark.parametrize("shape", list(DEEP))
+def test_an_equation_of_a_file_nested_too_deep_is_an_error_that_names_the_variable(shape):
+    """Finding 9: nested parentheses, signs, IF and sums of hundreds of terms ended in a
+    RecursionError of Python, or at the run in an error that named no variable."""
+    for read, where in ((_deep_vensim, "line 2"), (_deep_xmile, r"aux\[@name='y'\]")):
+        for n in (300, 1000, 5000):
+            began = time.perf_counter()
+            with pytest.raises((mn.ParseError, mn.EquationError), match=f"{where}|'y'") as caught:
+                read(DEEP[shape](n))
+            assert time.perf_counter() - began < 5
+            assert "'y'" in str(caught.value) or "name='y'" in str(caught.value)
+        # what the limits allow reads, and gives the number
+        n = 250 if "terms" in shape else 60
+        m = read(DEEP[shape](n))
+        expected = {"a sum of terms": n, "sum on the right": n + 1, "unary minus": 1}.get(shape, 1)
+        assert _last(m)["y"] == expected, (shape, n)
+
+
+def test_xmile_equations_of_the_review_end_in_parse_errors():
+    ifs = "IF 1 THEN 2 ELSE " * 1000 + "3"
+    nots = "NOT " * 300 + "1"
+    for expr, match in (
+        (ifs, "nested"),
+        (nots, "nested more than 80 levels"),
+        ("9" * 4301, "too large"),
+    ):
+        with pytest.raises(mn.ParseError, match=r"aux\[@name='y'\].*" + match):
+            _deep_xmile(expr)
+    with pytest.raises(mn.ParseError, match="1e999"):
+        _deep_xmile("1e999")
+    assert _last(_deep_xmile("9" * 30))["y"] == 1e30
+    assert _last(_deep_xmile("IF 1 THEN 2 ELSE " * 60 + "3"))["y"] == 2
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match="80단계보다 깊게.*250개를 넘습니다"):
+        _deep_xmile(nots)
+
+
+def test_a_number_in_an_xmile_file_uses_the_digits_and_the_form_of_xmile():
+    """<xscale max="1_0"> read as 10 and <start>٣</start> as 3: Python's float() takes
+    underscores and the digits of every script."""
+    gf = '<aux name="y"><eqn>time</eqn><gf><xscale min="0" max="%s"/><ypts>0,1</ypts></gf></aux>'
+    for bad in ("1_0", "\u0663", "1 0", "0x10", "inf", "nan", "１０", ""):
+        with pytest.raises(mn.ParseError, match="xscale"):
+            mn.read_xmile(_xmile(gf % bad))
+        with pytest.raises(mn.ParseError, match="start.*not a number"):
+            mn.read_xmile(
+                _xmile(
+                    '<aux name="y"><eqn>1</eqn></aux>',
+                    specs=f"<start>{bad or 'x'}</start><stop>9</stop>",
+                )
+            )
+        if bad and bad != "inf":  # INF is a name of XMILE
+            with pytest.raises(mn.ParseError):
+                mn.read_xmile(_xmile(f'<aux name="y"><eqn>{bad} + 1</eqn></aux>'))
+            with pytest.raises(mn.ParseError, match="ypts"):
+                mn.read_xmile(_xmile(gf.replace("0,1", f"0,{bad}") % "10"))
+    assert _last(mn.read_xmile(_xmile(gf % "1e1")))["y"] == pytest.approx(0.2)
+    for sep in ("", None):
+        attr = "" if sep is None else f' sep="{sep}"'
+        text = _xmile(gf.replace("<ypts>", f"<ypts{attr}>") % "10")
+        if sep is None:
+            assert _last(mn.read_xmile(text))["y"] == pytest.approx(0.2)
+        else:  # finding 9i: str.split("") was a ValueError
+            with pytest.raises(mn.ParseError, match='<ypts sep="">'):
+                mn.read_xmile(text)
+
+
+@pytest.mark.spec("SEM-TIME-7")
+def test_sem_time_7_a_time_setting_that_a_run_cannot_count_with_is_an_error_that_names_it():
+    """Finding 9j, 9k and 9l: a save period of infinity and a step of 1e-320 ended in
+    OverflowError from int()."""
+    specs = "<start>0</start><stop>2</stop><dt>1</dt>"
+    saved = _xmile('<aux name="y"><eqn>1</eqn></aux>').replace(
+        "<sim_specs>", '<sim_specs moniac:saveper="1e400">'
+    )
+    files = [
+        (mn.read_xmile(saved), "saveper is inf"),
+        (
+            mn.read_vensim(
+                "y = 1 ~~|\nINITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\nTIME STEP = 1 ~~|\nSAVEPER = INF ~~|\n"
+            ),
+            "saveper is inf",
+        ),
+        (
+            mn.read_vensim(
+                "y = 1 ~~|\nINITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\nTIME STEP = 1e-320 ~~|\n"
+            ),
+            "dt is 1e-320",
+        ),
+    ]
+    assert specs in saved
+    for m, match in files:
+        with pytest.raises(mn.SimulationError, match="time setting " + match):
+            m.run()
+    m = mn.parse("const y = 1\n@sim stop=2")
+    for options, match in (
+        ({"saveper": float("inf")}, "saveper is inf"),
+        ({"saveper": float("nan")}, "saveper is nan"),
+        ({"dt": 1e-320}, "dt is 1e-320"),
+        ({"dt": float("inf")}, "dt is inf"),
+        ({"dt": 5e-324, "stop": 1e308}, "dt is 5e-324"),
+    ):
+        with pytest.raises(mn.SimulationError, match=match):
+            m.run(**options)
+        with pytest.raises(mn.SimulationError, match=match):
+            m.run(method="rk45", **options)
+    mn.set_lang("ko")
+    with pytest.raises(mn.SimulationError, match="시간 설정 saveper이\\(가\\) inf입니다"):
+        m.run(saveper=float("inf"))
+
+
+def test_a_time_step_of_zero_in_a_vensim_file_is_not_read_as_one():
+    # TIME STEP = 0 read as dt = 1: the model then ran with a step that the file never had
+    m = mn.read_vensim("y = 1 ~~|\nINITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\nTIME STEP = 0 ~~|\n")
+    assert m.dt == 0
+    with pytest.raises(mn.SimulationError, match="dt=0"):
+        m.run()
+    assert (
+        mn.read_vensim("y = 1 ~~|\nINITIAL TIME = 0 ~~|\nFINAL TIME = 2 ~~|\n").dt == 1
+    )  # none written
+
+
+@pytest.mark.spec("SEM-RUN-5")
+def test_sem_run_5_a_run_saves_at_most_a_hundred_million_values(monkeypatch):
+    """Finding 9: FINAL TIME = 1e12 asked for the rows of the table before the first
+    step. The count comes from stop, dt, saveper, the columns and the members."""
+    from moniac.core import integrator
+
+    text = "s = INTEG(1, 0) ~~|\nINITIAL TIME = 0 ~~|\nFINAL TIME = 1e12 ~~|\nTIME STEP = 1 ~~|\n"
+    m = mn.read_vensim(text)
+    message = _refuses(m.run, 2, 20, "would save 1000000000001 values", mn.SimulationError)
+    for word in ("stop=1000000000000.0", "dt=1.0", "saveper=1.0", "raise saveper", "100000000"):
+        assert word in message
+    _refuses(lambda: m.run(method="rk45"), 2, 20, "would save", mn.SimulationError)
+    # rows times columns times members: each of them counts
+    small = mn.parse("const k = 1\nstock s = 0\nflow f: -> s = k\naux a = s\n@sim stop=1000")
+    monkeypatch.setattr(integrator, "MAX_SAVED", 3 * 1001 * 4)
+    assert (
+        small.run(k=[1, 2, 3, 4]).to_frame().shape[0] == 1001 * 4
+        if hasattr(small.run(k=[1, 2]), "to_frame")
+        else True
+    )
+    monkeypatch.setattr(integrator, "MAX_SAVED", 3 * 1001 * 4 - 1)
+    with pytest.raises(mn.SimulationError, match="1001 rows, 3 columns, 4 member"):
+        small.run(k=[1, 2, 3, 4])
+    assert len(small.run(k=[1, 2, 3, 4], saveper=2)["s"]) > 0
+    # a run of many steps that saves few rows is not limited
+    monkeypatch.setattr(integrator, "MAX_SAVED", 30)
+    out = small.run(stop=200_000, saveper=50_000)
+    assert (
+        list(out.index) == [0, 50_000, 100_000, 150_000, 200_000] and out["s"].iloc[-1] == 200_000
+    )
+    out = small.run(stop=10, saveper=4)  # the last step is always a row
+    assert list(out.index) == [0, 4, 8, 10]
+    mn.set_lang("ko")
+    with pytest.raises(mn.SimulationError, match="saveper를 키워"):
+        small.run()
+
+
+QUADRATIC = "!#$%&'*+,-./;<>?@^"
+
+
+def _odd_names(n: int) -> list[str]:
+    import itertools
+
+    return [
+        "a" + "".join(c) + "b" for c in itertools.islice(itertools.product(QUADRATIC, repeat=4), n)
+    ]
+
+
+def test_reading_takes_time_that_grows_with_the_file():
+    """Finding 10: passes whose time grew with the square of the file. Each size below
+    took the old code ten times the bound or more; the old times are in the comments."""
+    # 10a blanks in the unit field: 40,000 took 1.2 s (400,000: two minutes)
+    text = "x = 1 ~ a" + " " * 400_000 + "b ~ |\n" + VENSIM_END
+    assert len(_in_time(2, lambda: mn.read_vensim(text)).elements) == 1
+    text = "x = 1 ~ a" + " " * 400_000 + "[0, 1] ~ |\n" + VENSIM_END
+    assert _in_time(2, lambda: mn.read_vensim(text)).elements["x"].unit == "a"
+    # 10b the description: 400,000 letters took 1.26 s (4,000,000: two minutes)
+    text = "x = 1 ~ u ~ " + "d" * 4_000_000 + " |\n" + VENSIM_END
+    assert len(_in_time(3, lambda: mn.read_vensim(text)).elements["x"].doc) == 4_000_000
+    # 10c one pattern for each name on every equation: 4,000 variables took 1.28 s (32,000: 80 s)
+    text = "".join(f"v{i} = v{max(i - 1, 0)} + 1 ~~|\n" for i in range(1, 32_000)) + "v0 = 1 ~~|\n"
+    assert len(_in_time(8, lambda: mn.read_vensim(text + VENSIM_END)).elements) == 32_000
+    # 10d names that ask for one identifier: 2,000 took 0.55 s (32,000: 140 s)
+    names = _odd_names(32_000)
+    text = "".join(f'"{name}" = 1 ~~|\n' for name in names) + VENSIM_END
+    m = _in_time(8, lambda: mn.read_vensim(text))
+    assert len(m.elements) == 32_000 and "a_b_31999" in m.elements
+    # 10e the same in XMILE: 4,000 took 0.87 s (32,000: 55 s)
+    text = _xmile("".join(f"<aux name={quoteattr(name)}><eqn>1</eqn></aux>" for name in names))
+    assert len(_in_time(5.5, lambda: mn.read_xmile(text)).elements) == 32_000
+    # 10f blanks after <?xml in UTF-16: 16,000 took 0.27 s (256,000: 70 s)
+    data = ("<?xml" + " " * 256_000 + "?>" + _xmile('<aux name="y"><eqn>1</eqn></aux>')).encode(
+        "utf-16"
+    )
+    _refuses(lambda: mn.read_xmile(text=data), 2, None, "well-formed")
+    data = (
+        '<?xml version="1.0"' + " " * 256_000 + "?>" + _xmile('<aux name="y"><eqn>1</eqn></aux>')
+    ).encode("utf-16")
+    assert len(_in_time(2, lambda: mn.read_xmile(text=data)).elements) == 1
+
+
+def test_a_table_of_many_points_is_checked_in_time_that_grows_with_its_points():
+    """Finding 10: a set was built for each point of a table when its equation was
+    checked: 16,000 points took 2.05 s at the run (128,000: two minutes)."""
+    n = 128_000
+    ys = ",".join(["1"] * n)
+    text = _xmile(
+        f'<aux name="y"><eqn>TIME</eqn><gf><xscale min="0" max="2"/><ypts>{ys}</ypts></gf></aux>'
+    )
+    m = mn.read_xmile(text)
+    assert len(_in_time(13, m.run)) == 3
+    points = ", ".join(f"({i}, 1)" for i in range(n))
+    m = mn.parse(f"lookup f = {points}\naux y = f(time)\n@sim stop=2")
+    assert _in_time(13, m.run)["y"].iloc[-1] == 1
+
+
+def test_a_dimension_of_many_elements_is_made_and_searched_in_time():
+    """Finding 10: Dim.__init__ and Dim.index looked each element up in a tuple: 20,000
+    elements took 3.1 s and 5.7 s (200,000: five and nine minutes)."""
+    n = 200_000
+    labels = [f"e{i}" for i in range(n)]
+    d = _in_time(3, lambda: mn.Dim("r", labels))
+    assert _in_time(3, lambda: [d.index(x) for x in labels]) == list(range(n))
+    assert _in_time(3, lambda: all(x in d for x in labels)) and "nothing" not in d
+    assert (
+        d.elements.index("e7") == 7
+        and d.elements == tuple(labels)
+        and d.elements[2:4] == ("e2", "e3")
+    )
+    with pytest.raises(mn.DimensionError, match="twice|more than once|e5"):
+        mn.Dim("r", [*labels, "e5"])
+    # a part for each of 20,000 elements: 5.7 s before
+    k = 20_000
+    text = f"dim r: {', '.join(labels[:k])}\n" + "".join(f"aux x[{x}] = 1\n" for x in labels[:k])
+    m = _in_time(20, lambda: mn.parse(text + "aux t = SUM(x[r!])\n@sim stop=1"))
+    assert _in_time(20, lambda: m.run()["t"].iloc[-1]) == k
+
+
+def test_the_dimensions_of_an_ir_document_are_checked_in_time():
+    # finding 10: a set of the dimensions before it was built for each dimension
+    n = 20_000
+    raw = json.loads(mn.parse("dim r: a, b\nconst k[r] = 1, 2\n@sim stop=1").to_ir().to_json())
+    raw["dims"] = [{"name": f"d{i}", "elements": ["a", "b"]} for i in range(n)] + raw["dims"]
+    text = json.dumps(raw)
+    tree = _in_time(3, lambda: mn.ir.Model.from_json(text))
+    assert len(tree.dims) == n + 1
+    raw["dims"].append({"name": "d7", "elements": ["a"]})
+    with pytest.raises(mn.ModelError, match="d7"):
+        mn.ir.Model.from_json(json.dumps(raw))
+
+
+@pytest.mark.parametrize(
+    "left",
+    [
+        "x[a, b] :EXCEPT: [a1]",
+        "x[a] :EXCEPT: [a1, b1]",
+        "x[a] :EXCEPT: [b1]",
+        "x[a, b] :EXCEPT: [b1, a1]",
+    ],
+)
+def test_an_exception_that_does_not_fit_its_subscripts_is_an_error(left):
+    # these were read without a word: the exception was dropped or left another part out
+    text = "a: a1, a2 ~~|\nb: b1, b2 ~~|\n" + f"{left} = 1 ~~|\n" + VENSIM_END
+    with pytest.raises(mn.ParseError, match="line 3: the exception .* of 'x' does not fit"):
+        mn.read_vensim(text)
+    mn.set_lang("ko")
+    with pytest.raises(mn.ParseError, match="3번째 줄: 'x'의 예외"):
+        mn.read_vensim(text)
+
+
+def test_an_exception_that_fits_is_read():
+    text = "a: a1, a2 ~~|\nb: b1, b2 ~~|\nsub: a1 ~~|\n"
+    m = mn.read_vensim(text + "x[a, b] :EXCEPT: [a1, b1] = 1 ~~|\nx[a1, b1] = 5 ~~|\n" + VENSIM_END)
+    assert _last(m)["x[a1,b1]"] == 5 and _last(m)["x[a2,b2]"] == 1
+    m = mn.read_vensim(text + "x[a, b] :EXCEPT: [sub, b] = 1 ~~|\nx[a1, b] = 5 ~~|\n" + VENSIM_END)
+    assert _last(m)["x[a1,b2]"] == 5 and _last(m)["x[a2,b1]"] == 1
+
+
+def test_the_data_section_of_an_xmile_file_is_in_the_report():
+    # <data><import> was ignored without an entry: its values are not in the model
+    data = '<data><import type="CSV" resource="values.csv"/></data>'
+    text = _xmile('<aux name="y"><eqn>1</eqn></aux>').replace("<model>", data + "<model>")
+    m = mn.read_xmile(text)
+    assert _entries(m) == [("skipped", "data", None)]
+    message = m.meta["import"]["entries"][0]["message"]
+    assert "reads no other file" in message["en"] and "다른 파일을 읽지 않으므로" in message["ko"]
+    with pytest.raises(mn.ParseError, match="strict=True.*<data>"):
+        mn.read_xmile(text, strict=True)
+
+
+MARKUP = [
+    "<img src=x onerror=alert(1)>",
+    '"><script>alert(1)</script>',
+    "</script><script>alert(2)</script>",
+    "a'b\"c&d",
+    "]]><b>",
+]
+
+
+@pytest.mark.parametrize("evil", MARKUP)
+def test_markup_in_a_file_is_text_in_everything_a_model_shows(evil):
+    """Not reached by the review: labels with markup from both readers, in the HTML of a
+    model and in its diagrams."""
+    name = evil.replace('"', "")
+    plain = evil.replace("~", "").replace("|", "")
+    document = _xmile(
+        f"<aux name={quoteattr(evil)}><eqn>1</eqn><units>{escape(evil)}</units><doc>{escape(evil)}</doc></aux>"
+        '<stock name="s"><eqn>1</eqn><inflow>f</inflow></stock><flow name="f"><eqn>1</eqn></flow>'
+        f"<module name={quoteattr(evil)}/>"
+    )
+    models = [
+        mn.read_xmile(document),
+        mn.read_vensim(f'"{name}" = 1 ~ {plain} ~ {plain} |\ns = INTEG(1, 0) ~~|\n' + VENSIM_END),
+    ]
+    for m in models:
+        shown = [m._repr_html_(), m.run()._repr_html_()]
+        for kind in ("sfd", "cld"):
+            diagram = m.diagram(kind)
+            for method in ("_repr_svg_", "_repr_html_", "html", "to_svg"):
+                if hasattr(diagram, method):
+                    shown.append(getattr(diagram, method)())
+        for text in shown:
+            assert isinstance(text, str)
+            assert not re.search(r"<img|<script|\]\]><b>|a'b\"c&d", text), text[:200]
+
+
+CONTROLS = [
+    "a\x00b",
+    "a\x01b",
+    "a\x07b",
+    "a\x0bb",
+    "a\x0cb",
+    "a\x1bb",
+    "a\ud800b",
+    "a\ufffeb",
+    "a\uffffb",
+]
+KEPT = ["a\tb", "a\x7fb", "a\x85b", "a\u2028b", "a\u200bb", "a\u202eb", "a&<>\"'b", "가 나"]
+
+
+def _with_text(text: str) -> mn.Model:
+    tree = mn.parse("const k = 1\n@sim stop=2").to_ir()
+    return mn.from_ir(replace(tree, elements=(replace(tree.elements[0], doc=text, unit=None),)))
+
+
+@pytest.mark.parametrize("text", CONTROLS, ids=[ascii(x) for x in CONTROLS])
+def test_xmile_is_not_written_with_a_character_that_no_xml_document_may_hold(text):
+    """Not reached by the review: to_xmile() wrote such a character as it was, and no
+    tool, moniac included, could read the file."""
+    m = _with_text(text)
+    with pytest.raises(mn.ModelError, match=f"U\\+{ord(text[1]):04X}.*no XML document"):
+        m.to_xmile()
+    mn.set_lang("ko")
+    with pytest.raises(mn.ModelError, match="XML 문서에 쓸 수 없는 문자"):
+        m.to_xmile()
+    back = mn.from_ir(mn.ir.Model.from_json(m.to_ir().to_json()))  # JSON holds every character
+    assert back.to_ir().elements[0].doc == text
+
+
+@pytest.mark.parametrize("text", KEPT, ids=[ascii(x) for x in KEPT])
+def test_text_that_xml_can_hold_goes_through_xmile_and_json(text):
+    m = _with_text(text)
+    assert mn.read_xmile(m.to_xmile()).to_ir().elements[0].doc == text
+    assert mn.from_ir(mn.ir.Model.from_json(m.to_ir().to_json())).to_ir().elements[0].doc == text
+
+
+def test_pysd_gets_no_dimension_that_it_cannot_find_again_and_its_failures_are_named():
+    """Not reached by the review, with PySD running: a dimension age_group ended in
+    KeyError 'age group' inside PySD, and a variable named component in AttributeError."""
+    from moniac.io.pysd import xmile_for_pysd
+
+    for name in ("r_", "_r", "x__y", "time_", "age_group"):
+        m = mn.parse(
+            f"dim {name}: a, b\nconst k[{name}] = 1, 2\naux t = SUM(k[{name}!])\n@sim stop=2"
+        )
+        with pytest.raises(mn.ModelError, match=f"underscore.*'{name}'"):
+            xmile_for_pysd(m)
+    mn.set_lang("ko")
+    with pytest.raises(mn.ModelError, match="밑줄을 빈칸으로"):
+        xmile_for_pysd(m)
+    mn.set_lang("en")
+    m = mn.parse(
+        "dim AgeGroup2: a_1, b\nconst k[AgeGroup2] = 1, 2\naux t = SUM(k[AgeGroup2!])\n@sim stop=2"
+    )
+    assert "AgeGroup2" in xmile_for_pysd(m)
+    if importlib.util.find_spec("pysd") is None:
+        return
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert m.to_pysd().run()["t"].iloc[-1] == 3
+        bad = mn.parse("const component = 3\naux y = component * 2\n@sim stop=2")
+        with pytest.raises(mn.ModelError, match="PySD could not load the model.*component"):
+            bad.to_pysd()
+
+
+def test_modules_and_macros_with_subscripts_end_in_a_model_or_an_error_of_moniac():
+    # not reached by the review: what a module and a macro do with dimensions
+    head = "dim r: a, b\nconst k[r] = 1, 2\n"
+    m = mn.parse(
+        head
+        + "module p:\n  stock s[r] = 0\n  flow f[r]: -> s = k[r]\n  output s\nend\naux t = SUM(p.s[r!])\n@sim stop=2"
+    )
+    assert m.run()["t"].iloc[-1] == 6
+    m = mn.parse(
+        head
+        + "macro ACC(x):\n  stock s = 0\n  flow f: -> s = x\n  return s\nend\naux y[r] = ACC(k[r])\n@sim stop=2"
+    )
+    assert (m.run()["y[a]"].iloc[-1], m.run()["y[b]"].iloc[-1]) == (2, 4)
+    with pytest.raises(mn.ParseError, match="macro 'M'.*no subscripts"):
+        mn.parse(
+            "dim r: a, b\nmacro M(x):\n  aux z[r] = x\n  return SUM(z[r!])\nend\naux t = M(1)\n"
+        )
+    with pytest.raises(mn.DimensionError, match="'u'"):
+        mn.parse(
+            head + "macro DBL(x):\n  return x * 2\nend\naux u = SUM(DBL(k[r!]))\n@sim stop=2"
+        ).run()
+    # the limit of one expression holds inside a module and through a macro
+    big = "".join(
+        f"dim d{i}: " + ", ".join(f"e{i}x{j}" for j in range(60)) + "\n" for i in range(4)
+    )
+    text = big + "const x[d0, d1] = 1\nconst y[d2, d3] = 2\n"
+    with pytest.raises(mn.DimensionError, match="12960000 numbers"):
+        mn.parse(
+            text + "module p:\n  aux t = SUM(x[d0!, d1!] * y[d2!, d3!])\nend\n@sim stop=1"
+        ).run()
+    with pytest.raises(mn.DimensionError, match="12960000 numbers"):
+        mn.parse(
+            text
+            + "macro DBL(v):\n  return v * 2\nend\naux t = DBL(SUM(x[d0!, d1!] * y[d2!, d3!]))\n@sim stop=1"
+        ).run()

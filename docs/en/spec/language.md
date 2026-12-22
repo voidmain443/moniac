@@ -13,9 +13,14 @@ consists of lines separated by line breaks (LF, CR LF or CR). Lines are numbered
 the top of the document, and every error about a line names its number.
 
 **LANG-DOC-2**{ #LANG-DOC-2 } If the first line that is not blank is `---`, the lines up to
-the next line that is `---` or `...` (blanks around it ignored) are the front matter, in
-YAML. The front matter must be a YAML mapping; anything else is an error. Without such a
-closing line the document has no front matter.
+the next line that is `---` or `...` are the front matter, in YAML. Blanks around the
+opening line are ignored. The closing line starts with its three characters, and only
+blanks and tabs may follow them: an indented `---` is a line of the front matter, as it
+is in YAML, where it continues a value. The front matter must be a YAML mapping; anything
+else is an error. Without such a closing line the document has no front matter. A model
+that is saved writes every value of the front matter on the line of its key, and a text
+with a line break in double quotes with the break as an escape, so that no text of the
+model can write a closing line.
 
 **LANG-DOC-3**{ #LANG-DOC-3 } After the front matter, a line that starts with at most three
 spaces or tabs followed by at least three backticks or at least three tildes opens a fenced

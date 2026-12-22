@@ -144,7 +144,8 @@ def split_document(text: str):
     first = next((i for i, ln in enumerate(lines) if ln.strip()), None)
     if first is not None and lines[first].strip() == "---":
         for j in range(first + 1, len(lines)):
-            if lines[j].strip() in ("---", "..."):
+            # nothing stands before the mark: an indented line belongs to a value
+            if lines[j].rstrip(" \t") in ("---", "..."):
                 front = yaml.safe_load("\n".join(lines[first + 1 : j])) or {}
                 if not isinstance(front, dict):
                     raise ParseError("front matter must be a YAML mapping", line=first + 1)

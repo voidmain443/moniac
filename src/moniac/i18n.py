@@ -294,6 +294,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "'{owner}'에 원소별 값이나 식을 주려면 차원을 지정해야 합니다(dims= 또는 이름 뒤의 [차원])",
     },
     "dim_none": {"en": "none", "ko": "없음"},
+    "numbers_too_many": {
+        "en": "equation of '{owner}' computes {count} numbers at a time, one for each combination of {dims}; an expression may compute at most {limit}",
+        "ko": "'{owner}' 식은 한 번에 숫자를 {count}개 계산합니다({dims}의 조합마다 하나). 식 하나가 한 번에 계산할 수 있는 숫자는 {limit}개까지입니다",
+    },
     "dim_mismatch": {
         "en": "the equation of '{owner}' has the dimension {extra}, which '{owner}' does not have (its dimensions: {have}). Give '{owner}' that dimension, select one element (x[element]), or remove the dimension with SUM(x[dimension!])",
         "ko": "'{owner}'의 식에 차원 {extra}가 있지만 '{owner}'에는 그 차원이 없습니다('{owner}'의 차원: {have}). '{owner}'에 그 차원을 주거나, 원소 하나를 고르거나(x[원소]), SUM(x[차원!])으로 차원을 없애십시오",
@@ -787,6 +791,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "parameter arrays must all have the same length (got {sizes})",
         "ko": "배열로 넘긴 매개변수의 길이가 모두 같아야 합니다 (받은 길이: {sizes})",
     },
+    "bad_setting": {
+        "en": "the time setting {setting} is {value}: a run needs a number with which it can count its steps and the times it saves",
+        "ko": "시간 설정 {setting}이(가) {value}입니다. 실행하려면 단계 수와 저장 시점을 셀 수 있는 숫자여야 합니다",
+    },
+    "run_too_large": {
+        "en": "the run would save {count} values ({rows} rows, {columns} columns, {members} member(s)), more than the {limit} that a run saves; with start={start}, stop={stop}, dt={dt} and saveper={saveper}, raise saveper to save fewer rows",
+        "ko": "이 실행은 값을 {count}개 저장해야 합니다({rows}행, {columns}열, 앙상블 {members}개). 한 번의 실행이 저장하는 한도 {limit}개를 넘습니다. 지금 설정은 start={start}, stop={stop}, dt={dt}, saveper={saveper}입니다. saveper를 키워 저장하는 행을 줄이십시오",
+    },
     "bad_time": {
         "en": "time settings are invalid: start={start}, stop={stop}, dt={dt}",
         "ko": "시간 설정이 올바르지 않습니다: start={start}, stop={stop}, dt={dt}",
@@ -1116,12 +1128,116 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "파일에 moniac이 읽을 수 없는 부분이 {count}곳 있습니다(strict=True): {details}",
     },
     "import_array": {
-        "en": "'{name}' is an array; arrays are not read yet, so the variable was left out",
-        "ko": "'{name}'은(는) 배열입니다. 배열은 아직 읽지 못하므로 이 변수를 뺐습니다",
+        "en": "'{name}' is an array that moniac cannot read (a table function with dimensions, or a subscript that is not a name), so the variable was left out",
+        "ko": "'{name}'은(는) moniac이 읽지 못하는 배열입니다(차원이 있는 표 함수이거나 이름이 아닌 첨자). 이 변수를 뺐습니다",
+    },
+    "import_bad_element": {
+        "en": "{where}: '{text}' cannot name an element of a dimension: an element is words of visible characters with one blank between them, without a comma, a bracket, a quote, a backslash or one of ! # ; : =",
+        "ko": "{where}: '{text}'은(는) 차원의 원소 이름이 될 수 없습니다. 원소 이름은 보이는 글자로 된 낱말을 빈칸 하나로 이은 것이고, 쉼표, 대괄호, 따옴표, 역슬래시와 ! # ; : = 는 쓸 수 없습니다",
+    },
+    "import_too_many_elements": {
+        "en": "{where}: the file asks for a dimension of {count} elements, and a reader builds at most {limit}",
+        "ko": "{where}: 파일이 원소가 {count}개인 차원을 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_too_many_parts": {
+        "en": "{where}: the file asks for {count} equations for the parts of one variable, and a reader builds at most {limit}",
+        "ko": "{where}: 파일이 한 변수의 부분별 방정식 {count}개를 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_too_many_numbers": {
+        "en": "{where}: the file asks for {count} numbers for one variable, and a reader builds at most {limit}",
+        "ko": "{where}: 파일이 한 변수에 숫자 {count}개를 요구합니다. 가져올 때는 {limit}개까지만 만듭니다",
+    },
+    "import_too_many_cells": {
+        "en": "{where}: the dimensions of '{name}' give it {count} elements, and a reader takes a variable of at most {limit}",
+        "ko": "{where}: '{name}'의 차원을 곱하면 원소가 {count}개입니다. 가져올 때는 변수 하나에 {limit}개까지만 받습니다",
+    },
+    "import_subscript_cover": {
+        "en": "'{name}' is not defined for every element of a subscript range of the file, so the variable was left out",
+        "ko": "'{name}'은(는) 파일의 어느 첨자 범위에 대해서도 모든 원소가 정의되어 있지 않아 이 변수를 뺐습니다",
+    },
+    "import_subscript_use": {
+        "en": "'{name}' uses the subscript '{text}' where moniac cannot say which element it means, so the variable was left out",
+        "ko": "'{name}'에 쓴 첨자 '{text}'이(가) 어느 원소를 뜻하는지 moniac이 정할 수 없어 이 변수를 뺐습니다",
+    },
+    "import_subscript_shared": {
+        "en": "'{name}' picks the element '{text}', which two dimensions of one variable share; moniac picks an element by its name alone, so the variable was left out",
+        "ko": "'{name}'이(가) 고르는 원소 '{text}'은(는) 한 변수의 두 차원에 모두 있습니다. moniac은 원소를 이름만으로 고르므로 이 변수를 뺐습니다",
+    },
+    "import_subscript_twice": {
+        "en": "'{name}' has the subscript range '{text}' twice; a variable of moniac has each dimension once, so the variable was left out",
+        "ko": "'{name}'에 첨자 범위 '{text}'이(가) 두 번 있습니다. moniac의 변수는 차원마다 한 번만 가질 수 있으므로 이 변수를 뺐습니다",
+    },
+    "import_subscript_lookup": {
+        "en": "the lookup '{name}' has subscripts; a table function of moniac has no dimensions, so it was left out",
+        "ko": "표 함수 '{name}'에 첨자가 있습니다. moniac의 표 함수에는 차원이 없으므로 뺐습니다",
+    },
+    "import_subscript_value": {
+        "en": "'{name}' uses the subscript range '{text}' as a number, which moniac does not read, so the variable was left out",
+        "ko": "'{name}'이(가) 첨자 범위 '{text}'을(를) 숫자로 씁니다. moniac은 이를 읽지 못하므로 이 변수를 뺐습니다",
+    },
+    "import_mapping": {
+        "en": "the mapping of '{name}' onto '{text}' lists its elements one by one; it was left out, so a variable that needs it is left out as well",
+        "ko": "'{name}'을(를) '{text}'에 대응시키는 규칙이 원소를 하나씩 나열합니다. 이 대응은 읽지 않았고, 이 대응이 필요한 변수도 빠집니다",
+    },
+    "import_stock_parts": {
+        "en": "the stock '{name}' is defined part by part; its rates are the flow '{flow}'",
+        "ko": "저량 '{name}'은(는) 부분별로 정의되어 있습니다. 변화율은 유량 '{flow}'(으)로 옮겼습니다",
     },
     "import_module": {
         "en": "the module '{name}' was left out; modules are not read yet",
         "ko": "모듈 '{name}'을(를) 뺐습니다. 모듈은 아직 읽지 못합니다",
+    },
+    "import_function_other": {
+        "en": "'{name}' calls {text}. Vensim's function of this name belongs to its conveyor and queue variables and takes other arguments than moniac's, so the variable was left out",
+        "ko": "'{name}'이(가) {text}을(를) 호출합니다. Vensim에서 이 이름의 함수는 컨베이어·대기열 변수에 딸린 것이고 인수가 moniac의 함수와 달라 이 변수를 뺐습니다",
+    },
+    "import_function_arguments": {
+        "en": "'{name}' calls {text} with {count} arguments, and Vensim's function takes {expected}; the variable was left out",
+        "ko": "'{name}'이(가) {text}을(를) 인수 {count}개로 호출하는데 Vensim의 함수는 인수가 {expected}개입니다. 이 변수를 뺐습니다",
+    },
+    "import_vector_select_action": {
+        "en": "'{name}' calls VECTOR SELECT with an action that moniac does not read: it reads the numbers 0 to 4 and 6 to 10 written in the call, not action 5 and not an action that is computed. The variable was left out",
+        "ko": "'{name}'이(가) moniac이 읽지 않는 동작으로 VECTOR SELECT를 호출합니다. 호출에 숫자로 쓴 0~4와 6~10만 읽고, 동작 5와 계산해서 정하는 동작은 읽지 않습니다. 이 변수를 뺐습니다",
+    },
+    "import_vector_select_error": {
+        "en": "'{name}' calls VECTOR SELECT with an error action other than a written 0. Vensim then stops the run when none or several values are selected, which moniac does not do, so the variable was left out",
+        "ko": "'{name}'이(가) 오류 동작을 0이 아닌 값으로 두고 VECTOR SELECT를 호출합니다. 이 경우 Vensim은 선택된 값이 없거나 여럿이면 실행을 멈추는데 moniac은 그렇게 하지 않으므로 이 변수를 뺐습니다",
+    },
+    "import_vector_along": {
+        "en": "'{name}' calls {text}, which works along the last subscript of its first argument in Vensim. moniac reads the call where that argument is a variable whose last subscript is a whole range that the left side has too; the variable was left out",
+        "ko": "'{name}'이(가) {text}을(를) 호출합니다. Vensim에서 이 함수는 첫 인수의 마지막 첨자를 따라 계산합니다. moniac은 첫 인수가 변수이고 그 마지막 첨자가 좌변에도 있는 범위 전체일 때만 이 호출을 읽으므로 이 변수를 뺐습니다",
+    },
+    "import_too_many_file_elements": {
+        "en": "{where}: the dimensions of the file have {count} elements together, more than the {limit} that moniac reads from one file",
+        "ko": "{where}: 파일의 차원들에 원소가 모두 {count}개 있습니다. moniac이 파일 하나에서 읽는 한도 {limit}개를 넘습니다",
+    },
+    "import_too_much_written": {
+        "en": "{where}: the file asks moniac to write out more than {limit} terms and numbers for single elements; moniac reads no file that takes more",
+        "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 항과 숫자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
+    },
+    "import_element_reserved": {
+        "en": "'{name}' uses '{text}', which is an element of the file and a name with a meaning of its own in moniac; in the equation it keeps that meaning and is not the number of the element",
+        "ko": "'{name}'이(가) '{text}'을(를) 씁니다. 이 이름은 파일의 원소이면서 moniac에서 따로 뜻이 있는 이름입니다. 방정식에서는 그 뜻으로 읽고 원소의 번호로 읽지 않습니다",
+    },
+    "vensim_name_quotes": {
+        "en": "line {line}: the name '{name}' has a character that Vensim reads as something else than part of a name; write the name in double quotes",
+        "ko": "{line}번째 줄: 이름 '{name}'에 Vensim이 이름의 일부로 읽지 않는 문자가 있습니다. 이름을 큰따옴표로 감싸 쓰십시오",
+    },
+    "vensim_range_depth": {
+        "en": "line {line}: the subscript range '{name}' stands inside itself, or inside more than {limit} ranges",
+        "ko": "{line}번째 줄: 첨자 범위 '{name}'이(가) 자기 자신 안에 있거나, {limit}개가 넘는 범위 안에 겹쳐 있습니다",
+    },
+    "vensim_range_digits": {
+        "en": "line {line}: a number of the numbered range {text} has more than {limit} digits, and a dimension has at most {most} elements",
+        "ko": "{line}번째 줄: 번호 범위 {text}의 숫자가 {limit}자리를 넘습니다. 차원 하나의 원소는 {most}개까지입니다",
+    },
+    "vensim_except": {
+        "en": "line {line}: the exception [{text}] of '{name}' does not fit its subscripts: it has one subscript for each of them, each inside the one on the left side",
+        "ko": "{line}번째 줄: '{name}'의 예외 [{text}]이(가) 첨자와 맞지 않습니다. 예외에는 좌변의 첨자마다 하나씩, 그 첨자 안에 드는 첨자를 씁니다",
+    },
+    "import_dotted_name": {
+        "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and a file of another tool has none, so the variable was left out",
+        "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 다른 도구의 파일에는 모듈이 없으므로 이 변수를 뺐습니다",
     },
     "import_module_reference": {
         "en": "'{name}' uses '{ref}', a variable of a module; the variable was left out",
@@ -1183,6 +1299,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' is an auxiliary that a stock uses as a flow; it was read as a flow",
         "ko": "'{name}'은(는) 저량이 유량으로 쓰는 보조변수입니다. 유량으로 읽었습니다",
     },
+    "import_data": {
+        "en": "the file imports or exports data (<data>); moniac reads no other file for a model, so the values that the import would bring are not in the model",
+        "ko": "파일에 데이터를 가져오거나 내보내는 부분(<data>)이 있습니다. moniac은 모형을 읽을 때 다른 파일을 읽지 않으므로, 가져왔을 값은 모형에 없습니다",
+    },
     "import_layout": {
         "en": "the diagram of the file is not read; moniac draws its own",
         "ko": "파일의 그림 배치는 읽지 않습니다. moniac이 구조도를 새로 그립니다",
@@ -1206,6 +1326,30 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_no_file": {
         "en": "no XMILE file at {path}. A string without a tag is read as the path of a file: pass the text of a model as text=",
         "ko": "{path}에 XMILE 파일이 없습니다. 태그가 없는 문자열은 파일 경로로 읽습니다. 모형의 텍스트는 text=로 넘기십시오",
+    },
+    "xmile_character": {
+        "en": "the model has the character {code}, which no XML document may hold, after '{text}'; take it out of the text of the model before writing XMILE",
+        "ko": "모형의 '{text}' 뒤에 XML 문서에 쓸 수 없는 문자 {code}이(가) 있습니다. XMILE로 쓰기 전에 모형의 글에서 이 문자를 빼십시오",
+    },
+    "xmile_unknown_name": {
+        "en": "{where}: the equation '{text}' uses '{name}', and the file has no variable of that name",
+        "ko": "{where}: 방정식 '{text}'이(가) '{name}'을(를) 쓰는데, 파일에 그런 이름의 변수가 없습니다",
+    },
+    "import_moniac_part": {
+        "en": "the attributes moniac:part of '{name}' do not say what its elements say, so they were not used: each element was read with its own equation",
+        "ko": "'{name}'의 moniac:part 속성이 원소별 방정식과 맞지 않아 쓰지 않았습니다. 원소마다 그 원소의 방정식으로 읽었습니다",
+    },
+    "import_equation_deep": {
+        "en": "{where}: the equation of '{name}' is nested more than {nested} levels deep, or has a row of more than {row} terms: split it into several variables",
+        "ko": "{where}: '{name}'의 방정식이 {nested}단계보다 깊게 중첩되었거나 한 줄로 이은 항이 {row}개를 넘습니다. 변수 여러 개로 나누십시오",
+    },
+    "xmile_encoding": {
+        "en": "the XMILE file is in {encoding} and its first line names the encoding '{declared}'; moniac reads XMILE in UTF-8, UTF-16 and UTF-32, named as it is",
+        "ko": "XMILE 파일은 {encoding}인데 첫 줄에는 인코딩이 '{declared}'(이)라고 적혀 있습니다. moniac은 UTF-8, UTF-16, UTF-32로 된 XMILE을 읽으며, 첫 줄의 이름도 그 인코딩이어야 합니다",
+    },
+    "xmile_not_text": {
+        "en": "the XMILE file is not text in {encoding}; moniac reads XMILE in UTF-8, UTF-16 and UTF-32",
+        "ko": "XMILE 파일이 {encoding} 텍스트가 아닙니다. moniac은 UTF-8, UTF-16, UTF-32로 된 XMILE을 읽습니다",
     },
     "xmile_doctype": {
         "en": "the XMILE file has a document type or an entity declaration; moniac does not read such files",
@@ -1247,9 +1391,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: cannot read the graphical function ({detail})",
         "ko": "{where}: 표 함수를 읽을 수 없습니다({detail})",
     },
-    "xmile_dims": {
-        "en": 'moniac does not write dimensions to XMILE yet, and this model has {dims}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
-        "ko": '차원이 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형의 차원은 {dims}입니다. 차원을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
+    "xmile_dim": {
+        "en": "{where}: cannot read this dimension or subscript ({detail})",
+        "ko": "{where}: 차원이나 첨자를 읽을 수 없습니다({detail})",
     },
     "xmile_modules": {
         "en": 'moniac does not write modules and macros to XMILE yet, and this model has {names}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
@@ -1271,9 +1415,21 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": 'to_pysd() needs PySD: pip install "moniac[interop]"',
         "ko": 'to_pysd()에는 PySD가 필요합니다: pip install "moniac[interop]"',
     },
+    "pysd_names": {
+        "en": "PySD writes the names of dimensions and elements into Python code, so it gets them only when they are ASCII letters, digits and underscores and do not begin with a digit. Rename: {names}",
+        "ko": "PySD는 차원과 원소의 이름을 파이썬 코드에 써 넣습니다. 그래서 ASCII 영문자, 숫자, 밑줄로만 되어 있고 숫자로 시작하지 않는 이름만 넘깁니다. 다음 이름을 바꿔 주십시오: {names}",
+    },
+    "pysd_dimensions": {
+        "en": "PySD reads an underscore in the name of a dimension as a blank and then does not find the dimension, so it gets no dimension with an underscore in its name. Rename: {names}",
+        "ko": "PySD는 차원 이름의 밑줄을 빈칸으로 읽고, 그 뒤에는 그 차원을 찾지 못합니다. 그래서 이름에 밑줄이 있는 차원은 넘기지 않습니다. 다음 이름을 바꿔 주십시오: {names}",
+    },
+    "pysd_failed": {
+        "en": "PySD could not load the model ({error}); a variable with a name that PySD uses for itself, such as 'component', is one cause",
+        "ko": "PySD가 모형을 불러오지 못했습니다({error}). PySD가 내부에서 쓰는 이름(예: 'component')을 가진 변수가 원인일 수 있습니다",
+    },
     "pysd_functions": {
-        "en": "PySD does not have the function(s) {names}, which XMILE lacks as well; the model cannot be given to PySD",
-        "ko": "PySD에는 {names} 함수가 없고 XMILE에도 없습니다. 이 모형은 PySD로 넘길 수 없습니다",
+        "en": "PySD's reader of XMILE cannot run {names}, which this model uses; the model cannot be given to PySD",
+        "ko": "PySD의 XMILE 리더는 이 모형이 쓰는 {names}을(를) 실행하지 못합니다. 이 모형은 PySD로 넘길 수 없습니다",
     },
     "vensim_macro": {
         "en": "line {line}: Vensim macros are not supported yet",
@@ -1283,9 +1439,29 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "line {line}: Vensim data equations are not supported yet: {text}",
         "ko": "{line}번째 줄: Vensim 데이터 방정식은 아직 지원하지 않습니다: {text}",
     },
-    "vensim_subscript": {
-        "en": "line {line}: subscripted variables are not supported yet: {text}",
-        "ko": "{line}번째 줄: 첨자가 있는 변수는 아직 지원하지 않습니다: {text}",
+    "vensim_subscript_use": {
+        "en": "line {line}: '{name}' writes '{var}' with subscripts that '{var}' does not have",
+        "ko": "{line}번째 줄: '{name}'에서 '{var}'에 붙인 첨자가 '{var}'의 첨자와 맞지 않습니다",
+    },
+    "vensim_subscript_unknown": {
+        "en": "line {line}: '{text}' is not a subscript range or an element of one",
+        "ko": "{line}번째 줄: '{text}'은(는) 첨자 범위도 그 원소도 아닙니다",
+    },
+    "vensim_subscript_element": {
+        "en": "line {line}: '{text}' is not an element of '{name}'",
+        "ko": "{line}번째 줄: '{text}'은(는) '{name}'의 원소가 아닙니다",
+    },
+    "vensim_subscript_count": {
+        "en": "line {line}: the definitions of '{name}' do not have the same subscripts",
+        "ko": "{line}번째 줄: '{name}'의 정의마다 첨자가 다릅니다",
+    },
+    "vensim_element_twice": {
+        "en": "line {line}: the subscript range '{name}' has the element '{text}' twice",
+        "ko": "{line}번째 줄: 첨자 범위 '{name}'에 원소 '{text}'이(가) 두 번 나옵니다",
+    },
+    "vensim_values": {
+        "en": "line {line}: '{name}' needs {expected} numbers here and has {got}",
+        "ko": "{line}번째 줄: '{name}'에는 여기서 숫자 {expected}개가 필요한데 {got}개가 있습니다",
     },
     "vensim_equation": {
         "en": "line {line}: cannot read Vensim equation: {text}",

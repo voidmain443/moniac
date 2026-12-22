@@ -12,6 +12,7 @@ import warnings
 import numpy as np
 
 from ..errors import SimulationError, SimulationWarning
+from ..i18n import msg
 
 FIXED_STEP = ("euler", "rk2", "rk4")
 # Adaptive solvers from scipy.integrate.solve_ivp (error-controlled step size).
@@ -38,6 +39,31 @@ def _state(values, shape) -> np.ndarray:
     for i, v in enumerate(values):
         arr[i] = v
     return arr
+
+
+#: The most values that a run saves: rows times columns times the members of an
+#: ensemble (SEM-RUN-5). A run that asks for more is refused before its table is made.
+MAX_SAVED = 100_000_000
+
+
+def check_saved(rows: int, columns: int, size: int | None, ctx) -> None:
+    """Refuse a run whose table would hold more than :data:`MAX_SAVED` values."""
+    count = rows * max(columns, 1) * (size or 1)
+    if count > MAX_SAVED:
+        raise SimulationError(
+            msg(
+                "run_too_large",
+                rows=rows,
+                columns=columns,
+                members=size or 1,
+                count=count,
+                limit=MAX_SAVED,
+                start=ctx.t0,
+                stop=ctx.t1,
+                dt=ctx.dt,
+                saveper=ctx.saveper,
+            )
+        )
 
 
 def save_steps(n_steps: int, every: int) -> list[int]:
@@ -118,10 +144,13 @@ def integrate(init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler"):
     dt = ctx.dt
     n_steps = int(round((ctx.t1 - ctx.t0) / dt))
     every = max(1, int(round(ctx.saveper / dt)))
-    steps = save_steps(n_steps, every)
     size = ctx.size
-    out = np.empty((len(steps), n_rec) if size is None else (len(steps), n_rec, size))
-    pos, next_save = 0, steps[0]
+    # the saved steps are counted, never listed: a run may have any number of steps
+    regular = n_steps // every + 1
+    n_rows = regular + (1 if n_steps % every else 0)  # the last step is always saved
+    check_saved(n_rows, n_rec, size, ctx)
+    out = np.empty((n_rows, n_rec) if size is None else (n_rows, n_rec, size))
+    pos, next_save = 0, 0
     with np.errstate(all="ignore"):
         stepper = Stepper(init, ev, ctx, n_stocks, method)
         for n in range(n_steps + 1):
@@ -137,14 +166,17 @@ def integrate(init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler"):
                     for i, v in enumerate(rec):
                         row[i] = v
                 pos += 1
-                next_save = steps[pos] if pos < len(steps) else -1
+                next_save = pos * every if pos < regular else (n_steps if pos < n_rows else -1)
             if n == n_steps:
                 break
             try:
                 stepper.advance(k1)
             except Exception as exc:
                 raise SimulationError(f"t={stepper.time:g}: {exc}") from exc
-    times = ctx.t0 + dt * np.asarray(steps, dtype=float)
+    steps = np.arange(regular, dtype=float) * every
+    if n_rows > regular:
+        steps = np.append(steps, float(n_steps))
+    times = ctx.t0 + dt * steps
     return times, out
 
 
@@ -172,6 +204,7 @@ def integrate_adaptive(
     ctx.primary = True
     span = ctx.t1 - ctx.t0
     n_save = int(np.floor(span / ctx.saveper + 1e-9))
+    check_saved(n_save + 2, n_rec, size, ctx)
     t_eval = ctx.t0 + ctx.saveper * np.arange(n_save + 1)
     if ctx.t1 - t_eval[-1] > 1e-9 * max(1.0, abs(span)):
         t_eval = np.append(t_eval, ctx.t1)

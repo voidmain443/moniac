@@ -5,7 +5,14 @@ stocks, flows (in one direction or both), auxiliaries, graphical functions, unit
 documentation and the simulation settings, and maps the standard functions that moniac
 has onto moniac's names (:mod:`moniac.io.xmile_functions`).
 
-Not read: arrays, modules and macros, conveyors and queues, non-negative stocks, discrete
+Dimensions become dimensions of the model, and an arrayed stock, flow or auxiliary one
+variable with ``dims``: one equation for all its elements, or an equation for each
+``<element>``. Subscripts stand in the order of the variable's dimensions; ``*`` and a
+name with ``!`` after it mean every element, for ``SUM``, ``PROD``, ``MIN``, ``MAX``,
+``MEAN`` and ``SIZE`` of an array. A dimension may have at most
+:data:`moniac.io.arrays.MAX_ELEMENTS` elements.
+
+Not read: arrayed graphical functions, subscripts that are expressions, modules and macros, conveyors and queues, non-negative stocks, discrete
 graphical functions and the diagram. Each of these becomes an entry of the import report
 in ``model.meta["import"]`` (:mod:`moniac.io.report`), and ``strict=True`` raises an error
 instead of leaving a part of the model out. A function that moniac lacks is always an
@@ -18,22 +25,39 @@ evaluated.
 
 from __future__ import annotations
 
+import itertools
+import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 from os import PathLike
 
 from .. import ir
+from ..core.dims import shown_text
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
 from ..core.model import Model
 from ..errors import ParseError
 from ..i18n import msg
-from .naming import canonical, identifier
+from .arrays import (
+    MAX_CELLS,
+    MAX_PARTS,
+    Budget,
+    check_count,
+    check_depth,
+    element_label,
+)
+from .naming import Used, canonical, dotted, identifier, is_function
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
-from .xmile_expr import ArrayError, ModuleError, XmileSyntaxError, parse
-from .xmile_functions import MONIAC_NAMESPACE, BadArguments, UnknownFunction, read_call
+from .xmile_expr import ArrayError, ModuleError, XmileSyntaxError, map_references, parse
+from .xmile_functions import (
+    MONIAC_NAMESPACE,
+    READ_NAMES,
+    BadArguments,
+    UnknownFunction,
+    read_call,
+)
 
 #: The integration methods a file may name, in lower case: those of XMILE that moniac
 #: has (``euler``, ``rk2``, ``rk4``, ``rk45``) and moniac's other methods.
@@ -54,8 +78,9 @@ _CONTROL = {
     "final time": "final_time",
     "saveper": "saveper",
 }
-_PREFIX = re.compile(rb"[<\s]([A-Za-z_][\w.-]*):[A-Za-z_]")
-_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+_PREFIX = re.compile(r"[<\s]([A-Za-z_][\w.-]*):[A-Za-z_]")
+# a number as XMILE writes one: the digits 0 to 9, with a point and an exponent
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 def _local(tag: str) -> str:
@@ -66,56 +91,141 @@ def _namespace(tag: str) -> str:
     return tag[1:].split("}", 1)[0] if tag.startswith("{") else ""
 
 
-_ENCODING = re.compile(rb"^(\s*<\?xml[^>]*?)\s+encoding=([\"'])[^\"']*\2")
+#: The encodings that :func:`read_xmile` reads, with the names that the first line of a
+#: document may give each of them. The reader decodes the bytes itself, so the check for
+#: a document type and the XML parser read the same text.
+ENCODINGS = {
+    "utf-8": ("utf-8", "utf8", "us-ascii", "ascii"),
+    "utf-16": ("utf-16", "utf16", "utf-16le", "utf-16be", "utf-16-le", "utf-16-be"),
+    "utf-32": ("utf-32", "utf32", "utf-32le", "utf-32be", "utf-32-le", "utf-32-be", "ucs-4"),
+}
+_DECLARATION = re.compile(r"<\?xml\b([^?>]{0,400})")
+_DECLARED = re.compile(r"""\bencoding\s{0,50}=\s{0,50}["']([^"']{0,100})["']""")
+_BOMS = (
+    (b"\xef\xbb\xbf", "utf-8", "utf-8"),
+    (b"\xff\xfe\x00\x00", "utf-32", "utf-32-le"),
+    (b"\x00\x00\xfe\xff", "utf-32", "utf-32-be"),
+    (b"\xff\xfe", "utf-16", "utf-16-le"),
+    (b"\xfe\xff", "utf-16", "utf-16-be"),
+)
 
 
-def _one_byte_markup(data: bytes) -> bytes:
-    """``data`` in an encoding that writes every character of markup as its ASCII byte.
+def _encoding(data: bytes) -> tuple[str, str, int]:
+    """The encoding of ``data`` as its first bytes show it: the family, the codec and the
+    length of the byte-order mark. A document without a mark starts with a character of
+    markup or a blank, whose zero bytes tell UTF-16 and UTF-32 from UTF-8."""
+    for mark, family, codec in _BOMS:
+        if data.startswith(mark):
+            return family, codec, len(mark)
+    zero = [byte == 0 for byte in data[:4]] + [False] * 4
+    if zero[:4] == [False, True, True, True]:
+        return "utf-32", "utf-32-le", 0
+    if zero[:4] == [True, True, True, False]:
+        return "utf-32", "utf-32-be", 0
+    if zero[:2] == [False, True]:
+        return "utf-16", "utf-16-le", 0
+    if zero[:2] == [True, False]:
+        return "utf-16", "utf-16-be", 0
+    return "utf-8", "utf-8", 0
 
-    The XML parser reads UTF-16 as well, with or without a byte-order mark, and in
-    UTF-16 a search of the bytes for a document type finds nothing. A document in
-    UTF-16 is therefore decoded here and goes on as UTF-8, without the encoding that its
-    first line names. No other document holds a zero byte among its first four.
+
+def decode_xml(data: bytes) -> str:
+    """The text of an XMILE document given as bytes.
+
+    The document is in UTF-8, UTF-16 or UTF-32, with or without a byte-order mark, and
+    the encoding that its first line names is one of the names of that encoding
+    (:data:`ENCODINGS`). Any other encoding, and bytes that are no text in the encoding,
+    are a :class:`~moniac.ParseError`: no codec is looked up under a name from the file.
     """
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        encoding = "utf-16"
-    elif b"\x00" in data[:4]:
-        encoding = "utf-16-be" if data[:1] == b"\x00" else "utf-16-le"
-    else:
-        return data
+    family, codec, mark = _encoding(data)
     try:
-        text = data.decode(encoding)
-    except UnicodeDecodeError as exc:
-        raise ParseError(msg("xmile_xml", error=str(exc))) from None
-    return _ENCODING.sub(rb"\1", text.encode("utf-8"))
+        text = data[mark:].decode(codec)
+    except UnicodeDecodeError:
+        raise ParseError(msg("xmile_not_text", encoding=family.upper())) from None
+    declaration = _DECLARATION.match(text)
+    declared = _DECLARED.search(declaration.group(1)) if declaration else None
+    if declared and declared.group(1).strip().lower() not in ENCODINGS[family]:
+        raise ParseError(
+            msg("xmile_encoding", declared=shown_text(declared.group(1)), encoding=family.upper())
+        )
+    return text
 
 
-def parse_xml(data: bytes) -> ET.Element:
-    """The root element of an XMILE document.
+class _NoDoctype(ET.TreeBuilder):
+    """Builds the tree of a document, and refuses a document type where the parser
+    meets one."""
+
+    def doctype(self, name, pubid, system):
+        raise ParseError(msg("xmile_doctype"))
+
+
+def _tree(text: str) -> ET.Element:
+    # the parser reads text as it is, whatever encoding its first line names
+    parser = ET.XMLParser(target=_NoDoctype())  # noqa: S314 - refuses a document type
+    try:
+        parser.feed(text)
+        return parser.close()
+    except UnicodeEncodeError as exc:  # half of a surrogate pair: no text of a file
+        raise ET.ParseError(exc.reason) from None
+
+
+def parse_xml(data: bytes | str) -> ET.Element:
+    """The root element of an XMILE document, given as bytes or as text.
 
     A document type or an entity declaration is refused: a model file needs neither, and
-    both can make a parser read other files or use unbounded memory. Stella and Vensim's
-    converter write the prefix ``isee:`` without declaring it; such prefixes are declared
-    here so the document parses.
+    both can make a parser read other files or use unbounded memory. The check reads the
+    text that the parser reads: bytes are decoded here (:func:`decode_xml`), and the
+    parser itself refuses a document type as well. Stella and Vensim's converter write
+    the prefix ``isee:`` without declaring it; such prefixes are declared here so the
+    document parses.
     """
-    data = _one_byte_markup(data)
-    if re.search(rb"<!(DOCTYPE|ENTITY)", data, re.IGNORECASE):
+    text = decode_xml(data) if isinstance(data, bytes) else data.removeprefix("\ufeff")
+    if re.search(r"<!(DOCTYPE|ENTITY)", text, re.IGNORECASE):
         raise ParseError(msg("xmile_doctype"))
     try:
-        return ET.fromstring(data)  # noqa: S314 - no DTD or entities, checked above
+        return _tree(text)
     except ET.ParseError as first:
-        prefixes = {m.group(1) for m in _PREFIX.finditer(data)} - {b"xml", b"xmlns"}
-        declared = set(re.findall(rb"xmlns:([\w.-]+)\s*=", data))
+        prefixes = {m.group(1) for m in _PREFIX.finditer(text)} - {"xml", "xmlns"}
+        declared = set(re.findall(r"xmlns:([\w.-]+)\s*=", text))
         missing = sorted(prefixes - declared)
-        root = re.search(rb"<xmile\b", data)
+        root = re.search(r"<xmile\b", text)
         if not missing or root is None:
             raise ParseError(msg("xmile_xml", error=str(first))) from None
-        extra = b"".join(b' xmlns:%s="urn:moniac:undeclared:%s"' % (p, p) for p in missing)
-        patched = data[: root.end()] + extra + data[root.end() :]
+        extra = "".join(f' xmlns:{p}="urn:moniac:undeclared:{p}"' for p in missing)
+        patched = text[: root.end()] + extra + text[root.end() :]
         try:
-            return ET.fromstring(patched)  # noqa: S314 - as above
+            return _tree(patched)
         except ET.ParseError as second:
             raise ParseError(msg("xmile_xml", error=str(second))) from None
+
+
+@dataclass
+class _Dim:
+    """One ``<dim>`` of the document."""
+
+    name: str  # as written
+    ident: str
+    elements: tuple[str, ...]
+    keys: dict[str, str]  # canonical name of an element -> the element
+
+
+class _UnknownName(XmileSyntaxError):
+    """A name in an equation that no variable of the file has."""
+
+
+class _Shared(XmileSyntaxError):
+    """A subscript that names an element which two dimensions of the variable share."""
+
+
+#: The array functions of XMILE (section 3.7.1) and of Stella that moniac reads, with
+#: moniac's function; ``MEAN`` and ``SIZE`` are written with ``SUM`` and ``ELMCOUNT``.
+#: The most parts for a whole dimension (``moniac:part``) that one variable may have.
+MAX_WHOLE_PARTS = 1000
+ARRAY_FUNCTIONS = {"SUM": "SUM", "PROD": "PROD", "MIN": "VMIN", "MAX": "VMAX"}
+#: The names that a call in an XMILE equation gives a function, besides the functions of
+#: moniac: no variable that the reader names may have one of them.
+FUNCTION_NAMES = frozenset({*READ_NAMES, *ARRAY_FUNCTIONS, "MEAN", "SIZE", "LOOKUP"})
+ARRAY_FUNCTIONS.update({"VMIN": "VMIN", "VMAX": "VMAX", "MEAN": "MEAN", "SIZE": "SIZE"})
 
 
 @dataclass
@@ -129,6 +239,7 @@ class _Variable:
     where: str
     points: tuple[tuple[float, float], ...] | None = None
     gf_type: str = "continuous"
+    dims: tuple[_Dim, ...] = ()
 
 
 class _Reader:
@@ -137,6 +248,9 @@ class _Reader:
         self.ns = _namespace(root.tag)
         self.report = report
         self.variables: dict[str, _Variable] = {}
+        self.dims: dict[str, _Dim] = {}
+        self.used = Used()
+        self.budget = Budget()
         self.macros: set[str] = set()
         self.current = ""  # the element being read, for error messages
         self.where = ""
@@ -242,7 +356,7 @@ class _Reader:
             box, base = model, "/xmile/model"
         if self.child(model, "views") is not None:
             self.report.ignored("layout", "/xmile/model/views")
-        used: set[str] = set()
+        used = self.used
         taken: list[_Variable] = []
         for node in self.children(box):
             tag = _local(node.tag)
@@ -254,7 +368,9 @@ class _Reader:
                 self.report.skipped("module", where, name)
             elif tag not in ("stock", "flow", "aux", "gf"):
                 self.report.skipped("element", where, name, tag=tag)
-            elif self.child(node, "dimensions") is not None:
+            elif (dims := self.variable_dims(node)) is None or (
+                dims and (tag == "gf" or self.child(node, "gf") is not None)
+            ):  # a dimension the file does not define, or a table function with dimensions
                 self.report.skipped("array", where, name)
             elif self.child(node, "conveyor") is not None or self.child(node, "queue") is not None:
                 self.report.skipped("conveyor", where, name)
@@ -264,8 +380,21 @@ class _Reader:
                 raise ParseError(msg("xmile_duplicate", where=where, name=name))
             else:
                 key = canonical(name)
-                ident = identifier(name, used)
-                var = _Variable(node, tag, key, ident, where)
+                # a table of moniac is called before a function of its name (FN-CALL-1),
+                # so no table gets the name of a function; another variable may have it
+                ident = identifier(name, used, FUNCTION_NAMES if tag == "gf" else None)
+                cells = math.prod(len(d.elements) for d in dims)
+                if cells > MAX_CELLS:
+                    raise ParseError(
+                        msg(
+                            "import_too_many_cells",
+                            where=where,
+                            name=shown_text(name),
+                            count=cells,
+                            limit=MAX_CELLS,
+                        )
+                    )
+                var = _Variable(node, tag, key, ident, where, dims=dims)
                 if ident != name.strip():
                     self.report.changed("name", where, name, ident=ident)
                 self.variables[key] = var
@@ -298,6 +427,8 @@ class _Reader:
         key = canonical(text)
         if key in self.variables:
             return ir.Name(self.variables[key].ident)
+        if key in self.dims:  # the argument of ELMCOUNT
+            return ir.Name(self.dims[key].ident)
         if not quoted:
             if text.lower() in _BUILTIN_NAMES:
                 return ir.Name(_BUILTIN_NAMES[text.lower()])
@@ -307,10 +438,15 @@ class _Reader:
                 raise ModuleError(text)
         if key in _CONTROL:
             return ir.Name(_CONTROL[key])
-        return ir.Name(identifier(text, set()))  # undefined: the compiler reports it
+        raise _UnknownName(text)  # no made-up identifier: it could be another variable's
 
-    def call(self, text: str, args: tuple[ir.Expr, ...]) -> ir.Expr:
+    def call(self, text: str, args: tuple[ir.Expr, ...], quoted: bool = False) -> ir.Expr:
         key = canonical(text)
+        if quoted:  # the name of a variable: the table of that name, or nothing
+            var = self.variables.get(key)
+            if var is None:
+                raise _UnknownName(text)
+            return self.lookup(var, args)
         if text.upper() == "LOOKUP" and len(args) == 2 and key not in self.variables:
             table = args[0]
             target = next((v for v in self.variables.values() if ir.Name(v.ident) == table), None)
@@ -318,13 +454,122 @@ class _Reader:
                 raise BadArguments("LOOKUP", "the first argument names no graphical function")
             return self.lookup(target, args[1:])
         var = self.variables.get(key)
-        if var is not None and (var.tag == "gf" or var.points is not None):
+        # the name of a function means the function; the table of that name, which the
+        # reader gave another name, is called by its name in quotes (FN-CALL-1)
+        named = is_function(text.strip(), FUNCTION_NAMES)
+        if var is not None and not named and (var.tag == "gf" or var.points is not None):
             return self.lookup(var, args)  # a variable that is no table leaves the function
         if key in self.macros:
             raise ParseError(msg("xmile_macro_call", where=self.where, name=text))
         if "." in text and not text.lower().startswith(("std.", "moniac.")):
             raise ModuleError(text)
+        upper = text.upper().removeprefix("STD.")
+        if upper in ARRAY_FUNCTIONS and len(args) == 1 and self.dims:
+            return self.array_call(upper, args[0])
         return read_call(text, args)
+
+    # ---- arrays ---------------------------------------------------------
+    def dimensions(self) -> tuple[ir.Dimension, ...]:
+        """Read ``<dimensions>`` of the document: every ``<dim>`` with its ``<elem>``
+        children, or with ``size`` for elements numbered from 1."""
+        box = self.child(self.root, "dimensions")
+        for node in [] if box is None else self.children(box, "dim"):
+            name = node.get("name", "")
+            where = f"/xmile/dimensions/dim[@name='{shown_text(name)}']"
+            key = canonical(name)
+            if key in self.dims:
+                raise ParseError(msg("xmile_duplicate", where=where, name=shown_text(name)))
+            named = self.children(node, "elem")
+            self.budget.dimension(len(named), where)
+            labels = [element_label(e.get("name", ""), where) for e in named]
+            size = node.get("size", "").strip()
+            if not labels:
+                if not (size.isascii() and size.isdigit()) or len(size) > 12 or int(size) < 1:
+                    detail = f"size={shown_text(size)!r}"
+                    raise ParseError(msg("xmile_dim", where=where, detail=detail))
+                self.budget.dimension(int(size), where)
+                labels = [str(i) for i in range(1, int(size) + 1)]
+            self.budget.add_dimension(len(labels), where)
+            keys = {canonical(x): x for x in labels}
+            if len(keys) != len(labels):
+                raise ParseError(msg("xmile_dim", where=where, detail="an element twice"))
+            self.dims[key] = _Dim(name, "", tuple(labels), keys)
+        every = {x for d in self.dims.values() for x in d.elements}
+        for d in self.dims.values():
+            d.ident = identifier(d.name, self.used)
+            while d.ident in every:  # no element may have the name of a dimension
+                d.ident = identifier(d.ident + "_dim", self.used)
+            if d.ident != d.name.strip():
+                where = f"/xmile/dimensions/dim[@name='{shown_text(d.name)}']"
+                self.report.changed("name", where, shown_text(d.name), ident=d.ident)
+        return tuple(ir.Dimension(d.ident, d.elements) for d in self.dims.values())
+
+    def variable_dims(self, node: ET.Element) -> tuple[_Dim, ...] | None:
+        """The dimensions of a variable; None when it names one the file does not define."""
+        box = self.child(node, "dimensions")
+        out: list[_Dim] = []
+        for dim in [] if box is None else self.children(box, "dim"):
+            found = self.dims.get(canonical(dim.get("name", "")))
+            if found is None or found in out:
+                return None
+            out.append(found)
+        return tuple(out)
+
+    def subscript(self, text: str, items: list[tuple[str, str]]) -> ir.Expr:
+        """``text[...]``: the subscripts stand in the order of the variable's dimensions."""
+        var = self.variables.get(canonical(text))
+        if var is None or not var.dims or len(items) != len(var.dims):
+            raise ArrayError(text)
+        subs: list[str] = []
+        marks: list[str] = []
+        picked = False
+        for (item, kind), dim in zip(items, var.dims):
+            key = canonical(item)
+            if kind == "all" or key == canonical(dim.name):
+                subs.append(dim.ident)
+                marks += [dim.ident] if kind != "name" else []
+            elif kind == "name" and key in dim.keys:
+                if any(key in other.keys for other in var.dims if other is not dim):
+                    raise _Shared(dim.keys[key])
+                subs.append(dim.keys[key])
+                picked = True
+            else:
+                raise ArrayError(text)
+        if not picked and not marks:
+            return ir.Name(var.ident)  # every dimension of the variable, by its name
+        return ir.Subscript(ir.Name(var.ident), tuple(subs), tuple(marks))
+
+    def array_call(self, name: str, arg: ir.Expr) -> ir.Expr:
+        """A function over the elements of an array: ``SUM(x[*])``, ``MEAN(x)``."""
+        idents = {v.ident: v for v in self.variables.values() if v.dims}
+
+        def marks(tree: ir.Expr) -> list[str]:
+            found: list[str] = []
+            for node in ir.walk(tree):
+                if isinstance(node, ir.Subscript):
+                    found += [d for d in node.reduce if d not in found]
+            return found
+
+        def mark(node: ir.Expr) -> ir.Expr:  # a bare array stands for all its elements
+            if isinstance(node, ir.Name) and node.id in idents:
+                dims = tuple(d.ident for d in idents[node.id].dims)
+                return ir.Subscript(node, dims, dims)
+            return node
+
+        marked = marks(arg)
+        if not marked:
+            arg = map_references(arg, mark)
+            marked = marks(arg)
+        if not marked:
+            if name in ("MIN", "MAX"):
+                raise BadArguments(name, "1 arguments")
+            raise ArrayError(name)
+        if name in ("SUM", "PROD", "MIN", "MAX", "VMIN", "VMAX"):
+            return ir.Call(ARRAY_FUNCTIONS[name], (arg,))
+        count: ir.Expr = ir.Call("ELMCOUNT", (ir.Name(marked[0]),))
+        for d in marked[1:]:
+            count = ir.Binary("*", count, ir.Call("ELMCOUNT", (ir.Name(d),)))
+        return count if name == "SIZE" else ir.Binary("/", ir.Call("SUM", (arg,)), count)
 
     def lookup(self, var: _Variable, args: tuple[ir.Expr, ...]) -> ir.Expr:
         """A call of a graphical function, or of a variable that has one of its own."""
@@ -342,8 +587,17 @@ class _Reader:
             self.report.skipped("no_equation", var.where, var.node.get("name"))
             return None
         self.where = var.where
+        full, text = text, text if len(text) <= 120 else text[:117] + "..."
         try:
-            return parse(text, self)
+            expr = parse(full, self)
+            check_depth(expr, var.where, shown_text(var.node.get("name", "")))
+            return expr
+        except _UnknownName as exc:
+            raise ParseError(
+                msg("xmile_unknown_name", where=var.where, name=shown_text(str(exc)), text=text)
+            ) from None
+        except _Shared as exc:
+            self.report.skipped("subscript_shared", var.where, var.node.get("name"), text=str(exc))
         except ArrayError:
             self.report.skipped("array", var.where, var.node.get("name"))
         except ModuleError as exc:
@@ -370,10 +624,10 @@ class _Reader:
             scale = self.child(gf, "xscale")
             if scale is None or len(ys) < 2:
                 raise ParseError(msg("xmile_gf", where=where, detail="no <xpts> or <xscale>"))
-            try:
-                lo, hi = float(scale.get("min", "")), float(scale.get("max", ""))
-            except ValueError:
-                raise ParseError(msg("xmile_gf", where=where, detail="<xscale>")) from None
+            ends = [scale.get("min", "").strip(), scale.get("max", "").strip()]
+            if not all(_NUMBER.fullmatch(end) for end in ends):
+                raise ParseError(msg("xmile_gf", where=where, detail="<xscale>"))
+            lo, hi = float(ends[0]), float(ends[1])
             xs = [lo + (hi - lo) * i / (len(ys) - 1) for i in range(len(ys))]
         if len(xs) != len(ys) or not xs:
             raise ParseError(msg("xmile_gf", where=where, detail=f"{len(xs)} x, {len(ys)} y"))
@@ -385,6 +639,8 @@ class _Reader:
         if node is None or node.text is None:
             return None
         sep = node.get("sep", ",")
+        if not sep:  # nothing separates the numbers
+            raise ParseError(msg("xmile_gf", where=where, detail=f'<{tag} sep="">'))
         cells = [c.strip() for c in node.text.split(sep) if c.strip()]
         if not all(_NUMBER.fullmatch(c) for c in cells):
             raise ParseError(msg("xmile_gf", where=where, detail=f"<{tag}>"))
@@ -393,7 +649,10 @@ class _Reader:
     # ---- elements -------------------------------------------------------
     def read(self) -> ir.Model:
         self.model = self.root_model()
+        if self.child(self.root, "data") is not None:  # values that another file holds
+            self.report.skipped("data", "/xmile/data")
         self.sim = self.settings()
+        dims = self.dimensions()
         taken = self.collect(self.model)
         for var in taken:
             gf = var.node if var.tag == "gf" else self.child(var.node, "gf")
@@ -402,10 +661,13 @@ class _Reader:
         elements: dict[str, ir.Element] = {}
         for var in taken:
             element = self.element(var)
-            if element is not None:
+            path = dotted(element) if element is not None else None
+            if path is not None:  # a dot is the path of a member of a module, never a name
+                self.report.skipped("dotted_name", var.where, var.node.get("name"), text=path)
+            elif element is not None:
                 elements[var.ident] = element
         self.attach(taken, elements)
-        return ir.Model("xmile_model", self.sim, tuple(elements.values()))
+        return ir.Model("xmile_model", self.sim, tuple(elements.values()), dims=dims)
 
     def common(self, var: _Variable) -> dict:
         doc = self.text(var.node, "doc")
@@ -429,6 +691,8 @@ class _Reader:
         if var.points is not None and var.gf_type == "extrapolate":
             self.report.skipped("gf_type", var.where, name, type=var.gf_type)
             return None
+        if var.dims:
+            return self.arrayed(var, common)
         equation = self.equation(var, self.text(var.node, "eqn"))
         if equation is None:
             return None
@@ -456,6 +720,181 @@ class _Reader:
         marked = var.node.get(f"{{{MONIAC_NAMESPACE}}}kind") == "const"
         kind = "const" if marked and var.points is None else "aux"
         return ir.Element(var.ident, kind, equation=equation, **common)
+
+    def arrayed(self, var: _Variable, common: dict) -> ir.Element | None:
+        """A variable with ``<dimensions>``: one equation for all its elements, or one
+        ``<element subscript="a, b">`` for each."""
+        name = var.node.get("name")
+        common = {**common, "dims": tuple(d.ident for d in var.dims)}
+        parts = self.children(var.node, "element")
+        check_count(len(parts), MAX_PARTS, var.where, "parts")
+        non_negative = var.tag == "flow" and self.flag(var, "flow")
+
+        def wrap(equation: ir.Expr) -> ir.Expr:
+            return ir.Call("MAX", (equation, ir.Number(0))) if non_negative else equation
+
+        if non_negative:
+            self.report.changed("non_negative_flow", var.where, name)
+        if var.tag == "stock" and self.flag(var, "stock"):
+            if self.can_fall(var):
+                self.report.skipped("non_negative_stock", var.where, name)
+            else:
+                self.report.changed("non_negative_stock_free", var.where, name)
+        kind = var.tag
+        marked = var.node.get(f"{{{MONIAC_NAMESPACE}}}kind") == "const"
+        if not parts:
+            if len(self.children(var.node, "eqn")) > 1:  # no form of XMILE: do not guess
+                self.report.skipped("array", var.where, name)
+                return None
+            listed = self.number_list(var)
+            if listed is not None and kind in ("aux", "stock"):
+                kind = "const" if kind == "aux" else kind
+                return ir.Element(var.ident, kind, values=listed, **common)
+            equation = self.equation(var, self.text(var.node, "eqn"))
+            if equation is None:
+                return None
+            value = ir.literal_number(equation)
+            if kind == "aux" and value is not None:
+                return ir.Element(var.ident, "const", value=value, **common)
+            kind = "const" if kind == "aux" and marked else kind
+            return ir.Element(var.ident, kind, equation=wrap(equation), **common)
+        cases: list[ir.Case] = []
+        # the parts that moniac wrote for a whole dimension, and the elements they cover
+        whole, covered = self.whole_parts(var, parts)
+        for part in parts:
+            if id(part) in whole:
+                subs, equation = whole[id(part)]
+                cases.append(ir.Case(subs, wrap(equation)))
+                continue
+            if id(part) in covered:
+                continue  # an element of a part that is read already
+            subs = self.part(var, part.get("subscript", ""))
+            if self.child(part, "gf") is not None:
+                self.report.skipped("array", var.where, name)
+                return None
+            equation = self.equation(var, self.text(part, "eqn"))
+            if equation is None:
+                return None
+            cases.append(ir.Case(subs, wrap(equation)))
+        numbers = [ir.literal_number(c.equation) for c in cases]
+        size = math.prod(len(d.elements) for d in var.dims)
+        if kind in ("aux", "stock") and all(n is not None for n in numbers) and not whole:
+            by_subs = dict(zip((c.subs for c in cases), numbers))
+            if len(by_subs) == len(cases) == size:
+                every = itertools.product(*(d.elements for d in var.dims))
+                values = tuple(float(by_subs[s] or 0.0) for s in every)
+                kind = "const" if kind == "aux" else kind
+                return ir.Element(var.ident, kind, values=values, **common)
+        kind = "const" if kind == "aux" and marked else kind
+        return ir.Element(var.ident, kind, cases=tuple(cases), **common)
+
+    def whole_parts(
+        self, var: _Variable, parts: list[ET.Element]
+    ) -> tuple[dict[int, tuple[tuple[str, ...], ir.Expr]], set[int]]:
+        """The parts of ``var`` that moniac wrote for a whole dimension.
+
+        moniac writes such a part as the elements that every tool reads, each with its
+        own equation, and marks the first of them with the part (``moniac:part``) and its
+        equation (``moniac:eqn``). The attributes are used only where they say what the
+        elements say: each element that a part covers is in the file once, belongs to
+        that part alone, and its own ``<eqn>`` is the equation of the part for that
+        element. Otherwise none of the attributes of the variable is used: its elements
+        are read as every tool reads them, and the report says so.
+
+        Returns the parts by the ``id`` of their first element, as subscripts and
+        equation, and the ``id`` of every element that a part covers.
+        """
+        attribute = f"{{{MONIAC_NAMESPACE}}}part"
+        heads = [p for p in parts if p.get(attribute) is not None]
+        if not heads:
+            return {}, set()
+        whole: dict[int, tuple[tuple[str, ...], ir.Expr]] = {}
+        covered: set[int] = set()
+        try:
+            if len(heads) > MAX_WHOLE_PARTS:
+                raise XmileSyntaxError("too many parts")
+            own: dict[tuple[str, ...], ET.Element] = {}
+            for p in parts:
+                subs = self.part(var, p.get("subscript", ""))
+                if subs in own:
+                    raise XmileSyntaxError("an element twice")
+                own[subs] = p
+            shape = {v.ident: tuple(d.ident for d in v.dims) for v in self.variables.values()}
+            idents = {d.ident for d in self.dims.values()}
+            self.where = var.where
+            for head in heads:
+                subs = self.part(var, head.get(attribute, ""))
+                free = [d for s, d in zip(subs, var.dims) if s == d.ident]
+                count = math.prod(len(d.elements) for d in free)
+                if not free or count > len(parts) - len(covered):
+                    raise XmileSyntaxError("a part without its elements")
+                text = head.get(f"{{{MONIAC_NAMESPACE}}}eqn")
+                equation = parse(text or "", self)
+                check_depth(equation, var.where, shown_text(var.node.get("name", "")))
+                for combo in itertools.product(*(d.elements for d in free)):
+                    binding = dict(zip((d.ident for d in free), combo))
+                    node = own.get(tuple(binding.get(s, s) for s in subs))
+                    if node is None or id(node) in covered or self.child(node, "gf") is not None:
+                        raise XmileSyntaxError("an element of two parts, or of none")
+                    if node is not head and node.get(attribute) is not None:
+                        raise XmileSyntaxError("a part inside a part")
+                    bound = _bind(equation, binding, shape, idents)
+                    if parse(self.text(node, "eqn") or "", self) != bound:
+                        raise XmileSyntaxError("an element with another equation")
+                    covered.add(id(node))
+                if id(head) not in covered:
+                    raise XmileSyntaxError("a part on an element of another part")
+                whole[id(head)] = (subs, equation)
+        except (XmileSyntaxError, UnknownFunction, BadArguments, ParseError):
+            self.report.skipped("moniac_part", var.where, var.node.get("name"))
+            return {}, set()
+        return whole, covered
+
+    def part(self, var: _Variable, text: str) -> tuple[str, ...]:
+        """The subscripts of one ``<element>``: an element of each dimension, or in a
+        part that moniac wrote (``moniac:part``) the name of the dimension for all."""
+        written = [x.strip() for x in text.split(",")]
+        subs: list[str] = []
+        for item, dim in zip(written, var.dims):
+            key = canonical(item)
+            if key in dim.keys:
+                subs.append(dim.keys[key])
+            elif key == canonical(dim.name):
+                subs.append(dim.ident)
+        if len(subs) != len(var.dims) or len(written) != len(var.dims):
+            detail = f"<element subscript={shown_text(text)!r}>"
+            raise ParseError(msg("xmile_dim", where=var.where, detail=detail))
+        return tuple(subs)
+
+    def number_list(self, var: _Variable) -> tuple[float, ...] | None:
+        """The numbers of an equation that lists one for each element (``1, 2, 3``, rows
+        apart with ``;``), as some tools write a constant array; else None."""
+        text = (self.text(var.node, "eqn") or "").strip().rstrip(";")
+        marks = text.count(",") + text.count(";")
+        size = math.prod(len(d.elements) for d in var.dims)
+        if not marks or marks + 1 != size:
+            return None
+        # as many pieces as the variable has elements: counted before the list is made,
+        # with the limit that the Vensim reader has for the numbers of one variable
+        check_count(size, MAX_PARTS, var.where, "numbers")
+        cells = [c.strip() for c in re.split(r"[,;]", text)]
+        if not all(_NUMBER.fullmatch(c) for c in cells):
+            return None
+        return tuple(float(c) for c in cells)
+
+    def as_flow(self, element: ir.Element) -> ir.Element:
+        """An auxiliary or a constant as a flow: its numbers become equations."""
+        if element.values:
+            sizes = {d.ident: d.elements for d in self.dims.values()}
+            every = itertools.product(*(sizes[d] for d in element.dims))
+            cases = tuple(ir.Case(s, ir.Number(v)) for s, v in zip(every, element.values))
+            return replace(element, kind="flow", cases=cases, values=None)
+        if element.cases:
+            return replace(element, kind="flow")
+        equation = element.equation
+        if equation is None:
+            equation = ir.Number(element.value if element.value is not None else 0.0)
+        return replace(element, kind="flow", equation=equation, value=None)
 
     def can_fall(self, stock: _Variable) -> bool:
         """Whether a flow can lower ``stock``: it has an outflow, or an inflow that may
@@ -492,10 +931,7 @@ class _Reader:
         for flow, sides in ends.items():
             element = elements[flow]
             if element.kind != "flow":  # an auxiliary or a constant used as a flow
-                equation = element.equation
-                if equation is None:
-                    equation = ir.Number(element.value if element.value is not None else 0.0)
-                element = replace(element, kind="flow", equation=equation, value=None)
+                element = self.as_flow(element)
                 where = next(v.where for v in taken if v.ident == flow)
                 self.report.changed("aux_as_flow", where, flow)
             if len(sides["in"]) <= 1 and len(sides["out"]) <= 1:
@@ -510,6 +946,25 @@ class _Reader:
                         s = elements[stock]
                         elements[stock] = replace(s, **{attr: (*getattr(s, attr), flow)})
             elements[flow] = element
+
+
+def _bind(
+    expr: ir.Expr, binding: dict[str, str], shape: dict[str, tuple[str, ...]], dims: set[str]
+) -> ir.Expr:
+    """``expr`` for one element, as :func:`moniac.to_xmile` writes it: the dimensions of
+    ``binding`` become its elements. ``shape`` has the dimensions of each variable."""
+
+    def one(node: ir.Expr) -> ir.Expr:
+        if isinstance(node, ir.Name) and shape.get(node.id):
+            node = ir.Subscript(node, shape[node.id], ())
+        if not isinstance(node, ir.Subscript):
+            return node
+        subs = tuple(s if s in node.reduce else binding.get(s, s) for s in node.subs)
+        if all(s in dims for s in subs) and not node.reduce:
+            return node.value  # as before: every dimension by its name
+        return ir.Subscript(node.value, subs, node.reduce)
+
+    return map_references(expr, one)
 
 
 def _infinity(expr: ir.Expr) -> float | None:
@@ -555,16 +1010,15 @@ def read_xmile(
     What the reader skipped or changed is in ``model.meta["import"]``, a dictionary with
     ``format`` and ``entries``; each entry has ``action`` (``"skipped"``, ``"changed"``
     or ``"ignored"``), ``what``, ``where`` (an XML path), ``name`` and ``message``.
-    Arrays, modules, macros, conveyors and non-negative stocks are skipped. With
+    Modules, macros, conveyors, non-negative stocks and arrayed graphical functions are
+    skipped. With
     ``strict=True`` a skipped part raises :class:`~moniac.ParseError` instead. A function
     that moniac lacks is always an error that names it.
     """
     raw, path = read_source(
         path_or_text, text, reader="read_xmile", is_text=_markup, no_file="xmile_no_file"
     )
-    # text is Unicode already, whatever encoding its first line names
-    data = _ENCODING.sub(rb"\1", raw.encode("utf-8")) if isinstance(raw, str) else raw
-    root = parse_xml(data)
+    root = parse_xml(raw)
     if _local(root.tag) != "xmile":
         raise ParseError(msg("xmile_root", tag=_local(root.tag)))
     report = ImportReport("xmile", strict=strict)

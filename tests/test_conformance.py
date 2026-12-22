@@ -152,8 +152,21 @@ def test_missing_columns_and_tolerances(conf):
 @pytest.mark.parametrize(
     "message, label",
     [
-        ("subscripted variables are not supported yet: x[a]", "subscripts (T10)"),
-        ("cannot read Vensim equation: dim1: A, B, C", "subscripts (T10)"),
+        ("line 3: 'x' is not a subscript range or an element of one", "another use of subscripts"),
+        (
+            "the file has 1 part(s) that moniac cannot read (strict=True): line 7: 'output2' "
+            "picks the element 'a', which two dimensions of one variable share; moniac picks",
+            "an element that two dimensions of one variable share",
+        ),
+        (
+            "the file has 1 part(s) ...: line 7: 'my var' is not defined for every element of a "
+            "subscript range of the file, so the variable was left out",
+            "a variable defined for a part of a subscript range",
+        ),
+        (
+            "equation of 'a' has a syntax error: INVERT MATRIX(m[c, d], 2) (invalid syntax)",
+            "the function `INVERT MATRIX`",
+        ),
         ("Vensim macros are not supported yet", "macros (T11)"),
         (
             "equation of 'y' uses unsupported syntax (DELAYN: order must be a positive whole number)",
@@ -166,8 +179,9 @@ def test_missing_columns_and_tolerances(conf):
         ),
         (
             "the file has 1 part(s) that moniac cannot read (strict=True): /xmile/model/variables/"
-            "aux[@name='x']: 'x' is an array; arrays are not read yet",
-            "subscripts (T10)",
+            "aux[@name='x']: 'x' is an array that moniac cannot read (a table function with",
+            "an array in a form outside XMILE (several equations for one variable, a table "
+            "with dimensions, an element that the dimension lacks)",
         ),
         (
             "the file has 1 part(s) ...: the stock 'S' is non-negative in the file; moniac does not",
@@ -249,7 +263,7 @@ def test_both_report_pages_list_the_same_models(conf):
 def test_render_covers_every_result(conf):
     results = [
         conf.Result("tests/a/a.mdl", conf.PASSED),
-        conf.Result("tests/b/", conf.UNSUPPORTED, "subscripts (T10)", "첨자(T10)"),
+        conf.Result("tests/b/", conf.UNSUPPORTED, "macros (T11)", "매크로(T11)"),
         conf.Result(
             "tests/rounding/test_rounding.mdl",
             conf.DIFFERS,
