@@ -56,6 +56,7 @@ from ..errors import DimensionError, EquationError, ModelError, ParseError
 from ..i18n import msg
 from .blocks import Reader
 from .subscripts import (
+    DimTable,
     Parts,
     Subscripts,
     parse_dimension,
@@ -503,7 +504,7 @@ def parse(text: str, name: str | None = None) -> Model:
     settings = _front_settings(front)
     meta = dict(front)
     lines = list(logical_lines(numbered))
-    dims: dict[str, Dim] = {}
+    dims: dict[str, Dim] = DimTable()
     for line, logical, _ in lines:  # the dimensions first: a definition may come before them
         dim = parse_dimension(logical, line)
         if dim is not None:

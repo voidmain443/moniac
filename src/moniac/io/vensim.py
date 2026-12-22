@@ -260,6 +260,7 @@ class _Reader:
         self.used = used
         self.idents: dict[str, str] = {}
         self.groups: dict[str, list[_Definition]] = {}  # the definitions of each variable
+        whole: set[str] = set()  # the variables with a definition that has no subscripts
         for d in self.defs:
             key = canonical(d.name)
             if not d.name.startswith('"') and not _PLAIN_NAME.fullmatch(key):
@@ -269,8 +270,10 @@ class _Reader:
                 )
             group = self.groups.setdefault(key, [])
             group.append(d)
+            if d.subs is None:
+                whole.add(key)
             # only a variable with subscripts may have an equation for each of its parts
-            if key in self.arrays.ranges or (len(group) > 1 and any(x.subs is None for x in group)):
+            if key in self.arrays.ranges or (len(group) > 1 and key in whole):
                 raise ParseError(msg("vensim_duplicate", line=d.line, name=d.name), d.line)
             if key not in self.idents:
                 # a table of moniac is called before a function of its name (FN-CALL-1),

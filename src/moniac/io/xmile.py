@@ -25,6 +25,7 @@ evaluated.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 import re
@@ -254,6 +255,21 @@ class _Reader:
         self.macros: set[str] = set()
         self.current = ""  # the element being read, for error messages
         self.where = ""
+        self._by_ident: dict[str, _Variable] | None = None
+
+    def by_ident(self) -> dict[str, _Variable]:
+        """The variables by their identifier, made once when the equations are read."""
+        if self._by_ident is None:
+            self._by_ident = {v.ident: v for v in self.variables.values()}
+        return self._by_ident
+
+    @functools.cached_property
+    def shapes(self) -> dict[str, tuple[str, ...]]:
+        return {v.ident: tuple(d.ident for d in v.dims) for v in self.by_ident().values()}
+
+    @functools.cached_property
+    def dim_idents(self) -> set[str]:
+        return {d.ident for d in self.dims.values()}
 
     # ---- XML helpers ----------------------------------------------------
     def children(self, node: ET.Element, tag: str | None = None) -> list[ET.Element]:
@@ -459,7 +475,7 @@ class _Reader:
             return self.lookup(var, args)
         if text.upper() == "LOOKUP" and len(args) == 2 and key not in self.variables:
             table = args[0]
-            target = next((v for v in self.variables.values() if ir.Name(v.ident) == table), None)
+            target = self.by_ident().get(table.id) if isinstance(table, ir.Name) else None
             if target is None:
                 raise BadArguments("LOOKUP", "the first argument names no graphical function")
             return self.lookup(target, args[1:])
@@ -551,7 +567,7 @@ class _Reader:
 
     def array_call(self, name: str, arg: ir.Expr) -> ir.Expr:
         """A function over the elements of an array: ``SUM(x[*])``, ``MEAN(x)``."""
-        idents = {v.ident: v for v in self.variables.values() if v.dims}
+        idents = self.by_ident()
 
         def marks(tree: ir.Expr) -> list[str]:
             found: list[str] = []
@@ -561,7 +577,7 @@ class _Reader:
             return found
 
         def mark(node: ir.Expr) -> ir.Expr:  # a bare array stands for all its elements
-            if isinstance(node, ir.Name) and node.id in idents:
+            if isinstance(node, ir.Name) and node.id in idents and idents[node.id].dims:
                 dims = tuple(d.ident for d in idents[node.id].dims)
                 return ir.Subscript(node, dims, dims)
             return node
@@ -829,8 +845,7 @@ class _Reader:
                 if subs in own:
                     raise XmileSyntaxError("an element twice")
                 own[subs] = p
-            shape = {v.ident: tuple(d.ident for d in v.dims) for v in self.variables.values()}
-            idents = {d.ident for d in self.dims.values()}
+            shape, idents = self.shapes, self.dim_idents
             self.where = var.where
             for head in heads:
                 subs = self.part(var, head.get(attribute, ""))

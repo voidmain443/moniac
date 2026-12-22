@@ -565,9 +565,19 @@ class Arrays:
         places = self.places.get(r.key)
         if places is None:
             own = self.set_of(r)
-            # the ranges that hold one element of r are the only ones that can hold r
-            around = self.holding((r.elements or ("",))[0])
-            first = next((o for o in around if own <= self.set_of(o)), r)
+            # the ranges that hold one element of r are the only ones that can hold r:
+            # those of the element that the fewest ranges hold, in the same order. A
+            # range of the size of r holds r only when it has the same elements.
+            around = min((self.holding(x) for x in r.elements or ("",)), key=len)
+            first = next(
+                (
+                    o
+                    for o in around
+                    if (len(self.set_of(o)) > len(own) and own <= self.set_of(o))
+                    or self.set_of(o) == own
+                ),
+                r,
+            )
             places = {x: n for n, x in enumerate(first.elements or (), start=1)}
             self.places[r.key] = places
         return places[label]
@@ -700,18 +710,46 @@ class Arrays:
         order = [s for s in subs if s in bound]
         lists = [self.ranges[k].elements or () for k in order]
         self.budget.part(math.prod(len(x) for x in lists), f"line {line}")
-        left_out = []
-        for group in excepts:
-            # an exception has a subscript for each one of the left side, inside it
+        # an exception has a subscript for each one of the left side, inside it. Each
+        # pair of an exception's subscript and its left subscript is looked at once.
+        whole = [frozenset(self.members(s, line)) for s in subs]
+        inside: dict[tuple[int, str], bool] = {}
+        groups = list(dict.fromkeys(excepts))
+        for group in groups:
             fits = len(group) == len(subs)
-            sets = [set(self.members(k, line)) for k in group]
-            if fits:
-                fits = all(x <= set(self.members(s, line)) for x, s in zip(sets, subs))
+            for i, key in enumerate(group if fits else ()):
+                if (i, key) not in inside:
+                    inside[i, key] = whole[i].issuperset(self.members(key, line))
+                fits = fits and inside[i, key]
             if not fits:
                 raise ParseError(
                     msg("vensim_except", line=line, name=name, text=", ".join(group)), line
                 )
-            left_out.append(sets)
+        # a subscript that stays a whole dimension of the part is in every exception
+        named = {*order, *needs}
+        live = [i for i, s in enumerate(subs) if s in named or s not in self.ranges]
+        # for each place: the subscripts of the exceptions that hold an element
+        holders: list[dict[str, set[str]]] = [{} for _ in subs]
+        for i, key in inside:
+            if i in live:
+                for x in self.members(key, line):
+                    holders[i].setdefault(x, set()).add(key)
+        # the exceptions are looked up by the place that tells most of them apart
+        first = max(live, key=lambda i: len(holders[i]), default=None)
+        by_key: dict[str, list[tuple[str, ...]]] = {}
+        for group in groups if first is not None else ():
+            by_key.setdefault(group[first], []).append(group)
+        nothing: set[str] = set()
+
+        def left_out(case: tuple[str, ...]) -> bool:
+            if first is None:
+                return bool(groups)
+            return any(
+                all(group[i] in holders[i].get(case[i], nothing) for i in live if i != first)
+                for key in holders[first].get(case[first], nothing)
+                for group in by_key[key]
+            )
+
         at = {
             target: {x: n for n, x in enumerate(self.ranges[target].elements or ())}
             for key, target in needs.items()
@@ -729,13 +767,7 @@ class Arrays:
                 else self.members(s, line)[0]
                 for s, own in zip(subs, family)
             )  # fmt: skip
-            if excepts and any(
-                all(
-                    c in allowed or (c == self.ranges[own].ident)
-                    for c, allowed, own in zip(case, group, family)
-                )
-                for group in left_out
-            ):
+            if excepts and left_out(case):
                 continue
             out.append((case, binding))
         return out
