@@ -51,7 +51,8 @@ CR LF, CR)으로 나뉜 줄로 이루어진다. 줄 번호는 문서 맨 위에�
 
 **LANG-LEX-3**{ #LANG-LEX-3 } 논리 줄 안의 첫 주석은 그 줄이 정의하는 요소의 설명(`doc`)이 된다.
 
-**LANG-LEX-4**{ #LANG-LEX-4 } 논리 줄은 모두 지시문, 제어 줄, 정의 가운데 하나이며, [문법](#grammar)의
+**LANG-LEX-4**{ #LANG-LEX-4 } 논리 줄은 모두 지시문, 제어 줄, 차원의 정의, 블록의
+줄([LANG-MOD-1](#LANG-MOD-1), [LANG-MACRO-1](#LANG-MACRO-1)), 정의 가운데 하나이며, [문법](#grammar)의
 시작 기호 `line`으로 읽는다. 문법이 받아들이지 않는 줄은 그 줄 번호를 밝히는 오류다.
 
 **LANG-LEX-5**{ #LANG-LEX-5 } 이름은 NFKC로 정규화한 뒤 파이썬 식별자여야 하고, 파이썬 키워드가 아니어야
@@ -186,6 +187,109 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 변수마다 차원을 모두 첨자로 쓰고, 값은 목록으로, 부분은 줄마다 하나씩 쓴다. 이 텍스트를 다시 읽으면
 같은 모형이 된다.
 
+## 모듈 { #modules }
+
+모듈은 모형 가운데 따로 이름이 있는 부분이다. 모듈의 요소는 모형의 요소이며, 모듈 이름과 점과 요소
+이름으로 된 경로로 부른다. 같은 구조를 이름만 바꾸어 한 모형에 여러 번 둘 수 있다.
+
+```sd
+aux customer_demand = 4 + STEP(4, 5) [cases/week]
+
+module retailer:                                   # 공급망의 한 단계
+  input demand = customer_demand [cases/week]
+  stock inventory = 12 [cases]
+  flow arrivals: -> inventory = orders [cases/week]
+  flow shipments: inventory -> = MIN(demand, inventory) [cases/week]
+  aux orders = MAX(0, demand + (12 - inventory) / 4) [cases/week]
+  output orders, inventory
+end
+
+module wholesaler from "retailer" (demand = retailer.orders)
+aux total_inventory = retailer.inventory + wholesaler.inventory [cases]
+```
+
+**LANG-MOD-1**{ #LANG-MOD-1 } `module NAME:`은 블록을 열고 `end`는 블록을 닫는다. `module` 대신
+`모듈`, `end` 대신 `끝`이라고 써도 된다. 블록 안의 정의는 모듈의 요소를 정의하며, 그 요소가 모형에서
+갖는 이름은 모듈의 경로와 점과 적힌 이름을 이은 `retailer.inventory`다. 블록 안의 블록은 모듈 안의
+모듈이고, 경로는 `plant.line1`과 같다. 모듈 이름은 밑줄 두 개가 잇달아 나오지 않는
+이름([LANG-LEX-5](#LANG-LEX-5))이며, 모듈이 놓인 자리에 있는 요소나 차원의 이름이 아니어야 한다. 같은
+이름의 블록이 뒤에 또 나오면 그 모듈이 이어진다. `end`가 없는 블록과 블록이 없는 `end`는 줄 번호를
+밝히는 오류다. 지시문, 제어 줄, `dim` 줄은 블록 안에서도 블록 밖에서와 같은 뜻이다.
+
+**LANG-MOD-2**{ #LANG-MOD-2 } 모듈 안에서 `input NAME = 식`은 입력 포트인 보조변수를
+정의하고(`입력`), `output NAME, NAME, ...`은 모듈의 요소 가운데 출력 포트를 늘어놓는다(`출력`). 입력의
+수식은 모듈 밖, 곧 블록이 놓인 자리에서 읽는다. 모듈은 필요한 값을 이 수식으로 받는다. 입력에는 다른
+정의처럼 단위와 설명을 쓸 수 있다. 포트는 모듈이 무엇을 받고 무엇을 내놓는지 알리는 것이고 다이어그램이
+포트를 그린다. 모듈의 요소는 포트가 아니어도 모두 경로로 밖에서 읽을 수 있다. 두 줄은 모듈 밖에서
+오류이고, 모듈이 정의하지 않은 포트와 보조변수가 아닌 입력도 오류다.
+
+**LANG-MOD-3**{ #LANG-MOD-3 } 모듈의 수식에 나오는 이름은 먼저 그 모듈에서 찾고, 다음에 그 모듈을 둘러싼
+모듈에서 찾고, 그렇게 모형까지 나간다. 그 이름을 정의하는 첫 곳의 것을 뜻한다. 경로는 첫 부분을
+이렇게 찾는다. 모듈의 유량이 가리키는 저량도 마찬가지다. 어디에도 정의가 없는 이름은 적힌 대로
+읽으며, 모형을 컴파일할 때 오류가 된다.
+
+**LANG-MOD-4**{ #LANG-MOD-4 } 식에서 점으로 이은 이름들은 변수 하나의 경로다. `labour.population`은
+모듈 `labour`의 요소 `population`이고, `plant.line1.buffer`는 모듈 안 모듈의 요소다. 모듈의 표 함수는
+경로로 호출하고, 유량은 모듈의 저량을 경로로 가리킨다. 점 앞뒤에는 공백을 둘 수 있다. 이름이 아닌 것 뒤의 점과 밑줄 두 개로 시작하는
+부분(`x.__class__`)은 오류다([LANG-EXPR-8](#LANG-EXPR-8)). 경로는 변수의 이름일 뿐이고 어떤 것의
+속성도 읽지 않는다.
+
+**LANG-MOD-5**{ #LANG-MOD-5 } moniac이 만드는 코드는 경로의 점을 밑줄 두 개로 써서
+`retailer__inventory`로 적는다. 이렇게 적었을 때 같아지는 경로와 이름은 NFKC
+정규화([LANG-LEX-5](#LANG-LEX-5)) 뒤에 같은 이름이다. `retailer.inventory`와 `retailer__inventory`를
+둘 다 정의하면 이름을 두 번 정의했을 때처럼([LANG-DEF-1](#LANG-DEF-1)) 두 줄을 밝히는 오류다.
+
+**LANG-MOD-6**{ #LANG-MOD-6 } `module NAME from "ID"`는 다른 곳에 정의된 모듈을 더한다. `ID`는
+이름처럼 찾으며([LANG-MOD-3](#LANG-MOD-3)), 문서가 그 줄보다 위에서 정의한 모듈이면 새 모듈은 그
+모듈의 사본이다. 사본에서는 원래 모듈 안을 가리키던 이름이 사본 안을 가리킨다. 그렇지 않으면 `ID`는
+moniac 라이브러리에 있는 모형의 id이고, 새 모듈은 그 모형의 요소, 모듈, 차원, 매크로, 표시 이름을 받는다. 그
+모형의 설정, 제목, 사고실험은 쓰지 않는다. `ID`는 파일 경로가 될 수 없다. 둘 가운데 어느 것도 아닌
+글은 줄 번호를 밝히는 오류이고, 서로를 포함하는 라이브러리 모형도 그 이름들을 차례로 밝히는 오류다.
+괄호 안에 `(이름 = 식, ...)`으로 인수를 붙일 수 있다. 인수는 새 모듈의 상수나 보조변수를 가리키며, 그
+요소를 그 줄이 놓인 자리에서 읽은 식을 수식으로 하는 보조변수로 바꾸고 모듈의 입력으로 삼는다. 다른
+것을 가리키는 인수는 오류다.
+
+**LANG-MOD-7**{ #LANG-MOD-7 } moniac은 모듈을 블록으로 쓴다. 입력은 `input` 줄로, 다른 요소는 정의로,
+출력은 `output` 한 줄로 쓴다. `from`으로 만든 모듈도 블록으로 쓰므로, 쓴 글에는 다른 모형의 이름도
+파일의 이름도 없다. 요소는 순서를 지킨다. 요소가 한데 모여 있지 않은 모듈은 블록 여러 개로 쓴다. 이름은
+[LANG-MOD-3](#LANG-MOD-3)이 되읽을 수 있는 가장 짧은 꼴로 쓰고, 쓴 글을 읽으면 같은 모형이 된다. 더
+가까이에 같은 이름의 요소가 있어 가려지는 이름은 쓸 수 없고, 두 이름을 밝히는 오류다.
+
+## 매크로 { #macros }
+
+매크로는 모형이 정의하는 함수다. 매크로에는 제 요소가 있고, `SMOOTH`를 호출할 때마다 저량이 따로
+생기듯이 호출마다 그 요소의 사본이 따로 생긴다([SEM-MACRO-1](semantics.md#SEM-MACRO-1)).
+
+```sd
+macro ADJUST(x, tau):                    # 풀어서 쓴 1차 평활
+  stock level = x
+  flow change: -> level = (x - level) / tau
+  return level
+end
+
+aux demand = 100 + STEP(20, 10)
+aux expected = ADJUST(demand, 4)
+aux slow = ADJUST(demand, 12)
+```
+
+**LANG-MACRO-1**{ #LANG-MACRO-1 } `macro NAME(a, b, ...):`은 매크로의 블록을 열고 `end`는 블록을
+닫는다. `macro` 대신 `매크로`라고 써도 된다. 블록의 줄은 매크로의 요소를 정의한다. 요소는 첨자가 없는
+저량, 유량, 보조변수, 상수다. 마지막 줄은 `return 식`이고(`반환`), 이 식이 호출의 값이다. 매크로의
+수식은 매크로의 매개변수, 매크로의 요소, 예약 이름, 내장 함수, 다른 매크로만 쓰고 모형의 다른 것은
+쓰지 않는다. 매크로와 매개변수와 요소의 이름은 밑줄 두 개가 잇달아 나오지 않는 이름이다. 한 매크로
+안에서 이 이름들은 서로 달라야 하고, 매크로 이름은 대소문자와 관계없이 내장 함수의 이름이 아니어야
+하며 다른 매크로나 요소의 이름도 아니어야 한다. 매크로는 모듈 밖에 두며, 매크로를 호출하는 줄의 앞에
+정의해도 되고 뒤에 정의해도 된다. `return`이 없는 매크로, `return` 뒤의 줄, 매크로 안의 블록, 매크로
+안의 첨자는 오류다.
+
+**LANG-MACRO-2**{ #LANG-MACRO-2 } 매크로는 적힌 그대로의 이름으로, 매개변수와 같은 수의 인수를 주어
+호출한다. 수가 다르면 매크로와 변수를 밝히는 오류다. 매크로는 기억이 있는 함수처럼 보조변수와 유량의
+수식과 저량의 변화율에서 호출하고, 상수와 초기값에서는 호출하지 않는다. 매크로가 호출하거나
+`LOOKUP_INVERT` 같은 함수의 표로 쓰는 매개변수는 표 함수를 나타내고([FN-CALL-1](functions.md#FN-CALL-1)),
+`GET_DATA_AT_TIME`의 자료로 쓰는 매개변수는 자료 변수를 나타낸다. 호출할 때 그 자리에는 표 함수나 자료
+변수의 이름을 주며, 다른 것을 주면 그 함수의 오류가 난다. moniac은 모형의 매크로를
+정의들보다 앞에 블록으로 쓰고, 쓴 글을 읽으면 같은 모형이 된다.
+
 ## 식 { #expressions }
 
 **LANG-EXPR-1**{ #LANG-EXPR-1 } 식에는 다음 연산자를 쓴다. 결합이 가장 느슨한 것부터 가장 단단한 것
@@ -239,9 +343,10 @@ NaN인 상수는 그 상수를 정의하는 곳에서 오류다.
 `PULSE TRAIN`, `SAMPLE IF TRUE`, `PINK NOISE`, `WITH LOOKUP`, 그리고 [함수 이름](#function-names)의
 표에 공백을 넣어 적은 나머지 이름이 그렇다. 내장 함수의 이름은 [함수 이름](#function-names)에 있다.
 
-**LANG-EXPR-8**{ #LANG-EXPR-8 } 그 밖의 것은 식이 아니다. 문자열, 속성, [LANG-DIM-6](#LANG-DIM-6)의 첨자가 아닌 인덱싱, 이름 붙은 인수, 모형
-텍스트 안에서 정의한 함수를 비롯해 프로그래밍 언어의 다른 구문은 모두 오류이며, 모형을 실행하기
-전에 알린다.
+**LANG-EXPR-8**{ #LANG-EXPR-8 } 그 밖의 것은 식이 아니다. 문자열, [LANG-MOD-4](#LANG-MOD-4)의 경로가
+아닌 속성, [LANG-DIM-6](#LANG-DIM-6)의 첨자가 아닌 인덱싱, 이름 붙은 인수,
+매크로([LANG-MACRO-1](#LANG-MACRO-1))가 아니면서 모형 텍스트 안에서 정의한 함수를 비롯해 프로그래밍
+언어의 다른 구문은 모두 오류이며, 모형을 실행하기 전에 알린다.
 
 ## 시뮬레이션 설정 { #simulation-settings }
 
@@ -336,6 +441,8 @@ SD-Markdown 0.2에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 |---|---|
 | 요소의 종류([LANG-DEF-2](#LANG-DEF-2)) | `stock` `저량` · `flow` `유량` · `aux` `보조` `보조변수` · `const` `constant` `상수` · `lookup` `table` `표` · `data` `자료` |
 | 차원([LANG-DIM-1](#LANG-DIM-1)) | `dim` `차원` |
+| 모듈([LANG-MOD-1](#LANG-MOD-1), [LANG-MOD-2](#LANG-MOD-2), [LANG-MOD-6](#LANG-MOD-6)) | `module` `모듈` · `input` `입력` · `output` `출력` · `from` · `end` `끝` |
+| 매크로([LANG-MACRO-1](#LANG-MACRO-1)) | `macro` `매크로` · `return` `반환` · `end` `끝` |
 | 저량의 형식([LANG-DEF-4](#LANG-DEF-4)) | `INTEG` |
 | 연산자([LANG-EXPR-1](#LANG-EXPR-1)) | `and` `or` `not` `if` `else` · `:AND:` `:OR:` `:NOT:` |
 | 예약된 이름([LANG-EXPR-6](#LANG-EXPR-6)) | `time` `dt` `time_step` `initial_time` `final_time` `saveper` `PI` `INF` |
@@ -434,7 +541,33 @@ SD-Markdown 0.2에서 뜻이 있는 낱말을 두 언어로 정리하면 다음�
 line: directive
     | control_line
     | dimension
+    | block_line
     | definition
+
+// ---------------------------------------------------------------------------------
+// Modules and macros (LANG-MOD-1 to LANG-MOD-7, LANG-MACRO-1 and LANG-MACRO-2)
+// ---------------------------------------------------------------------------------
+
+// The lines that open and close a block, and the lines that stand only inside one. The
+// lines between "module NAME:" or "macro NAME(...):" and "end" are lines of this
+// grammar themselves; which of them a block may hold is said by the rules.
+?block_line: module_open
+           | module_from
+           | input
+           | output
+           | macro_open
+           | result
+           | END
+
+module_open: MODULE BLOCK_NAME ":"
+// A copy of a module of the document, or a model of the library, with arguments.
+module_from: MODULE BLOCK_NAME FROM SOURCE ("(" [argument ("," argument)* ","?] ")")?
+argument: member "=" expr
+member: BLOCK_NAME ("." DEF_NAME)*
+input: INPUT DEF_NAME subscripts? _rhs{expr}
+output: OUTPUT BLOCK_NAME ("," BLOCK_NAME)* ","?
+macro_open: MACRO BLOCK_NAME "(" [BLOCK_NAME ("," BLOCK_NAME)* ","?] ")" ":"
+result: RETURN expr
 
 // ---------------------------------------------------------------------------------
 // Dimensions (LANG-DIM-1 to LANG-DIM-6)
@@ -492,7 +625,8 @@ _rhs{body}: UNIT? "=" body
           | "=" body UNIT_AFTER
 
 // A flow's ends: the stock it drains, an arrow, the stock it fills. Either may be empty.
-ends: ":" NAME? ARROW NAME?
+ends: ":" end? ARROW end?
+?end: NAME | path
 
 // A stock written in Vensim's style: INTEG(rate, initial value).
 integ: INTEG "(" expr "," expr ")"
@@ -530,9 +664,11 @@ range: "[" point "-" point "]"
      | with_lookup
      | "(" expr ")"
 
-name: NAME | RESERVED_PHRASE
+// A name with dots is the path of a member of a module (LANG-MOD-4).
+name: NAME | path | RESERVED_PHRASE
+path: PATH_PART ("." PATH_PART)+
 subscripted: name marked_subscripts
-call: FUNCTION "(" [expr ("," expr)* ","?] ")"
+call: (FUNCTION | path) "(" [expr ("," expr)* ","?] ")"
 
 // WITH_LOOKUP(x, table) is the only place where a table of points may appear.
 with_lookup: WITH_LOOKUP "(" expr "," table ")"
@@ -582,10 +718,28 @@ LOOKUP: /(?:lookup|table|표)(?=[ \t])/
 DATA: /(?:data|자료)(?=[ \t])/
 DIM: /(?:dim|차원)(?=[ \t])/
 
+// The words of modules and macros, English and Korean. Each is followed by a blank and
+// a name, so a variable may still be called "module" or "input".
+MODULE: /(?:module|모듈)(?=[ \t]+[^\W\d])/
+MACRO: /(?:macro|매크로)(?=[ \t]+[^\W\d])/
+INPUT: /(?:input|입력)(?=[ \t]+[^\W\d])/
+OUTPUT: /(?:output|출력)(?=[ \t]+[^\W\d])/
+RETURN: /(?:return|반환)(?=[ \t]+\S)/
+FROM: /from(?!\w)/
+END: /(?:end|끝)(?!\w)/
+// What "module NAME from" names: a module of the document or a model of the library,
+// in quotes. It is a name and never a path of a file (LANG-MOD-6).
+SOURCE: /"[^"]*"|'[^']*'/
+
 // Names (LANG-LEX-5). A name is a Unicode identifier that is not a Python keyword.
 // A defined name is also not reserved and does not start with two underscores.
 NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))[^\W\d]\w*/
+// A part of a path: a name that does not start with two underscores (LANG-MOD-4).
+PATH_PART: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!__)[^\W\d]\w*/
 DEF_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!__)[^\W\d]\w*/
+// The name of a module, a port, a macro or a parameter: a defined name without two
+// underscores in a row, which join the parts of a path in the model's code.
+BLOCK_NAME: /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)(?!\w))(?!(?i:time|dt|time_step|initial_time|final_time|saveper)(?!\w))(?!(?:PI|INF)(?!\w))(?!\w*__)[^\W\d]\w*/
 
 // Reserved names written as two words, as Vensim writes them (LANG-EXPR-6).
 RESERVED_PHRASE: /(?i:TIME[ \t]+STEP|INITIAL[ \t]+TIME|FINAL[ \t]+TIME)(?!\w)/

@@ -20,7 +20,8 @@ from moniac.io.xmile_functions import BadArguments, UnknownFunction, read_call
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = sorted(p.stem for p in (ROOT / "src" / "moniac" / "library" / "models").glob("*.md"))
 WITH_DIMS = [n for n in MODELS if mn.load(n).dims]
-LIBRARY = MODELS
+WITH_MODULES = [n for n in MODELS if mn.load(n).modules]  # modules are not written yet
+LIBRARY = [n for n in MODELS if n not in WITH_MODULES]
 NS = 'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"'
 
 
@@ -502,6 +503,21 @@ def test_a_model_with_dimensions_is_written_with_dimensions_and_arrayed_variable
     pd.testing.assert_frame_equal(back.run(), m.run())
     # PySD gets the same document with the form of a mark that it reads
     assert "<eqn>SUM(out_migration[region!])</eqn>" in xmile_for_pysd(m)
+
+
+def test_a_model_with_modules_or_macros_is_not_written():
+    assert "solow_population" in WITH_MODULES
+    m = mn.load("solow_population")
+    with pytest.raises(mn.ModelError, match=r"modules and macros to XMILE yet.*labour.*m\.save"):
+        m.to_xmile()
+    with pytest.raises(mn.ModelError, match="labour"):
+        xmile_for_pysd(m)  # PySD gets its document from the same writer
+    macro = mn.parse("macro F(x):\n return x * 2\nend\naux y = F(time)")
+    with pytest.raises(mn.ModelError, match="F"):
+        macro.to_xmile()
+    mn.set_lang("ko")
+    with pytest.raises(mn.ModelError, match=r"labour.*SD-Markdown"):
+        m.to_xmile()
 
 
 @pytest.mark.parametrize("name", LIBRARY)

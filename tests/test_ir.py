@@ -436,7 +436,11 @@ def test_writer_keeps_definition_order_digits_and_data_values():
 
 @pytest.mark.parametrize("name", mn.library.names())
 def test_library_files_keep_their_layout(name):
-    blocks = mn.load(name).to_text().split("\n\n")[1:]
+    model = mn.load(name)
+    if model.modules:  # a module is a block of its own, with groups inside it
+        assert mn.parse(model.to_text()).to_text() == model.to_text()
+        return
+    blocks = model.to_text().split("\n\n")[1:]
     kinds = [{line.split()[0] for line in b.splitlines()} for b in blocks]
     assert all(len(k) == 1 for k in kinds)
     assert len({k.pop() for k in kinds}) == len(blocks)

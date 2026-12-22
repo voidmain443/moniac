@@ -23,6 +23,19 @@ All notable changes are listed here. The format follows
   gives PySD a model with dimensions when the names of its dimensions and elements are
   ASCII letters, digits and underscores, and raises a `ModelError` that lists the names
   otherwise: PySD writes these names into Python code.
+- Modules and macros. `mn.Module` describes a part of a model with input and output ports
+  once (`class StockManagement(mn.Module)`), and each use adds it under a name, so its
+  variables are `retailer.orders`, also inside another module (`plant.line1.buffer`).
+  `Model.module("labour", "population", birth_rate=...)` adds a library model, a model file
+  or a `Model` as a module and binds its constants or auxiliaries. `Model.macro` defines a
+  function with stocks of its own; every call keeps its own state. In SD-Markdown:
+  `module NAME:` ... `end` with `input` and `output` lines, `module NAME from "ID" (...)`
+  for a copy of a module of the document or a library model, and `macro NAME(x, tau):` ...
+  `return` ... `end`, with the Korean words `모듈`, `입력`, `출력`, `매크로`, `반환`, `끝`.
+  Saving keeps every module and macro. Diagrams draw a module as one box with its ports,
+  and `m.diagram(expand="retailer")` shows the inside. The model IR holds `modules` and
+  `macros`, and the library has `solow_population`, which composes two library models.
+  The XMILE writer refuses a model with modules or macros for now.
 - More built-in functions, each with its rule in the specification, in SD-Markdown (with
   Vensim's names with blanks) and in Python: the conveyor `DELAY_CONVEYOR` and the queue
   `QUEUE_FIFO`, which give their outflow and lose nothing; `ACTIVE_INITIAL`, which breaks

@@ -22,6 +22,7 @@ from ..core.expr import call_name, names_and_calls, reserved_kind
 from ..core.frames import output
 from ..core.model import prepare_inputs
 from ..i18n import label
+from ..ir.nodes import code_name
 from .graph import loop_polarity, simple_cycles
 
 if TYPE_CHECKING:
@@ -108,8 +109,9 @@ class _Static(ast.NodeTransformer):
     inside ``WITH_LOOKUP`` to the hidden lookup that the compiler made of it.
     """
 
-    def __init__(self, lookups: Mapping[str, F.LookupTable]):
+    def __init__(self, lookups: Mapping[str, F.LookupTable], macros: Mapping[str, Any] = {}):
         self.lookups = lookups
+        self.macros = macros
         self.delayed: set[str] = set()
 
     def _hidden_lookup(self, table: ast.expr) -> str | None:
@@ -127,6 +129,13 @@ class _Static(ast.NodeTransformer):
         fname = call_name(node)
         if fname not in self.lookups:
             up = F.canonical(fname)
+            if up is None and fname in self.macros:
+                # a macro has stocks of its own: its arguments act through them, as
+                # the input of SMOOTH does
+                for arg in node.args:
+                    names, _ = names_and_calls(arg)
+                    self.delayed.update(names)
+                return self.visit(node.args[0]) if node.args else ast.Constant(0)
             if up in _PASS_THROUGH:
                 for arg in node.args:
                     names, _ = names_and_calls(arg)
@@ -155,10 +164,10 @@ class _Evaluator:
         self.comp = model.compiled
         self.ns_base = self.comp.namespace()
         for name, table in self.comp.lookups.items():
-            self.ns_base["_lk_" + name] = table
+            self.ns_base["_lk_" + code_name(name)] = table
         # the series of the data variables, which GET_DATA_AT_TIME reads at other times
         for name, series in prepare_inputs(model, None, None, need_data=False)[1].items():
-            self.ns_base["_dy_" + name] = series
+            self.ns_base["_dy_" + code_name(name)] = series
 
     def compile(self, tree, dims=()):
         return self.comp.compile_expr(tree, "<moniac link>", dims)
@@ -169,11 +178,11 @@ class _Evaluator:
         row = df.iloc[i]
         # doubles, as in a run (SEM-VAL-1): a value with dimensions is an array of them
         env = {
-            "v_" + k: np.float64(v) if np.ndim(v) == 0 else np.asarray(v, dtype=float)
+            "v_" + code_name(k): np.float64(v) if np.ndim(v) == 0 else np.asarray(v, dtype=float)
             for k, v in constants.items()
         }
         if not self.comp.space:
-            env.update({"v_" + c: np.float64(row[c]) for c in df.columns})
+            env.update({"v_" + code_name(c): np.float64(row[c]) for c in df.columns})
             return env
         flat = row.to_numpy(dtype=float)
         position = {c: j for j, c in enumerate(df.columns)}
@@ -183,12 +192,14 @@ class _Evaluator:
             if not all(c in position for c in columns):
                 continue
             block = flat[[position[c] for c in columns]]
-            env["v_" + name] = block.reshape(self.comp.space.shape(dims)) if dims else block[0]
+            env["v_" + code_name(name)] = (
+                block.reshape(self.comp.space.shape(dims)) if dims else block[0]
+            )
         return env
 
 
 def _static_tree(model, tree):
-    tr = _Static(model.compiled.lookups)
+    tr = _Static(model.compiled.lookups, model.macro_records)
     return tr.visit(copy.deepcopy(tree)), tr.delayed
 
 
@@ -267,17 +278,17 @@ def links(
                 }
                 env.update({k: np.float64(v) for k, v in reserved.items()})
                 env["_ctx"] = ctx
-                x0 = env.get("v_" + src)
+                x0 = env.get("v_" + code_name(src))
                 if x0 is None:
                     continue
                 h = 1e-6 * max(float(np.max(np.abs(x0))), 1.0)
                 for code in parts:
                     with np.errstate(all="ignore"):
-                        env["v_" + src] = x0 + h
+                        env["v_" + code_name(src)] = x0 + h
                         up = np.asarray(eval(code, env), dtype=float)  # noqa: S307 - generated from a checked AST
-                        env["v_" + src] = x0 - h
+                        env["v_" + code_name(src)] = x0 - h
                         down = np.asarray(eval(code, env), dtype=float)  # noqa: S307
-                    env["v_" + src] = x0
+                    env["v_" + code_name(src)] = x0
                     signs.extend(_signs(up, down))
             nonzero = {s for s in signs if s != 0}
             if not nonzero:

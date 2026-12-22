@@ -593,6 +593,78 @@ for each element. A dimension, an element or a shape that does not fit raises
 with [`dim` lines and subscripts](language.md#dimensions), and
 [`regional_migration`](library.md) in the library is a complete example.
 
+## Modules and macros
+
+A module is a part of a model with a name of its own. Write the structure once as a class,
+with the ports it takes and gives, and add it under as many names as the model needs:
+
+```python
+class StockManagement(mn.Module):
+    """One stage of a supply chain."""
+
+    inputs = ("demand",)
+    outputs = ("orders", "inventory")
+
+    def build(self, demand, delay=2):
+        inventory = self.stock("inventory", 12, unit="cases")
+        supply = self.stock("supply_line", 8, unit="cases")
+        expected = self.aux("expected", mn.smooth(demand, 2))
+        orders = self.aux("orders", mn.maximum(0, expected + (12 - inventory) / 4 + (expected * delay - supply) / 4))
+        self.flow("ordering", orders, target=supply)
+        self.flow("arrivals", supply / delay, source=supply, target=inventory)
+        self.flow("shipments", mn.minimum(demand, inventory), source=inventory)
+
+chain = mn.Model("chain", stop=40, time_unit="week")
+demand = chain.aux("customer_demand", 4 + mn.step(4, 5))
+for name in ["retailer", "wholesaler", "distributor", "factory"]:
+    demand = StockManagement(chain, name, demand=demand).orders     # each stage orders from the next
+
+chain.modules                                    # the four modules by name
+chain.run()["factory.inventory"].min()           # a variable of a module, by its path
+```
+
+Every input is a keyword argument: an expression of the model outside the module. `build`
+adds the variables with `self.stock`, `self.flow`, `self.aux` and the other methods of a
+model. A variable of a module has the module's name, a dot and its own name
+(`retailer.orders`) in results, equations and overrides, and a module inside a module adds
+a level (`mn.Module(plant, "line1")` gives `plant.line1.buffer`). A module changes names
+only: the model computes what the same equations give without modules, and a variable of
+one module may use any variable of another.
+
+A whole model can be a module. `Model.module` takes the id of a library model, the path of
+a model file or a `Model`, and each keyword argument replaces a constant or an auxiliary
+of it with an equation of the model around it:
+
+```python
+growth = mn.Model("growth", stop=150, dt=0.25, method="rk4", time_unit="year")
+labour = growth.module("labour", "population")
+economy = growth.module("economy", "solow_growth", population_growth=labour.growth_rate)
+growth.aux("total_output", economy.y * labour.population)
+growth.run({"labour.birth_rate": 0.02})["economy.k"].iloc[-1]
+growth.diagram()                       # each module is one box with its ports
+growth.diagram(expand="economy")       # the inside of one module
+```
+
+The library model [`solow_population`](library.md) is this model as a file.
+
+A macro is a function of your own with stocks inside. Describe it once, and every call
+gets its own copy of the stocks, as every call of `mn.smooth` does:
+
+```python
+def adjust(body, x, tau):
+    level = body.stock("level", x)
+    body.flow("change", (x - level) / tau, target=level)
+    return level
+
+ADJUST = chain.macro("ADJUST", adjust)
+chain.aux("slow_view", ADJUST(chain["customer_demand"], 8))
+chain.aux("fast_view", ADJUST(chain["customer_demand"], 2))       # a second, independent state
+```
+
+`m.save("chain.md")` keeps every module and macro, and reading the file gives the same
+model. In SD-Markdown they are [blocks](language.md#modules-and-macros). The XMILE writer
+does not write them yet.
+
 ## Step through a run
 
 A `Simulator` is a run you advance yourself. A `for` loop over it steps through the run,

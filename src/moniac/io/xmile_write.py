@@ -384,6 +384,11 @@ def document(model: Model, mark: str = "*") -> str:
     """The text of the XMILE document of ``model``. ``mark`` is how a subscript that a
     function runs over is written: ``*`` in XMILE; ``{dim}!``, the name of the dimension
     with ``!``, is the form that PySD reads."""
+    if model.functions:
+        raise ModelError(msg("function_save", names=", ".join(sorted(model.functions))))
+    if model.module_records or model.macro_records:  # modules and macros are not written yet
+        names = ", ".join([*model.module_records, *model.macro_records])
+        raise ModelError(msg("xmile_modules", names=names))
     return _Document(model, mark).text()
 
 
@@ -392,11 +397,9 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
 
     Returns the text of the document. The same model always gives the same text. See
     the module's description for what XMILE has no place for; a model that calls Python
-    functions, has a data variable without values or has two names that differ only in
-    case raises :class:`~moniac.ModelError`.
+    functions, has modules or macros, has a data variable without values or has two names
+    that differ only in case raises :class:`~moniac.ModelError`.
     """
-    if model.functions:
-        raise ModelError(msg("function_save", names=", ".join(sorted(model.functions))))
     text = document(model)
     if path is not None:
         Path(path).write_text(text, encoding="utf-8")

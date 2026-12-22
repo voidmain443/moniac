@@ -1,0 +1,239 @@
+"""Macros: functions that a model defines, with stocks of their own.
+
+A macro has parameters, elements of its own and a result::
+
+    macro SMOOTH_GROWTH(x, tau):
+      stock level = x
+      flow adjust: -> level = (x - level) / tau
+      return level
+    end
+
+Every call gets its own copy of the elements, as a call of ``SMOOTH`` gets its own
+hidden stock: :func:`expand_call` adds them to the expanded IR under hidden names
+(``__3_level``) with the caller as their owner, and puts the result in place of the
+call. The copy is made of expression trees; no text is put into text.
+
+:func:`check_macros` checks the definitions before anything is expanded: the names, the
+equations, that no macro calls itself, and that one call cannot grow past
+:data:`MAX_BODIES` copies or :data:`MAX_DEPTH` levels (SEM-MACRO-3).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+from .. import ir
+from ..errors import EquationError, ModelError, MoniacError
+from ..i18n import msg
+from . import functions as F
+from .elements import normalize_name
+from .passes import param_kinds, resolve_names, wiring
+
+if TYPE_CHECKING:
+    from .stateful import Expansion
+
+#: The most copies of macros that one call may expand to, the macros it calls and those
+#: they call included (SEM-MACRO-3).
+MAX_BODIES = 1000
+#: The most levels of macros that call macros (SEM-MACRO-3).
+MAX_DEPTH = 20
+#: The kinds of element a macro may hold.
+KINDS = ("stock", "flow", "aux", "const")
+
+_RESULT = "__result"
+
+
+def macro_calls(macro: ir.Macro, macros: Mapping[str, ir.Macro]) -> list[str]:
+    """The macros that the equations of ``macro`` call, once for each call."""
+    trees = [t for e in macro.elements for t in e.equations()]
+    if macro.result is not None:
+        trees.append(macro.result)
+    return [c.func for t in trees for c in ir.calls(t) if c.func in macros]
+
+
+def _check_name(macro: ir.Macro, elements: set[str]) -> None:
+    name = macro.name
+    try:
+        ok = normalize_name(name) == name and "." not in name
+    except ModelError:
+        ok = False
+    if not ok:
+        raise ModelError(msg("macro_bad_name", name=name))
+    if F.canonical(name) is not None or name in elements:
+        raise ModelError(msg("macro_name_taken", name=name))
+
+
+def _check_body(macro: ir.Macro, macros: Mapping[str, ir.Macro], kinds: tuple[str, ...]) -> None:
+    """The names and equations of one macro, as a small model of its own in which the
+    parameters are inputs."""
+    seen: set[str] = set()
+    for name in (*macro.params, *(e.name for e in macro.elements)):
+        try:
+            ok = normalize_name(name) == name and "." not in name
+        except ModelError:
+            ok = False
+        if not ok or name in seen:
+            raise ModelError(msg("macro_bad_local", macro=macro.name, name=name))
+        seen.add(name)
+    if macro.result is None:
+        raise ModelError(msg("macro_no_result", macro=macro.name))
+    for e in macro.elements:
+        if e.kind not in KINDS or e.dims or e.cases or e.values or e.owner is not None:
+            raise ModelError(msg("macro_bad_element", macro=macro.name, name=e.name, kind=e.kind))
+    trees = [t for e in macro.elements for t in e.equations()] + [macro.result]
+    if any(isinstance(n, ir.Subscript) for t in trees for n in ir.walk(t)):
+        raise ModelError(msg("macro_subscript", macro=macro.name))
+    body = ir.Model(
+        macro.name,
+        elements=(
+            # a parameter is an input: a lookup where the macro uses it as one
+            *(
+                ir.Element(p, "lookup", points=((0.0, 0.0), (1.0, 1.0)))
+                if kind == "table"
+                else ir.Element(p, "data")
+                for p, kind in zip(macro.params, kinds)
+            ),
+            *macro.elements,
+            ir.Element(_RESULT, "aux", equation=macro.result),
+        ),
+        macros=tuple(macros.values()),
+    )
+    try:
+        resolve_names(body)
+    except MoniacError as exc:
+        text = str(exc).replace(f"'{_RESULT}'", "'return'")
+        raise type(exc)(msg("macro_error", macro=macro.name, error=text)) from None
+
+
+def _check_growth(macros: Mapping[str, ir.Macro]) -> None:
+    """No macro calls itself, and none grows past the limits (SEM-MACRO-3).
+
+    The number of copies that one call makes is 1 and the copies of every call in the
+    macro; it is counted once for each macro, so the check takes a time that grows
+    with the text of the macros and not with what they would expand to.
+    """
+    bodies: dict[str, int] = {}
+    depth: dict[str, int] = {}
+    widest: dict[str, str] = {}
+
+    def chain(name: str) -> str:
+        path = [name]
+        while path[-1] in widest:
+            path.append(widest[path[-1]])
+        return " → ".join(path)
+
+    for start in macros:
+        if start in bodies:
+            continue
+        # depth first without recursion: a chain of macros can be as long as a file
+        stack: list[tuple[str, int]] = [(start, 0)]
+        path: list[str] = []
+        while stack:
+            name, state = stack.pop()
+            if state == 0:
+                if name in bodies:
+                    continue
+                if name in path:
+                    cycle = [*path[path.index(name) :], name]
+                    raise ModelError(msg("macro_cycle", path=" → ".join(cycle)))
+                path.append(name)
+                stack.append((name, 1))
+                called = dict.fromkeys(macro_calls(macros[name], macros))
+                stack.extend((c, 0) for c in called if c not in bodies)
+                continue
+            path.pop()
+            called = macro_calls(macros[name], macros)
+            bodies[name] = 1 + sum(bodies[c] for c in called)
+            depth[name] = 1 + max((depth[c] for c in called), default=0)
+            if called:
+                widest[name] = max(called, key=lambda c: bodies[c])
+            if bodies[name] > MAX_BODIES or depth[name] > MAX_DEPTH:
+                raise ModelError(
+                    msg(
+                        "macro_growth",
+                        macro=name,
+                        path=chain(name),
+                        bodies=MAX_BODIES,
+                        depth=MAX_DEPTH,
+                    )
+                )
+
+
+def check_macros(model: ir.Model) -> dict[str, ir.Macro]:
+    """The macros of ``model`` by name, after checking their definitions.
+
+    Raises :class:`~moniac.ModelError` for a name that is no name, is defined twice or
+    belongs to a built-in function or an element; for an element that a macro cannot
+    hold; for a macro that calls itself, directly or through others; and for one that
+    grows past the limits. An error in an equation of a macro names the macro.
+    """
+    macros: dict[str, ir.Macro] = {}
+    elements = {e.name for e in model.elements}
+    for macro in model.macros:
+        _check_name(macro, elements)
+        if macro.name in macros:
+            raise ModelError(msg("macro_twice", name=macro.name))
+        macros[macro.name] = macro
+    if not macros:
+        return macros
+    _check_growth(macros)
+    kinds = param_kinds(macros)
+    for macro in macros.values():
+        _check_body(macro, macros, kinds[macro.name])
+    return macros
+
+
+def expand_call(ex: Expansion, macro: ir.Macro, args: list[ir.Expr]) -> ir.Expr:
+    """The hidden elements of one call of ``macro``, and the expression that replaces it.
+
+    A parameter stands for its argument: the argument itself when it is a name or a
+    number, else a hidden auxiliary that holds it. A parameter that the macro uses as a
+    lookup or as data stands for the name it was given. The macro's elements become hidden
+    stocks and auxiliaries named after the call (``__3_level``), with the dimensions of
+    the call; the calls in their equations are expanded in turn.
+    """
+    state, base = ex.state, ex.base
+    names: dict[str, ir.Expr] = {p: ex.ref(a, p) for p, a in zip(macro.params, args)}
+    for e in macro.elements:
+        names[e.name] = ir.Name(f"{base}_{e.name}")
+        if state.space is not None:  # known before an equation of the macro reads it
+            state.space.of[f"{base}_{e.name}"] = ex.dims
+
+    def copy(tree: ir.Expr) -> ir.Expr:
+        def swap(n: ir.Expr) -> ir.Expr:
+            if isinstance(n, ir.Name):
+                return names.get(n.id, n)
+            given = names.get(n.func) if isinstance(n, ir.Call) else None
+            if isinstance(n, ir.Call) and isinstance(given, ir.Name) and n.func in macro.params:
+                return ir.Call(given.id, n.args, n.site)  # a lookup that the call was given
+            return n
+
+        renamed = ir.transform(tree, swap)
+        return state.expand_inner(renamed, ex.owner)
+
+    from .stateful import net_flow  # stateful imports this module
+
+    body = ir.Model(macro.name, elements=macro.elements)
+    inflows, outflows = wiring(body)
+    for e in macro.elements:
+        hidden = f"{base}_{e.name}"
+        if e.kind == "stock":
+            rate = e.rate if e.rate is not None else net_flow(inflows[e.name], outflows[e.name])
+            init = e.equation if e.equation is not None else ir.Number(0)
+            ex.hstock(hidden, copy(init), copy(rate))
+        else:
+            value = ir.Number(e.value) if e.value is not None else e.equation
+            assert value is not None  # check_macros read the equations
+            ex.haux(hidden, copy(value))
+    assert macro.result is not None
+    return copy(macro.result)
+
+
+def arity_error(macro: ir.Macro, call: ir.Call, owner: str) -> EquationError | None:
+    """The error of a call with the wrong number of arguments, or None."""
+    if len(call.args) == len(macro.params):
+        return None
+    return EquationError(
+        msg("arity", name=macro.name, expected=len(macro.params), got=len(call.args), owner=owner)
+    )

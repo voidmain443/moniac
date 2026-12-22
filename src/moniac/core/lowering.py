@@ -12,7 +12,6 @@ from __future__ import annotations
 import copy
 import datetime as _dt
 import math
-import unicodedata
 from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
@@ -50,6 +49,31 @@ def json_value(value: Any) -> Any:
     if hasattr(value, "item"):  # a NumPy scalar
         return json_value(value.item())
     return str(value)
+
+
+def text_value(value: Any) -> ir.Text | None:
+    """A description or a label as the IR holds it: text, or text by language code."""
+    return _text(value)
+
+
+def macro_to_ir(name: str, build: Any, doc: Any = None) -> ir.Macro:
+    """The macro that the Python function ``build(body, *parameters)`` describes
+    (:meth:`moniac.Model.macro`)."""
+    import inspect
+
+    from .model import Model
+    from .symbolic import Expr, Variable
+
+    params = tuple(inspect.signature(build).parameters)[1:]
+    body = Model(name)
+    result = build(body, *(Variable(body, p) for p in params))
+    if isinstance(result, bool) or not isinstance(result, (Expr, int, float)):
+        raise ModelError(msg("macro_python", macro=name))
+    if isinstance(result, float) and math.isinf(result):
+        result = "INF" if result > 0 else "-INF"
+    elements = tuple(element_to_ir(e) for e in body.elements.values())
+    note = doc if doc is not None else (inspect.getdoc(build) or "").split("\n\n")[0] or None
+    return ir.Macro(name, params, elements, parse_ir(str(result), name), text_value(note))
 
 
 def _text(value: Any) -> ir.Text | None:
@@ -175,7 +199,9 @@ def model_to_ir(model: Model, *, full: bool = True) -> ir.Model:
     if full:
         meta = {k: json_value(v) for k, v in model.meta.items() if k not in SETTING_KEYS}
     dims = tuple(d.to_ir() for d in registry.values())
-    return ir.Model(model.name, settings, elements, meta, dims)
+    modules = tuple(model.module_records.values())
+    macros = tuple(model.macro_records.values())
+    return ir.Model(model.name, settings, elements, meta, dims, modules, macros)
 
 
 def element_from_ir(e: ir.Element, sizes: Mapping[str, int] | None = None) -> Element:
@@ -259,14 +285,14 @@ def from_ir(model_ir: ir.Model) -> Model:
 
     if not isinstance(model_ir, ir.Model):
         raise TypeError(f"from_ir() takes a moniac.ir.Model, not {type(model_ir).__name__}")
-    seen: set[str] = set()
-    for e in model_ir.elements:
-        # compared as the model will hold them, after NFKC (LANG-LEX-5): otherwise the
-        # second of two names that differ only in form would replace the first
-        name = unicodedata.normalize("NFKC", str(e.name).strip())
-        if name in seen:  # IR-ELEM-2
-            raise ModelError(msg("ir_duplicate", name=e.name))
-        seen.add(name)
+    # compared as the model will hold them, after NFKC (LANG-LEX-5): otherwise the
+    # second of two names that differ only in form would replace the first; a member
+    # of a module and the name code gives it are one name too (IR-MOD-2)
+    clash = ir.model.name_clash([e.name for e in model_ir.elements])
+    if clash is not None:  # IR-ELEM-2
+        if "." in clash[0] or "." in clash[1]:
+            raise ModelError(msg("name_clash", first=clash[0], second=clash[1]))
+        raise ModelError(msg("ir_duplicate", name=clash[1]))
     s = model_ir.settings
     for value in (s.start, s.stop, s.dt):
         if not math.isfinite(value):
@@ -286,8 +312,14 @@ def from_ir(model_ir: ir.Model) -> Model:
             raise ModelError(msg("ir_duplicate_dim", name=d.name))
         model.dim(d.name, d.elements)
     sizes = {name: len(dim.elements) for name, dim in model.dims.items()}
+    for m in model_ir.modules:
+        model.add_module(m.name, inputs=m.inputs, outputs=m.outputs, doc=copy.deepcopy(m.doc))
     for e in model_ir.elements:
         model.add(element_from_ir(e, sizes))
+    for macro in model_ir.macros:
+        if macro.name in model.macro_records:
+            raise ModelError(msg("macro_twice", name=macro.name))
+        model.add_macro(macro)
     return model
 
 

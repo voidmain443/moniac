@@ -28,7 +28,7 @@ from typing import cast
 from .. import ir
 from ..errors import EquationError
 from ..i18n import msg
-from ..ir.nodes import LABEL, number_ast
+from ..ir.nodes import LABEL, dotted_name, number_ast
 
 # Vensim function names that contain spaces.
 _MULTIWORD = (
@@ -138,6 +138,9 @@ _SUB = rf"(?:{_IDENT}[ \t]*!?|{STRING})"
 _SUBS_RE = re.compile(
     rf"[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB})(?:[ \t]*,[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB}))*[ \t]*,?[ \t]*"
 )
+
+# The path of a member of a module: names with dots between them (LANG-MOD-4)
+_PATH_RE = re.compile(rf"{_IDENT}(?:[ \t]*\.[ \t]*{_IDENT})+")
 
 _ALLOWED_NODES = (
     ast.Expression,
@@ -279,6 +282,7 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
     except ValueError as exc:  # text Python cannot encode: half of a surrogate pair
         shown = str(text).encode("utf-8", "replace").decode("utf-8")
         raise EquationError(msg("equation_syntax", owner=owner, text=f"{shown} ({exc})")) from None
+    tree = _PathJoiner(source).visit(tree)
     tables = _read_tables(tree, source, owner)
     inside = _check_subscripts(tree, source, owner)
     for node in ast.walk(tree):  # a tuple or list anywhere else (LANG-EXPR-8)
@@ -300,6 +304,33 @@ def parse_expr(text: str, owner: str = "?") -> ast.AST:
             if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
                 raise EquationError(msg("equation_unsupported", owner=owner, what=repr(node.value)))
     return tree.body
+
+
+class _PathJoiner(ast.NodeTransformer):
+    """Makes one name of the path of a member of a module (LANG-MOD-4).
+
+    ``labour.population`` parses as an attribute of a name; here it becomes the name
+    ``labour.population``, which the compiler writes as ``labour__population``. An
+    attribute of anything else stays what it is, and so does a part that starts with
+    two underscores: the whitelist refuses both, so no attribute reaches generated code.
+    """
+
+    def __init__(self, source: str):
+        self.source = source
+        self.lines = source.splitlines(keepends=True)
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        path = dotted_name(node)
+        if path is None or not self._written_as_path(node):
+            return self.generic_visit(node)
+        return ast.copy_location(ast.Name(id=path, ctx=ast.Load()), node)
+
+    def _written_as_path(self, node: ast.Attribute) -> bool:
+        """True when the text of ``node`` is names and dots alone: ``(a).b`` is not."""
+        assert node.end_lineno is not None and node.end_col_offset is not None
+        start = _offset(self.lines, node.lineno, node.col_offset)
+        end = _offset(self.lines, node.end_lineno, node.end_col_offset)
+        return bool(_PATH_RE.fullmatch(self.source[start:end]))
 
 
 def parse_ir(text: str, owner: str = "?") -> ir.Expr:

@@ -1133,11 +1133,14 @@ sections:
         ko: 매크로
         definition:
           en: >-
-            A piece of model structure with inputs and outputs, defined once and reused in
-            several places. moniac plans to provide macros as modules.
+            A function that a model defines, with stocks of its own, written once and called in
+            several places. Every call gets its own copy of the stocks. moniac writes a macro
+            as a `macro` block or with `m.macro`; a part of a model with a name and ports is a
+            module (`mn.Module`).
           ko: >-
-            입력과 출력이 있는 모형 구조를 한 번 정의해 여러 곳에서 재사용하는 단위. moniac은
-            매크로를 모듈로 제공할 계획이다.
+            모형이 정의하는 함수로, 제 저량이 있으며 한 번 적어 여러 곳에서 호출한다. 호출마다 저량의
+            사본이 따로 생긴다. moniac에서는 `macro` 블록이나 `m.macro`로 쓴다. 이름과 포트가 있는
+            모형의 한 부분은 모듈(`mn.Module`)이다.
         related: [built_in_function, subscript]
         guide: null
 

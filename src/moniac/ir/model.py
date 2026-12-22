@@ -8,11 +8,12 @@ build a new one with :func:`dataclasses.replace` to change a field.
 from __future__ import annotations
 
 import itertools
+import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .nodes import Expr, is_plain_label
+from .nodes import Expr, code_name, is_plain_label
 
 #: The version of the IR and its JSON form. A reader accepts documents of the same major
 #: version and an equal or lower minor version.
@@ -106,6 +107,49 @@ class Case:
 
     subs: tuple[str, ...]
     equation: Expr
+
+
+@dataclass(frozen=True, slots=True)
+class Module:
+    """A module: a part of the model whose elements are named under its name.
+
+    The elements of the module ``retailer`` are the elements of the model whose names
+    start with ``retailer.``; a module inside it is ``retailer.returns``.
+
+    Attributes
+    ----------
+    name:
+        The module's path: its name, after the path of the module it is in and a dot.
+    inputs:
+        The names, inside the module, of its input ports: auxiliaries of the module
+        whose equations are written in terms of what is outside it.
+    outputs:
+        The names, inside the module, of its output ports: the elements that the rest
+        of the model is meant to read.
+    doc:
+        A description.
+    """
+
+    name: str
+    inputs: tuple[str, ...] = ()
+    outputs: tuple[str, ...] = ()
+    doc: Text | None = None
+
+
+def name_clash(names: Sequence[str]) -> tuple[str, str] | None:
+    """The first two of ``names`` that are one name in a model, or None.
+
+    A name is what it is after NFKC (LANG-LEX-5), and a member of a module shares the
+    name that generated code gives it with nothing else: ``retailer.orders`` and
+    ``retailer__orders`` are one name (LANG-MOD-5).
+    """
+    seen: dict[str, str] = {}
+    for name in names:
+        key = code_name(unicodedata.normalize("NFKC", str(name).strip()))
+        if key in seen:
+            return seen[key], str(name)
+        seen[key] = str(name)
+    return None
 
 
 def subscript_text(subs: Sequence[str], marked: Sequence[str] = ()) -> str:
@@ -278,6 +322,35 @@ class Element:
 
 
 @dataclass(frozen=True)
+class Macro:
+    """A macro: a function that the model defines, with elements of its own.
+
+    Every call of the macro gets its own copy of the elements, as a call of ``SMOOTH``
+    gets its own hidden stock.
+
+    Attributes
+    ----------
+    name:
+        The macro's name, which equations call.
+    params:
+        The names of its parameters, in order.
+    elements:
+        Its own elements: stocks, flows, auxiliaries and constants, whose equations use
+        the parameters, each other and the reserved names.
+    result:
+        The expression that a call of the macro stands for.
+    doc:
+        A description.
+    """
+
+    name: str
+    params: tuple[str, ...] = ()
+    elements: tuple[Element, ...] = ()
+    result: Expr | None = None
+    doc: Text | None = None
+
+
+@dataclass(frozen=True)
 class Model:
     """The IR of a model: its name, settings, metadata and elements.
 
@@ -299,6 +372,10 @@ class Model:
         keys that ``name`` and ``settings`` hold.
     dims:
         The model's named dimensions, in the order they were defined.
+    modules:
+        The model's modules, each after the module it is in.
+    macros:
+        The macros that the model defines.
     """
 
     name: str
@@ -306,6 +383,22 @@ class Model:
     elements: tuple[Element, ...] = ()
     meta: Mapping[str, Any] = field(default_factory=dict)
     dims: tuple[Dimension, ...] = ()
+    modules: tuple[Module, ...] = ()
+    macros: tuple[Macro, ...] = ()
+
+    def module(self, name: str) -> Module:
+        """The module called ``name`` (a path such as ``plant.line1``)."""
+        for m in self.modules:
+            if m.name == name:
+                return m
+        raise KeyError(name)
+
+    def macro(self, name: str) -> Macro:
+        """The macro called ``name``."""
+        for m in self.macros:
+            if m.name == name:
+                return m
+        raise KeyError(name)
 
     def dimension(self, name: str) -> Dimension:
         """The dimension called ``name``."""
