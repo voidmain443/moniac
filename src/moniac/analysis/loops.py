@@ -67,16 +67,13 @@ def _centre(up: str, args: list[ast.expr]) -> ast.expr | None:
     # the other distributions: (lo, hi, parameters..., shift, stretch[, seed]), and the
     # centre is shift + stretch * the centre of the distribution, held inside the limits
     if up == "RANDOM_TRIANGULAR":  # (lo, hi, start, peak, end[, seed])
-        centre: ast.expr | None = _op(_op(_op(args[2], "+", args[3]), "+", args[4]), "/", 3)
-        shift = stretch = None
-    else:
-        centre, count = _DISTRIBUTION_CENTRES.get(up, (None, 0))
-        if centre is None:
-            return None
-        params, (shift, stretch) = args[2 : 2 + count], args[2 + count : 4 + count]
-        centre = centre(*params)
-    if shift is not None:
-        centre = _op(shift, "+", _op(stretch, "*", centre))
+        centre = _op(_op(_op(args[2], "+", args[3]), "+", args[4]), "/", 3)
+        return _call("MIN", _call("MAX", centre, args[0]), args[1])
+    if up not in _DISTRIBUTION_CENTRES:
+        return None
+    of, count = _DISTRIBUTION_CENTRES[up]
+    shift, stretch = args[2 + count], args[3 + count]
+    centre = _op(shift, "+", _op(stretch, "*", of(*args[2 : 2 + count])))
     return _call("MIN", _call("MAX", centre, args[0]), args[1])
 
 

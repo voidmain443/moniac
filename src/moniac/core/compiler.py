@@ -317,8 +317,8 @@ class CompiledModel:
             return f"v_{name} = _as_float(_dy_{name}(t))"
         if node.kind == "dfixed":
             delay = self.code(node.df_delay, node.dims)
-            init = self.code(node.df_init, node.dims)
-            value = f"_as_float(_ctx.df_get({node.site}, t, {delay}, {init}))"
+            before = self.code(node.df_init, node.dims)
+            value = f"_as_float(_ctx.df_get({node.site}, t, {delay}, {before}))"
             if node.dims:
                 value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
             return f"v_{name} = {value}"

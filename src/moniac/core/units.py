@@ -391,8 +391,9 @@ class _Inferrer:
             for a in node.args[1:]:
                 self.infer(a, owner)
             first = node.args[0]
-            steps = up in ("LOOKUP_FORWARD", "LOOKUP_BACKWARD") and isinstance(first, ir.Name)
-            return self.units.get(first.id) if steps else None
+            if up in ("LOOKUP_FORWARD", "LOOKUP_BACKWARD") and isinstance(first, ir.Name):
+                return self.units.get(first.id)
+            return None
         args = [self.infer(a, owner) for a in node.args]
         if up is None:
             return None

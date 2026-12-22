@@ -11,7 +11,8 @@ In short:
 - If it fails and a smaller `dt` makes the model too slow, use `rk4`.
 - For a smooth nonlinear model with rates that become very steep, use an adaptive solver
   such as `rk45`, and check it against a second solver.
-- A model with random numbers, `DELAY_FIXED`, `SAMPLE_IF_TRUE`, `TIME_STEP` or short pulses
+- A model with random numbers, `DELAY_FIXED`, `DELAY_CONVEYOR`, `QUEUE_FIFO`, `SAMPLE_IF_TRUE`,
+  `TIME_STEP` or short pulses
   needs a fixed step: keep Euler.
 
 ## The methods
@@ -113,8 +114,8 @@ Both end at the good equilibrium the paper reports: a wage share of 0.836, emplo
 
 Adaptive solvers cannot run every model. These cases need a fixed step:
 
-- Random functions draw one number per step, and `DELAY_FIXED`, `SAMPLE_IF_TRUE` and
-  `TIME_STEP` are defined on the steps. An adaptive solver refuses such a model with a
+- Random functions draw one number per step, and `DELAY_FIXED`, `DELAY_CONVEYOR`,
+  `QUEUE_FIFO`, `SAMPLE_IF_TRUE` and `TIME_STEP` are defined on the steps. An adaptive solver refuses such a model with a
   `SimulationError` that names the function.
 - Time functions that switch on and off (`STEP`, `PULSE`, `PULSE_TRAIN`) are timed for the
   steps of a fixed-step run. An adaptive solver can step over a short pulse without seeing
