@@ -750,14 +750,45 @@ def test_the_site_of_a_call_in_an_ir_document_is_a_whole_number():
 # --------------------------------------------------------------------------
 
 
+#: The seconds that the work of :func:`_pace` takes on the laptop where the time bounds
+#: of this file were set (the best of three under Python 3.12, without coverage).
+_PACE_ON_THE_LAPTOP = 0.058
+_PACE: list[float] = []  # the pace of this machine, once it is measured
+
+
+def _pace() -> float:
+    """The number that the helpers below multiply their time bounds by.
+
+    A bound says what a case may take on the laptop where it was set. A machine of CI is
+    slower, and slower again under coverage: about five times in all, so that a case of
+    6.7 s took 35 s there. The bounds therefore follow the machine: a fixed piece of work
+    is timed once, and the number is twice the factor by which it takes longer here than
+    on that laptop, and at least 1."""
+    if not _PACE:
+        import math
+        import time
+
+        text = "aux v0 = 1\n" + "".join(
+            f"aux v{i} = v{i - 1} * 2 + SMOOTH(v{i - 1}, 3)\n" for i in range(1, 400)
+        )
+        best = math.inf
+        for _ in range(3):
+            began = time.perf_counter()
+            mn.parse(text).compiled  # noqa: B018
+            best = min(best, time.perf_counter() - began)
+        _PACE.append(max(1.0, 2 * best / _PACE_ON_THE_LAPTOP))
+    return _PACE[0]
+
+
 def _refused(text: str, seconds: float, error=mn.MoniacError) -> str:
-    """The message of the error that reading and compiling ``text`` raises, in time."""
+    """The message of the error that reading and compiling ``text`` raises, within
+    ``seconds`` at the pace of this machine (:func:`_pace`)."""
     import time
 
     began = time.perf_counter()
     with pytest.raises(error) as caught:
         mn.parse(text).compiled  # noqa: B018
-    assert time.perf_counter() - began < seconds
+    assert time.perf_counter() - began < seconds * _pace()
     return str(caught.value)
 
 
@@ -1265,8 +1296,9 @@ def _copies(levels: int, body: str, width: int = 2) -> str:
 
 
 def _measured(text: str, seconds: float, megabytes: float):
-    """The model of ``text``, read and compiled within ``seconds`` and with a traced peak
-    of memory under ``megabytes``; an error is returned in place of the model."""
+    """The model of ``text``, read and compiled within ``seconds`` at the pace of this
+    machine (:func:`_pace`) and with a traced peak of memory under ``megabytes``; an
+    error is returned in place of the model."""
     import time
     import tracemalloc
 
@@ -1281,7 +1313,7 @@ def _measured(text: str, seconds: float, megabytes: float):
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-    assert time.perf_counter() - began < seconds
+    assert time.perf_counter() - began < seconds * _pace()
     assert peak < megabytes * 2**20
     return result
 
