@@ -9,17 +9,17 @@ The models come from https://github.com/SDXorg/test-models (MIT licence) at the 
 ``$MONIAC_TEST_MODELS`` if it is set, ``~/.cache/moniac/test-models`` otherwise. No file of
 that repository is copied into this one.
 
-Every ``.mdl`` file is read with :func:`moniac.read_vensim`, run with its own time
-settings and compared with the folder's canonical output (``output.csv`` or
-``output.tab``) at every time the reference lists. A value agrees when
+Every ``.mdl`` file is read with :func:`moniac.read_vensim` and every XMILE file
+(``.xmile``, ``.stmx``, ``.itmx``) with :func:`moniac.read_xmile` and ``strict=True``; each
+is run with its own time settings and compared with the folder's canonical output
+(``output.csv`` or ``output.tab``) at every time the reference lists. A value agrees when
 
     |moniac - reference| <= rtol * |reference| + atol
 
 with ``rtol = 1e-6`` (wider for the models in ``TOLERANCES``, each with its reason) and
 ``atol`` the larger of half a unit in the last digit the reference prints and ``rtol``
 times the largest magnitude in that column, so values near zero are judged on the
-column's scale. Folders with only XMILE or Stella files are not supported until moniac
-reads XMILE (T12). The ``random`` folder holds statistics of random functions; moniac's
+column's scale. The ``random`` folder holds statistics of random functions; moniac's
 draws are compared with them (``RANDOM_SAMPLES`` draws, five standard errors).
 
 ``scripts/conformance_baseline.json`` lists the models that passed when the report was
@@ -67,7 +67,7 @@ RTOL = 1e-6
 RANDOM_SAMPLES = 200_000
 # Columns that describe the run rather than the model.
 CONTROL_COLUMNS = {"time", "initial_time", "final_time", "time_step", "saveper"}
-XMILE_SUFFIXES = {".xmile", ".stmx", ".itmx", ".xml"}
+XMILE_SUFFIXES = {".xmile", ".stmx", ".itmx"}
 
 PASSED = "passed"
 DIFFERS = "differs"
@@ -369,7 +369,6 @@ CONSTRUCTS = [
     ),
     (r"unknown function '?([\w ]+?)'?\b", "the function `{0}`", "`{0}` 함수"),
 ]
-XMILE_ONLY = ("XMILE reader (T12)", "XMILE 읽기(T12)")
 EXPONENTIAL = ("`RANDOM EXPONENTIAL` (T18)", "`RANDOM EXPONENTIAL`(T18)")
 
 
@@ -615,12 +614,20 @@ def _run(model):
         return model.run(saveper=model.dt, include_constants=True)
 
 
+def read_model(path: Path):
+    """The model of a ``.mdl`` or an XMILE file; an XMILE file with a part moniac cannot
+    read is an error (``strict=True``), so it is counted as not supported."""
+    if path.suffix.lower() in XMILE_SUFFIXES:
+        return mn.read_xmile(path, strict=True)
+    return mn.read_vensim(path)
+
+
 def run_model(path: Path, base: Path) -> Result:
-    """Read, run and compare one ``.mdl`` file."""
+    """Read, run and compare one ``.mdl`` or XMILE file."""
     rel = path.relative_to(base).as_posix()
     canonical, others = _reference_files(path.parent)
     try:
-        df = _run(mn.read_vensim(path))
+        df = _run(read_model(path))
     except Exception as exc:  # noqa: BLE001 - every failure is reported, not raised
         en, ko = construct(str(exc) or type(exc).__name__)
         return Result(rel, UNSUPPORTED, en, ko)
@@ -731,18 +738,13 @@ def run_all(base: Path, only: str | None = None, verbose: bool = False) -> list[
     for folder in model_folders(base):
         rel = folder.relative_to(base).as_posix()
         files = sorted(f for f in folder.iterdir() if f.is_file())
-        mdls = [f for f in files if f.suffix.lower() == ".mdl"]
+        models = [f for f in files if f.suffix.lower() in (".mdl", *XMILE_SUFFIXES)]
         todo: list[tuple[str, object]] = []
         if rel.startswith("random/"):
             todo.append((rel + "/", lambda f=folder: run_random(f, base)))
-        elif mdls:
-            for path in mdls:
+        elif models:
+            for path in models:
                 todo.append((path.relative_to(base).as_posix(), lambda p=path: run_model(p, base)))
-        elif any(f.suffix.lower() in XMILE_SUFFIXES for f in files):
-            names = ", ".join(f.name for f in files if f.suffix.lower() in XMILE_SUFFIXES)
-            en, ko = XMILE_ONLY
-            r = Result(rel + "/", UNSUPPORTED, f"{en}: {names}", f"{ko}: {names}")
-            todo.append((r.model, lambda r=r: r))
         else:
             r = Result(rel + "/", NO_MODEL, "the folder has no model file", "모형 파일 없음")
             todo.append((r.model, lambda r=r: r))

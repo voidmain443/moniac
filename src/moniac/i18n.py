@@ -595,6 +595,183 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{service} needs an API key, and each person uses their own: set {variable} or pass api_key= (free at {where})",
         "ko": "{service} API 키가 없습니다. 키는 사람마다 따로 발급받습니다. 환경 변수 {variable}에 넣거나 api_key=로 넘기십시오(무료 발급: {where}).",
     },
+    # --- importing and exporting (XMILE, Vensim) ---------------------------
+    "import_strict": {
+        "en": "the file has {count} part(s) that moniac cannot read (strict=True): {details}",
+        "ko": "파일에 moniac이 읽을 수 없는 부분이 {count}곳 있습니다(strict=True): {details}",
+    },
+    "import_array": {
+        "en": "'{name}' is an array; arrays are not read yet, so the variable was left out",
+        "ko": "'{name}'은(는) 배열입니다. 배열은 아직 읽지 못하므로 이 변수를 뺐습니다",
+    },
+    "import_module": {
+        "en": "the module '{name}' was left out; modules are not read yet",
+        "ko": "모듈 '{name}'을(를) 뺐습니다. 모듈은 아직 읽지 못합니다",
+    },
+    "import_module_reference": {
+        "en": "'{name}' uses '{ref}', a variable of a module; the variable was left out",
+        "ko": "'{name}'이(가) 모듈의 변수 '{ref}'을(를) 씁니다. 이 변수를 뺐습니다",
+    },
+    "import_macro": {
+        "en": "the macro '{name}' was left out; macros are not read yet",
+        "ko": "매크로 '{name}'을(를) 뺐습니다. 매크로는 아직 읽지 못합니다",
+    },
+    "import_element": {
+        "en": "'{name}' is a <{tag}>, which moniac does not read; it was left out",
+        "ko": "'{name}'은(는) moniac이 읽지 않는 <{tag}>입니다. 이 요소를 뺐습니다",
+    },
+    "import_conveyor": {
+        "en": "'{name}' is a conveyor or a queue, which moniac does not have; it was left out",
+        "ko": "'{name}'은(는) moniac에 없는 컨베이어나 대기열입니다. 이 저량을 뺐습니다",
+    },
+    "import_no_equation": {
+        "en": "'{name}' has no equation; it was left out",
+        "ko": "'{name}'에 방정식이 없어 뺐습니다",
+    },
+    "import_gf_type": {
+        "en": "the graphical function of '{name}' has the type '{type}', which moniac cannot represent here; the variable was left out",
+        "ko": "'{name}'의 표 함수는 종류가 '{type}'인데, moniac은 이를 여기서 나타낼 수 없습니다. 이 변수를 뺐습니다",
+    },
+    "import_non_negative_stock": {
+        "en": "the stock '{name}' is non-negative in the file; moniac does not limit stocks, so it can go below zero here",
+        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있습니다. moniac은 저량을 제한하지 않으므로 여기서는 0 아래로 내려갈 수 있습니다",
+    },
+    "import_non_negative_stock_free": {
+        "en": "the stock '{name}' is non-negative in the file; no flow can lower it, so nothing is lost",
+        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있습니다. 이 저량을 줄이는 유량이 없으므로 달라지는 것은 없습니다",
+    },
+    "import_flow_missing": {
+        "en": "the stock '{name}' names the flow '{flow}', which the model does not have; the stock was read without it",
+        "ko": "저량 '{name}'이(가) 모형에 없는 유량 '{flow}'을(를) 가리킵니다. 이 유량 없이 저량을 읽었습니다",
+    },
+    "import_control_value": {
+        "en": "the variable '{name}' ({text}) differs from the file's simulation settings; the settings are used, as {setting}",
+        "ko": "변수 '{name}'({text})이(가) 파일의 시뮬레이션 설정과 다릅니다. 설정값을 {setting}(으)로 씁니다",
+    },
+    "import_control": {
+        "en": "the variable '{name}' repeats a simulation setting; equations read it as {setting}",
+        "ko": "변수 '{name}'은(는) 시뮬레이션 설정을 되풀이합니다. 방정식에서는 {setting}(으)로 읽습니다",
+    },
+    "import_name": {
+        "en": "'{name}' is called {ident} in moniac",
+        "ko": "'{name}'은(는) moniac에서 {ident}(으)로 부릅니다",
+    },
+    "import_method": {
+        "en": "the integration method '{method}' is not one of moniac's; euler is used",
+        "ko": "적분 방법 '{method}'은(는) moniac에 없어 euler를 씁니다",
+    },
+    "import_non_negative_flow": {
+        "en": "the flow '{name}' goes one way only; its equation is written as MAX(equation, 0)",
+        "ko": "유량 '{name}'은(는) 한 방향으로만 흐릅니다. 방정식을 MAX(방정식, 0)으로 썼습니다",
+    },
+    "import_aux_as_flow": {
+        "en": "'{name}' is an auxiliary that a stock uses as a flow; it was read as a flow",
+        "ko": "'{name}'은(는) 저량이 유량으로 쓰는 보조변수입니다. 유량으로 읽었습니다",
+    },
+    "import_layout": {
+        "en": "the diagram of the file is not read; moniac draws its own",
+        "ko": "파일의 그림 배치는 읽지 않습니다. moniac이 구조도를 새로 그립니다",
+    },
+    "import_unit_range": {
+        "en": "the range of values after the unit of '{name}' is not kept",
+        "ko": "'{name}'의 단위 뒤에 적힌 값의 범위는 보존하지 않습니다",
+    },
+    "import_game": {
+        "en": "GAME in the equation of '{name}' was read as its argument; moniac has no gaming mode",
+        "ko": "'{name}'의 방정식에 있는 GAME을 그 인수로 읽었습니다. moniac에는 게임 모드가 없습니다",
+    },
+    "import_group": {
+        "en": "the group marker '{name}' is not kept",
+        "ko": "그룹 표시 '{name}'은(는) 보존하지 않습니다",
+    },
+    "import_flag": {
+        "en": "the flag {flag} of '{name}' is not kept",
+        "ko": "'{name}'의 표시 {flag}은(는) 보존하지 않습니다",
+    },
+    "xmile_doctype": {
+        "en": "the XMILE file has a document type or an entity declaration; moniac does not read such files",
+        "ko": "XMILE 파일에 문서 형식 선언이나 엔티티 선언이 있습니다. moniac은 이런 파일을 읽지 않습니다",
+    },
+    "xmile_xml": {
+        "en": "the XMILE file is not well-formed XML: {error}",
+        "ko": "XMILE 파일이 올바른 XML이 아닙니다: {error}",
+    },
+    "xmile_root": {
+        "en": "not an XMILE file: the root element is <{tag}>, not <xmile>",
+        "ko": "XMILE 파일이 아닙니다. 최상위 요소가 <xmile>이 아니라 <{tag}>입니다",
+    },
+    "xmile_no_model": {
+        "en": "the XMILE file has no <model>",
+        "ko": "XMILE 파일에 <model>이 없습니다",
+    },
+    "xmile_number": {
+        "en": "{where}: '{text}' is not a number",
+        "ko": "{where}: '{text}'은(는) 숫자가 아닙니다",
+    },
+    "xmile_duplicate": {
+        "en": "{where}: '{name}' is defined twice (XMILE names ignore case, blanks and underscores)",
+        "ko": "{where}: '{name}' 정의가 두 번 나옵니다(XMILE 이름은 대소문자, 빈칸, 밑줄을 구별하지 않습니다)",
+    },
+    "xmile_function": {
+        "en": "{where}: moniac has no function '{name}' (in: {text})",
+        "ko": "{where}: moniac에 '{name}' 함수가 없습니다(방정식: {text})",
+    },
+    "xmile_macro_call": {
+        "en": "{where}: the equation calls the macro '{name}'; macros are not read yet",
+        "ko": "{where}: 방정식이 매크로 '{name}'을(를) 호출합니다. 매크로는 아직 읽지 못합니다",
+    },
+    "xmile_equation": {
+        "en": "{where}: cannot read the equation '{text}' ({error})",
+        "ko": "{where}: 방정식 '{text}'을(를) 읽을 수 없습니다({error})",
+    },
+    "xmile_gf": {
+        "en": "{where}: cannot read the graphical function ({detail})",
+        "ko": "{where}: 표 함수를 읽을 수 없습니다({detail})",
+    },
+    "xmile_case": {
+        "en": "'{first}' and '{second}' differ only in case, and XMILE names ignore case; rename one before writing XMILE",
+        "ko": "'{first}'와(과) '{second}'은(는) 대소문자만 다른데, XMILE 이름은 대소문자를 구별하지 않습니다. XMILE로 쓰기 전에 한쪽 이름을 바꾸십시오",
+    },
+    "xmile_data": {
+        "en": "data variable '{name}' gets its values at run time, which XMILE cannot hold; give it values in the model first",
+        "ko": "자료 변수 '{name}'은(는) 실행할 때 값을 받는데, XMILE에는 이를 담을 수 없습니다. 먼저 모형 안에서 값을 주십시오",
+    },
+    "pysd_missing": {
+        "en": 'to_pysd() needs PySD: pip install "moniac[interop]"',
+        "ko": 'to_pysd()에는 PySD가 필요합니다: pip install "moniac[interop]"',
+    },
+    "vensim_macro": {
+        "en": "Vensim macros are not supported yet",
+        "ko": "Vensim 매크로는 아직 지원하지 않습니다",
+    },
+    "vensim_data": {
+        "en": "line {line}: Vensim data equations are not supported yet: {text}",
+        "ko": "{line}번째 줄: Vensim 데이터 방정식은 아직 지원하지 않습니다: {text}",
+    },
+    "vensim_subscript": {
+        "en": "line {line}: subscripted variables are not supported yet: {text}",
+        "ko": "{line}번째 줄: 첨자가 있는 변수는 아직 지원하지 않습니다: {text}",
+    },
+    "vensim_equation": {
+        "en": "line {line}: cannot read Vensim equation: {text}",
+        "ko": "{line}번째 줄: Vensim 방정식을 읽을 수 없습니다: {text}",
+    },
+    "vensim_lookup": {
+        "en": "line {line}: cannot read lookup '{name}'",
+        "ko": "{line}번째 줄: 표 함수 '{name}'을(를) 읽을 수 없습니다",
+    },
+    "vensim_integ": {
+        "en": "line {line}: cannot read INTEG of '{name}'",
+        "ko": "{line}번째 줄: '{name}'의 INTEG를 읽을 수 없습니다",
+    },
+    "vensim_control": {
+        "en": "line {line}: the time setting {name} is '{text}', not a number or a constant of the model; moniac fixes the time settings before a run",
+        "ko": "{line}번째 줄: 시간 설정 {name}의 값 '{text}'이(가) 숫자나 모형의 상수가 아닙니다. moniac은 실행 전에 시간 설정을 고정합니다",
+    },
+    "vensim_duplicate": {
+        "en": "line {line}: '{name}' is defined twice (Vensim names ignore case, blanks and underscores)",
+        "ko": "{line}번째 줄: '{name}' 정의가 두 번 나옵니다(Vensim 이름은 대소문자, 빈칸, 밑줄을 구별하지 않습니다)",
+    },
 }
 
 
