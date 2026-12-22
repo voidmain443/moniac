@@ -276,10 +276,15 @@ Open, each for a branch of its own before 0.3:
 
 - T11, item 5: the import of Vensim's `:MACRO:`. Built on the branch of T11 on
   23 December 2026 and not merged. An independent review of the branch confirmed
-  fourteen findings (M01 to M14): a macro named `GAME` that is never called, a table of a
-  macro with the name of another macro, a call in the reader's own form that a file can
-  write, and lesser ones. A follow-up on the branch merges the second follow-up of T10
-  and fixes them before the branch is merged.
+  seventeen findings (M01 to M17): a macro named `GAME` that is never called, a table
+  or an input of a macro with the name of another macro, a call in the reader's own form
+  that a file can write, and lesser ones. Five are older than the macro reader, in whole
+  or in part, and show on the working branch too: the check of macros takes the square
+  of the document when a large macro is called often, a document at the limits of
+  SEM-MACRO-3 takes 2 s and 490 MB at its first run, a `#` in an equation of a Vensim
+  file starts a comment, and two messages hold as much text as the document has. A
+  follow-up on the branch merges the second follow-up of T10 and fixes them before the
+  branch is merged; its task file gets the list.
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.
 - The studio draws no chart and no slider for a variable with dimensions, and it draws
