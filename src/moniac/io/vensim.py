@@ -23,6 +23,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from .. import ir
 from ..core.expr import is_number, join_multiword, number_value, parse_ir, read_points
@@ -261,7 +262,7 @@ class _Reader:
     # ---- elements -------------------------------------------------------
     def element(self, d: _Definition) -> ir.Element:
         ident = self.idents[canonical(d.name)]
-        common = {"unit": d.unit or None, "doc": d.doc or None}
+        common: dict[str, Any] = {"unit": d.unit or None, "doc": d.doc or None}
         if d.kind == "lookup":
             points = read_points(_RANGE.sub("", d.body.strip(), count=1))
             if points is None:

@@ -25,6 +25,39 @@ def test_without_pysd_the_error_says_how_to_install_it(monkeypatch):
         mn.load("bathtub").to_pysd()
 
 
+def test_the_bridge_hands_pysd_a_file_and_cleans_up(monkeypatch):
+    # a stand-in for PySD, so that the bridge is tested where PySD is not installed
+    import gc
+    import sys
+    import types
+    from pathlib import Path
+
+    seen = {}
+
+    class Loaded:
+        pass
+
+    def read_xmile(path, **kwargs):
+        seen.update(path=Path(path), text=Path(path).read_text(encoding="utf-8"), kwargs=kwargs)
+        if kwargs.get("fail"):
+            raise RuntimeError("cannot translate")
+        return Loaded()
+
+    monkeypatch.setitem(sys.modules, "pysd", types.SimpleNamespace(read_xmile=read_xmile))
+    m = mn.load("bathtub")
+    loaded = m.to_pysd(initialize=False)
+    assert isinstance(loaded, Loaded) and seen["kwargs"] == {"initialize": False}
+    assert seen["text"] == m.to_xmile() and seen["path"].parent.is_dir()
+    del loaded
+    gc.collect()
+    assert not seen["path"].parent.exists()  # the folder goes with the model
+    with pytest.raises(RuntimeError):
+        m.to_pysd(fail=True)
+    assert not seen["path"].parent.exists()
+    with pytest.raises(mn.ModelError, match="TANH"):
+        mn.load("market_reflexivity").to_pysd()
+
+
 @pytest.mark.parametrize("name", ["bass_diffusion", "stock_management", "godley_lavoie_sim"])
 def test_pysd_computes_what_moniac_computes(name):
     pytest.importorskip("pysd")
