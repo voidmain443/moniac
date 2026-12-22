@@ -31,27 +31,37 @@ Line forms
 ``aux NAME = EXPR [unit]``              auxiliary (the keyword is optional)
 ``lookup NAME = (0, 0), (1, 0.5)``      table function, used as ``NAME(x)``
 ``data NAME [unit]``                    exogenous time series supplied at run time
+``dim NAME: a, b, c``                   named dimension; ``stock x[NAME] = 1`` uses it
 ``@sim start=0 stop=100 dt=0.25``       time settings (also ``method``, ``time_unit``, ``saveper``)
 
-Korean keywords work too: ``저량``, ``유량``, ``보조``, ``상수``, ``표``, ``자료``.
+Korean keywords work too: ``저량``, ``유량``, ``보조``, ``상수``, ``표``, ``자료``, ``차원``.
 A ``#`` starts a comment; a comment after a definition becomes its description.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import yaml
 
+from ..core.dims import Dim, check_dims
 from ..core.elements import Element, normalize_name
 from ..core.expr import NUMBER, SIGN, is_number, is_signed_number, number_value, parse_expr
 from ..core.expr import read_points as _read_points
 from ..core.integrator import METHODS
 from ..core.model import Model
-from ..errors import EquationError, ModelError, ParseError
+from ..errors import DimensionError, EquationError, ModelError, ParseError
 from ..i18n import msg
+from .subscripts import (
+    Parts,
+    Subscripts,
+    parse_dimension,
+    read_subscripts,
+    read_values,
+    values_array,
+)
 
 MODEL_LANGS = {"sd", "moniac", "stockflow"}
 CLD_LANGS = {"cld"}
@@ -79,6 +89,15 @@ _KIND_ALT = "|".join(sorted(map(re.escape, KIND_WORDS), key=len, reverse=True))
 DEF_RE = re.compile(
     rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"
     rf"(?P<name>{_IDENT})"
+    rf"(?P<arrow>\s*:\s*(?P<src>{_IDENT})?\s*(?:->|→)\s*(?P<dst>{_IDENT})?)?"
+    rf"\s*(?:\[(?P<unit1>[^\[\]]*)\])?"
+    rf"\s*(?:=\s*(?P<rhs>.*))?$"
+)
+# In a model with dimensions a bracket directly after the name holds subscripts (LANG-DIM-2).
+DEF_DIM_RE = re.compile(
+    rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"
+    rf"(?P<name>{_IDENT})"
+    rf"(?:\[(?P<subs>[^\[\]]*)\])?"
     rf"(?P<arrow>\s*:\s*(?P<src>{_IDENT})?\s*(?:->|→)\s*(?P<dst>{_IDENT})?)?"
     rf"\s*(?:\[(?P<unit1>[^\[\]]*)\])?"
     rf"\s*(?:=\s*(?P<rhs>.*))?$"
@@ -241,7 +260,7 @@ def _integ(text: str) -> list[str] | None:
         if depth == 0 and ch == ")":
             if text[i + 1 :].strip():
                 return None  # INTEG(...) is only part of the text
-            return split_top_level(text[text.index("(") + 1 : i])
+            return split_top_level(text[text.index("(") + 1 : i].replace(";", ","))
     return None
 
 
@@ -263,9 +282,21 @@ def _checked(text: str, owner: str, line: int) -> str:
     return text
 
 
-def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
-    """Parse one logical line into an :class:`Element`."""
-    m = DEF_RE.match(text.strip())
+def parse_definition(
+    text: str, line: int, doc: str | None = None, dims: Mapping[str, Dim] | None = None
+) -> Element:
+    """Parse one logical line into an :class:`Element`.
+
+    ``dims`` are the dimensions of the model. With them, a line that defines one part
+    of a variable (``aux x[seoul] = 1``) gives an element with that one case.
+    """
+    part = _definition(text, line, doc, dims or {})
+    return part.finish(dims or {}) if isinstance(part, Parts) else part
+
+
+def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) -> Element | Parts:
+    """The element of one logical line, or the part of one (LANG-DIM-5)."""
+    m = (DEF_DIM_RE if dims else DEF_RE).match(text.strip())
     if not m:
         raise ParseError(msg("parse_line", line=line, text=text), line=line)
     kind = KIND_WORDS.get(m.group("kind")) if m.group("kind") else None
@@ -289,6 +320,13 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
         name = normalize_name(raw_name)
     except ModelError as exc:
         raise ParseError(f"line {line}: {exc}", line=line) from None
+    sub: Subscripts | None = None
+    if dims:
+        raw = m.group("subs")
+        sub = Subscripts((), ()) if raw is None else read_subscripts(raw, name, dims, line)
+    common: dict = {"unit": unit, "doc": doc, "line": line}
+    if sub is not None:
+        common["dims"] = sub.dims
 
     def need_expr():
         if expr is None:
@@ -297,6 +335,24 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
 
     def equation():
         return _checked(need_expr(), name, line)
+
+    def whole(element: Element) -> Element | Parts:
+        """``element``, or the part it defines when a subscript names an element."""
+        if sub is None or not sub.partial:
+            return element
+        value = element.equation if element.value is None else _number_text(element.value)
+        element.equation, element.value = None, None
+        return Parts(element, sub.dims, [(sub.subs, value or "", line)])
+
+    def listed(values: tuple[float, ...], element: Element) -> Element | Parts:
+        """``element`` with a list of values, for all its elements or for a part."""
+        if sub is None or not sub.dims:
+            error = msg("dims_needed", owner=name)
+            raise DimensionError(msg("line_error", line=line, error=error), name=name, line=line)
+        if sub.partial:
+            return Parts(element, sub.dims, [(sub.subs, values, line)])
+        element.value = values_array(values, sub.dims, dims, name, line)
+        return element
 
     if m.group("arrow") is not None:
         if kind not in (None, "flow"):
@@ -307,23 +363,15 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
             dst = normalize_name(dst) if dst else None
         except ModelError as exc:
             raise ParseError(f"line {line}: {exc}", line=line) from None
-        return Element(
-            name,
-            "flow",
-            equation=equation(),
-            source=src,
-            target=dst,
-            unit=unit,
-            doc=doc,
-            line=line,
-        )
+        return whole(Element(name, "flow", equation=equation(), source=src, target=dst, **common))
 
+    values = read_values(expr) if expr is not None and sub is not None and sub.dims else None
     if kind is None:
         if expr is None:
             raise ParseError(msg("parse_line", line=line, text=text), line=line)
         if _integ(expr) is not None:
             kind = "stock"
-        elif is_number(expr):
+        elif is_number(expr) or values is not None:
             kind = "const"
         elif _try_points(expr) is not None:
             kind = "lookup"
@@ -333,31 +381,46 @@ def parse_definition(text: str, line: int, doc: str | None = None) -> Element:
     if kind == "stock":
         parts = _integ(expr) if expr else None
         if parts is not None:
+            if sub is not None and sub.partial:
+                raise ParseError(msg("parse_case_integ", line=line, name=name), line=line)
+            initial = read_values(", ".join(parts[1:])) if len(parts) > 2 else None
+            if initial is not None:
+                net = _checked(parts[0], name, line)
+                return listed(initial, Element(name, "stock", net=net, **common))
             if len(parts) != 2:
                 raise ParseError(msg("parse_line", line=line, text=text), line=line)
             net, initial = (_checked(part, name, line) for part in parts)
-            return Element(name, "stock", equation=initial, net=net, unit=unit, doc=doc, line=line)
-        return Element(name, "stock", equation=equation(), unit=unit, doc=doc, line=line)
+            return Element(name, "stock", equation=initial, net=net, **common)
+        if values is not None:
+            return listed(values, Element(name, "stock", **common))
+        return whole(Element(name, "stock", equation=equation(), **common))
     if kind == "flow":
-        return Element(name, "flow", equation=equation(), unit=unit, doc=doc, line=line)
+        return whole(Element(name, "flow", equation=equation(), **common))
     if kind == "const":
         e = need_expr()
+        if values is not None:
+            return listed(values, Element(name, "const", **common))
         if is_number(e):
-            return Element(name, "const", value=number_value(e), unit=unit, doc=doc, line=line)
-        return Element(name, "const", equation=equation(), unit=unit, doc=doc, line=line)
+            return whole(Element(name, "const", value=number_value(e), **common))
+        return whole(Element(name, "const", equation=equation(), **common))
     if kind == "lookup":
         points = _try_points(need_expr())
         if points is None:
             raise ParseError(msg("parse_points", line=line, text=text), line=line)
-        return Element(name, "lookup", points=tuple(points), unit=unit, doc=doc, line=line)
+        return Element(name, "lookup", points=tuple(points), **common)
     if kind == "data":
         if rhs is not None and (expr is None or not is_signed_number(expr)):
             raise ParseError(
                 msg("parse_data_value", line=line, name=name, text=expr or ""), line=line
             )
         series = number_value(expr) if expr is not None else None
-        return Element(name, "data", series=series, unit=unit, doc=doc, line=line)
-    return Element(name, "aux", equation=equation(), unit=unit, doc=doc, line=line)
+        return Element(name, "data", series=series, **common)
+    return whole(Element(name, "aux", equation=equation(), **common))
+
+
+def _number_text(value: float) -> str:
+    """A number as text that reads back to the same number."""
+    return repr(float(value))
 
 
 def _method(value: str, line: int) -> str:
@@ -435,9 +498,18 @@ def parse(text: str, name: str | None = None) -> Model:
         raise ParseError(msg("parse_no_blocks"))
     settings = _front_settings(front)
     meta = dict(front)
-    elements: list[Element] = []
+    lines = list(logical_lines(numbered))
+    dims: dict[str, Dim] = {}
+    for line, logical, _ in lines:  # the dimensions first: a definition may come before them
+        dim = parse_dimension(logical, line)
+        if dim is not None:
+            if dim.name in dims:
+                error = msg("dim_redefined", dim=dim.name)
+                raise DimensionError(msg("line_error", line=line, error=error), line=line)
+            dims[dim.name] = dim
+    elements: dict[str, Element | Parts] = {}
     seen: dict[str, int] = {}
-    for line, logical, doc in logical_lines(numbered):
+    for line, logical, doc in lines:
         d = DIRECTIVE_RE.match(logical)
         if d:
             _apply_directive(d.group("name"), d.group("rest"), settings, meta, line)
@@ -460,14 +532,15 @@ def parse(text: str, name: str | None = None) -> Model:
             if s.group("unit") and key in ("INITIAL_TIME", "FINAL_TIME", "TIME_STEP"):
                 settings.setdefault("time_unit", s.group("unit").strip())
             continue
-        element = parse_definition(logical, line, doc)
-        if element.name in seen:
-            raise ParseError(
-                msg("parse_duplicate", name=element.name, first=seen[element.name], second=line),
-                line=line,
-            )
-        seen[element.name] = line
-        elements.append(element)
+        if dims and parse_dimension(logical, line) is not None:
+            continue
+        part = _definition(logical, line, doc, dims)
+        defined = part.element.name if isinstance(part, Parts) else part.name
+        if defined in seen:
+            _add_part(elements[defined], part, defined, seen[defined], line)
+            continue
+        seen[defined] = line
+        elements[defined] = part
     model_name = name or str(front.get("id") or front.get("name") or "model")
     model = Model(
         model_name,
@@ -479,9 +552,41 @@ def parse(text: str, name: str | None = None) -> Model:
         time_unit=settings.get("time_unit"),
         meta=meta,
     )
-    for e in elements:
-        model.add(e)
+    lines_of: dict[str, int] = {}
+    try:
+        for dim in dims.values():
+            model.dim(dim)
+        for item in elements.values():
+            e = item.finish(dims) if isinstance(item, Parts) else item
+            lines_of[e.name] = e.line or 0
+            model.add(e)
+        if dims:
+            check_dims(model.to_ir())
+    except DimensionError as exc:
+        if exc.line is not None:
+            raise
+        where = lines_of.get(exc.name or "")
+        if where is None:
+            where = next((n for n, text, _ in lines if parse_dimension(text, n)), 1)
+        raise DimensionError(
+            msg("line_error", line=where, error=exc), name=exc.name, line=where
+        ) from None
     return model
+
+
+def _add_part(first: Element | Parts, new: Element | Parts, name: str, first_line: int, line: int):
+    """Add a line that defines another part of ``name`` (LANG-DIM-5), or refuse a name
+    that is defined twice."""
+    if isinstance(first, Parts) and isinstance(new, Parts):
+        first.add(new, line)
+    elif isinstance(first, Parts) or isinstance(new, Parts):
+        raise ParseError(
+            msg("parse_case_whole", line=line, name=name, first_line=first_line), line=line
+        )
+    else:
+        raise ParseError(
+            msg("parse_duplicate", name=name, first=first_line, second=line), line=line
+        )
 
 
 def parse_file(path) -> Model:

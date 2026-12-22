@@ -480,7 +480,7 @@ def _subscript(node: ast.Subscript, owner: str) -> Subscript:
             subs.append(item.value.strip())
         else:
             raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
-    if not subs or len(set(subs)) != len(subs):
+    if not subs:
         raise EquationError(msg("equation_unsupported", owner=owner, what="subscript"))
     return Subscript(Name(node.value.id), tuple(subs), tuple(marked))
 

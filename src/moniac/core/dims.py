@@ -35,12 +35,12 @@ from ..i18n import msg
 from ..ir.model import subscript_text
 from . import functions as F
 from .elements import normalize_name
-from .expr import reserved_kind
+from .expr import LABEL, reserved_kind
 
 #: The functions that remove the dimensions marked with ``!`` in their argument.
 REDUCERS = ("SUM", "PROD", "VMIN", "VMAX")
 
-_LABEL_RE = re.compile(r"[^\s,\[\]!\"'#;:=](?:[^,\[\]!\"'#;:=\n]*[^\s,\[\]!\"'#;:=])?")
+_LABEL_RE = re.compile(LABEL)
 
 
 def clean_label(label: Any, dim: str = "?") -> str:
@@ -449,7 +449,7 @@ class Space:
                 raise DimensionError(msg("dim_as_value", name=expr.id, owner=owner), name=owner)
             return self.of.get(expr.id, ())
         if isinstance(expr, ir.Subscript):
-            if expr.value.id not in self.of:
+            if expr.value.id not in self.of and not reserved_kind(expr.value.id):
                 return ()  # an undefined name: the name check reports it
             _, stay, marked = self.resolve(expr, owner)
             if marked and marks is None:

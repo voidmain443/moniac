@@ -626,7 +626,7 @@ class Variable(Expr, str):
         from ._facade import definition_line
 
         try:
-            return f"<{definition_line(self.element)}>"
+            return f"<{definition_line(self.element, self.dims)}>"
         except KeyError:
             return f"<removed variable {self.name!r}>"
 

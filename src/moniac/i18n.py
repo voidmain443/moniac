@@ -332,6 +332,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{text} has more than one equation in the definition of '{owner}'",
         "ko": "'{owner}'의 정의에서 {text}의 식이 두 번 이상 나옵니다",
     },
+    "stock_net_cases": {
+        "en": "stock '{name}' has net= and initial values given as an expression for each element; give the initial values as numbers, or through a constant with dimensions",
+        "ko": "저량 '{name}'에 net=과 원소별 초깃값 식을 함께 줄 수 없습니다. 초깃값을 숫자로 주거나 차원이 있는 상수로 주십시오",
+    },
     "dim_override": {
         "en": "'{name}' has dimensions: give it a number, values by element (a dictionary, a pandas Series or an array), or an array with one more axis in front for the runs of an ensemble; a constant with dimensions cannot vary in time",
         "ko": "'{name}'에는 차원이 있습니다. 숫자, 원소별 값(딕셔너리, pandas Series, 배열), 또는 앙상블 실행 축을 맨 앞에 더한 배열을 주십시오. 차원이 있는 상수는 시간에 따라 바꿀 수 없습니다",
@@ -364,13 +368,20 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "line {line}: '{name}' is defined as {first} on line {first_line} and as {second} here",
         "ko": "{line}번째 줄: '{name}'를 {first_line}번째 줄에서는 {first}로, 여기서는 {second}로 정의했습니다",
     },
+    "parse_case_differs": {
+        "en": "line {line}: the parts of '{name}' must have the same {what}; line {first_line} has another",
+        "ko": "{line}번째 줄: '{name}'의 부분들은 {what}가 같아야 합니다. {first_line}번째 줄과 다릅니다",
+    },
+    "parse_case_dims": {"en": "dimensions", "ko": "차원"},
+    "parse_case_ends": {"en": "source and target", "ko": "출발 저량과 도착 저량"},
+    "parse_case_unit": {"en": "unit", "ko": "단위"},
     "parse_case_whole": {
         "en": "line {line}: '{name}' is defined for all elements on line {first_line}; it cannot also be defined element by element",
         "ko": "{line}번째 줄: '{name}'는 {first_line}번째 줄에서 모든 원소에 대해 정의했으므로 원소별로 다시 정의할 수 없습니다",
     },
     "parse_case_integ": {
-        "en": "line {line}: INTEG() defines '{name}' for all elements; give the initial values element by element with 'stock {name}[element] = value' and attach flows",
-        "ko": "{line}번째 줄: INTEG()는 '{name}'의 모든 원소를 한꺼번에 정의합니다. 초깃값을 원소별로 주려면 'stock {name}[원소] = 값'으로 쓰고 유량을 연결하십시오",
+        "en": "line {line}: INTEG() defines '{name}' for all its elements at once: write {name}[dimension] = INTEG(rate, initial), with a number for each element after the rate if the initial values differ",
+        "ko": "{line}번째 줄: INTEG()는 '{name}'의 모든 원소를 한꺼번에 정의합니다. {name}[차원] = INTEG(변화율, 초깃값)으로 쓰고, 초깃값이 원소마다 다르면 변화율 뒤에 원소별 숫자를 나열하십시오",
     },
     "ensemble_family": {
         "en": "'{name}' has dimensions; ask for one of its columns, such as '{example}', or use to_xarray()",

@@ -104,9 +104,12 @@ def reserved_kind(name: str) -> str | None:
     return _RESERVED.get(name.lower())
 
 
-#: An element in a subscript, in quotes: any text without the quote, a bracket, a comma
-#: or ``!`` (the token ``STRING`` of the grammar).
-STRING = r"\"[^\"\[\],!\n]*\"|'[^'\[\],!\n]*'"
+#: The name of an element of a dimension: text without a comma, a square bracket, a quote
+#: or one of ``! # ; : =``, and without blanks at its ends (the token ``STRING`` of the
+#: grammar holds one in quotes).
+LABEL = r"[^\s,\[\]!\"'#;:=](?:[^,\[\]!\"'#;:=\n]*[^\s,\[\]!\"'#;:=])?"
+#: An element in a subscript, in quotes.
+STRING = rf"\"{LABEL}\"|'{LABEL}'"
 _STRING_SPLIT_RE = re.compile(f"({STRING})")
 _IDENT = r"[^\W\d]\w*"
 # name! in a subscript marks a dimension that a function removes; Python reads *name

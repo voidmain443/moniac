@@ -287,6 +287,9 @@ class Model(ModelFacade):
         """
         key = normalize_name(name)
         names = self._use_dims(key, dims)
+        body = self._body(key, initial, names, numbers=True)
+        if net is not None and "cases" in body:
+            raise ModelError(msg("stock_net_cases", name=key))
         self._put(
             Element(
                 name,
@@ -298,7 +301,7 @@ class Model(ModelFacade):
                 net=None if net is None else _equation_text(net),
                 label=label,
                 dims=names,
-                **self._body(key, initial, names, numbers=True),
+                **body,
             ),
             *(initial.values() if isinstance(initial, Mapping) else (initial,)),
             net,

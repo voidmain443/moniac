@@ -3,7 +3,9 @@
 The text reads back to the same model: definitions keep their order (a blank line
 separates kinds) and numbers keep every digit, so ``mn.parse(m.to_markdown())`` has the
 same IR as ``m``. Python functions, stock-side ``inflows``/``outflows`` lists, lookup
-extrapolation, data series and element labels have no SD-Markdown form yet.
+extrapolation, data series and element labels have no SD-Markdown form yet. A model with
+named dimensions starts with its ``dim`` lines, and every variable is written with its
+dimensions: ``stock population[region, age] = ...``.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import math
 import yaml
 
 from ..i18n import pick
+from ..ir.model import subscript_text
 
 
 def _num(v: float) -> str:
@@ -41,16 +44,51 @@ def _setting_text(text: str) -> str:
     return f"'{text}'" if '"' in text else f'"{text}"'
 
 
-def definition_line(e) -> str:
+def _values(e) -> str:
+    """The values of an array, the last dimension fastest; a ``;`` ends each of its runs."""
+    array = e.value
+    if array.ndim < 2:
+        return ", ".join(_num(float(v)) for v in array.reshape(-1))
+    rows = array.reshape(-1, array.shape[-1])
+    return "; ".join(", ".join(_num(float(v)) for v in row) for row in rows)
+
+
+def _tail(e) -> str:
+    out = f" [{e.unit}]" if e.unit else ""
+    doc = pick(e.doc)
+    return out + (f"  # {doc}" if doc else "")
+
+
+def definition_lines(e, dims=None) -> list[str]:
+    """The lines that define ``e``: one, or one for each part of an element defined part
+    by part. ``dims`` are its dimensions when the element does not name them."""
+    dims = tuple(e.dims if e.dims is not None else (dims or ()))
+    sub = subscript_text(dims)
+    array = getattr(e, "is_array", False)
+    word = {"stock": "stock", "flow": "flow", "const": "const"}.get(e.kind, "aux")
+    ends = ""
+    if e.kind == "flow":
+        ends = ": " + f"{e.source or ''} -> {e.target or ''}".strip()
+    if e.cases:
+        lines = [
+            f"{word} {e.name}{subscript_text(subs)}{ends} = {text}"
+            for subs, text in e.cases.items()
+        ]
+        lines[0] += _tail(e)
+        return lines
     if e.kind == "stock":
-        head = f"stock {e.name}"
-        body = f"INTEG({e.net}, {e.equation})" if e.net is not None else (e.equation or "0")
+        head = f"stock {e.name}{sub}"
+        initial = _values(e) if array else (e.equation or "0")
+        body = f"INTEG({e.net}, {initial})" if e.net is not None else initial
         line = f"{head} = {body}"
     elif e.kind == "flow":
-        ends = f"{e.source or ''} -> {e.target or ''}".strip()
-        line = f"flow {e.name}: {ends} = {e.equation}"
+        line = f"flow {e.name}{sub}{ends} = {e.equation}"
     elif e.kind == "const":
-        line = f"const {e.name} = {_const(e.value) if e.value is not None else e.equation}"
+        if array:
+            value = _values(e)
+        else:
+            value = _const(e.value) if e.value is not None else e.equation
+        line = f"const {e.name}{sub} = {value}"
     elif e.kind == "lookup":
         pts = ", ".join(f"({_num(x)}, {_num(y)})" for x, y in e.points or ())
         line = f"lookup {e.name} = {pts}"
@@ -58,13 +96,19 @@ def definition_line(e) -> str:
         value = e.series if isinstance(e.series, (int, float)) else None
         line = f"data {e.name}" if value is None else f"data {e.name} = {_num(value)}"
     else:
-        line = f"aux {e.name} = {e.equation}"
-    if e.unit:
-        line += f" [{e.unit}]"
-    doc = pick(e.doc)
-    if doc:
-        line += f"  # {doc}"
-    return line
+        line = f"aux {e.name}{sub} = {e.equation}"
+    return [line + _tail(e)]
+
+
+def definition_line(e, dims=None) -> str:
+    """The definition of ``e`` as one line; the parts of an element defined part by part
+    are joined with ``; ``."""
+    return "; ".join(definition_lines(e, dims))
+
+
+def dimension_line(dim) -> str:
+    """The line that defines a dimension: ``dim region: seoul, busan``."""
+    return f"dim {dim.name}: " + subscript_text(dim.elements)[1:-1]
 
 
 def to_text(model, settings: bool = True) -> str:
@@ -82,11 +126,19 @@ def to_text(model, settings: bool = True) -> str:
         if model.time_unit:
             parts.append(f"time_unit={_setting_text(model.time_unit)}")
         out.append("@sim " + " ".join(parts))
+    registry = model.dims
+    if registry:
+        if out:
+            out.append("")
+        out.extend(dimension_line(d) for d in registry.values())
     previous = None
     for e in model.elements.values():
         if out and e.kind != previous:
             out.append("")
-        out.append(definition_line(e))
+        if registry:
+            out.extend(definition_lines(e, model.dims_of(e.name)))
+        else:
+            out.append(definition_line(e))
         previous = e.kind
     return "\n".join(out) + "\n"
 
