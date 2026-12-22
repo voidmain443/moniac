@@ -473,7 +473,7 @@ CONSTRUCTS = [
     (
         r":THE CONDITION:|:INTERPOLATE:",
         "reality checks and data variables with subscripts",
-        "현실성 검사와 첨자가 있는 데이터 변수",
+        "현실성 검사와 첨자가 있는 자료 변수",
     ),
     (
         r"subscript|cannot read Vensim equation: [^=\"]+:|is an array",

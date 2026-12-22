@@ -73,7 +73,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | 실행 중에 바뀌는 시간 설정 | 2 |
 | 올바른 XML이 아닌 파일 | 2 |
 | 한 변수에 두 번 쓴 첨자 범위 | 2 |
-| 현실성 검사와 첨자가 있는 데이터 변수 | 2 |
+| 현실성 검사와 첨자가 있는 자료 변수 | 2 |
 | XMILE 문법이 아닌 방정식 | 1 |
 | `ALLOCATE BY PRIORITY` 함수 | 1 |
 | `ALLOCATE available` 함수 | 1 |
@@ -253,7 +253,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/constant_expressions/test_constant_expressions.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.xmile) | 통과 |  |
 | [tests/control_vars/test_control_vars.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/control_vars/test_control_vars.mdl) | 지원 안 함 | 실행 중에 바뀌는 시간 설정 |
 | [tests/data_from_other_model/model_to_generate_data.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/model_to_generate_data.mdl) | 차이 | `conflict var[A,D]` (t=0): 6, 기준 0(상대 오차 6.0e+00); 값 없음: out1[A], out1[B], out1[C]; 도구 간 차이 |
-| [tests/data_from_other_model/test_data_from_other_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/test_data_from_other_model.mdl) | 지원 안 함 | 현실성 검사와 첨자가 있는 데이터 변수 |
+| [tests/data_from_other_model/test_data_from_other_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/test_data_from_other_model.mdl) | 지원 안 함 | 현실성 검사와 첨자가 있는 자료 변수 |
 | [tests/delay_fixed/test_delay_fixed.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_fixed/test_delay_fixed.mdl) | 차이 | `DT2` (t=50): 625, 기준 2401(상대 오차 7.4e-01); 정의의 차이 |
 | [tests/delay_numeric_error/test_delay_numeric_error.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_numeric_error/test_delay_numeric_error.mdl) | 통과 |  |
 | [tests/delay_parentheses/test_delay_parentheses.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_parentheses/test_delay_parentheses.mdl) | 통과 |  |
@@ -377,7 +377,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/partial_range_definitions/test_partial_range_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/partial_range_definitions/test_partial_range_definitions.mdl) | 지원 안 함 | 데이터 방정식과 `GET` 함수 |
 | [tests/pi/test_pi.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/pi/test_pi.xmile) | 통과 |  |
 | [tests/power/power.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/power/power.mdl) | 통과 |  |
-| [tests/reality_checks/test_reality_checks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reality_checks/test_reality_checks.mdl) | 지원 안 함 | 현실성 검사와 첨자가 있는 데이터 변수 |
+| [tests/reality_checks/test_reality_checks.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reality_checks/test_reality_checks.mdl) | 지원 안 함 | 현실성 검사와 첨자가 있는 자료 변수 |
 | [tests/reference_capitalization/test_reference_capitalization.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.mdl) | 통과 |  |
 | [tests/reference_capitalization/test_reference_capitalization.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.stmx) | 통과 |  |
 | [tests/reference_capitalization/test_reference_capitalization.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/reference_capitalization/test_reference_capitalization.xmile) | 통과 |  |
