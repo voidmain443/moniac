@@ -1,11 +1,13 @@
 """Safety and release checks: where files go, what error messages show, the error
 classes, the public names and the version number in every place that carries it."""
 
+import importlib.util
 import json
 import re
 import time
 import unicodedata
 import urllib.error
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
@@ -1003,7 +1005,11 @@ def test_xmile_and_pysd_get_no_model_with_modules_with_or_without_dimensions():
         "aux total = SUM(one.level[region!])\n"
     )
     assert arrayed.dims and arrayed.modules and arrayed.run()["total"].iloc[-1] > 2
+    with_pysd = importlib.util.find_spec("pysd") is not None  # an optional package
     for m in (plain, arrayed):
-        for write in (m.to_xmile, lambda m=m: xmile_for_pysd(m), m.to_pysd):
-            with pytest.raises(mn.ModelError, match="modules and macros to XMILE yet"):
-                write()
+        writers = [m.to_xmile, lambda m=m: xmile_for_pysd(m), *([m.to_pysd] if with_pysd else [])]
+        for write in writers:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # of PySD's own imports
+                with pytest.raises(mn.ModelError, match="modules and macros to XMILE yet"):
+                    write()
