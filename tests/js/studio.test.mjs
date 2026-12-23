@@ -18,6 +18,7 @@ import {
 } from '../../src/moniac/viz/studio_static/dims.js';
 import { esc, fmt, pct, table, tables } from '../../src/moniac/viz/studio_static/format.js';
 import { S, changedParams, nameLabel, paramLabel } from '../../src/moniac/viz/studio_static/page.js';
+import { runRequest } from '../../src/moniac/viz/studio_static/run.js';
 
 test('fmt shows four significant digits, thousands separators and a dash for no value', () => {
   assert.equal(fmt(0), '0');
@@ -240,4 +241,32 @@ test('the sliders of a constant with dimensions go by the keys of its elements',
   assert.equal(keyOf(row({ var: 'cap', row: '1' })), null); // a row the page has not given a key
   assert.equal(keyOf(row({ var: 'cap' })), null); // the constant has no slider of its own
   assert.equal(keyOf(row({ var: 'cap', row: '0', key: 'cap[nowhere]' })), null);
+});
+
+test('a run asks for the baseline it is compared with only when that changes', () => {
+  threeDims();
+  S.st.series = 'all';
+  S.st.experiments = [
+    { id: 'own', own_baseline: true },
+    { id: 'plain', own_baseline: false },
+  ];
+  S.params = table();
+  for (const [k, c] of Object.entries(S.st.constants)) S.params[k] = c.value;
+  S.params['cap[old]'] = 1.5;
+  const ask = (exp, baseFor) => {
+    S.exp = exp;
+    S.baseFor = baseFor;
+    return runRequest();
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(ask('', ''))), { params: { 'cap[old]': 1.5 } });
+  assert.equal(ask('plain', '').exp, 'plain');
+  assert.equal(ask('plain', '').base, undefined); // compared with the default run, which it has
+  assert.equal(ask('own', '').base, true);
+  assert.equal(ask('own', 'own').base, undefined);
+  assert.equal(ask('', 'own').base, true); // back to the default run
+  // a large model names the columns it draws, and asks for them in both runs
+  S.st.series = 'some';
+  const body = ask('', '');
+  assert.deepEqual(body.series, wanted());
+  assert.equal(body.base, true);
 });

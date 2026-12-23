@@ -16,8 +16,13 @@ export function runRequest() {
   const body = { params: changedParams() };
   if (S.exp) body.exp = S.exp;
   if (S.st.series === 'some') body.series = wanted();
-  if (S.baseFor !== (S.exp || '') || S.st.series === 'some') body.base = true;
+  if (S.baseFor !== ownBaseline(S.exp) || S.st.series === 'some') body.base = true;
   return body;
+}
+
+// The experiment whose own baseline a run of ``exp`` is compared with: '' for the default run.
+function ownBaseline(exp) {
+  return exp && S.st.experiments.some((x) => x.id === exp && x.own_baseline) ? exp : '';
 }
 
 export function scheduleRun() {
@@ -32,10 +37,7 @@ export function scheduleRun() {
       S.run = run;
       if (run.b) {
         S.base = run.b;
-        S.baseFor = S.st.experiments.some((x) => x.id === exp && x.own_baseline) ? exp : '';
-      } else if (!exp && S.st.series === 'all') {
-        S.base = S.st.baseline;
-        S.baseFor = '';
+        S.baseFor = ownBaseline(exp);
       }
       $('#status').textContent = ui('ms').replace('{ms}', fmt(run.ms));
       afterRun();

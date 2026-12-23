@@ -314,7 +314,7 @@ def test_page_functions_pass_their_node_tests():
         [node, "--test", str(JS_TESTS)], capture_output=True, encoding="utf-8", timeout=120
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "pass 14" in done.stdout and "fail 0" in done.stdout
+    assert "pass 15" in done.stdout and "fail 0" in done.stdout
 
 
 def test_chrome_draws_the_diagram(studio, tmp_path):

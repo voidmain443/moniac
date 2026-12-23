@@ -589,11 +589,14 @@ class Studio:
             for key, value in (spec.get(part) or {}).items():
                 name, bracket, rest = key.partition("[")
                 label = display_label(m, name, lang) + bracket + rest
+                # a lookup has points; a constant without a range, or with too many
+                # elements, has no slider, and the server sets it
+                on_slider = part == "params" and (
+                    self.ranges.get(key) is not None or name in self.sliders_of
+                )
                 if isinstance(value, list):
                     value = msg("studio_points", language=lang, n=len(value))
-                on_slider = part == "params" and (
-                    key in self.defaults or (name in self.sliders_of and not isinstance(value, str))
-                )
+                    on_slider = False
                 rows.append(
                     {"part": part, "label": label, "value": _text(value), "slider": on_slider}
                 )

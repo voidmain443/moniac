@@ -260,6 +260,22 @@ def test_an_experiment_with_its_own_baseline_is_compared_with_it(serve):
     np.testing.assert_allclose(column(out["b"], "total"), m.run()["total"].to_numpy(), rtol=1e-5)
 
 
+def test_a_change_that_no_slider_shows_is_marked(serve):
+    m = mn.parse(
+        "---\nexperiments:\n  - id: huge\n    params: {rate: 1.0e307, b: 2}\n---\n"
+        "stock s = 1\nflow f: -> s = 0 * MIN(rate, 1) + b\nconst rate = 1e308\nconst b = 1\n"
+        "@sim stop=2"
+    )
+    st = serve(m)
+    _, state = call(st, "api/state")
+    assert state["constants"]["rate"]["step"] is None  # too large for a slider
+    huge = state["experiments"][0]
+    assert [(c["label"], c["slider"]) for c in huge["changes"]] == [("rate", False), ("b", True)]
+    # the page holds the value and sends it, and the server takes it
+    code, out = call(st, "api/run", {"params": huge["params"], "exp": "huge"})
+    assert code == 200 and out["v"]["s"][-1] == m.run({"rate": 1e307, "b": 2})["s"].iloc[-1]
+
+
 def test_an_experiment_watches_an_element(serve):
     st = serve(mn.parse(PEOPLE))
     _, state = call(st, "api/state")
