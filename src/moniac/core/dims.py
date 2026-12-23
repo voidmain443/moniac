@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from .. import ir
-from ..errors import DimensionError, shown_text
+from ..errors import DimensionError, EquationError, shown_text
 from ..i18n import msg
 from ..ir.model import subscript_text
 from ..ir.nodes import is_label, label_text
@@ -55,13 +55,24 @@ MAX_DIMS = 16
 
 
 @contextlib.contextmanager
-def not_too_deep(error: type[Exception]) -> Iterator[None]:
+def not_too_deep(error: type[Exception], message: str = "stack_deep") -> Iterator[None]:
     """Turn a ``RecursionError`` of the passes that call themselves for each level of an
-    equation into ``error``: the caller's own stack was deep already."""
+    equation into ``error``: the caller's own stack was deep already, or the equation is
+    a sum of hundreds of terms (``model_deep``, the words of :meth:`Model.run`)."""
     try:
         yield
     except RecursionError:
-        raise error(msg("stack_deep")) from None
+        raise error(msg(message)) from None
+
+
+@contextlib.contextmanager
+def compiling() -> Iterator[None]:
+    """Turn what Python raises for the code of an equation that is too long or nested too
+    deep into the :class:`~moniac.EquationError` of :meth:`Model.run`."""
+    try:
+        yield
+    except (RecursionError, SyntaxError, MemoryError):
+        raise EquationError(msg("model_deep")) from None
 
 
 def shown_count(count: int) -> str:
@@ -828,7 +839,7 @@ def check_dims(model: ir.Model, space: Space | None = None) -> Space:
             for t in e.equations():
                 for call in ir.calls(t):
                     up = None if call.func in space.lookups else F.canonical(call.func)
-                    if up == "VECTOR_SELECT" or up in F.ALONG:
+                    if up == "VECTOR_SELECT" or up in REDUCERS or up in F.ALONG:
                         raise DimensionError(
                             msg("array_no_dims", func=up, owner=e.name), name=e.name
                         )

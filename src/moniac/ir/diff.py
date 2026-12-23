@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import fields
 from typing import TYPE_CHECKING, Any
 
+from ..errors import ModelError
+from ..i18n import msg
 from .model import Element, Model, Settings
 
 if TYPE_CHECKING:
@@ -65,6 +67,13 @@ def diff(a: Any, b: Any) -> pd.DataFrame:
     ``before`` and ``after`` (the definitions as text); changed simulation settings come
     first, as rows of kind ``"setting"``. Equal models give an empty table.
     """
+    try:
+        return _diff(a, b)
+    except RecursionError:  # Python compares two trees level by level
+        raise ModelError(msg("stack_deep")) from None
+
+
+def _diff(a: Any, b: Any) -> pd.DataFrame:
     import pandas as pd
 
     old, new = as_ir(a), as_ir(b)

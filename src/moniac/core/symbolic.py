@@ -1022,6 +1022,10 @@ def interp(x, xp, fp=None):
     )
 
 
+class NaNError(ValueError):
+    """A point of a lookup is NaN."""
+
+
 def lookup_points(xp, fp=None) -> list[tuple[float, float]]:
     """``(x, y)`` pairs from pairs, from ``x`` and ``y`` sequences or from a pandas Series."""
     if fp is None and hasattr(xp, "index") and hasattr(xp, "to_numpy"):
@@ -1038,7 +1042,7 @@ def lookup_points(xp, fp=None) -> list[tuple[float, float]]:
     if not points:
         raise ValueError(msg("lookup_empty"))
     if any(math.isnan(a) or math.isnan(b) for a, b in points):
-        raise ValueError(msg("expr_nan"))
+        raise NaNError(msg("expr_nan"))
     return sorted(points)
 
 

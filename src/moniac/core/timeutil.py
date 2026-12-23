@@ -11,7 +11,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
-from ..errors import ModelError
+from ..errors import ModelError, shown_text
 from . import functions as F
 from .frames import to_pandas
 
@@ -51,7 +51,7 @@ def time_function(value, name: str) -> Callable:
     value = to_pandas(value)
     if isinstance(value, pd.DataFrame):
         if value.shape[1] != 1:
-            raise ModelError(f"data for '{name}' must be a single column")
+            raise ModelError(f"data for '{shown_text(name)}' must be a single column")
         value = value.iloc[:, 0]
     if isinstance(value, pd.Series):
         return F.TimeSeriesInput(time_values(value.index), value.to_numpy(dtype=float), name)
@@ -62,4 +62,4 @@ def time_function(value, name: str) -> Callable:
         return lambda t: v
     if callable(value):
         return value
-    raise ModelError(f"cannot use {type(value).__name__} as a time series for '{name}'")
+    raise ModelError(f"cannot use {type(value).__name__} as a time series for '{shown_text(name)}'")

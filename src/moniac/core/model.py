@@ -32,7 +32,15 @@ from ..ir.nodes import code_name
 from . import functions as F
 from ._facade import ModelFacade
 from .compiler import CompiledModel, did_you_mean
-from .dims import Dim, as_values, check_dim_count, dim_names, key_subs, not_too_deep
+from .dims import (
+    Dim,
+    as_values,
+    check_dim_count,
+    compiling,
+    dim_names,
+    key_subs,
+    not_too_deep,
+)
 from .elements import Element, normalize_name
 from .explain import Explanation, explain
 from .expr import is_number, number_value
@@ -45,6 +53,7 @@ from .symbolic import (
     Expr,
     Lookup,
     MacroFunction,
+    NaNError,
     Variable,
     as_name,
     functions_used,
@@ -88,6 +97,8 @@ def _equation_text(value) -> str:
         return str(int(value))
     if isinstance(value, numbers.Real):
         v = float(value)
+        if math.isnan(v):
+            raise ModelError(msg("expr_nan"))
         # infinity as the model text writes it (LANG-LEX-7)
         return repr(v) if not math.isinf(v) else ("INF" if v > 0 else "-INF")
     if isinstance(value, (np.ndarray, list, tuple)):
@@ -100,6 +111,19 @@ def _is_array_value(value) -> bool:
     if isinstance(value, (pd.Series, pd.DataFrame, list, tuple)):
         return True
     return isinstance(value, np.ndarray) and value.ndim > 0
+
+
+def _refuse_nan_in(e: Element) -> None:
+    """Raise :class:`ModelError` when a number that ``e`` holds is NaN: a constant, a value
+    of an array, a point of a lookup or the number of a data variable (LANG-LEX-7). The
+    values that a run is given may be NaN."""
+    if isinstance(e.value, np.ndarray):
+        found = e.value.dtype.kind == "f" and bool(np.isnan(e.value).any())
+    else:
+        given = (e.value, e.series, *(x for p in e.points or () for x in p))
+        found = any(isinstance(x, numbers.Real) and math.isnan(x) for x in given)
+    if found:
+        raise ModelError(msg("const_nan" if e.kind == "const" else "value_nan", name=e.name))
 
 
 def _refuse_nan(name: str, value) -> None:
@@ -180,6 +204,7 @@ class Model(ModelFacade):
     # ------------------------------------------------------------------
     def _put(self, element: Element, *values) -> Model:
         element.name = normalize_name(element.name)
+        _refuse_nan_in(element)
         if element.name in self._dims:
             raise DimensionError(msg("dim_name_clash", name=element.name))
         if element.name in self._modules:
@@ -438,6 +463,7 @@ class Model(ModelFacade):
         key = normalize_name(name)
         names = self._use_dims(key, dims)
         common = {"unit": unit, "doc": doc, "label": label, "dims": names}
+        _refuse_nan(key, value)
         body = self._body(key, value, names, numbers=True)
         if "value" in body:
             if np.isnan(body["value"]).any():
@@ -446,7 +472,6 @@ class Model(ModelFacade):
         elif "cases" in body:
             element = Element(name, "const", **body, **common)
         else:
-            _refuse_nan(key, value)
             text = body["equation"]
             if is_number(text):
                 element = Element(name, "const", value=number_value(text), **common)
@@ -476,7 +501,10 @@ class Model(ModelFacade):
         if points is None and x is None:
             raise TypeError(msg("lookup_empty"))
         points = to_pandas(points)
-        pts = tuple(lookup_points(points, None) if points is not None else lookup_points(x, y))
+        try:
+            pts = tuple(lookup_points(points, None) if points is not None else lookup_points(x, y))
+        except NaNError:
+            raise ModelError(msg("value_nan", name=_name(name))) from None
         self._put(
             Element(
                 name, "lookup", points=pts, unit=unit, doc=doc, extrapolate=extrapolate, label=label
@@ -555,6 +583,7 @@ class Model(ModelFacade):
 
     def add_macro(self, macro: ir.Macro) -> MacroFunction:
         """Add a macro given as the IR holds it (replaces one with the same name)."""
+        from .lowering import refuse_nan
 
         def plain(text: object) -> bool:
             try:  # a name as the model holds names, in one part and without "__"
@@ -568,6 +597,8 @@ class Model(ModelFacade):
 
         if not plain(macro.name):
             raise ModelError(msg("macro_bad_name", name=str(macro.name)[:60]))
+        for e in macro.elements:
+            refuse_nan(e, f"{macro.name}.{e.name}")
         for name in (*macro.params, *(e.name for e in macro.elements)):
             if not plain(name):
                 raise ModelError(msg("macro_bad_local", macro=macro.name, name=str(name)[:60]))
@@ -810,7 +841,9 @@ class Model(ModelFacade):
             comp = self.compiled
             env = {**out}
             for name in comp.const_order:
-                code = comp.code(comp.nodes[name].expr)
+                tree = comp.nodes[name].expr
+                assert tree is not None  # a constant without a value has an equation
+                code = comp.compile_expr(tree, "<moniac constant>")
                 ns = self._constant_namespace(comp)
                 # doubles, as in a run: 1 / c is an infinity for c = 0 (SEM-VAL-1)
                 ns.update({"v_" + code_name(k): np.float64(v) for k, v in env.items()})
@@ -843,8 +876,10 @@ class Model(ModelFacade):
         ns.update({"v_" + code_name(k): F._as_float(v) for k, v in env.items()})
         for name in comp.const_order:
             if name not in env:
+                with compiling():
+                    code = compile(comp.value_code(name), "<moniac constant>", "eval")
                 with np.errstate(all="ignore"):
-                    env[name] = eval(comp.value_code(name), ns)  # noqa: S307 - generated from a checked AST
+                    env[name] = eval(code, ns)  # noqa: S307 - generated from a checked AST
             ns["v_" + code_name(name)] = F._as_float(env[name])
         return env
 
@@ -941,7 +976,8 @@ class Model(ModelFacade):
         and ``stage="expanded"`` the IR after the stateful functions were expanded, which
         the code generator reads. :meth:`source` shows the generated code.
         """
-        return explain(self, stage)
+        with not_too_deep(EquationError, "model_deep"):
+            return explain(self, stage)
 
     def variables(self) -> pd.DataFrame:
         """Table of all elements: kind, equation, unit and description."""
@@ -1009,8 +1045,14 @@ class Model(ModelFacade):
             raise ModelError(msg("function_save", names=", ".join(sorted(self._functions))))
         p = Path(path)
         with not_too_deep(ModelError):
-            json = p.suffix.lower() == ".json"
-            text = self.to_ir().to_json() if json else self.to_markdown()
+            if p.suffix.lower() == ".json":
+                from .lowering import check_depth
+
+                model_ir = self.to_ir()
+                check_depth(model_ir)  # a file that would not read back is not written
+                text = model_ir.to_json()
+            else:
+                text = self.to_markdown()
         p.write_text(text, encoding="utf-8")
 
     # ------------------------------------------------------------------
@@ -1150,7 +1192,8 @@ class Model(ModelFacade):
         from .units import check_model
 
         _ = self.compiled  # structural errors raise here
-        return check_model(self) if units else []
+        with not_too_deep(EquationError, "model_deep"):
+            return check_model(self) if units else []
 
     @property
     def experiments(self) -> list[dict]:

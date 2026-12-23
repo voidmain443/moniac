@@ -19,7 +19,7 @@ import pandas as pd
 from ..core.results import Ensemble
 from ..core.seeding import UNSET, Unset, resolve_rng, scipy_seed
 from ..core.symbolic import plain
-from ..errors import ModelError
+from ..errors import ModelError, shown_text
 from ..i18n import msg
 from ._facade import BackcastResultFacade, OptimizeResultFacade
 from .protocol import Summary
@@ -362,7 +362,7 @@ def backcast(
     names = list(controls)
     for n in names:
         if n not in model.elements or model.elements[n].kind != "const":
-            raise ModelError(f"control '{n}' must be a constant of the model")
+            raise ModelError(f"control '{shown_text(n)}' must be a constant of the model")
     k = 1 if knots is None else len(knots)
     knot_t = None if knots is None else np.asarray(knots, dtype=float)
     lo = np.repeat([float(controls[n][0]) for n in names], k)

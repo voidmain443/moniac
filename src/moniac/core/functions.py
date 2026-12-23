@@ -28,6 +28,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..errors import shown_text
+
 _ARR = np.ndarray
 
 
@@ -803,7 +805,7 @@ class TimeSeriesInput:
         self.v = v[order][keep]
         self.name = name
         if len(self.t) == 0:
-            raise ValueError(f"time series for '{name}' has no values")
+            raise ValueError(f"time series for '{shown_text(name)}' has no values")
 
     def __call__(self, t):
         return float(np.interp(t, self.t, self.v))

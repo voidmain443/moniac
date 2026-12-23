@@ -28,9 +28,11 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pandas as pd
 
+from ..errors import shown_text
 from ..i18n import label, msg
 from . import frames
 from ._facade import EnsembleFacade, SDAccessorFacade
+from .dims import shown_names
 from .frames import output
 
 if TYPE_CHECKING:
@@ -134,7 +136,7 @@ class Ensemble(EnsembleFacade):
             if columns:
                 raise KeyError(msg("ensemble_family", name=name, example=columns[0])) from None
             raise KeyError(
-                f"'{name}' is not in this ensemble; variables: {', '.join(self.names)}"
+                f"'{shown_text(name)}' is not in this ensemble; variables: {shown_names(self.names)}"
             ) from None
 
     def __getitem__(self, name: str) -> pd.DataFrame:
