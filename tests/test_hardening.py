@@ -6968,3 +6968,134 @@ def test_the_macros_of_an_xmile_file_have_the_limits_of_those_of_vensim_files():
     _refuses(lambda: mn.read_xmile(text=text), 1, None, "more than 1000 macros")
     text = with_macros("", one.replace("<parm>x</parm>", "<parm>x</parm>" * 101))
     _refuses(lambda: mn.read_xmile(text=text), 1, None, "more than 100 parameters")
+
+
+# --------------------------------------------------------------------------
+# the second review of the XMILE branch: hostile files
+# --------------------------------------------------------------------------
+
+
+def _drained(outflows: int, elements: int, listed: bool) -> str:
+    """One non-negative stock over ``elements`` elements with ``outflows`` outflows of 1,
+    each with an ``<element>`` for every element, or an auxiliary that lists a number
+    for every element."""
+    labels = [f"e{j}" for j in range(elements)]
+    dims = '<dim name="d">' + "".join(f'<elem name="{x}"/>' for x in labels) + "</dim>"
+    own = '<dimensions><dim name="d"/></dimensions>'
+    if listed:
+        numbers = ",".join("1" for _ in labels)
+        flows = "".join(
+            f'<aux name="f{i}">{own}<eqn>{numbers}</eqn></aux>' for i in range(outflows)
+        )
+    else:
+        parts = "".join(f'<element subscript="{x}"><eqn>1</eqn></element>' for x in labels)
+        flows = "".join(f'<flow name="f{i}">{own}{parts}</flow>' for i in range(outflows))
+    outs = "".join(f"<outflow>f{i}</outflow>" for i in range(outflows))
+    stock = f'<stock name="s">{own}<eqn>100</eqn>{outs}<non_negative/></stock>'
+    return _xmile(stock + flows, dims)
+
+
+def test_the_limit_of_a_stock_is_counted_for_each_element_of_its_outflows():
+    """T-1: the limit of a non-negative stock was counted once for each outflow and
+    written once for each element of it that has an equation of its own. One stock with
+    50 outflows of 100 elements, 241 KB, wrote 397,500 nodes and first ran in 5.8 s and
+    1.2 GB; with listed numbers, which become an equation for each element, 53 KB took
+    2.9 GB. What the limits write is counted before it is written."""
+    for listed in (False, True):
+        # 10 outflows of 500 elements: 130 names, numbers and signs in each element
+        many = _drained(10, 500, listed)
+        message = _refuses(lambda many=many: mn.read_xmile(text=many), 2, 60, "50000")
+        assert "stock[@name='s']" in message
+        # under the limit the stock is limited as before: 2 outflows of 1000 elements
+        few = _drained(2, 1000, listed)
+        m = _in_time(5, lambda few=few: mn.read_xmile(text=few, strict=True))
+        df = _in_time(5, m.run)
+        assert df["s[e0]"].tolist() == df["s[e999]"].tolist() == [100, 98, 96]
+
+
+def test_a_long_name_is_not_kept_again_for_each_variable_connect_or_entry():
+    """T-2: the place of every variable and connect in the file held the whole name of
+    its model, module or macro, and every entry of the report the whole name it
+    concerns. A module named with 100,000 characters and 2,000 connects to nothing,
+    252 KB, kept 206 MB after the read and wrote 403 MB of JSON; a macro named so with
+    2,000 variables took 405 MB. A name keeps at most 400 characters there now."""
+    import tracemalloc
+
+    long = "a" + "!" * 20_000  # the module and its model: an identifier of one letter
+    connects = '<connect to="p" from="q"/>' * 300
+    renamed = "".join(f'<aux name="v {i}"><eqn>TIME + {i}</eqn></aux>' for i in range(300))
+    text = _xmile(f'<module name="{long}">{connects}</module>').replace(
+        "</xmile>", f'<model name="{long}"><variables>{renamed}</variables></model></xmile>'
+    )
+    m = _in_time(2, lambda: mn.read_xmile(text=text))
+    entries = m.meta["import"]["entries"]
+    assert [e["what"] for e in entries].count("connect_missing") == 300
+    assert [e["what"] for e in entries].count("name") == 301
+    assert all(len(e["where"]) < 1000 and len(e["name"] or "") <= 400 for e in entries)
+    assert len(m.to_ir().to_json()) < 3_000_000  # 300 times the name were 18.6 MB
+    assert m.run()["a.v_299"].tolist() == [299, 300, 301]
+    # the long name of the model is shortened in the path, the short name of the variable not
+    (last,) = [e for e in entries if e["name"] == "v 299"]
+    head = f"/xmile/model[@name='{long[:397]}...']"
+    assert last["where"] == f"{head}/variables/aux[@name='v 299']"
+    inner = "".join(f'<aux name="v{i}"><eqn>x + {i}</eqn></aux>' for i in range(300))
+
+    def macro(name: str):
+        """The model of a macro with 300 variables, and the traced peak of its read."""
+        body = f'<macro name="{name}"><parm>x</parm><eqn>v0</eqn><variables>{inner}</variables></macro>'
+        text = _xmile('<aux name="y"><eqn>1</eqn></aux>').replace("<model>", body + "<model>")
+        tracemalloc.start()
+        try:
+            m = _in_time(2, lambda: mn.read_xmile(text=text, strict=True))
+            return m, tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    _, short = macro("m")
+    m, peak = macro("m" * 100_000)
+    # the paths and the check of depth held the name 300 times each: 52 MB more
+    assert peak < short + 4 * 2**20, f"{(peak - short) / 2**20:.0f} MB more"
+    assert [x.name for x in m.to_ir().macros] == ["m" * 100_000]
+
+
+def test_connects_to_one_target_take_time_that_grows_with_their_number():
+    """T-3: each connect looked up the flows of its target among all the children of the
+    target. 8,000 connects to one stock with as many inflows took 34.8 s."""
+
+    def make(n: int):
+        inner = '<stock name="s"><eqn>1</eqn>' + "<inflow>f</inflow>" * (4 * n) + "</stock>"
+        model = f'<model name="m"><variables>{inner}<flow name="f"><eqn>1</eqn></flow></variables></model>'
+        text = _xmile(
+            '<module name="m">' + '<connect to="s" from=".k"/>' * n + "</module>"
+            '<aux name="k"><eqn>1</eqn></aux>'
+        ).replace("</xmile>", model + "</xmile>")
+        return lambda: mn.read_xmile(text=text)
+
+    whats = [e["what"] for e in make(3)().meta["import"]["entries"]]
+    assert whats.count("connect_kind") == 3
+    _twice(make, 400, 0.5)
+
+
+def test_two_macros_whose_names_xmile_does_not_tell_apart_are_not_written():
+    """C-1: to_xmile wrote the macros f and F, and reading the document left both out,
+    with the variable that called them."""
+    for first, second in (("f", "F"), ("add_one", "Add_One")):
+        m = mn.parse(
+            f"macro {first}(x):\n  return x * 1000\nend\n"
+            f"macro {second}(x):\n  return x * 10\nend\naux y = {first}(2) + {second}(2)\n"
+        )
+        assert m.run()["y"].iloc[0] == 2020
+        with pytest.raises(mn.ModelError, match=f"'{first}' and '{second}' differ only in case"):
+            m.to_xmile()
+        mn.set_lang("ko")
+        try:
+            with pytest.raises(mn.ModelError, match="대소문자나 공백, 밑줄만 다른데"):
+                m.to_xmile()
+        finally:
+            mn.set_lang("en")
+    m = mn.parse(
+        "macro f(x):\n  return x * 1000\nend\nmacro g(x):\n  return x * 10\nend\n"
+        "aux y = f(2) + g(2)\n"
+    )
+    back = mn.read_xmile(text=m.to_xmile(), strict=True)
+    assert back.run()["y"].tolist() == m.run()["y"].tolist()
