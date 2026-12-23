@@ -71,7 +71,7 @@ of 20,000 parts. "Peak" is the memory of the whole process.
 | An exception, a long equation | 2,303 | 0.47 s | 2.80 s | 357 MB |
 | A stock | 16,129 | 0.37 s | 2.20 s | 595 MB |
 | `SMOOTH` | 6,910 | 0.15 s | 1.57 s | 469 MB |
-| `DELAY3` | 3,721 | 0.09 s | 1.83 s | 667 MB |
+| `DELAY3`, at the 20,000 hidden elements of FN-STATE-2 | 2,808 | 0.05 s | 1.25 s | 531 MB |
 | A macro with a stock | 4,398 | 0.11 s | 0.87 s | 297 MB |
 | One sum over a subrange | 19,906 | 0.37 s | 2.56 s | 240 MB |
 | Many long sums | 9,667 | 0.48 s | 2.53 s | 292 MB |
@@ -100,3 +100,11 @@ words in front of a parenthesis are an equation without its operators.
 Tests: `test_a_line_is_read_in_time_in_proportion_to_its_length`,
 `test_the_name_of_a_function_has_at_most_six_words`,
 `test_names_that_a_writer_makes_for_the_parts_of_a_variable_take_time_with_them`.
+
+The merge with the fixes of the numbers brought the limit of 20,000 hidden elements
+(FN-STATE-2). The material delays reach it before the limits of the reader: 3,800 parts with
+a `DELAY3` each are read, and the first run refuses more than 2,857 with an error that
+names the variable, the function and the limit. The reader does not count these elements a
+second time. Of the other functions with a memory, `SMOOTH`, `SMOOTH3`, `SMOOTH N` of order
+8, `DELAY FIXED`, `TREND` and `FORECAST` run at the limit of the reader. Test:
+`test_a_file_with_more_hidden_elements_than_a_model_may_have_names_the_call`.

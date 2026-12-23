@@ -39,7 +39,8 @@ MAX_FILE_ELEMENTS = 200_000
 #: calls in the equations that it writes for single elements and in the terms that it
 #: writes for the elements of a subrange. The first run checks and compiles each of them,
 #: in up to 0.07 ms and 12 KB, so a file at this limit is read and runs in less than 5
-#: seconds and 1 GB.
+#: seconds and 1 GB. A file with many delays may pass here and have more hidden elements
+#: than the engine takes (FN-STATE-2, ``core.stateful.MAX_HIDDEN``): the first run says so.
 MAX_WRITTEN = 50_000
 #: What a part or a term costs in :data:`MAX_WRITTEN` beside what stands in it: a part is an
 #: equation of its own.

@@ -168,7 +168,7 @@ WRITTEN = {
     "a range as a number": ("x[a, b] = IF THEN ELSE(a = b, 1, v[a]) ~~|\n", 89, 95),
     "an exception": (f"x[a, b] {_REST} = w[a, b] * 2 + 1 ~~|\nx[a1, b1] = 0 ~~|\n", 109, 115),
     "a stock": (f"x[a, b] {_REST} = INTEG(w[a, b], v[a]) ~~|\nx[a1, b1] = 0 ~~|\n", 127, 134),
-    "a delay": (f"x[a, b] {_REST} = DELAY3(w[a, b], 2) ~~|\nx[a1, b1] = 0 ~~|\n", 60, 65),
+    "a delay": (f"x[a, b] {_REST} = DELAY3(w[a, b], 2) ~~|\nx[a1, b1] = 0 ~~|\n", 53, 65),
     "a macro": (_ACC + f"x[a, b] {_REST} = ACC(w[a, b], 0) ~~|\nx[a1, b1] = 0 ~~|\n", 65, 71),
 }
 
@@ -187,6 +187,16 @@ def test_parts_at_the_limit_are_read_and_run_in_time(shape):
     with pytest.raises(mn.ParseError, match="50000 names, numbers and calls|at most 20000"):
         mn.read_vensim(text=macro + _grid(more) + line + END)
     assert time.perf_counter() - began < 2 * _pace()
+
+
+def test_a_file_with_more_hidden_elements_than_a_model_may_have_names_the_call():
+    """The engine has a limit of its own on them (FN-STATE-2), which a file with delays
+    reaches before the limit of the reader: the first run says so at once."""
+    from test_hardening import _in_time
+
+    m = vensim(_grid(60) + WRITTEN["a delay"][0])
+    with pytest.raises(mn.ModelError, match="'x': this call of DELAY3 .* at most 20000"):
+        _in_time(2, m.run)
 
 
 def test_the_terms_of_a_function_over_a_subrange_are_counted_for_the_first_run():

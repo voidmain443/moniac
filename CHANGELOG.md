@@ -209,7 +209,8 @@ All notable changes are listed here. The format follows
     50,000 names, numbers, signs and calls for single elements, so that a file at a limit
     is read and runs in a few seconds and under 1 GB. Lists of numbers have limits of
     their own: 100,000 for a variable and 2,000,000 for a file. The largest public test
-    model writes out 13,332.
+    model writes out 13,332. A file with thousands of delays may pass these limits and
+    stop at the first run, at the limit of FN-STATE-2 below.
   - `m.to_xmile()` raises `ModelError` where the document would read back with other
     numbers: a variable named like a built-in of XMILE that an equation uses too (`pi`
     beside `PI`, `dt`, `starttime`, `time_`) or like a time setting (`time__step`), names

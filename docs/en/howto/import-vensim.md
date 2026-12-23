@@ -515,7 +515,10 @@ repeats at most 1,000,000 characters in this way; above that `to_xmile()` raises
 
 The macros themselves have the limits of the model on what their calls copy
 ([SEM-MACRO-3](../spec/semantics.md#SEM-MACRO-3)), and a Vensim file that passes one is a
-`ParseError` when it is read.
+`ParseError` when it is read. The smooths and delays of a model add at most 20,000 hidden
+elements ([FN-STATE-2](../spec/functions.md#FN-STATE-2)). A `DELAY3` adds seven for each
+part, so a file with 2900 such parts is read, and its first run stops with a `ModelError`
+that names the variable and the function.
 
 A small file can reach these limits, and reading it is then the smaller part of the work.
 Measured on an Apple laptop, with a file of 2 to 50 KB at one limit each:
@@ -524,7 +527,7 @@ Measured on an Apple laptop, with a file of 2 to 50 KB at one limit each:
 |---|---|---|
 | 50,000 written out: 8000 parts with a range as a number | 0.2 s | 1.5 s and 340 MB |
 | 50,000 written out: 16,000 parts of a stock | 0.4 s | 2.2 s and 600 MB |
-| 50,000 written out: 3700 parts with a `DELAY3` each | 0.1 s | 1.8 s and 670 MB |
+| 20,000 hidden elements (FN-STATE-2): 2800 parts with a `DELAY3` each | 0.1 s | 1.3 s and 530 MB |
 | 50,000 written out: 2300 parts with a long equation | 0.5 s | 2.8 s and 360 MB |
 | 20,000 terms of one sum over a subrange | 0.4 s | 2.6 s and 240 MB |
 | 1,000,000 numbers in lists | 0.8 s | 0.3 s and 310 MB |
