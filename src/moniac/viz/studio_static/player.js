@@ -1,8 +1,21 @@
 /* moniac studio · time: the moment shown in the diagram, the time bar and the side
    panel, and the player that runs through a simulation. */
 import { sparkX } from './chart.js';
+import { dimsOf, lines } from './dims.js';
 import { esc, fmt, pct } from './format.js';
 import { $, $$, PLAY_SECONDS, S, ui } from './page.js';
+
+// The largest value of the lines of a variable at the time ``i``: how much a flow with
+// dimensions flows in the diagram.
+function valueAt(name, i) {
+  if (!dimsOf(name)) return S.run.v[name] ? S.run.v[name][i] : null;
+  let m = null;
+  for (const l of lines(name)) {
+    const v = S.run.v[l.key] ? S.run.v[l.key][i] : null;
+    if (v !== null && v !== undefined && (m === null || Math.abs(v) > Math.abs(m))) m = v;
+  }
+  return m;
+}
 
 export function drawTime() {
   if (!S.run || !S.svg) return;
@@ -11,12 +24,27 @@ export function drawTime() {
   const cur = S.run.v;
   for (const g of $$('g.spark', S.svg)) {
     const dot = $('.sp-dot', g);
+    if (dimsOf(g.dataset.var)) {
+      const [lo, hi] = S.scale[g.dataset.var] || [0, 1];
+      const h = +g.dataset.h;
+      const x = sparkX(g)(t[i]).toFixed(1);
+      for (const d of $$('circle.ln-dot', g)) {
+        const v = cur[d.dataset.key] ? cur[d.dataset.key][i] : null;
+        d.setAttribute('visibility', v === null || v === undefined ? 'hidden' : 'visible');
+        if (v !== null && v !== undefined) {
+          d.setAttribute('cx', x);
+          d.setAttribute('cy', (h - ((v - lo) / (hi - lo)) * h).toFixed(1));
+        }
+      }
+      continue;
+    }
     const arr = cur[g.dataset.var];
     if (!dot) continue;
     if (!arr || arr[i] === null) {
-      dot.setAttribute('cx', -99);
+      dot.setAttribute('visibility', 'hidden'); // (-99, -99) can lie inside the diagram
       continue;
     }
+    dot.setAttribute('visibility', 'visible');
     const h = +g.dataset.h;
     const [lo, hi] = S.scale[g.dataset.var];
     dot.setAttribute('cx', sparkX(g)(t[i]).toFixed(1));
@@ -25,7 +53,7 @@ export function drawTime() {
   for (const r of $$('rect.level', S.svg)) {
     const name = r.closest('.node').dataset.var;
     const arr = cur[name];
-    if (!arr) continue;
+    if (!arr) continue; // a stock with dimensions has one level for each element: none here
     const [lo, hi] = S.scale[name];
     const lo0 = Math.min(0, lo);
     const top = +r.dataset.top;
@@ -43,9 +71,8 @@ export function drawTime() {
   }
   for (const p of $$('g.pipe', S.svg)) {
     const line = $('.flowline', p);
-    const arr = cur[p.dataset.var];
-    if (!line || !arr) continue;
-    const r = Math.abs(arr[i] || 0) / (S.flowMax[p.dataset.var] || 1);
+    if (!line || !S.scale[p.dataset.var]) continue;
+    const r = Math.abs(valueAt(p.dataset.var, i) || 0) / (S.flowMax[p.dataset.var] || 1);
     line.style.opacity = S.playing && !S.reduceMotion && r > 1e-6 ? String(0.35 + 0.65 * r) : '0';
   }
   const range = $('#time');
@@ -58,19 +85,38 @@ export function drawTime() {
     const arr = cur[el.dataset.now];
     if (arr) el.textContent = fmt(arr[i]);
   }
+  for (const el of $$('#panel [data-vs]')) el.innerHTML = pctText(el.dataset.vs, i);
   const head = $('#panel .vs');
   if (head && S.sel && cur[S.sel]) head.innerHTML = vsText(S.sel, i);
   const at = $('#panel .at');
   if (at) at.textContent = ui('at').replace('{t}', fmt(t[i]) + unit);
 }
 
+// The value of the run compared with at the time ``i``, by the index of the nearest time:
+// an experiment's baseline can have times of its own.
+function baseAt(key, i) {
+  const b = S.base.v[key];
+  if (!b) return null;
+  if (S.base.t === S.run.t || S.base.t.length === S.run.t.length) return b[i];
+  const t = S.run.t[i];
+  let k = 0;
+  while (k < S.base.t.length - 1 && Math.abs(S.base.t[k + 1] - t) <= Math.abs(S.base.t[k] - t)) k++;
+  return b[k];
+}
+
+function pctText(key, i) {
+  const b = baseAt(key, i);
+  const p = S.run.v[key] && b !== null ? pct(S.run.v[key][i], b) : '';
+  return p ? `<span class="${p.startsWith('+') ? 'up' : 'down'}">${p}</span>` : '';
+}
+
 function vsText(name, i) {
-  const b = S.st.baseline.v[name];
-  if (!b) return '';
-  const v = S.run.v[name][i];
-  const p = pct(v, b[i]);
+  const b = baseAt(name, i);
+  if (b === null) return '';
+  const p = pct(S.run.v[name][i], b);
   const cls = p.startsWith('+') ? 'up' : 'down';
-  return esc(ui('vs_default').replace('{v}', fmt(b[i]))) + (p ? ` <span class="${cls}">${p}</span>` : '');
+  const text = S.baseFor ? ui('vs_base').replace('{v}', fmt(b)) : ui('vs_default').replace('{v}', fmt(b));
+  return esc(text) + (p ? ` <span class="${cls}">${p}</span>` : '');
 }
 
 export function setTime(i) {
@@ -116,9 +162,8 @@ function flowDashes(dt) {
   for (const p of $$('g.pipe', S.svg)) {
     const f = p.dataset.var;
     const line = $('.flowline', p);
-    const arr = S.run.v[f];
-    if (!line || !arr) continue;
-    const v = arr[S.ti] || 0;
+    if (!line || !S.scale[f]) continue;
+    const v = valueAt(f, S.ti) || 0;
     const r = Math.abs(v) / (S.flowMax[f] || 1);
     S.dash[f] = ((S.dash[f] || 0) - Math.sign(v) * dt * (10 + 60 * r)) % 1300;
     line.style.strokeDashoffset = S.dash[f].toFixed(1);

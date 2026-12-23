@@ -14,8 +14,17 @@ export const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
 export const S = {
   lang: 'en', // main.js sets the language the server chose
   st: null, // /api/state
-  params: table(), // constant -> value now
+  params: table(), // constant, or element of one (amenity[capital]) -> value now
   run: null, // {t, v}
+  base: null, // the run the current one is compared with: the default run, or an experiment's baseline
+  baseFor: '', // the experiment whose baseline S.base is ('' for the default run)
+  shown: table(), // dimension -> its shown elements, one for each colour (dims.js)
+  at: table(), // dimension -> the element where a variable that draws along another one stands
+  along: table(), // variable -> the dimension whose elements are its lines
+  index: table(), // dimension -> Map from element to its place
+  keys: null, // constant with dimensions -> its keys with sliders (dims.js)
+  closed: [], // the modules the diagram shows closed
+  find: table(), // dimension or constant -> the text that narrows its list in the panel
   scale: table(), // variable -> [lo, hi] over this run and the default run
   flowMax: table(), // flow -> largest |value| in this run
   pins: [], // kept runs
@@ -42,14 +51,30 @@ export const S = {
 
 export const ui = (k) => (S.st && S.st.ui[k]) || k;
 
+// What a module that is loaded before another one asks of it: main.js fills these in.
+// dims: the shown elements changed; param: a constant changed; module: open or close one.
+export const hooks = { dims: () => {}, param: () => {}, module: () => {} };
+
+// The run that the current one is compared with, by name.
+export const baseName = () => ui(S.baseFor ? 'exp_baseline' : 'default_run');
+
 export function changedParams() {
   const out = table();
   for (const [n, c] of Object.entries(S.st.constants)) if (S.params[n] !== c.value) out[n] = S.params[n];
   return out;
 }
 
+// The label of a variable, or of an element of one: ``Capacity[provinces]``.
+export function nameLabel(key) {
+  const el = S.st.elements[key];
+  if (el) return el.label;
+  const i = key.indexOf('[');
+  const of = i > 0 ? S.st.elements[key.slice(0, i)] : null;
+  return of ? of.label + key.slice(i) : key;
+}
+
 export function paramLabel(params) {
-  const parts = Object.entries(params).map(([n, v]) => `${S.st.elements[n] ? S.st.elements[n].label : n} ${fmt(v)}`);
+  const parts = Object.entries(params).map(([n, v]) => `${nameLabel(n)} ${fmt(v)}`);
   return parts.length ? parts.join(' · ') : ui('default_run');
 }
 

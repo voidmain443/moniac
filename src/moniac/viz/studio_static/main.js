@@ -2,26 +2,45 @@
    no network access beyond the local moniac server that served it.
 
    api.js     the server                 format.js  numbers and text
-   page.js    shared state and words     chart.js   line charts
-   player.js  time                       panel.js   the side panel, selection, loops
-   run.js     a run drawn into the page  canvas.js  the diagram
-   main.js    the header, the keys and the start (this file) */
+   page.js    shared state and words     dims.js    elements of dimensions, colours
+   chart.js   line charts                player.js  time
+   panel.js   the side panel, selection  run.js     a run drawn into the page
+   canvas.js  the diagram                main.js    the header, the keys and the start */
 import { api, setting } from './api.js';
 import { bindCanvas, fitView, mount } from './canvas.js';
+import { focusKey, initDims } from './dims.js';
 import { esc } from './format.js';
-import { $, BASE, CUR, PIN_COLORS, S, changedParams, paramLabel, toast, ui } from './page.js';
+import { $, BASE, CUR, PIN_COLORS, S, changedParams, hooks, paramLabel, toast, ui } from './page.js';
 import { bindPanel, drawPanel, select, toggleLoop } from './panel.js';
 import { bindPlayer, drawTime, play, setTime } from './player.js';
-import { drawSliders, scheduleRun, setParam } from './run.js';
+import { afterRun, drawSliders, scheduleRun, setParam } from './run.js';
+
+function stateQuery(lang) {
+  const q = new URLSearchParams({ lang });
+  for (const p of S.closed) q.append('closed', p);
+  return 'api/state?' + q.toString();
+}
 
 async function load(lang) {
-  const st = await api('api/state?lang=' + encodeURIComponent(lang));
+  let st;
+  try {
+    st = await api(stateQuery(lang));
+  } catch (err) {
+    if (!S.closed.length) throw err;
+    S.closed = []; // a module of the address that the model does not have
+    toast(err.message);
+    st = await api(stateQuery(lang));
+  }
   const first = !S.st;
   S.st = st;
   S.lang = st.lang;
+  S.keys = null;
+  initDims();
   if (first) {
     for (const [n, c] of Object.entries(st.constants)) S.params[n] = c.value;
     S.run = st.baseline;
+    S.base = st.baseline;
+    S.baseFor = '';
   }
   document.documentElement.lang = st.lang;
   $('#loading').hidden = true;
@@ -44,6 +63,7 @@ function chrome() {
   $('#save-layout').textContent = ui('save_layout');
   $('#speed-label').textContent = ui('speed');
   $('#q-tag').textContent = ui('question');
+  $('#c-tag').textContent = ui('changes');
   $('#play').setAttribute('aria-label', ui(S.playing ? 'pause' : 'play'));
   const sel = $('#experiments');
   sel.innerHTML =
@@ -61,21 +81,36 @@ function chrome() {
   drawRuns();
 }
 
+// The question of the thought experiment shown and everything it changes: what has no
+// slider on the page is marked, and its baseline and settings of the run are named.
 function banner() {
   const x = S.st.experiments.find((e) => e.id === S.exp);
   $('#banner').hidden = !x;
-  if (x) $('#question').textContent = x.question;
+  if (!x) return;
+  $('#question').textContent = x.question || x.id;
+  const part = { baseline: ui('part_baseline'), run: ui('part_run') };
+  $('#changes').innerHTML = x.changes
+    .map(
+      (c) =>
+        `<span class="change${c.slider ? '' : ' fixed'}">${part[c.part] ? `<em>${esc(part[c.part])}</em> ` : ''}${esc(c.label)} = <b>${esc(
+          c.value,
+        )}</b>${c.slider ? '' : ` <small>${esc(ui('no_slider'))}</small>`}</span>`,
+    )
+    .join('');
 }
 
+const pinLabel = (p) => (p.exp ? `${p.exp} · ` : '') + paramLabel(p.params);
+
 function drawRuns() {
+  const x = S.st.experiments.find((e) => e.id === S.exp);
   const chips = [
     `<span class="chip"><i style="background:${CUR}"></i>${esc(ui('current_run'))}</span>`,
-    `<span class="chip"><i style="background:${BASE}"></i>${esc(ui('default_run'))}</span>`,
+    `<span class="chip"><i style="background:${BASE}"></i>${esc(ui(x && x.own_baseline ? 'exp_baseline' : 'default_run'))}</span>`,
   ];
   S.pins.forEach((p, k) =>
     chips.push(
-      `<span class="chip" title="${esc(paramLabel(p.params))}"><i style="background:${p.color}"></i>${esc(
-        paramLabel(p.params),
+      `<span class="chip" title="${esc(pinLabel(p))}"><i style="background:${p.color}"></i>${esc(
+        pinLabel(p),
       )}<button type="button" data-unpin="${k}" aria-label="×">×</button></span>`,
     ),
   );
@@ -116,33 +151,64 @@ function bind() {
   });
 }
 
+// Show a thought experiment: its changes on the sliders, the elements it watches among the
+// lines, and a run of everything it changes, which the server makes from its id.
 function applyExperiment(id) {
-  S.exp = id;
-  $('#experiments').value = id;
   const x = S.st.experiments.find((e) => e.id === id);
+  S.exp = x ? id : '';
+  $('#experiments').value = S.exp;
   for (const [n, c] of Object.entries(S.st.constants)) S.params[n] = c.value;
-  if (x) Object.assign(S.params, x.params);
+  if (x) for (const [k, v] of Object.entries(x.params)) if (S.st.constants[k]) S.params[k] = v;
+  if (x) for (const w of x.watch.slice().reverse()) focusKey(w);
   drawSliders();
   banner();
+  drawRuns();
   scheduleRun();
   if (x && x.watch.length) select(x.watch[0]);
+}
+
+// Open the module ``path`` when the diagram shows it closed, else close it.
+async function toggleModule(path) {
+  const closed = S.closed.includes(path);
+  const before = S.closed;
+  S.closed = closed ? S.closed.filter((p) => p !== path) : [...S.closed, path];
+  try {
+    const out = await api('api/layout', { positions: {}, lang: S.lang, closed: S.closed });
+    S.st.svg = out.svg;
+    S.st.positions = out.positions;
+    mount(out.svg, false);
+    if (S.sel === path) drawPanel();
+  } catch (err) {
+    S.closed = before;
+    toast(err.message);
+  }
+}
+
+function dimsChanged() {
+  afterRun();
+  if (S.st.series === 'some') scheduleRun(); // the server sends the lines the page draws
 }
 
 function pinRun() {
   if (S.pins.length >= PIN_COLORS.length) S.pins.shift();
   const used = new Set(S.pins.map((p) => p.color));
   const color = PIN_COLORS.find((c) => !used.has(c));
-  S.pins.push({ color, params: changedParams(), run: S.run });
+  S.pins.push({ color, params: changedParams(), exp: S.exp, run: S.run });
   drawRuns();
   drawPanel();
   drawTime();
 }
 
 // a small handle for tests and for poking at the page from the console
-window.moniacStudio = { state: S, setParam, select, setTime, play, applyExperiment, pinRun, fitView, toggleLoop };
+window.moniacStudio = { state: S, setParam, select, setTime, play, applyExperiment, pinRun, fitView, toggleLoop, toggleModule };
+hooks.dims = dimsChanged;
+hooks.param = setParam;
+hooks.module = toggleModule;
 
-// ?lang=en&exp=rate_hike&sel=debt&t=0.6&loop=R1 opens the page in that state
+// ?lang=en&exp=rate_hike&sel=population[capital]&t=0.6&loop=R1&closed=economy opens the
+// page in that state
 const query = new URLSearchParams(window.location.search);
+S.closed = query.getAll('closed').flatMap((c) => c.split(',')).filter(Boolean);
 S.lang = setting('lang') || 'en';
 S.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 bind();

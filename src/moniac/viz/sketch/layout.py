@@ -13,6 +13,7 @@ from .parts import (
     LINE,
     MAX_ROW,
     PORT_LINE,
+    ROW_H,
     SLIDER_W,
     SPARK_H,
     SPARK_W,
@@ -20,6 +21,7 @@ from .parts import (
     Link,
     Node,
     Pipe,
+    row_width,
 )
 from .routing import Routing
 from .skeleton import Skeleton
@@ -36,7 +38,11 @@ class Layout(Skeleton, Routing):
     """Positions for every variable, pipe, cloud, link and loop marker of a diagram.
 
     ``sliders`` puts a slider under the constants: True for all that have a value, or the
-    names of those that get one.
+    names of those that get one. ``rows`` gives a constant with dimensions a slider row for
+    each element it names, with the caption under its label: ``{name: (rows, caption)}``.
+    ``sizes`` gives the boxes of modules another size (the studio's room for a module
+    whose variables it shows). ``frames``, which the studio fills after the layout, are
+    the frames around the variables of open modules; :meth:`bounds` takes them in.
     """
 
     def __init__(
@@ -53,6 +59,8 @@ class Layout(Skeleton, Routing):
         values=None,
         center=None,
         boxes=None,
+        rows=None,
+        sizes=None,
     ):
         self.model = model
         self.sparks = sparks
@@ -61,6 +69,7 @@ class Layout(Skeleton, Routing):
         self.pipes: dict[str, Pipe] = {}
         self.links: list[Link] = []
         self.markers: list[dict] = []
+        self.frames: list[dict] = []
         self.hints: dict[str, tuple[str, str]] = {}
         self.center = center
         values = values or {}
@@ -85,7 +94,12 @@ class Layout(Skeleton, Routing):
                 node.slider = node.value is not None and (
                     sliders if isinstance(sliders, bool) else e.name in sliders
                 )
+                if rows and e.name in rows:
+                    node.rows, node.caption = list(rows[e.name][0]), rows[e.name][1]
+                    node.slider = False
             self._size(node)
+            if sizes and e.name in sizes:
+                node.w, node.h = sizes[e.name]
             self.nodes[e.name] = node
         self.link_table = list(links or [])
         self.loop_table = list(loops or [])
@@ -122,7 +136,10 @@ class Layout(Skeleton, Routing):
             n.w = max(label_w, SPARK_W if self.sparks else 0) + 6
             n.h = lines_h + (SPARK_H + 18 if self.sparks else 2)
         elif n.kind == "const":
-            if n.slider:
+            if n.rows is not None:
+                n.w = max(label_w, row_width(n.rows)) + 6
+                n.h = lines_h + (13 if n.caption else 0) + ROW_H * len(n.rows) + 6
+            elif n.slider:
                 n.w = max(label_w, SLIDER_W) + 6
                 n.h = lines_h + 30
             else:
@@ -450,6 +467,10 @@ class Layout(Skeleton, Routing):
         for mk in self.markers:
             xs += [mk["x"] - 18, mk["x"] + 18]
             ys += [mk["y"] - 18, mk["y"] + 18]
+        for frame in self.frames:
+            x0, y0, x1, y1 = frame["rect"]
+            xs += [x0, x1]
+            ys += [y0, y1]
         if not xs:
             return 0.0, 0.0, 200.0, 100.0
         return min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad

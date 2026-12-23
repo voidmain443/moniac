@@ -75,6 +75,16 @@ select {
   flex: none; font-size: 11.5px; font-weight: 700; color: #8a5a00;
   background: #ffe9ad; border-radius: 999px; padding: 1px 9px;
 }
+.banner { flex-wrap: wrap; row-gap: 4px; }
+.banner .tag.soft { background: none; padding: 0; margin-left: 6px; }
+.changes { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+.change {
+  font-size: 12.5px; background: rgba(255, 255, 255, .7); border: 1px solid #f3e2b3;
+  border-radius: 6px; padding: 0 7px; white-space: nowrap;
+}
+.change em { font-style: normal; color: #8a5a00; font-size: 11.5px; }
+.change small { color: #8a5a00; font-size: 11px; }
+.change.fixed { border-style: dashed; }
 
 /* main area */
 main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); min-height: 0; }
@@ -134,15 +144,33 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) var(--p
 .moniac-sketch .slider .fill { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
 .moniac-sketch .slider .knob { fill: #fff; stroke: var(--accent); stroke-width: 2; outline: none; }
 .moniac-sketch .slider .knob:focus-visible { stroke-width: 3.2; fill: var(--accent-soft); }
-.moniac-sketch .node.const.changed .val { fill: var(--accent-ink); font-weight: 700; }
+.moniac-sketch .node.const.changed:not(.dims) .val { fill: var(--accent-ink); font-weight: 700; }
 .moniac-sketch .node.const.changed > text:not(.val) { fill: var(--ink); }
+
+.moniac-sketch .node.dims .knob { stroke-width: 1.8; }
+.moniac-sketch .node.dims text.el { cursor: pointer; }
+.moniac-sketch .node.dims .val.changed { fill: var(--accent-ink); font-weight: 700; }
+.moniac-sketch .ln-dot { stroke: #fff; stroke-width: .8; }
+
+/* modules: a frame around the variables of an open one, a box for a closed one */
+.moniac-sketch .frame .fbox { transition: fill-opacity .15s, stroke .15s; }
+.moniac-sketch .frame.sel .fbox { stroke: var(--accent); stroke-width: 1.6; fill-opacity: .06; }
+.moniac-sketch .frame.sel .fname { fill: var(--accent-ink); }
+.moniac-sketch .frame.dragging { opacity: .85; }
+.moniac-sketch .ftab { cursor: grab; }
+.moniac-sketch .ftab:hover .fname { fill: var(--ink); }
+.moniac-sketch .mtoggle { cursor: pointer; outline: none; }
+.moniac-sketch .mtoggle:hover circle, .moniac-sketch .mtoggle:focus-visible circle { stroke: var(--accent); fill: var(--accent-soft); }
+.moniac-sketch .mtoggle:focus-visible circle { stroke-width: 2.2; }
+.moniac-sketch .node.module.sel > rect:first-child { stroke: var(--accent); stroke-width: 2.4; }
 
 .moniac-sketch .loopmark { cursor: pointer; }
 .moniac-sketch .loopmark:hover path { stroke-width: 2.2; }
 
 /* a highlighted loop dims everything else */
 .moniac-sketch.dimmed .node:not(.hi), .moniac-sketch.dimmed .link:not(.hi),
-.moniac-sketch.dimmed .pipe:not(.hi), .moniac-sketch.dimmed .loopmark:not(.hi) { opacity: .16; }
+.moniac-sketch.dimmed .pipe:not(.hi), .moniac-sketch.dimmed .loopmark:not(.hi),
+.moniac-sketch.dimmed .frame { opacity: .16; }
 .moniac-sketch.dimmed .link.hi > path:first-child { stroke-width: 2.2; }
 .moniac-sketch .node, .moniac-sketch .link, .moniac-sketch .pipe, .moniac-sketch .loopmark { transition: opacity .18s; }
 
@@ -164,6 +192,13 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) var(--p
 .kind.stock { background: var(--accent-soft); color: var(--accent-ink); }
 .kind.flow { background: #e6f6f1; color: #0b7a53; }
 .kind.const { background: #fff1e6; color: #b8501a; }
+.kind.module { background: #eef0f3; color: var(--ink); }
+.dimtag { font: 11px var(--mono); color: var(--ink2); margin-left: 6px; margin-right: auto; }
+.mini .v.dimtag { margin: 0; }
+.head .path { margin: 0 0 8px; color: var(--ink2); font-size: 12px; }
+.head .path code { font: 11.5px var(--mono); }
+.ports p { font-size: 12.5px; }
+.ports a { color: var(--accent-ink); text-decoration: none; border-bottom: 1px dotted currentColor; }
 .close { border: 0; background: none; font-size: 18px; color: var(--ink3); cursor: pointer; padding: 0 2px; line-height: 1; }
 .close:hover { color: var(--ink); }
 .head h2 { margin: 6px 0 2px; font-size: 19px; line-height: 1.25; }
@@ -187,6 +222,45 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) var(--p
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 11.5px; color: var(--ink2); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+.legend.styles { margin-top: 4px; color: var(--ink3); }
+.legend i.ls { width: 18px; height: 0; border-radius: 0; border-top: 2px solid var(--ink2); }
+.legend i.ls.dashed { border-top: 1.5px dashed var(--ink3); }
+.legend i.ls.dotted { border-top: 2px dotted var(--ink3); }
+.at-note { margin: 4px 0 0 !important; font-size: 11.5px; color: var(--ink3); }
+.ch .end { fill: var(--ink2); font-size: 10.5px; }
+.ch .lead { stroke: var(--ink3); stroke-width: .8; }
+
+/* elements of a dimension: the value of each line now, the chooser, the sliders */
+.els { display: grid; gap: 1px; margin-top: 6px; }
+.el-row, .vrow { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center; gap: 7px; font-size: 12.5px; min-height: 22px; }
+.el-row i, .vrow i { width: 10px; height: 10px; border-radius: 50%; background: #e4e7eb; display: inline-block; }
+.el-row .lab, .vrow .lab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.el-row b { font-variant-numeric: tabular-nums; font-weight: 700; }
+.el-row .pc { min-width: 46px; text-align: right; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.el-row .up { color: var(--accent-ink); font-weight: 600; }
+.el-row .down { color: #b8501a; font-weight: 600; }
+.vrow { grid-template-columns: 12px minmax(0, 92px) minmax(0, 1fr) 48px; }
+.vrow input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+.vrow output { text-align: right; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.vrow.changed output { color: var(--accent-ink); font-weight: 700; }
+.choose .pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink2); margin-bottom: 6px; }
+.choose .pick select { height: 28px; max-width: 60%; }
+.find {
+  width: 100%; height: 30px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px;
+  font-size: 12.5px; margin-bottom: 8px; background: var(--paper);
+}
+.find:focus-visible, .elchip:focus-visible, .vrow input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.elchip {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; max-width: 100%;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--paper); cursor: pointer;
+  font-size: 12px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.elchip i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink3); flex: none; }
+.elchip.on { color: var(--ink); border-color: #c9ced5; font-weight: 600; }
+.elchip.on i { border-color: transparent; }
+.elchip[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
+.chips .note, .values .note { flex-basis: 100%; margin: 4px 0 0; font-size: 11.5px; color: var(--ink3); }
 
 .eq code {
   display: block; font: 12.5px/1.55 var(--mono); background: #f6f7f9; border-radius: 7px;
@@ -277,6 +351,12 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) var(--p
   .canvas { height: 62vh; }
   .panel { border-left: 0; border-top: 1px solid var(--line); }
   .tools { flex-wrap: wrap; }
+  .top { flex-wrap: wrap; gap: 8px 14px; }
+  .titles { flex-basis: 50%; }
+  .exp select { max-width: 200px; }
+  .runs { max-width: calc(100% - 28px); bottom: 54px; }
+  #tlabel { min-width: 0; }
+  .status, .speed span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .moniac-sketch .level, .moniac-sketch .node text, .moniac-sketch .link path { transition: none; }

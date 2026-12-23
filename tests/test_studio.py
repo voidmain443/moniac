@@ -181,7 +181,10 @@ def test_the_studio_keeps_only_positions(studio, tmp_path):
     assert all(abs(v) <= MAX_POSITION for xy in saved.values() for v in xy)
     assert set(saved_positions(studio.model, tmp_path / "debt.layout.json")) == set(saved)
     # a place that the diagram gave a variable outside the range is not written
-    studio.layout = lambda lang=None: ("<svg/>", {"debt": [600_000.0, 0.0], "maturity": [1.0, 2.0]})
+    studio.layout = lambda lang=None, closed=(): (
+        "<svg/>",
+        {"debt": [600_000.0, 0.0], "maturity": [1.0, 2.0]},
+    )
     studio.move({}, save=True)
     saved = json.loads((tmp_path / "debt.layout.json").read_text(encoding="utf-8"))
     assert saved == {"positions": {"maturity": [1.0, 2.0]}}
