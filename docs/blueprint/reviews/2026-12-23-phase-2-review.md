@@ -109,11 +109,249 @@ object gets 400 (`test_studio.py::test_a_body_that_is_no_object_is_a_bad_request
 command line names every kind of file, and the guide of the studio says that the token does
 not keep out other users of the same computer.
 
-The pages of the gallery, the catalog and the library did not change. Of 185 diagrams
-compared with those of the code before, three changed, all causal loop diagrams of random
-models with links longer than 2,400 units.
+The pages of the gallery, the catalog and the library did not change.
 
-## Areas A and B
+### What the check of the fixes found
 
-Their reports were not finished when this file was first written. Their findings are
-added here when they are.
+The coordinator read the branch of the fixes and ran it against the code before, and sent
+two things back. Both are fixed in the same branch.
+
+- The first fix of C06 let an experiment change constants only, and gave `run` six
+  settings. Version 0.2.0 ran more: a lookup and a data variable under `params` and
+  `baseline`, and `rng` and `data` under `run`. LANG-FM-3 now says what a run takes: a
+  constant, one element of a constant, a lookup as a list of points and a data variable,
+  and under `run` the settings `start`, `stop`, `dt`, `saveper`, `method`, `seed`, `rng`
+  and `data`. Two experiments with one `id` and an experiment named `baseline` are
+  errors: the second showed its numbers under the name of the baseline
+  (`spec::test_an_experiment_changes_what_a_run_takes`,
+  `spec::test_an_experiment_changes_the_baseline_and_gives_data`,
+  `spec::test_what_is_no_list_of_points_is_an_error`). The studio and `m.explore()` make
+  sliders of whole constants only and show such an experiment through `m.experiment(id)`
+  (`test_explore.py::test_an_experiment_with_a_table_makes_no_slider_of_it`).
+- A dense diagram, 950 links between 45 variables, still took 16.6 s: every link was
+  compared with all pieces of the links before it. A diagram now compares its links
+  3,000,000,000 times at most (`MAX_COMPARISONS`), after which a link no longer looks at
+  the links drawn before it: 5.0 s
+  (`test_the_links_of_a_dense_diagram_are_compared_at_most_a_number_of_times`).
+
+What was compared with the code before the fixes: the new search for loops gives the same
+loops on 240,000 random graphs. For 13 library models, 150 random models and 60 causal loop
+diagrams, the loops, and the links of the 163 models, are the same, and of their 534
+diagrams 524 are the same to the byte. The ten others are diagrams of eight random models
+of 70 and of 110 elements, five without and five with the numbers of a run. Each has a link
+longer than 2,400 units, which is now compared at 300 points, and with that ceiling lifted
+all 534 are the same.
+
+No number changed. The 13 library models as they are, under `euler` and under `rk4`, the
+19 structures of `moniac.patterns`, 2,400 runs of random models with dimensions, macros,
+modules and random functions, 300 of them ensembles, and the 277 public test files give
+the same tables as the reviewed commit, and the same errors where they give one. Every
+form of a thought experiment that version 0.2.0 ran still runs. Fifty shapes of the new
+forms ended in a model or in an error of moniac's through `m.experiment()`,
+`m.explore()`, the studio and the saved document, and the table of an experiment with a
+lookup, a data series and `rng` has the numbers of the same runs made by hand.
+
+The fixes chose these numbers, which the maintainer has not confirmed: a position of at
+most 500,000 (`MAX_POSITION`), 300 points of a link (`MAX_SAMPLES`), 1,000 variables and
+links for the search of a layout (`SEARCH_SIZE`), 3,000,000,000 comparisons of links
+(`MAX_COMPARISONS`), 24 lines on an axis, and 400 characters of a text value in a message.
+
+## Area A: the engine
+
+Twenty-two findings: N 3, E 4, C 6, T 9, S 0. Eighteen are in version 0.2.0 too, some in
+part; A11, A12, A13 and A21 need what phase 2 added.
+
+No text of a model ran code, read or wrote a file, or reached the generated source outside
+the whitelist: 150 hostile equations, about 52,000 hostile strings in the 350 strings of an
+IR document, 19,600 values of the wrong type, 22,500 random changes of SD-Markdown and
+6,984 front matters gave an error of moniac's or a model whose source holds only what the
+generator writes. `module NAME from "ID"` reaches the library only with the id of a library
+model: 23 ids that point at a file were refused. Found equal to the model written out by
+hand: 1,860 random models with dimensions (SEM-DIM-2), 800 with macros and the same in
+nested modules (SEM-MACRO-1, SEM-MOD-1), 1,327 ensembles (SEM-RUN-3), but for A02 and a
+last digit. The stateful functions, the time functions, the lookups, the conveyor, the
+queue, the functions over a dimension and the allocation gave what their rules say, but
+for A16. The 13 library models and the 19 structures of `moniac.patterns` read back from
+both saved forms with the same numbers. The limits that were tried (SEM-DIM-7, SEM-DIM-8,
+FN-STATE-2, SEM-MACRO-3, SEM-RUN-5, SEM-TIME-7) held at their numbers, and every refusal
+came in under 0.5 s.
+
+| Id | Class | What | Smallest input | In 0.2.0 |
+|---|---|---|---|---|
+| A01 | N | A run that gives the order of `SMOOTHN` or `DELAYN` another value changes nothing: the stages are made from the model's own value when it is compiled (`core/stateful.py`). The same in an ensemble, in the simulator and in a thought experiment of the document | `const n = 1`, `aux y = DELAYN(STEP(1, 1), 4, 0, n)`: `m.run(n=3)` ends at 0.90205868 as `m.run()` does; with `const n = 3` it ends at 0.97569626 | yes |
+| A02 | N | `MIN`, `MAX` and `RAMP` with an argument of NaN: a single run gives a number where an ensemble and a model with dimensions give NaN (`core/functions.py`; SEM-RUN-3, SEM-DIM-2) | `const a = 0`, `aux q = a / a`: `MAX(0, q)` is 0, `MIN(1, q)` 1 and `RAMP(1, 0, q)` 2 in `m.run()`, and NaN in `m.run(a=[0.0, 0.0])` | yes, in ensembles |
+| A03 | C | A line with a run of blanks keeps `mn.parse` busy: with the cube of the run for a setting, with the square for a definition and for a long name beside a `!` (`dsl/parser.py`, `core/expr.py`) | `"FINAL TIME = 1" + " " * 2000 + "x"`: 5.5 s for 2 KB; `"aux x" + " " * 20000 + "y"`: 4.6 s | yes, the first two |
+| A04 | C | The search for feedback loops walks every path, and every pair of paths side by side doubles its time (`analysis/graph.py`), in `m.loops()`, `m.diagram()` and `mn.cld(...).loops()` | 21 times `a_i -> b_i`, `a_i -> c_i`, `b_i -> a_i+1`, `c_i -> a_i+1` (846 bytes, no loop): 6.1 s | yes |
+| A05 | E | A sum of 350 to 900 terms ends in `RecursionError`: from `mn.parse` when the model has a dimension, from `Model.params`, `compiled.source()`, `explain()` and `m.loops()` | `dim r: a, b` and `aux x = 1 + 1 + ...` of 600 terms | yes, without dimensions |
+| A06 | E | A power too large for a double, in an equation or in the text of a unit, ends `check()`, `explain()` and `to_markdown()` in `OverflowError` (`core/units.py`) | `const x [m] = 2`, `aux y = x ** 1e999`; a unit `u^` with a power of 309 digits | yes, in `check()` and `explain()` |
+| A07 | C | `mn.cld`: the time of a line with a run of blanks grows with the fourth power of the run (`dsl/cld.py`) | `"a -> b" + " " * 400 + "c"`: 5.1 s for 408 bytes | yes |
+| A08 | C | A unit of thousands of factors: `check()` and `to_markdown()` take time with the square of their number (`core/units.py`) | a unit `u0*u1*...` of 4,000 factors (23 KB): `check()` 4.4 s, `to_markdown()` 8.6 s | yes, in `check()` |
+| A09 | C | A decision game whose `period` is at most half a step never advances: `play()` without `rounds` has no end (`experiment/game.py`, `experiment/simulator.py`) | `game: {decision: c, period: 0}`; also 0.5 at a step of 1 | yes |
+| A10 | E | The thought experiments and the game of the front matter are used unchecked. It is C06 of area C | `experiments: 5`; `game: {decision: c, nope: 1}` | yes |
+| A11 | T | `PINK_NOISE` in an element of a macro that is called from a variable with more dimensions than the call: the run ends in NumPy's error (`core/stateful.py`; SEM-MACRO-1, SEM-MACRO-2) | a macro with `aux n = PINK_NOISE(0, 1, 2)` and `return x + n`, called as `aux v[s] = NOISY(1)` | no: macros are new |
+| A12 | T | A random function in one part of a variable defined part by part is refused, with a message that is not true (`core/dims.py`; FN-DIM-4) | `aux x[a] = RANDOM_UNIFORM(0, 1)`, `aux x[b] = 2` | no: dimensions are new |
+| A13 | T | One element of a constant inside a module cannot be given a value: `run` and `set` refuse the key that `params` lists (`core/model.py`; SEM-MOD-1). The simulator's `set` refuses the key of any element | `m.run(**{"m.c[a]": 5})` | no |
+| A14 | C | At the limit of FN-STATE-2 a document of 60 bytes takes 5 s and 1.5 GB (`core/stateful.py`) | `aux y = SMOOTHN(TIME, 2, 0, 100000)` | yes, and without a limit |
+| A15 | T | `DELAY_FIXED` with a delay time of NaN or minus infinity stops a single run with Python's message, where an ensemble runs (FN-FIXED-2, SEM-VAL-1) | `aux tau = -one / zero`, `aux y = DELAY_FIXED(TIME, tau, 5)` | yes |
+| A16 | T | `DELAY_FIXED` with a delay between 0 and one step is a delay of one step; FN-FIXED-2 says the interpolation between two steps | `aux y = DELAY_FIXED(TIME, 0.1, -1)` at a step of 0.25: -1, 0, 0.25, 0.5, 0.75 | yes |
+| A17 | N | A whole number written in a call reaches NumPy as an integer (`core/compiler.py`; FN-MATH-1, FN-MATH-4) | `MODULO(1, 0)` is 0 where `1 % 0` is NaN; `ABS(-9223372036854775808)` is negative; `EXP` of a whole number of 31 digits stops the run | yes |
+| A18 | T | `RANDOM_UNIFORM` with `lo` above `hi` or a bound that is not finite, and `RANDOM_NORMAL` with a negative `sd`, stop the run with NumPy's message (SEM-VAL-1) | `aux x = RANDOM_UNIFORM(0, 4 - TIME * 3)` | yes |
+| A19 | T | A name that holds `_DT` or `_F_RANDOM` makes the adaptive methods refuse the model: the check looks through the generated source as text (`core/compiler.py`; SEM-INT-5) | `const x_DT = 0.1` with `method=rk45` | yes |
+| A20 | T | NaN in the points of a lookup, in a data value or in a list of values is saved as text that does not read back (LANG-LIMIT-1) | an IR document with `"points": [[0, 0], [1, "NaN"]]`: `to_markdown()` writes `(1, nan)` | yes, for lookups and data |
+| A21 | T | SEM-DIM-2 and SEM-MOD-1 say "exactly ... with every method of integration": with an adaptive method the numbers differ by 1e-7, inside the tolerance of SEM-INT-5 | `aux y[r] = SMOOTH(s, 2)` under `rk45` against the model written out | no |
+| A22 | E | The message of an error holds a name of the model whole, up to three times (`core/passes.py` and others) | a subscript of 20,000 letters: a message of 40,092 characters | yes |
+
+A04 and A10 ended with the fixes of area C (Johnson's algorithm in `analysis/graph.py`,
+`core/frontmatter.py`), and so did most of A22: `msg()` cuts every text value. On the
+branch with those fixes the reviewer's script still shows 20 of the 22; of A22 it shows
+one issue of `check()`.
+
+Notes of the reviewer that are no findings, and what becomes of them:
+
+- `parse_expr` splits an equation into lines at a form feed and at seven other characters
+  where Python's parser does not, so one check looked at the wrong text; a later check
+  refused the equation. Fixed with the findings.
+- The internal function `_PINK_WHITE` is among the built-ins, and a model can call it.
+  Fixed with the findings.
+- SEM-RUN-3 says "the same values", and 4 of 380 random models differ between an ensemble
+  and the single run in the last digit. FN-CONVEYOR-2 does not say what a delay of minus
+  infinity is, and FN-CONVEYOR-3 says of a capacity of 0 or less what its own recurrence
+  does not do with a start below 0. LANG-MACRO-1 and SEM-MACRO-2 read as if a constant of
+  a macro might use a parameter. The rules are corrected with the findings.
+- `SUM(3)` in a model without dimensions names its variable `?`. Fixed with the findings.
+- At the limit of LANG-MOD-8 a document of 1.1 KB takes 3.8 s and 860 MB at its first
+  run. Listed with the costs at the limits.
+- YAML reads `start: 12:30:45` as 45045. Left for the next work on the language.
+- A unit in 330 pairs of brackets ends `check()` in `RecursionError`. Fixed with the
+  findings.
+
+Not covered by the reviewer of area A: `core/symbolic.py`, `core/frames.py`,
+`core/explain.py`, `core/seeding.py`, `core/timeutil.py`, `core/options.py`, `ir/diff.py`
+and the text of `patterns/` and of the library models were not read (the last two were
+run); of `experiment/` and `analysis/` only what A04, A09 and A10 needed, so sensitivity,
+calibration, optimisation, equilibrium, validation and the sign of a link were neither
+read nor run; `data/` not at all; three tests were read, so whether a test guards what it
+says was not examined; the table of UNIT-5 was not compared with the code; the search for
+slow lines put one run of a character into a line, and the worst case needed a run and a
+wrong character after it; adaptive methods and `replicates=` only in a handful of models;
+one Python and one NumPy; sizes above 100 KB; the Korean messages.
+
+### The fixes of area A
+
+Two workers fix the twenty findings that are left, each in a branch of its own: the
+numbers and the runs (A01, A02, A11 to A19, A21), and the readers, the units and the
+messages (A03, A05 to A09, A20, A22). What the coordinator decided for them: a value that
+a run gives to an order is the order of that run; a NaN argument gives NaN in every form
+of a run; every number of an equation is a double; a random function outside its domain
+gives NaN for its run or element; the readers take time in proportion to the length of a
+line, and read what they read before; a game with a period under one step is an error
+when it is made; NaN in the points of a lookup, in a data value and in a list of values
+is refused when a model is built, as the NaN of a constant is since 0.2.0; A16 and A21
+are corrections of the rules. The limit of FN-STATE-2 becomes 20,000: a stage costs about
+13 KB of memory when the model is compiled and about 40 KB with a dimension, so that
+50,000 stages with a dimension took 2.2 GB and 20,000 take 0.9 GB. Each worker records its
+fixes and its measurements in a file of its own beside this one, which is linked here
+when its branch is merged.
+
+## Area B: files in and out
+
+Seventeen findings: N 9, E 4, C 2, T 2, S 0. Three are in version 0.2.0 too (B08 in
+part, B11, B14); B02, B06 and B12 are steps back from 0.2.0, which read those files as
+they say; the others need the subscripts, the XMILE reader or the bridge to PySD.
+
+No file made moniac open another file, a socket or a process: with an audit hook of
+Python on, 29 texts that name a file or an address were read, run and written (XMILE
+`<import>`, `<includes>`, resources, style sheets, XInclude; Vensim `GET XLS DATA`,
+`GET DIRECT CONSTANTS`, `:INCLUDE:`), and nothing was opened but the path that the caller
+gave. The XMILE reader refuses a document type and an entity before it parses, on every
+way in. `save()` and `to_xmile(path)` wrote only the file that was named, in 148 cases
+with paths in the name, the title and the front matter of a model. With PySD running, no
+payload in 30 places of a model ran: names are checked, equations and numbers are written
+from the tree of the expression, and the description, the labels and the title stay out
+of PySD's program. The temporary folder of the bridge has the mode `0o700` and is removed,
+also after an error. 39,189 Vensim, 100,000 XMILE and 100,000 JSON mutants gave no error
+that is not moniac's and nothing slower than 1.5 s. The script that fetches the public
+models extracted nothing outside its folder from 15 hostile archives. Against PySD on
+texts of the reviewer's own, 230 columns of Vensim functions, 600 random equations and
+2,250 of 2,286 spellings of functions gave the same numbers; 85 of 89 bodies of macros
+computed what the same expression does in the place of the call, and the four others are
+refused in both places. Every limit of the guide was read at its number and refused one
+above it.
+
+The reviewer could not open XMILE 1.0. The coordinator had the standard read, and it
+decides three things: the `<multiplier>` of a flow multiplies what the stock downstream
+gains (4.3), and a `<sim_specs>` inside `<model>` overrides that of the file (2.3), so
+both halves of B13 hold; `NOT` binds as the unary minus does, before `*` (3.3.1), so in
+B17 moniac's reader is right and PySD's is not; and a name is looked up in the model
+first (3.2.2.3), while a variable may not have the name of a built-in function (2.1), so
+in B04 the reader is right and the writer must not write such a file.
+
+| Id | Class | What | Smallest input | In 0.2.0 |
+|---|---|---|---|---|
+| B01 | N | Vensim: in a definition that is read part by part (`:EXCEPT:`, a subrange on the left, a range used as a number, a mapping), a marked subscript `r!` of a range that the left side has takes the one element of the part (`io/vensim_arrays.py`) | `x[r] :EXCEPT: [r2] = SUM(m[r!, c!])` with `m = 1, 2; 3, 4; 5, 6`: 3 and 11 where the file says 21 | no: subscripts are new |
+| B02 | N | Vensim: a `{` that never closes drops the rest of the file, its time settings included, without an entry (`io/vensim.py`) | `a = 5 ~ Month ~ see {the note \|`: the model has `a` alone and runs to 100 | no: 0.2.0 reads the whole file |
+| B03 | C | Vensim: below every limit of the guide, a file of 0.2 KB that the reader writes out to 40,000 parts takes 7 s and 1.5 GB at its first run; at the limits the projection is 3.5 to 13 GB (`io/arrays.py`) | `r: (e1-e200)`, `c: (f1-f200)`, `x[r, c] = IF THEN ELSE(r = c, 1, v[r])` | no |
+| B04 | N | `to_xmile()` and `read_xmile()`: a variable with the name of a built-in of XMILE takes the built-in's place (`io/xmile_write.py`) | a Vensim file with `dt = 30` and `c = TIME STEP * 3`: `c` is 1.5, and 90 after the trip | no: new |
+| B05 | N | XMILE: `MEAN` and `SIZE` around another array function count the elements of both (`io/xmile.py`) | `MEAN(x[*] * SUM(y[*]))` with two and three elements: 30 where the file says 90 | no |
+| B06 | N | Vensim: `"FINAL TIME"` written in quotes is not read as the setting (`io/vensim.py`) | `"FINAL TIME" = 4`: the run goes to 100, and `b = FINAL TIME` is 4 | no: 0.2.0 stops at 4 |
+| B07 | E | XMILE: an `<element>` with the name of its dimension as its subscript, beside other elements, raises `KeyError` (`io/xmile.py`) | `<element subscript="region">` beside `<element subscript="north">` | no |
+| B08 | E | Messages that hold the input whole, in 29 of 93 places; `strict=True` joins every skipped entry | `mn.read_xmile(text="<" + "n" * 20000 + "/>")`; 2,000 modules: a message of 207,843 characters for a file of 43,075 | three of them |
+| B09 | N | XMILE: a variable named like a setting whose equation names another setting is dropped as a repeat of its own setting (`io/xmile.py`) | `<aux name="SAVEPER"><eqn>FINAL_TIME</eqn></aux>`: `u = SAVEPER * 10` is 10 where the file says 40 | no |
+| B10 | C | Vensim: reading takes time with the square of the file where variables are defined for single elements (`io/vensim_arrays.py`) | 2,000 ranges with a variable each (132 KB): 0.46 s; 4,000: 1.74 s | no |
+| B11 | N | `MODULO` of two whole numbers written in the call gives 0 for a divisor of 0, and `10 % 0` becomes 0 on its way through XMILE. It is A17 | `MODULO(10, 0)` | yes |
+| B12 | T | The guide says that an unknown function passes the import and stops the first run with an error that names it; one of several words stops the import with a syntax error that does not | `x = VECTOR REORDER(q, q)` | no: 0.2.0 does what the guide says |
+| B13 | N | XMILE: the `<multiplier>` of a flow and the `<sim_specs>` of the model itself are passed over without an entry (`io/xmile.py`) | a flow of 1 with `<multiplier>3</multiplier>`: the stock holds 4 after four steps, and 12 by the standard | no |
+| B14 | E | `mn.load` of an `.md` or a `.json` file that is not UTF-8 raises `UnicodeDecodeError` (`dsl/parser.py`, `core/lowering.py`) | a file in Windows-1252 with a name `café` | yes |
+| B15 | T | Vensim: a random function in an equation for one element passes the import, and no run is possible. It is A12 | `x[r1] = RANDOM UNIFORM(2, 3, 1) + 5` | no |
+| B16 | E | `to_pysd()` passes on the errors of PySD's parser for models that moniac runs, one kind with a message of 295,629 characters for a model of 478 (`io/pysd.py`) | `aux x = -(-a)`; `MIN(a, b, c)`; a lookup named `ramp` | no: new |
+| B17 | N, in the PySD model only | `to_pysd()` returns a model with other numbers for `NOT` inside arithmetic, for `VMAX` and `VMIN` along one dimension and for a lookup named `int` or `init`; the numbers of `m.run()` are right | `aux x = (not a > b) * c`: 5 in moniac, 1 in the PySD model | no: new |
+
+On the branch with the fixes of area C the reviewer's script still shows all 17; of B08
+it shows the message of `strict=True` alone.
+
+Notes of the reviewer that are no findings, and what becomes of them:
+
+- `to_xmile()` writes two things that `read_xmile()` refuses: `IF` nested 40 to 79 deep
+  and the call of a lookup named like a function that the reader knows. The limit of 80
+  levels refuses 80 and reads 79. `DELAY_N` and `SMOOTH_N` with an underscore are unknown
+  functions, where `DELAY N` is read. A control defined twice takes the last value
+  without an entry, and a scalar variable of XMILE with two `<eqn>` the first. Fixed
+  with the findings.
+- A constant of a macro as the order of `DELAY N` inside the macro passes the import and
+  stops the first run. The report will say so.
+- `scripts/conformance.py` writes the text of an error into the page with only `|` and
+  line breaks escaped, and its download has no cap; the workflow has no time limit.
+  Fixed with the findings. It fetches the pinned commit without a checksum, and the
+  actions are named by tag: left with the same questions of area C.
+- `to_text()` writes the method of an IR document as it is, so a method `euler stop=7`
+  reads back as a setting that the document does not have; an IR document with a call
+  nested 249 to 300 deep passes `from_ir` and cannot be run or written. Both go to the
+  fixes of area A (the readers).
+- Not established for want of Vensim itself: `a^b^c` and `-a^b`, where moniac and PySD
+  agree, and `DELAY N` with a changing delay time, where moniac follows FN-DELAY-1 and
+  differs slightly from PySD.
+
+Not covered by the reviewer of area B: the tests were read in two places only, and none
+was run without its fix; the first run at the limits of B03 was projected, not run; seven
+of the nine rows of the guide's table of names that mean two things in a macro and five
+entries of the report for macros were not tried; the limits of the model itself; the
+bridge to PySD with dimensions was tried on 67 models written by hand, not on random
+equations; the numbers of mutants of public files; `fetch()` of the conformance script
+(no network); the Korean guide. "What the file says" for a Vensim file is PySD 3.15 and
+Vensim's documentation, not Vensim itself.
+
+### The fixes of area B
+
+A third worker fixes B01 to B10, B12, B13, B14, B16 and B17 in a branch of its own; B11
+and B15 are fixed with A17 and A12. What the coordinator decided: a marked subscript is
+the dimension that its own function removes, in every part; nothing after a brace that
+never closes vanishes; the limits on what the reader writes out bound the first run as
+the other limits of the guide do, about 5 s and 1 GB; `to_xmile()` refuses a model in
+which a variable and a built-in that the document names cannot be told apart; a control
+in quotes is the control; an unknown function of several words does what one of one word
+does; a flow with a `<multiplier>` gets an entry `skipped`, and the settings of the
+model itself override those of the file; a file that is not UTF-8 is a `ParseError`, and
+a byte order mark is accepted; the writer puts parentheses where a reader of XMILE may
+read otherwise, and whatever PySD raises becomes a `ModelError`. The worker records its
+fixes and its measurements in a file of its own beside this one, which is linked here
+when its branch is merged.

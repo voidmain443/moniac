@@ -307,9 +307,14 @@ Open, each for a branch of its own before 0.3:
 - T50: nothing was run in Google Colab, and the `Lite` workflow runs for the first time
   when it is on `main`. The guides run in the JupyterLite site that `build_docs.py` writes
   (`tests/test_lite.py`, with a browser).
-- Phase 2 gets a security review of its own before 0.3 is released, as 0.2.0 did: over
-  the XMILE reader and writer, the PySD bridge, dimensions, modules and macros, the new
-  functions, the structure catalog and the Lite site.
+- Phase 2 got a security review of its own on 23 December 2026, as 0.2.0 did. Three
+  reviewers read the merged whole: the engine, the files in and out, and what reaches a
+  page, a site or CI. [The record](../reviews/2026-12-23-phase-2-review.md) lists the 51
+  findings and what was decided for each. One is a security finding, a low one: control
+  characters of a model file reached the terminal. No text of a model ran code, and no
+  file made moniac open another one. Twelve findings are wrong numbers without an error.
+  The fixes of the third area are merged. Those of the other two are in branches of their
+  own and are merged before 0.3.
 
 The workers and the merges took decisions that the maintainer has not confirmed. The
 status page of the wiki lists them.
