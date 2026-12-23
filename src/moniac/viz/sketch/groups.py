@@ -100,84 +100,102 @@ def grouped_positions(
     children: dict[str, list[str]] = {"": [], **{p: [] for p in paths}}
     for p in paths:
         children[p.rpartition(".")[0]].append(p)
-
-    def shown(p: str, name: str | None) -> str | None:
-        """What stands for ``name`` in the block of ``p``: itself, the module inside ``p``
-        that holds it, or None when it is outside ``p``."""
-        if name is None or name not in held:
-            return None
-        o = held[name]
-        if o == p:
-            return name
-        inside = p + "." if p else ""
-        if o.startswith(inside):
-            return inside + o[len(inside) :].split(".")[0]
-        return None
-
     blocks: dict[str, tuple[float, float, dict[str, tuple[float, float]]]] = {}
     for p in [*sorted(paths, key=lambda q: -q.count(".")), ""]:
-        sub = Model(model.name)
-        sub.meta = model.meta
-        for name, e in model.elements.items():
-            if held[name] == p:
-                new = copy.copy(e)
-                for end in ("source", "target"):  # a stock of another block: a cloud
-                    there = getattr(e, end)
-                    setattr(new, end, there if there and shown(p, there) == there else None)
-                sub.add(new)
-        for c in children[p]:
-            sub.add(Element(name=c, kind="stock", equation="0"))
-        pairs = [(r["source"], r["target"], r) for r in links]
-        for name, e in model.elements.items():  # a flow joins what it leaves and enters
-            if e.kind != "flow" or shown(p, name) is None:
-                continue
-            for a, b, other in ((e.source, name, e.source), (name, e.target, e.target)):
-                if other is None or (shown(p, name) == name and shown(p, other) == other):
-                    continue  # no end, or the pipe of the block joins them
-                pairs.append((a, b, {"kind": "info"}))
-        joined: dict[tuple[str, str], dict] = {}
-        for a, b, row in pairs:
-            s, t = shown(p, a), shown(p, b)
-            if s is None or t is None or s == t or (s, t) in joined:
-                continue
-            boxed = s in children[p] or t in children[p]
-            joined[(s, t)] = {
-                "source": s,
-                "target": t,
-                "polarity": None if boxed else row.get("polarity"),
-                "delayed": False if boxed else bool(row.get("delayed")),
-                "kind": row.get("kind", "info"),
-            }
+        sub = _block_model(model, held, p, children[p])
         lay = Layout(
             sub,
             sparks=sparks,
             sliders=sliders,
-            links=list(joined.values()),
+            links=_block_links(model, links, held, p, children[p]),
             lang=lang,
             boxes={c: (records[c].inputs, records[c].outputs) for c in children[p]},
             sizes={c: blocks[c][:2] for c in children[p]},
             rows={k: v for k, v in (rows or {}).items() if k in sub.elements},
         )
         if p == "":
-            out: dict[str, tuple[float, float]] = {}
-            for name, n in lay.nodes.items():
-                for m, (dx, dy) in blocks[name][2].items() if name in blocks else ():
-                    out[m] = (round(n.x + dx, 1), round(n.y + dy, 1))
-                if name not in blocks:
-                    out[name] = (round(n.x, 1), round(n.y, 1))
-            return out
+            placed = _placed(lay, blocks, 0.0, 0.0)
+            return {name: (round(x, 1), round(y, 1)) for name, (x, y) in placed.items()}
         x0, y0, x1, y1 = lay.bounds(pad=0.0)
         cx, cy = (x0 + x1) / 2, (y0 + y1 - FRAME_HEAD) / 2  # the middle of the frame
-        rel: dict[str, tuple[float, float]] = {}
-        for name, n in lay.nodes.items():
-            for m, (dx, dy) in blocks[name][2].items() if name in blocks else ():
-                rel[m] = (n.x - cx + dx, n.y - cy + dy)
-            if name not in blocks:
-                rel[name] = (n.x - cx, n.y - cy)
         w = x1 - x0 + 2 * FRAME_PAD
         h = y1 - y0 + 2 * FRAME_PAD + FRAME_HEAD
-        blocks[p] = (max(w, 140.0), max(h, 60.0), rel)
+        blocks[p] = (max(w, 140.0), max(h, 60.0), _placed(lay, blocks, cx, cy))
     return {}  # not reached: the last block is the model itself
+
+
+def _shown(held: dict[str, str], p: str, name: str | None) -> str | None:
+    """What stands for ``name`` in the block of ``p``: itself, the module inside ``p``
+    that holds it, or None when it is outside ``p``. ``held`` names the module that holds
+    each variable."""
+    if name is None or name not in held:
+        return None
+    o = held[name]
+    if o == p:
+        return name
+    inside = p + "." if p else ""
+    if o.startswith(inside):
+        return inside + o[len(inside) :].split(".")[0]
+    return None
+
+
+def _block_model(model, held, p: str, inner: list[str]) -> Model:
+    """The variables of the block of ``p`` as a model of their own, with a stock for each
+    module ``inner`` to it. A flow to a stock of another block comes from a cloud or goes
+    to one."""
+    sub = Model(model.name)
+    sub.meta = model.meta
+    for name, e in model.elements.items():
+        if held[name] == p:
+            new = copy.copy(e)
+            for end in ("source", "target"):
+                there = getattr(e, end)
+                setattr(new, end, there if there and _shown(held, p, there) == there else None)
+            sub.add(new)
+    for c in inner:
+        sub.add(Element(name=c, kind="stock", equation="0"))
+    return sub
+
+
+def _block_links(model, links, held, p: str, inner: list[str]) -> list[dict]:
+    """The links of the block of ``p``, once each: those of ``links``, and those of a flow
+    to what it leaves and enters where no pipe of the block joins them. A link to the box
+    of a module ``inner`` to the block has no polarity and no delay."""
+    pairs = [(r["source"], r["target"], r) for r in links]
+    for name, e in model.elements.items():
+        if e.kind != "flow" or _shown(held, p, name) is None:
+            continue
+        for a, b, other in ((e.source, name, e.source), (name, e.target, e.target)):
+            if other is None or (_shown(held, p, name) == name and _shown(held, p, other) == other):
+                continue  # no end, or the pipe of the block joins them
+            pairs.append((a, b, {"kind": "info"}))
+    joined: dict[tuple[str, str], dict] = {}
+    for a, b, row in pairs:
+        s, t = _shown(held, p, a), _shown(held, p, b)
+        if s is None or t is None or s == t or (s, t) in joined:
+            continue
+        boxed = s in inner or t in inner
+        joined[(s, t)] = {
+            "source": s,
+            "target": t,
+            "polarity": None if boxed else row.get("polarity"),
+            "delayed": False if boxed else bool(row.get("delayed")),
+            "kind": row.get("kind", "info"),
+        }
+    return list(joined.values())
+
+
+def _placed(lay: Layout, blocks, cx: float, cy: float) -> dict[str, tuple[float, float]]:
+    """The places of the variables that a laid-out block shows, from ``(cx, cy)``: a
+    module inside it puts its own variables around the place of its box."""
+    out: dict[str, tuple[float, float]] = {}
+    for name, n in lay.nodes.items():
+        if name in blocks:
+            for m, (dx, dy) in blocks[name][2].items():
+                out[m] = (n.x - cx + dx, n.y - cy + dy)
+        else:
+            out[name] = (n.x - cx, n.y - cy)
+    return out
 
 
 def box_positions(positions, paths) -> dict[str, tuple[float, float]]:
