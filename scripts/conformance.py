@@ -469,7 +469,7 @@ CONSTRUCTS = [
         "`{0}` 함수",
     ),
     (
-        r"GET DIRECT|GET XLS|inputs\.xlsx?",
+        r"GET DIRECT|GET XLS|inputs?\.xlsx?",
         "data equations and `GET` functions",
         "데이터 방정식과 `GET` 함수",
     ),

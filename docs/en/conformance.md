@@ -63,7 +63,7 @@ Not supported, by construct:
 
 | Construct | Models |
 |---|---:|
-| data equations and `GET` functions | 15 |
+| data equations and `GET` functions | 16 |
 | an equation that the converter left empty (`???`) | 14 |
 | macros (T11) | 8 |
 | non-negative stocks | 7 |
@@ -81,7 +81,6 @@ Not supported, by construct:
 | `VECTOR SELECT` with action 5 or an action that is computed | 1 |
 | an equation that is not XMILE syntax | 1 |
 | an order of `DELAYN` that is not a constant | 1 |
-| line 10 | 1 |
 | the function `ALLOCATE AVAILABLE` | 1 |
 | the function `INVERT MATRIX` | 1 |
 | the function `TABBED ARRAY` | 1 |
@@ -297,7 +296,7 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl) | not supported | lookups with subscripts |
 | [tests/get_lookups_subset/test_get_lookups_subset.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subset/test_get_lookups_subset.mdl) | not supported | lookups with subscripts |
 | [tests/get_mixed_definitions/test_get_mixed_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_mixed_definitions/test_get_mixed_definitions.mdl) | not supported | data equations and `GET` functions |
-| [tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl) | not supported | line 10: ''input.xls'' cannot name an element of a dimension: an element is words of visible charact |
+| [tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl) | not supported | data equations and `GET` functions |
 | [tests/get_time_value/test_get_time_value.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value.mdl) | not supported | data equations and `GET` functions |
 | [tests/get_time_value/test_get_time_value_simple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value_simple.mdl) | not supported | data equations and `GET` functions |
 | [tests/get_values_order/test_get_values_order.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_values_order/test_get_values_order.mdl) | not supported | data equations and `GET` functions |

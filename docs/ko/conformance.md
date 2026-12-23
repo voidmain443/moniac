@@ -58,7 +58,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 | 요소 | 모형 수 |
 |---|---:|
-| 데이터 방정식과 `GET` 함수 | 15 |
+| 데이터 방정식과 `GET` 함수 | 16 |
 | 변환기가 비워 둔 방정식(`???`) | 14 |
 | 매크로(T11) | 8 |
 | 음수가 될 수 없는 저량 | 7 |
@@ -77,7 +77,6 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | `ALLOCATE AVAILABLE` 함수 | 1 |
 | `INVERT MATRIX` 함수 | 1 |
 | `TABBED ARRAY` 함수 | 1 |
-| line 10 | 1 |
 | 결측값 `:NA:` | 1 |
 | 동작이 5이거나 계산으로 정해지는 `VECTOR SELECT` | 1 |
 | 상수가 아닌 `DELAYN`의 차수 | 1 |
@@ -292,7 +291,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subscripted_args/test_get_lookups_subscripted_args.mdl) | 지원 안 함 | 첨자가 있는 표 함수 |
 | [tests/get_lookups_subset/test_get_lookups_subset.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_lookups_subset/test_get_lookups_subset.mdl) | 지원 안 함 | 첨자가 있는 표 함수 |
 | [tests/get_mixed_definitions/test_get_mixed_definitions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_mixed_definitions/test_get_mixed_definitions.mdl) | 지원 안 함 | 데이터 방정식과 `GET` 함수 |
-| [tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl) | 지원 안 함 | line 10: ''input.xls'' cannot name an element of a dimension: an element is words of visible charact |
+| [tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_subscript_3d_arrays_xls/test_get_subscript_3d_arrays_xls.mdl) | 지원 안 함 | 데이터 방정식과 `GET` 함수 |
 | [tests/get_time_value/test_get_time_value.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value.mdl) | 지원 안 함 | 데이터 방정식과 `GET` 함수 |
 | [tests/get_time_value/test_get_time_value_simple.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_time_value/test_get_time_value_simple.mdl) | 지원 안 함 | 데이터 방정식과 `GET` 함수 |
 | [tests/get_values_order/test_get_values_order.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/get_values_order/test_get_values_order.mdl) | 지원 안 함 | 데이터 방정식과 `GET` 함수 |

@@ -307,14 +307,15 @@ Open, each for a branch of its own before 0.3:
 - T50: nothing was run in Google Colab, and the `Lite` workflow runs for the first time
   when it is on `main`. The guides run in the JupyterLite site that `build_docs.py` writes
   (`tests/test_lite.py`, with a browser).
-- Phase 2 got a security review of its own on 23 December 2026, as 0.2.0 did. Three
-  reviewers read the merged whole: the engine, the files in and out, and what reaches a
-  page, a site or CI. [The record](../reviews/2026-12-23-phase-2-review.md) lists the 51
-  findings and what was decided for each. One is a security finding, a low one: control
-  characters of a model file reached the terminal. No text of a model ran code, and no
-  file made moniac open another one. Twelve findings are wrong numbers without an error.
-  The fixes of the third area are merged. Those of the other two are in branches of their
-  own and are merged before 0.3.
+
+Phase 2 got a security review of its own on 23 December 2026, as 0.2.0 did. Three
+reviewers read the merged whole: the engine, the files in and out, and what reaches a
+page, a site or CI. [The record](../reviews/2026-12-23-phase-2-review.md) lists the 51
+findings and what was decided for each. One is a security finding, a low one: control
+characters of a model file reached the terminal. No text of a model ran code, and no
+file made moniac open another one. Twelve findings are wrong numbers without an error.
+The fixes of all three areas are merged, each compared with the code before it. The
+record says what the checks of each merge found and what the fixes left for later work.
 
 The workers and the merges took decisions that the maintainer has not confirmed. The
 status page of the wiki lists them.
@@ -343,9 +344,10 @@ Too small for a specification of their own; take one beside a related task.
 - `DecisionGame.widget()` draws an empty axes above its chart (seen in T50).
 - matplotlib reads a pair of `$` in a label or a unit as mathematics, and text that is no
   valid mathematics (`$x^$`) ends a chart in matplotlib's `ValueError`.
-- A model can ask for more than a computer gives: very deep brackets, an equation of
-  megabytes, a `DELAYN` of the order 10 ** 9. These end in Python's own errors, or in no
-  answer, where a `MoniacError` belongs.
+- A model file has no limit of size. Very deep brackets, an equation of megabytes and a
+  `DELAYN` of the order 10 ** 9 are errors of moniac since the review of phase 2, but
+  the parser reads a whole equation before it refuses it: a sum of 6 MB takes 5 s and
+  1 GB.
 - `ALLOCATE_BY_PRIORITY` needs memory that grows with the square of the number of
   requesters (129 MB for 2,000). A search over the sorted priorities would need far less.
 - `DELAY_CONVEYOR` in an ensemble whose runs have belts of different lengths is about
@@ -355,6 +357,21 @@ Too small for a specification of their own; take one beside a related task.
   failed" and "method ... cannot run a model with ...".
 - The functions of T18 have no method forms (`x.delay_conveyor(...)`), and the prompt of
   `mn.llm` names neither them nor modules and macros.
+- CI installs no PySD, so the tests that compare a model with PySD
+  (`tests/test_pysd_bridge.py`) run only on a computer that has it. A job with the
+  `interop` extra would run them.
+- `m.run(include_constants=True)` adds the constants to the table one column at a time,
+  and pandas warns of a fragmented frame for a model with hundreds of them.
+- `m.save()` writes SD-Markdown for every suffix but `.json`, so `m.save("m.xmile")` is a
+  Markdown file with that name. XMILE comes from `m.to_xmile()`.
+- The Vensim reader refuses a dimension whose elements come from a file
+  (`GET DIRECT SUBSCRIPT`) with a message about the name of an element, where it should
+  name the function.
+- The forms of a model have no single limit for the depth and the length of an equation:
+  SD-Markdown takes a sum of about 320 terms, and JSON, XMILE and the document for PySD
+  take 250; JSON takes 100 levels and XMILE about 80. `to_pysd()` could give each
+  `SMOOTH` or `DELAY1` inside another one a variable of its own, since PySD's time to
+  read them more than doubles with each level.
 
 ## Rules for every task
 
