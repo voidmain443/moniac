@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from typing import Any
+
+import numpy as np
 
 from .. import ir
-from ..errors import EquationError, ModelError
+from ..errors import EquationError, ModelError, shown_text
 from ..i18n import msg
 from . import functions as F
 from .dims import Space, shown_count
@@ -33,7 +36,67 @@ from .passes import check_arity, wiring
 #: The most hidden elements that the stateful functions of one model add in all
 #: (FN-STATE-2). The stages of a ``SMOOTHN`` or a ``DELAYN`` are counted from the
 #: order, before one of them is made.
-MAX_HIDDEN = 100_000
+MAX_HIDDEN = 20_000
+
+
+def order_number(value: Any) -> int | None:
+    """The order of a ``SMOOTHN`` or a ``DELAYN`` that ``value`` gives: a whole number of
+    at least 1, or None. The values by element of a constant with dimensions give one
+    when they are all the same."""
+    if isinstance(value, (np.ndarray, tuple)):
+        numbers = np.unique(np.asarray(value, dtype=float))
+        if numbers.size != 1:
+            return None
+        value = float(numbers[0])
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return None
+    return int(value) if value >= 1 and int(value) == value else None
+
+
+def _shown(value: float) -> str:
+    """A number for a message, never rounded to a whole one (``2.9999999`` is no order)."""
+    short = f"{value:g}"
+    return short if float(short) == value or value != value else repr(float(value))
+
+
+def order_error(name: str, function: str, owner: str, value: Any) -> EquationError:
+    """The error of a constant whose value is no order (FN-SMOOTH-2)."""
+    if isinstance(value, (np.ndarray, tuple)):
+        value = ", ".join(_shown(v) for v in np.unique(np.asarray(value, dtype=float))[:6])
+    elif isinstance(value, float):
+        value = _shown(value)
+    return EquationError(
+        msg(
+            "order_constant",
+            name=shown_text(name),
+            function=function,
+            owner=shown_text(owner),
+            value=shown_text(value),
+        )
+    )
+
+
+@dataclass(frozen=True)
+class OrderUse:
+    """A call that names a constant as its order.
+
+    Attributes
+    ----------
+    constant:
+        The constant.
+    owner, function:
+        The element whose equation made the call, and the function it calls.
+    order:
+        The order that the call was expanded with.
+    each:
+        The hidden elements of one stage.
+    """
+
+    constant: str
+    owner: str
+    function: str
+    order: int
+    each: int
 
 
 @dataclass(frozen=True)
@@ -71,15 +134,21 @@ class Expanded:
         The expanded IR: hidden elements included, every stock with its rate.
     calls:
         The stateful calls in the order they were expanded.
+    orders:
+        The calls that name a constant as their order (FN-SMOOTH-2).
+    hidden:
+        The number of hidden elements that the stateful functions added (FN-STATE-2).
     """
 
     model: ir.Model
     calls: tuple[StatefulCall, ...]
+    orders: tuple[OrderUse, ...] = ()
+    hidden: int = 0
 
 
 @dataclass
 class _State:
-    constants: dict[str, float]
+    constants: Mapping[str, Any]  # the values that an order may name
     lookups: set[str]
     space: Space | None = None  # None for a model without dimensions
     macros: dict[str, ir.Macro] = field(default_factory=dict)
@@ -88,6 +157,7 @@ class _State:
     site: itertools.count = field(default_factory=lambda: itertools.count(1))
     pending: list[ir.Element] = field(default_factory=list)
     calls: list[StatefulCall] = field(default_factory=list)
+    orders: list[OrderUse] = field(default_factory=list)
     hidden: int = 0  # the hidden elements that the stateful functions added so far
 
     def take(self) -> list[ir.Element]:
@@ -102,23 +172,36 @@ class _State:
         self.context = context
         return ir.transform(tree, lambda node: self._visit(node, owner))
 
-    def expand_inner(self, tree: ir.Expr, owner: str) -> ir.Expr:
-        """``tree`` with its calls replaced, inside the expansion of a call of ``owner``:
-        the equations of a macro, which have the dimensions of the equation being
-        expanded."""
-        return ir.transform(tree, lambda node: self._visit(node, owner))
+    def expand_inner(
+        self, tree: ir.Expr, owner: str, context: tuple[str, ...] | None = None
+    ) -> ir.Expr:
+        """``tree`` with its calls replaced, inside the expansion of a call of ``owner``.
+
+        ``context`` are the dimensions of the equation that ``tree`` is: for the
+        equation of an element of a macro those of the call (SEM-MACRO-2). Without it
+        ``tree`` is a part of the equation being expanded, as the result of a macro is.
+        """
+        outer = self.context
+        self.context = outer if context is None else context
+        try:
+            return ir.transform(tree, lambda node: self._visit(node, owner))
+        finally:
+            self.context = outer
 
     def dims(self, expr: ir.Expr, owner: str) -> tuple[str, ...]:
         """The dimensions of ``expr`` (none in a model without dimensions)."""
         return () if self.space is None else self.space.infer(expr, owner, self.context)
 
-    def room(self, more: int, owner: str, function: str) -> None:
+    def room(self, more: int, owner: str, function: str, constant: str | None = None) -> None:
         """Raise unless a call of ``function`` in ``owner`` may add ``more`` hidden
-        elements to those that the stateful functions added so far (FN-STATE-2)."""
+        elements to those that the stateful functions added so far (FN-STATE-2).
+        ``constant`` is the constant that gives the order of the call, if one does."""
         if self.hidden + more > MAX_HIDDEN:
+            named = "" if constant is None else msg("order_from", name=shown_text(constant))
             raise ModelError(
                 msg(
                     "stateful_total",
+                    order=named,
                     owner=owner,
                     name=function,
                     more=shown_count(more),
@@ -234,24 +317,22 @@ class Expansion:
         A stage is ``each`` hidden elements. The stages are counted here, with what
         the call added for its arguments, so that an order which passes the limit
         of the model is an error before a stage is made (FN-STATE-2)."""
-        n = fixed.get(up) or self._int_arg(args[3], up)
-        self.state.room(len(self.created) + n * each, self.owner, up)
+        n, constant = fixed.get(up), None
+        if n is None:
+            node = args[3]
+            value = ir.literal_number(node)
+            if isinstance(node, ir.Name) and node.id in self.state.constants:
+                constant, value = node.id, self.state.constants[node.id]
+            n = order_number(value)
+            if n is None and constant is not None:
+                raise order_error(constant, up, self.owner, value)
+            if n is None:
+                what = f"{up}: order must be a positive whole number"
+                raise EquationError(msg("equation_unsupported", owner=self.owner, what=what))
+        self.state.room(len(self.created) + n * each, self.owner, up, constant)
+        if constant is not None:
+            self.state.orders.append(OrderUse(constant, self.owner, up, n, each))
         return n
-
-    def _int_arg(self, node: ir.Expr, fname: str) -> int:
-        value = ir.literal_number(node)
-        if value is None and isinstance(node, ir.Name):
-            value = self.state.constants.get(node.id)
-        endless = isinstance(value, float) and not math.isfinite(value)
-        if value is None or endless or value < 1 or int(value) != value:
-            raise EquationError(
-                msg(
-                    "equation_unsupported",
-                    owner=self.owner,
-                    what=f"{fname}: order must be a positive whole number",
-                )
-            )
-        return int(value)
 
 
 Expander = Callable[[Expansion, str, list[ir.Expr]], ir.Expr]
@@ -458,19 +539,26 @@ def _expand_element(state: _State, e: ir.Element) -> ir.Element:
     return replace(e, equation=state.expand(e.equation, e.name, e.dims))
 
 
-def expand_stateful(model: ir.Model, space: Space | None = None) -> Expanded:
+def expand_stateful(
+    model: ir.Model, space: Space | None = None, orders: Mapping[str, int] | None = None
+) -> Expanded:
     """Pass 3: the expanded IR of a model whose names :func:`resolve_names` checked.
 
     ``space`` holds the dimensions of a model that has any (:func:`moniac.core.dims.check_dims`);
-    the hidden elements get theirs and are added to it.
+    the hidden elements get theirs and are added to it. ``orders`` are the values that a
+    run gives to constants which calls name as their order, in place of the model's
+    (SEM-RUN-2).
 
     Every stateful call becomes hidden elements (see the module docstring), every random
     call gets a site, ``WITH_LOOKUP`` tables become hidden lookups, and every stock gets
     its rate: its own (``INTEG``) or inflows minus outflows.
     """
-    constants = {
-        e.name: e.value for e in model.elements if e.kind == "const" and e.value is not None
+    constants: dict[str, Any] = {
+        e.name: e.values if e.value is None else e.value
+        for e in model.elements
+        if e.kind == "const" and (e.value is not None or e.values)
     }
+    constants.update(orders or {})
     lookups = {e.name for e in model.elements if e.kind == "lookup"}
     state = _State(constants, lookups, space if space else None, check_macros(model))
     out = [e for e in model.elements if e.kind in ("const", "data", "lookup")]
@@ -491,4 +579,6 @@ def expand_stateful(model: ir.Model, space: Space | None = None) -> Expanded:
         init = e.equation if e.equation is not None or e.cases or e.values else _num(0)
         out.append(replace(e, equation=init, rate=rates[e.name]))
     out.extend(state.take())
-    return Expanded(replace(model, elements=tuple(out)), tuple(state.calls))
+    return Expanded(
+        replace(model, elements=tuple(out)), tuple(state.calls), tuple(state.orders), state.hidden
+    )

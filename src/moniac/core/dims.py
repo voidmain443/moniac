@@ -780,7 +780,7 @@ def _check_declared(e: ir.Element, space: Space) -> None:
 def _fits(
     expr: ir.Expr, owner: str, have: Sequence[str], space: Space, full: Sequence[str]
 ) -> None:
-    got = space.infer(expr, owner, full)
+    got = space.infer(expr, owner, have)
     space.check_numbers(union(got, full), owner)
     extra = [d for d in got if d not in have]
     if extra:

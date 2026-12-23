@@ -137,11 +137,32 @@ class Stepper:
         self.n += 1
 
 
-def integrate(init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler"):
+#: A table that a run writes only some members of an ensemble into, with their positions.
+Into = tuple[np.ndarray, np.ndarray]
+
+
+def _save(row: np.ndarray, rec, into: Into | None) -> None:
+    """Write the values ``rec`` of one saved time into ``row`` of a table."""
+    if into is not None:
+        members = into[1]
+        for i, v in enumerate(rec):
+            row[i, members] = v[members] if np.ndim(v) else v
+    elif row.ndim == 1 or isinstance(rec, np.ndarray):
+        row[:] = rec
+    else:
+        for i, v in enumerate(rec):
+            row[i] = v
+
+
+def integrate(
+    init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler", into: Into | None = None
+):
     """Run from ``ctx.t0`` to ``ctx.t1``; return ``(times, values)``.
 
     ``values`` has shape ``(n_saved, n_rec)`` for a single run and
-    ``(n_saved, n_rec, size)`` for an ensemble.
+    ``(n_saved, n_rec, size)`` for an ensemble. ``into`` gives the table of an earlier
+    run of the ensemble and the positions of the members to write there, and no table
+    is made.
     """
     dt = ctx.dt
     n_steps = int(round((ctx.t1 - ctx.t0) / dt))
@@ -151,7 +172,10 @@ def integrate(init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler"):
     regular = n_steps // every + 1
     n_rows = regular + (1 if n_steps % every else 0)  # the last step is always saved
     check_saved(n_rows, n_rec, size, ctx)
-    out = np.empty((n_rows, n_rec) if size is None else (n_rows, n_rec, size))
+    if into is not None:
+        out = into[0]
+    else:
+        out = np.empty((n_rows, n_rec) if size is None else (n_rows, n_rec, size))
     pos, next_save = 0, 0
     with np.errstate(all="ignore"):
         stepper = Stepper(init, ev, ctx, n_stocks, method)
@@ -161,12 +185,7 @@ def integrate(init, ev, ctx, n_stocks: int, n_rec: int, method: str = "euler"):
             except Exception as exc:
                 raise SimulationError(f"t={stepper.time:g}: {exc}") from exc
             if n == next_save:
-                if size is None or isinstance(rec, np.ndarray):
-                    out[pos] = rec
-                else:
-                    row = out[pos]
-                    for i, v in enumerate(rec):
-                        row[i] = v
+                _save(out[pos], rec, into)
                 pos += 1
                 next_save = pos * every if pos < regular else (n_steps if pos < n_rows else -1)
             if n == n_steps:
@@ -191,12 +210,13 @@ def integrate_adaptive(
     method: str = "rk45",
     rtol: float = 1e-6,
     atol: float = 1e-9,
+    into: Into | None = None,
 ):
     """Run with an error-controlled solver from :func:`scipy.integrate.solve_ivp`.
 
     Results are reported every ``ctx.saveper`` time units (and at ``ctx.t1``).
     The caller must make sure the model has no step-based functions (random
-    numbers, ``DELAY_FIXED``, ``TIME_STEP``).
+    numbers, ``DELAY_FIXED``, ``TIME_STEP``). ``into`` is that of :func:`integrate`.
     """
     size = ctx.size
     shape = (n_stocks,) if size is None else (n_stocks, size)
@@ -237,15 +257,15 @@ def integrate_adaptive(
             )
         except Exception as exc:
             raise SimulationError(f"{method}: {exc}") from exc
-        out = np.full((len(t_eval), n_rec) if size is None else (len(t_eval), n_rec, size), np.nan)
+        if into is not None:
+            out = into[0]
+            out[:, :, into[1]] = np.nan
+        else:
+            shape_out = (len(t_eval), n_rec) if size is None else (len(t_eval), n_rec, size)
+            out = np.full(shape_out, np.nan)
         for i, t in enumerate(sol.t):
             _, rec = ev(np.float64(t), sol.y[:, i].reshape(shape))
-            if size is None or isinstance(rec, np.ndarray):
-                out[i] = rec
-            else:
-                row = out[i]
-                for j, v in enumerate(rec):
-                    row[j] = v
+            _save(out[i], rec, into)
     if not sol.success:
         warnings.warn(
             f"{method} stopped at t={sol.t[-1] if len(sol.t) else ctx.t0:g}: {sol.message}",

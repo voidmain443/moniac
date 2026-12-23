@@ -128,7 +128,9 @@ the times it did not reach hold NaN.
 
 **SEM-VAL-1**{ #SEM-VAL-1 } Values are IEEE 754 doubles, and arithmetic follows IEEE rules:
 dividing by zero gives an infinity or NaN, and so do functions outside their domain,
-without stopping the run.
+without stopping the run. A number written in an equation is a double like every other
+value, also as the argument of a function: `MODULO(1, 0)` is NaN as `1 % 0` is, and a whole
+number too large for a double is an infinity.
 
 **SEM-VAL-2**{ #SEM-VAL-2 } When a run's saved values include an infinity or NaN, the run
 warns once, naming the first variable and time where it appears, and returns its results.
@@ -152,13 +154,19 @@ never.
 
 **SEM-RUN-2**{ #SEM-RUN-2 } A run may give constants other values, lookups other points and
 data variables their series. Giving a value to anything else is an error that suggests
-close names.
+close names. The run gives the numbers of the model written with these values, also for a
+constant that is the order of a `SMOOTHN` or a `DELAYN`
+([FN-SMOOTH-2](functions.md#FN-SMOOTH-2)), and the model itself is unchanged.
 
 **SEM-RUN-3**{ #SEM-RUN-3 } A run that gives a constant a list or array of values is an
 ensemble: one run for each value, computed together. Arrays given to one run must have the
 same length. In a model without random functions, every run of an ensemble gives the same
-values as the single run with its values; random functions draw for each run of an
-ensemble ([FN-RAND-4](functions.md#FN-RAND-4)).
+values as the single run with its values, but for two differences: a sum or product over
+many elements may differ in its last digits, as in [SEM-DIM-2](#SEM-DIM-2), and an adaptive
+method agrees within its tolerance ([SEM-INT-5](#SEM-INT-5)), because the solver chooses one
+series of steps for all runs. This holds for runs with different orders of a `SMOOTHN` or a
+`DELAYN` too. Random functions draw for each run of an ensemble
+([FN-RAND-4](functions.md#FN-RAND-4)).
 
 **SEM-RUN-4**{ #SEM-RUN-4 } A data variable and a time-varying constant take, at each time,
 the linear interpolation between the points of their series; before the first point and
@@ -182,9 +190,13 @@ has the same value for all of its elements.
 
 **SEM-DIM-2**{ #SEM-DIM-2 } A model with dimensions gives exactly the numbers of the model
 in which every element of every variable is written out as a variable of its own, with
-every method of integration. Only the random functions differ
+the methods of a fixed step (`euler`, `rk2`, `rk4`). Only the random functions differ
 ([FN-DIM-4](functions.md#FN-DIM-4)), and a sum or product over many elements may differ in
-its last digits, because the order in which the elements are added is not fixed.
+its last digits, because the order in which the elements are added is not fixed. The
+adaptive methods agree within the tolerance of [SEM-INT-5](#SEM-INT-5): the solver chooses
+its steps by the error of all stocks together, and writing the elements out changes how
+many hidden stocks there are. `aux y[r] = SMOOTH(s, 2)` with an `s` without dimensions has
+one hidden stock, and written out it has one for every element of `r`.
 
 **SEM-DIM-3**{ #SEM-DIM-3 } An equation may have only dimensions that its variable has,
 and a flow only dimensions that the stocks it fills and drains have; anything else is an
@@ -239,10 +251,12 @@ the values of SEM-DIM-8, and before it makes an array.
 
 **SEM-MOD-1**{ #SEM-MOD-1 } A module changes names and nothing else. A model with modules
 gives exactly the numbers of the model in which every element of every module is
-written as an element of the model itself, with every method of integration, with and
-without dimensions. A run has one column for each element of a module, named by its
+written as an element of the model itself, with the methods of a fixed step, with and
+without dimensions; the adaptive methods agree within the tolerance of
+[SEM-INT-5](#SEM-INT-5), as in [SEM-DIM-2](#SEM-DIM-2). A run has one column for each element of a module, named by its
 path, `retailer.inventory`; overrides, scenarios and ensembles name a constant of a
-module by its path.
+module by its path, and one element of it by the path with the element,
+`"plant.mortality[65+]"` ([SEM-DIM-5](#SEM-DIM-5)).
 
 **SEM-MOD-2**{ #SEM-MOD-2 } The order of computation and the algebraic loops
 ([SEM-LOOP-1](#SEM-LOOP-1)) are those of the model as a whole: variables of two modules
@@ -254,16 +268,21 @@ it by its path, the module first.
 to the model as hidden elements, with the arguments in place of the parameters, and the
 value of the call is the macro's result computed from that copy. Two calls never share
 state. A model that calls a macro gives exactly the numbers of the model in which the
-elements of every call are written out by hand. An argument that is not a name or a
+elements of every call are written out by hand, under the adaptive methods within the
+tolerance of [SEM-INT-5](#SEM-INT-5), as in [SEM-DIM-2](#SEM-DIM-2). An argument that is not a name or a
 number becomes a hidden auxiliary first, computed at every step.
 
 **SEM-MACRO-2**{ #SEM-MACRO-2 } In the copy, a stock starts at its initial value computed
 from the arguments at the start of the run and changes by its flows or its `INTEG` rate
-([SEM-INIT-3](#SEM-INIT-3)); a flow, an auxiliary and a constant of the macro are computed
-at every step as auxiliaries are. Values in a macro are numbers as everywhere, and a
+([SEM-INIT-3](#SEM-INIT-3)); a flow and an auxiliary of the macro are computed at every step
+as auxiliaries are. A constant of the macro uses only numbers and other constants of the
+macro; one that uses a parameter or the time is an error, and is written as an auxiliary.
+Values in a macro are numbers as everywhere, and a
 truth value is 1 or 0 ([SEM-VAL-1](#SEM-VAL-1), [SEM-VAL-3](#SEM-VAL-3)). A macro called
 with values that have dimensions keeps a copy for every element
-([FN-DIM-3](functions.md#FN-DIM-3)): its hidden elements have the dimensions of the call.
+([FN-DIM-3](functions.md#FN-DIM-3)): its hidden elements have the dimensions of the call,
+and a function in their equations, `PINK_NOISE` for example, works with these dimensions
+and not with those of the variable that calls the macro.
 
 **SEM-MACRO-3**{ #SEM-MACRO-3 } A macro may call other macros and functions with memory,
 and each such call inside a copy gets its own state. A macro that calls itself, directly

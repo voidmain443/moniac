@@ -14,7 +14,7 @@ moniac이 지금 하는 일을 기록한다. 이 페이지는 그 규칙을 선�
 | [FN-MATH-4](functions.md#FN-MATH-4): 음수의 `MODULO` | 나누는 수의 부호를 따른다. 파이썬의 `%`처럼 내림 나머지다 | C의 `fmod`와 Vensim처럼 나뉘는 수의 부호를 따른다. 그러면 모든 `a`에서 `a = b·INTEGER(a/b) + MODULO(a, b)`가 성립한다 |
 | [FN-MATH-5](functions.md#FN-MATH-5): 두 정수의 한가운데인 값의 `ROUND` | 짝수 쪽으로 간다. `ROUND(2.5)`는 2다 | 대부분의 스프레드시트처럼 0에서 먼 쪽으로 간다. `ROUND(2.5)`는 3, `ROUND(-2.5)`는 −3이다 |
 | [FN-RAND-5](functions.md#FN-RAND-5): 경계 밖의 `RANDOM_NORMAL`과 [FN-RAND-6](functions.md#FN-RAND-6)의 분포 | 뽑은 값을 경계로 자른다 | Vensim처럼 경계에서 잘린 분포에서 뽑는다. 이때 평균과 퍼짐은 인수와 달라진다 |
-| [FN-FIXED-2](functions.md#FN-FIXED-2): 지연 시간이 타임스텝의 정수배가 아닌 `DELAY_FIXED` | 저장한 입력 사이를 보간한다 | Vensim처럼 지연 시간을 타임스텝의 정수배로 반올림한다 |
+| [FN-FIXED-2](functions.md#FN-FIXED-2): 지연 시간이 타임스텝의 정수배가 아닌 `DELAY_FIXED` | 지연 시간이 한 타임스텝보다 길면 저장한 입력 사이를 보간하고, 그보다 짧으면 한 타임스텝의 지연으로 한다 | Vensim처럼 지연 시간을 타임스텝의 정수배로 반올림한다 |
 | [FN-FIXED-2](functions.md#FN-FIXED-2): 실행 중에 지연 시간이 바뀌는 `DELAY_FIXED` | 지연 시간을 매 타임스텝 읽는다 | Vensim처럼 시작할 때 한 번 읽는다. 또는 상수가 아닌 지연 시간을 거부한다 |
 | [FN-FIXED-2](functions.md#FN-FIXED-2), [FN-DELAY-2](functions.md#FN-DELAY-2): 0 이하인 지연 시간과 평활 시간 | `DELAY_FIXED`는 바로 앞 타임스텝의 입력을 낸다. 지수 평활과 물질 지연은 그 시간으로 나누므로 무한대가 나오거나 출력이 걷잡을 수 없이 커진다 | 오류로 거부한다. 또는 시간 0을 지연 없음, 곧 출력이 입력과 같은 것으로 정한다 |
 | [FN-CONVEYOR-2](functions.md#FN-CONVEYOR-2): `DELAY_CONVEYOR`의 통과 시간 | 시작할 때 한 번 읽고 타임스텝의 정수배로 반올림하며, 적어도 한 타임스텝으로 한다. 그래서 타임스텝의 정수배가 아닌 시간은 반올림되고, 0 이하인 시간은 한 타임스텝이 되며, 실행 중에 바뀌는 시간은 영향이 없다 | 타임스텝의 정수배가 아니거나 0 이하이거나 상수가 아닌 시간을 거부한다. 또는 버전 1.0에서 `DELAY_FIXED`에 정하는 것([FN-FIXED-2](functions.md#FN-FIXED-2))을 따라, 타임스텝의 정수배일 때만이 아니라([FN-CONVEYOR-4](functions.md#FN-CONVEYOR-4)) 모든 시간에서 두 함수가 같아지게 한다 |

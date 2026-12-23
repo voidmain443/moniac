@@ -25,11 +25,11 @@ import pandas as pd
 from ..core import functions as F
 from ..core.frames import output
 from ..core.integrator import ADAPTIVE, Stepper
-from ..core.model import prepare_inputs, resolve_time, result_meta
+from ..core.model import changed_constant, prepare_inputs, resolve_time, result_meta
 from ..core.seeding import UNSET, Unset, resolve_rng
 from ..core.symbolic import as_name
 from ..core.timeutil import time_function
-from ..errors import SimulationError, SimulationWarning
+from ..errors import ModelError, SimulationError, SimulationWarning, shown_text
 from ..i18n import msg
 
 if TYPE_CHECKING:
@@ -76,8 +76,9 @@ class Simulator:
         t0, t1, step, _ = resolve_time(model, start, stop, dt, None)
         self._values, self._dynamic, self._lookups, size, _ = prepare_inputs(model, params, data)
         if size is not None:
-            raise SimulationError("Simulator runs one model at a time; pass scalar parameters")
-        self.comp = model.compiled
+            raise SimulationError(msg("simulator_one_run"))
+        comp = model.compiled
+        self.comp = comp.with_orders(comp.run_orders(self._values, self._dynamic)[0][0])
         self.ctx = F.RunContext(t0, t1, step, seed=resolve_rng(rng, seed))
         self.ctx.saveper = step
         self.method = (method or model.method or "euler").lower()
@@ -184,18 +185,27 @@ class Simulator:
     def set(self, params: Mapping | None = None, /, **kwargs) -> Simulator:
         """Change constants from the current time onwards: ``sim.set(tax_rate=0.3)``.
 
-        A value can also be a function of time or a pandas Series, as in :meth:`Model.run`.
+        A value can also be a function of time or a pandas Series, as in :meth:`Model.run`,
+        and the key one element of a constant with dimensions, ``"mortality[65+]"``. The
+        order of a ``SMOOTHN`` or a ``DELAYN`` cannot change on the way: it is part of the
+        structure, so give it when the simulator is made (``params=``).
         """
         params = {as_name(k): v for k, v in {**dict(params or {}), **kwargs}.items()}
+        for use in self.comp.expanded.orders:
+            for name, value in params.items():
+                if name.partition("[")[0].strip() == use.constant and not (
+                    np.ndim(value) == 0 and not callable(value) and value == use.order
+                ):
+                    shown = shown_text(use.constant)
+                    raise ModelError(msg("simulator_order", name=shown, function=use.function))
         for name, value in params.items():
+            changed = changed_constant(self.model, self._values, name, value)
             e = self.model.elements.get(name)
-            if e is None or e.kind != "const":
-                raise SimulationError(f"'{name}' is not a constant of this model")
-            if self.comp.space and self.comp.nodes[name].dims:
+            if changed is not None:
                 # a constant with dimensions: a number or values by element, as in run()
-                merged = {**self._values, name: value}
-                params_now = {k: v for k, v in merged.items() if k not in self._dynamic}
-                self._values[name] = prepare_inputs(self.model, params_now, None, False)[0][name]
+                self._values[changed[0]] = changed[1]
+            elif e is None or e.kind != "const":
+                raise SimulationError(f"'{name}' is not a constant of this model")
             elif callable(value) or isinstance(value, (pd.Series, pd.DataFrame)):
                 self._dynamic[name] = time_function(value, name)
             else:
