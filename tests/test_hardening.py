@@ -6371,3 +6371,54 @@ def test_the_modules_of_an_xmile_file_are_read_in_time_proportional_to_their_num
     assert [mod.name for mod in m.to_ir().modules] == ["m0", "m1", "m2"]
     assert m.run(include_constants=True)["m2.y"].iloc[-1] == 2
     _twice(make, 1000, 2)
+
+
+def test_the_macros_of_an_xmile_file_have_the_limits_of_those_of_vensim_files():
+    """The XMILE reader shares the limits of macros with the Vensim reader, counts the
+    macros and their parameters before it reads any, and reads macros, also those with
+    stocks that call other macros, in time proportional to their number.
+
+    The <behavior> of a model and of the file, which every stock and flow asks for, was
+    looked for among all the children of the model and of the file each time: among the
+    macros, and in the old layout, where the variables are the children of <model>,
+    among the variables. 2,000 stocks with a flow each took 4 s, twice as many 16 s."""
+    from moniac.io import macros, vensim_macros, xmile
+
+    assert xmile.MAX_MACROS is macros.MAX_MACROS == vensim_macros.MAX_MACROS == 1000
+    assert xmile.MAX_MACRO_PARAMS is vensim_macros.MAX_MACRO_PARAMS == 100
+
+    def with_macros(variables: str, macros: str) -> str:
+        return _xmile(variables).replace("<model>", macros + "<model>")
+
+    def make(n: int):
+        # each macro calls the one at half its number: about log2(n) levels deep
+        text = with_macros(
+            "".join(f'<aux name="y{i}"><eqn>m{i}(1)</eqn></aux>' for i in range(1, n + 1, 7)),
+            "".join(
+                f'<macro name="m{i}"><parm>x</parm><eqn>{f"m{i // 2}(x)" if i > 1 else "x"} + s</eqn>'
+                '<variables><stock name="s"><eqn>0</eqn><inflow>f</inflow></stock>'
+                '<flow name="f"><eqn>x</eqn></flow></variables></macro>'
+                for i in range(1, n + 1)
+            ),
+        )
+        return lambda: mn.read_xmile(text=text)
+
+    assert [x.name for x in make(3)().to_ir().macros] == ["m1", "m2", "m3"]
+    _twice(make, 400, 2)
+
+    def old_layout(n: int):
+        variables = "".join(
+            f'<stock name="s{i}"><eqn>1</eqn><outflow>f{i}</outflow><non_negative/></stock>'
+            f'<flow name="f{i}"><eqn>1</eqn></flow>'
+            for i in range(n)
+        )
+        text = _xmile("").replace("<variables></variables>", variables)
+        return lambda: mn.read_xmile(text=text)
+
+    assert old_layout(2)().run()["s1"].tolist() == [1, 0, 0]
+    _twice(old_layout, 1000, 2)
+    one = '<macro name="m"><parm>x</parm><eqn>x</eqn></macro>'
+    text = with_macros("", one * 1001)
+    _refuses(lambda: mn.read_xmile(text=text), 1, None, "more than 1000 macros")
+    text = with_macros("", one.replace("<parm>x</parm>", "<parm>x</parm>" * 101))
+    _refuses(lambda: mn.read_xmile(text=text), 1, None, "more than 100 parameters")

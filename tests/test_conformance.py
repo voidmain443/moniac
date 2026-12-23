@@ -167,7 +167,20 @@ def test_missing_columns_and_tolerances(conf):
             "equation of 'a' has a syntax error: INVERT MATRIX(m[c, d], 2) (invalid syntax)",
             "the function `INVERT MATRIX`",
         ),
-        ("Vensim macros are not supported yet", "macros (T11)"),
+        (
+            "the macro 'f' calls itself, directly or through other macros",
+            "macros that moniac cannot hold",
+        ),
+        (
+            "/xmile/model/variables/aux[@name='y']: the equation 'EXPRESSION MACRO(a, b)' uses "
+            "'EXPRESSION', and the file has no variable of that name",
+            "a call of a macro that the file does not define (the conversion from Vensim left the "
+            "macro out)",
+        ),
+        (
+            "the module 'm' takes its model from another file",
+            "modules that moniac does not read (from another file, with settings of their own)",
+        ),
         (
             "equation of 'y' uses unsupported syntax (DELAYN: order must be a positive whole number)",
             "an order of `DELAYN` that is not a constant",
@@ -184,8 +197,13 @@ def test_missing_columns_and_tolerances(conf):
             "with dimensions, an element that the dimension lacks)",
         ),
         (
-            "the file has 1 part(s) ...: the stock 'S' is non-negative in the file; moniac does not",
-            "non-negative stocks",
+            "the file has 1 part(s) ...: the stock 'S' is non-negative in the file, and its inflow "
+            "'f' can be negative",
+            "a non-negative stock with an inflow that can be negative, which XMILE does not limit",
+        ),
+        (
+            "the stock 'S' is non-negative in the file, and its outflow 'f' has other dimensions",
+            "a non-negative stock with an outflow of other dimensions",
         ),
         (
             "line 3: the time setting FINAL TIME is 'x + 1', not a number",

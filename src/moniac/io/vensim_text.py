@@ -11,6 +11,7 @@ from ..core.dims import shown_text
 from ..core.expr import join_multiword
 from ..errors import ParseError
 from ..i18n import msg
+from .macros import MAX_MACRO_PARAMS
 from .naming import canonical
 from .vensim_arrays import split_name
 
@@ -37,8 +38,6 @@ _BETWEEN = re.compile(r"[ \t_]+")
 _PYTHON_WORDS = frozenset({"if", "else", "and", "or", "not"})
 
 
-#: The most parameters of one macro, those that the reader adds included.
-MAX_MACRO_PARAMS = 100
 #: The functions that the reader reads itself and moniac does not have. As the name of a
 #: function of moniac, none of them is the identifier of a table or of a macro.
 READER_FUNCTIONS = frozenset({"GAME"})

@@ -413,17 +413,268 @@ def test_what_moniac_cannot_read_is_skipped_and_reported(what):
         mn.read_xmile(text, strict=True)
 
 
-def test_other_models_and_macros_are_skipped_and_calling_a_macro_is_an_error():
+def test_other_models_are_ignored_and_a_macro_is_read_and_called():
     text = document('<aux name="kept"><eqn>2</eqn></aux>').replace(
         "<model>",
         '<macro name="double"><parm>x</parm><eqn>2 * x</eqn></macro>'
         '<model name="sub"><variables/></model><model>',
     )
     m = mn.read_xmile(text)
-    assert [(e["what"], e["name"]) for e in entries(m, "skipped")] == [("macro", "double")]
+    assert not entries(m, "skipped")
     assert ("model_unused", "sub") in [(e["what"], e["name"]) for e in entries(m, "ignored")]
-    with pytest.raises(mn.ParseError, match="calls the macro 'double'"):
-        mn.read_xmile(text.replace("<eqn>2</eqn>", "<eqn>double(2)</eqn>"))
+    m = mn.read_xmile(text.replace("<eqn>2</eqn>", "<eqn>double(2)</eqn>"), strict=True)
+    assert m.run(include_constants=True)["kept"].tolist() == [4] * 5
+
+
+# --------------------------------------------------------------------------
+# macros: <macro>, <parm>, <eqn> and <variables> (XMILE 3.6.1, 4.8)
+# --------------------------------------------------------------------------
+
+
+def with_macros(variables: str, *macros: str, extra: str = "") -> str:
+    """A document with ``macros`` before its model."""
+    return document(variables, "", extra).replace("<model>", "".join(macros) + "<model>")
+
+
+ACC = (
+    '<macro name="ACC"><parm>input</parm><eqn>level</eqn><doc>adds up its input</doc>'
+    '<variables><stock name="level"><eqn>0</eqn><inflow>fill</inflow></stock>'
+    '<flow name="fill"><eqn>input</eqn></flow></variables></macro>'
+)
+
+
+def test_each_call_of_a_macro_with_a_stock_has_a_stock_of_its_own():
+    text = with_macros(
+        '<aux name="a"><eqn>ACC(1)</eqn></aux><flow name="b"><eqn>acc(2) + 0</eqn></flow>',
+        ACC,
+    )
+    m = mn.read_xmile(text, strict=True)
+    df = m.run()
+    assert df["a"].tolist() == [0, 1, 2, 3, 4] and df["b"].tolist() == [0, 2, 4, 6, 8]
+    (macro,) = m.to_ir().macros
+    assert (macro.name, macro.params, macro.doc) == ("ACC", ("input",), "adds up its input")
+    assert [e.kind for e in macro.elements] == ["stock", "flow"]
+    assert mn.parse(m.to_markdown()).run().equals(df)
+
+
+def test_a_macro_is_called_in_arrays_in_modules_and_by_other_macros():
+    text = with_macros(
+        '<aux name="k"><dimensions><dim name="r"/></dimensions>'
+        '<element subscript="a"><eqn>1</eqn></element><element subscript="b"><eqn>2</eqn></element></aux>'
+        '<aux name="y"><dimensions><dim name="r"/></dimensions><eqn>ACC(k)</eqn></aux>'
+        '<module name="m"/><aux name="z"><eqn>m.w</eqn></aux>',
+        ACC,
+        '<macro name="twice"><parm>x</parm><eqn>ACC(x) + ACC(x)</eqn></macro>',
+        extra='<dimensions><dim name="r"><elem name="a"/><elem name="b"/></dim></dimensions>',
+    ).replace(
+        "</xmile>",
+        '<model name="m"><variables><aux name="w"><eqn>twice(3)</eqn></aux></variables></model></xmile>',
+    )
+    df = mn.read_xmile(text, strict=True).run()
+    assert df["y[a]"].tolist() == [0, 1, 2, 3, 4] and df["y[b]"].tolist() == [0, 2, 4, 6, 8]
+    assert df["z"].tolist() == [0, 6, 12, 18, 24]
+
+
+def test_the_names_of_a_macro_are_its_own_and_never_those_of_moniac():
+    """M01, M02: a macro, a parameter or a variable of a macro with the name of a
+    function, of a time setting, of a variable of the model, of a dimension or of a
+    macro, and a name with two underscores in a row."""
+    text = with_macros(
+        '<aux name="growth"><eqn>10</eqn></aux>'
+        '<aux name="y"><eqn>SMTH1(2) + growth(0.5) + growth + a__b(1)</eqn></aux>',
+        '<macro name="SMTH1"><parm>min</parm><eqn>MIN(min, 1) + delay</eqn>'
+        '<variables><aux name="delay"><eqn>TIME * 0</eqn></aux></variables></macro>',
+        '<macro name="growth"><parm>time</parm><eqn>time * 2</eqn></macro>',
+        '<macro name="a__b"><parm>x</parm><eqn>d</eqn>'
+        '<variables><aux name="d"><eqn>x * 100</eqn></aux></variables></macro>',
+        extra='<dimensions><dim name="d"><elem name="e"/></dim></dimensions>',
+    )
+    m = mn.read_xmile(text, strict=True)
+    names = {x.name: x for x in m.to_ir().macros}
+    assert set(names) == {"SMTH1_", "growth_2", "a_b"}
+    assert names["SMTH1_"].params == ("min_",) and names["growth_2"].params == ("time_",)
+    assert [e.name for e in names["SMTH1_"].elements] == ["delay_"]
+    assert [e.name for e in names["a_b"].elements] == ["d_2"]
+    assert m.run(include_constants=True)["y"].tolist() == [112] * 5
+    renamed = {(e["where"].rsplit("/", 1)[-1], e["name"]) for e in entries(m, "changed")}
+    assert ("parm[1]", "min") in renamed and ("macro[@name='a__b']", "a__b") in renamed
+
+
+@pytest.mark.parametrize(
+    ("macros", "match"),
+    [
+        ('<macro name="f"><parm>X</parm><parm>x</parm><eqn>1</eqn></macro>', r"parm\[2\].*'x'"),
+        (
+            '<macro name="f"><parm>x</parm><eqn>1</eqn>'
+            '<variables><aux name="X"><eqn>1</eqn></aux></variables></macro>',
+            r"aux\[@name='X'\].*twice",
+        ),
+        ('<macro name="f"><parm>x</parm><eqn>y</eqn></macro>', r"macro\[@name='f'\].*'y'"),
+        ('<macro name="f"><parm>x</parm><eqn>k + x</eqn></macro>', r"'k'"),
+        ('<macro name="f"><parm>x</parm><eqn>m.v + x</eqn></macro>', r"'m.v'"),
+    ],
+)
+def test_a_macro_reads_nothing_but_its_own_names(macros, match):
+    """A name in a macro is one of its parameters or variables (XMILE 3.6.1), never a
+    variable of a model."""
+    text = with_macros(
+        '<aux name="k"><eqn>1</eqn></aux><aux name="y"><eqn>f(k)</eqn></aux>', macros
+    )
+    with pytest.raises(mn.ParseError, match=match):
+        mn.read_xmile(text)
+
+
+def test_a_call_with_too_few_or_too_many_arguments_is_an_error_or_left_out():
+    """M04: a default value of a parameter, which moniac's macros do not have, leaves out
+    a call that needs it, and only such a call."""
+    macro = '<macro name="f"><parm>x</parm><parm default="2">y</parm><eqn>x * y</eqn></macro>'
+    for call in ("f()", "f(1, 2, 3)"):
+        text = with_macros(f'<aux name="y"><eqn>{call}</eqn></aux>', macro)
+        with pytest.raises(mn.ParseError, match=r"aux\[@name='y'\].*takes 2 parameters"):
+            mn.read_xmile(text)
+    text = with_macros(
+        '<aux name="y"><eqn>f(1)</eqn></aux><aux name="z"><eqn>f(3, 4)</eqn></aux>', macro
+    )
+    m = mn.read_xmile(text)
+    assert [(e["what"], e["name"]) for e in entries(m, "skipped")] == [("macro_default", "y")]
+    assert ("macro_default_value", "f") in {(e["what"], e["name"]) for e in entries(m, "ignored")}
+    assert m.run(include_constants=True)["z"].tolist() == [12] * 5
+
+
+def test_macros_that_call_themselves_are_left_out_with_their_callers():
+    """M05: XMILE lets a macro call itself, moniac does not."""
+    text = with_macros(
+        '<aux name="a"><eqn>f(1)</eqn></aux><aux name="b"><eqn>h(1)</eqn></aux>'
+        '<aux name="c"><eqn>self(1)</eqn></aux><aux name="d"><eqn>ok(1)</eqn></aux>',
+        '<macro name="f"><parm>x</parm><eqn>g(x)</eqn></macro>',
+        '<macro name="g"><parm>x</parm><eqn>IF x > 0 THEN f(x - 1) ELSE 0</eqn></macro>',
+        '<macro name="h"><parm>x</parm><eqn>f(x)</eqn></macro>',
+        '<macro name="self"><parm>x</parm><eqn>self(x)</eqn></macro>',
+        '<macro name="ok"><parm>x</parm><eqn>x</eqn></macro>',
+    )
+    m = mn.read_xmile(text)
+    left = {(e["what"], e["name"]) for e in entries(m, "skipped")}
+    assert {("macro_recursive", "f"), ("macro_recursive", "self")} <= left
+    assert {("macro_call", "g"), ("macro_call", "h")} <= left
+    assert {n for w, n in left if w == "macro_call"} >= {"a", "b", "c"}
+    assert [x.name for x in m.to_ir().macros] == ["ok"] and list(m.elements) == ["d"]
+
+
+def test_macros_nest_at_most_as_deep_as_the_macros_of_moniac():
+    def chain(depth: int) -> str:
+        macros = [
+            f'<macro name="m{i}"><parm>x</parm><eqn>m{i + 1}(x)</eqn></macro>'
+            for i in range(1, depth)
+        ]
+        macros.append(f'<macro name="m{depth}"><parm>x</parm><eqn>x</eqn></macro>')
+        return with_macros('<aux name="y"><eqn>m1(1)</eqn></aux>', *macros)
+
+    assert mn.read_xmile(chain(20), strict=True).run(include_constants=True)["y"].iloc[0] == 1
+    with pytest.raises(mn.ParseError, match=r"more than 20 levels"):
+        mn.read_xmile(chain(21))
+
+
+@pytest.mark.parametrize(
+    ("macro", "what"),
+    [
+        ('<macro name="f" filter="stock"><parm>x</parm><eqn>x</eqn></macro>', "macro_filter"),
+        ('<macro name="f" namespace="isee"><parm>x</parm><eqn>x</eqn></macro>', "macro_namespace"),
+        (
+            '<macro name="f"><parm>x</parm><eqn>x</eqn><sim_specs><dt>0.5</dt></sim_specs>'
+            "<variables/></macro>",
+            "macro_sim_specs",
+        ),
+        (
+            '<macro name="f"><parm>x</parm><eqn>x</eqn></macro>'
+            '<macro name="F"><parm>x</parm><parm>y</parm><eqn>x</eqn></macro>',
+            "macro_overload",
+        ),
+        (
+            '<macro name="f"><parm>x</parm><eqn>t(x)</eqn><variables>'
+            '<gf name="t"><xpts>0,1</xpts><ypts>0,1</ypts></gf></variables></macro>',
+            "element",
+        ),
+        (
+            '<macro name="f"><parm>x</parm><eqn>v</eqn><variables><aux name="v"><eqn>x</eqn>'
+            "<gf><xpts>0,1</xpts><ypts>0,1</ypts></gf></aux></variables></macro>",
+            "macro_graphical",
+        ),
+        (
+            '<macro name="f"><parm>x</parm><eqn>v[a]</eqn><variables><aux name="v">'
+            '<dimensions><dim name="r"/></dimensions><eqn>x</eqn></aux></variables></macro>',
+            "macro_subscript",
+        ),
+        (
+            '<macro name="f"><parm>x</parm><eqn>1</eqn><variables><module name="m"/></variables></macro>',
+            "element",
+        ),
+        ('<macro name="f"><parm>x</parm><eqn>"x"(1)</eqn></macro>', "macro_graphical"),
+        ('<macro name="f"><parm>x</parm><eqn>SUM(r[*])</eqn></macro>', "macro_subscript"),
+        ('<macro name="f"><parm>x</parm></macro>', "no_equation"),
+    ],
+)
+def test_a_macro_that_moniac_cannot_hold_is_left_out_with_its_callers(macro, what):
+    text = with_macros(
+        '<aux name="y"><eqn>f(1)</eqn></aux><aux name="kept"><eqn>2</eqn></aux>',
+        macro,
+        extra='<dimensions><dim name="r"><elem name="a"/></dim></dimensions>',
+    )
+    m = mn.read_xmile(text)
+    skipped = [(e["what"], e["name"]) for e in entries(m, "skipped")]
+    assert skipped[0][0] == what and ("macro_call", "y") in skipped
+    assert list(m.elements) == ["kept"] and not m.to_ir().macros
+    with pytest.raises(mn.ParseError, match="strict=True"):
+        mn.read_xmile(text, strict=True)
+
+
+def test_a_macro_in_a_namespace_is_left_out_also_where_its_name_is_qualified():
+    text = with_macros(
+        '<aux name="y"><eqn>isee.f(1)</eqn></aux>',
+        '<macro name="f" namespace="isee"><parm>x</parm><eqn>x</eqn></macro>',
+    )
+    assert ("macro_call", "y") in {(e["what"], e["name"]) for e in entries(mn.read_xmile(text))}
+
+
+def test_a_macro_in_an_initial_value_or_in_a_constant():
+    """LANG-MACRO-2: moniac calls a macro in no initial value of a stock; a constant
+    that calls one becomes an auxiliary, which computes the same."""
+    text = with_macros(
+        '<stock name="s"><eqn>f(1)</eqn></stock>'
+        '<aux name="c" moniac:kind="const"><eqn>f(2)</eqn></aux>',
+        '<macro name="f"><parm>x</parm><eqn>x * 10</eqn></macro>',
+    ).replace("<xmile ", '<xmile xmlns:moniac="https://voidmain443.github.io/moniac/xmile" ')
+    m = mn.read_xmile(text)
+    assert [(e["what"], e["name"]) for e in entries(m, "skipped")] == [("macro_initial", "s")]
+    assert m.elements["c"].kind == "aux"
+    assert m.run(include_constants=True)["c"].tolist() == [20] * 5
+
+
+def test_a_call_of_a_macro_never_means_a_table_and_a_name_of_moniac_never_a_macro():
+    """M03: a table and a macro of one name could each be meant, and the name that
+    moniac gives a macro is no name of the file."""
+    gf = '<gf name="f"><xpts>0,1</xpts><ypts>0,1</ypts></gf>'
+    macro = '<macro name="f"><parm>x</parm><eqn>x</eqn></macro>'
+    with pytest.raises(mn.ParseError, match=r"aux\[@name='y'\].*'f' is defined twice"):
+        mn.read_xmile(with_macros(gf + '<aux name="y"><eqn>f(1)</eqn></aux>', macro))
+    text = with_macros(
+        '<aux name="f"><eqn>1</eqn></aux><aux name="y"><eqn>f_2(1)</eqn></aux>', macro
+    )
+    with pytest.raises(mn.ParseError, match="no function 'f_2'"):
+        mn.read_xmile(text)
+
+
+def test_a_non_negative_stock_of_a_macro_limits_its_outflows():
+    text = with_macros(
+        '<aux name="y"><eqn>DRAIN(5)</eqn></aux>',
+        '<macro name="DRAIN"><parm>start</parm><eqn>level</eqn><variables>'
+        '<stock name="level"><eqn>start</eqn><outflow>out</outflow><non_negative/></stock>'
+        '<flow name="out"><eqn>2</eqn></flow></variables></macro>',
+    )
+    m = mn.read_xmile(text, strict=True)
+    assert m.run()["y"].tolist() == [5, 3, 1, 0, 0]
+    assert ("non_negative_outflow", "out") in {
+        (e["what"], e["name"]) for e in entries(m, "changed")
+    }
 
 
 def test_a_non_negative_stock_that_nothing_lowers_loses_nothing():

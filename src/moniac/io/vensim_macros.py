@@ -47,14 +47,14 @@ from .. import ir
 from ..core import functions as F
 from ..core.dims import REDUCERS, shown_text
 from ..core.expr import number_value, read_points
-from ..core.macros import MAX_DEPTH, check_macros
+from ..core.macros import MAX_DEPTH
 from ..errors import MoniacError, ParseError
 from ..i18n import msg
 from . import arrays
+from .macros import MAX_MACRO_PARAMS, MAX_MACROS, MAX_OUTPUT_NODES, call_order, check
 from .naming import Local, Used, canonical, dotted, plain_identifier
 from .vensim_arrays import Skip, is_vensim_number, split_name
 from .vensim_text import (
-    MAX_MACRO_PARAMS,
     OPERATOR,
     QUOTED,
     READER_FUNCTIONS,
@@ -71,13 +71,6 @@ from .vensim_text import (
 
 if TYPE_CHECKING:
     from .vensim import Definition, Reader
-
-#: The most macros that the reader makes from one file, one for each output included.
-MAX_MACROS = 1000
-#: The most variables, names, numbers and operators that the reader writes for macros
-#: beyond those of the file: in the copies of macros that it makes for outputs, in the
-#: arguments repeated for them, and the arguments that it adds to calls.
-MAX_OUTPUT_NODES = 300_000
 
 _SCAN = re.compile(rf"{QUOTED}|{OPERATOR}|{WORDS}|[(),:\[\]]", re.IGNORECASE)
 _TOKEN = re.compile(rf"{QUOTED}|{OPERATOR}|{WORDS}", re.IGNORECASE)
@@ -515,38 +508,21 @@ class Macros:
     def order(self) -> list[Macro]:
         """The macros, each after those that it calls. A macro that calls itself and
         calls nested deeper than the model allows (SEM-MACRO-3) are errors."""
-        depth: dict[str, int] = {}
-        out: list[Macro] = []
-        for start in self.by_key:
-            stack = [(start, False)]
-            path: dict[str, None] = {}
-            while stack:
-                key, done = stack.pop()
-                macro = self.by_key[key]
-                if done:
-                    del path[key]
-                    depth[key] = 1 + max((depth[k] for k in macro.calls), default=0)
-                    if depth[key] > MAX_DEPTH:
-                        raise ParseError(
-                            msg(
-                                "vensim_macro_depth",
-                                line=macro.line,
-                                name=shown_text(macro.name),
-                                limit=MAX_DEPTH,
-                            ),
-                            macro.line,
-                        )
-                    out.append(macro)
-                elif key in path:
-                    raise ParseError(
-                        msg("vensim_macro_cycle", line=macro.line, name=shown_text(macro.name)),
-                        macro.line,
-                    )
-                elif key not in depth:
-                    path[key] = None
-                    stack.append((key, True))
-                    stack.extend((k, False) for k in macro.calls if k not in depth)
-        return out
+
+        def too_deep(key: str) -> ParseError:
+            macro = self.by_key[key]
+            name, line = shown_text(macro.name), macro.line
+            return ParseError(
+                msg("vensim_macro_depth", line=line, name=name, limit=MAX_DEPTH), line
+            )
+
+        def cycle(key: str) -> None:
+            macro = self.by_key[key]
+            name, line = shown_text(macro.name), macro.line
+            raise ParseError(msg("vensim_macro_cycle", line=line, name=name), line)
+
+        calls = {key: macro.calls for key, macro in self.by_key.items()}
+        return [self.by_key[key] for key in call_order(calls, too_deep, cycle)]
 
     def body(self, macro: Macro) -> None:
         """The elements of ``macro`` with its names as identifiers."""
@@ -806,13 +782,10 @@ class Macros:
         """Check the macros of ``model`` as the compiler does, so that a file whose
         macros cannot be expanded is an error here that names the line. ``lines`` has the
         line of every variable."""
-        if not model.macros:
-            return
-        checked: list[str] = []
-        try:
-            check_macros(model, checked)
-        except MoniacError as exc:
-            name = checked[-1]
+
+        def error(name: str, text: str) -> ParseError:
             macro = self.by_ident.get(name)
             line = macro.line if macro is not None else lines.get(name, 1)
-            raise ParseError(msg("vensim_macro_check", line=line, error=str(exc)), line) from None
+            return ParseError(msg("vensim_macro_check", line=line, error=text), line)
+
+        check(model, error)

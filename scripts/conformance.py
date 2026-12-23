@@ -366,6 +366,22 @@ _ACTIVE_INITIAL = Note(
     "초기값이 Vensim으로 만든 기준 결과와 다르다. moniac의 결과는 Stella가 이 파일로 만든 "
     "`output_stella.csv`와 일치한다.",
 )
+_NON_NEGATIVE = Note(
+    SEMANTIC,
+    "The canonical output comes from PySD, which keeps a non-negative stock at zero and "
+    "leaves its flows as they are. XMILE 1.0 limits the outflows of such a stock instead "
+    "(sections 4.2 and 4.8.4), and moniac does so: an outflow takes at most what the stock "
+    "holds for one time step. When `TestStock2` is empty, its outflow `if_else` takes "
+    "nothing, so `TestStock3`, which shares that outflow and may go below zero, loses "
+    "nothing either, where PySD lets it fall to −1160; `OutFlow` and `if_else` show the "
+    "limit. `TestStock0`, `TestStock1` and `TestStock2` agree.",
+    "기준 결과는 PySD에서 나왔다. PySD는 음수가 될 수 없는 저량을 0에 묶어 두고 유량은 그대로 "
+    "둔다. XMILE 1.0은 그 대신 이런 저량의 유출량을 제한하며(4.2절, 4.8.4절), moniac도 그렇게 "
+    "한다. 유출량은 저량이 한 타임스텝 동안 가진 양까지만 가져간다. `TestStock2`가 비면 그 "
+    "유출량 `if_else`는 아무것도 가져가지 않으므로, 같은 유출량을 쓰며 0 아래로 내려갈 수 있는 "
+    "`TestStock3`도 잃는 것이 없다. PySD에서는 −1160까지 내려간다. `OutFlow`와 `if_else`에 이 "
+    "제한이 보인다. `TestStock0`, `TestStock1`, `TestStock2`는 일치한다.",
+)
 _SMOOTH_AND_STOCK = Note(
     TOOLS,
     "The canonical output lists `Input`, `Smoothed Input` and `Smoothing Time`, which the "
@@ -377,6 +393,8 @@ NOTES.update(
     {
         "tests/active_initial/test_active_initial.stmx": _ACTIVE_INITIAL,
         "tests/active_initial/test_active_initial.xmile": _ACTIVE_INITIAL,
+        "tests/non_negative_all/test_non_negative_all1.xmile": _NON_NEGATIVE,
+        "tests/non_negative_all/test_non_negative_all2.xmile": _NON_NEGATIVE,
         "tests/smooth_and_stock/test_smooth_and_stock.stmx": _SMOOTH_AND_STOCK,
         "tests/smooth_and_stock/test_smooth_and_stock.xmile": _SMOOTH_AND_STOCK,
         "tests/rounding/test_rounding.xmile": Note(
@@ -514,17 +532,32 @@ CONSTRUCTS = [
         "another use of subscripts",
         "그 밖의 첨자 용법",
     ),
-    (r"macro", "macros (T11)", "매크로(T11)"),
-    (r"the module '|a variable of a module", "modules (T11)", "모듈(T11)"),
+    (
+        r"uses 'EXPRESSION', and the file has no variable",
+        "a call of a macro that the file does not define (the conversion from Vensim left "
+        "the macro out)",
+        "파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다)",
+    ),
+    (r"macro", "macros that moniac cannot hold", "moniac이 담지 못하는 매크로"),
+    (
+        r"the module '|a variable of a module",
+        "modules that moniac does not read (from another file, with settings of their own)",
+        "moniac이 읽지 않는 모듈(다른 파일의 모듈, 자체 설정이 있는 모듈)",
+    ),
     (
         r"data equations|GET \w+ DATA|GET_",
         "data equations and `GET` functions",
         "데이터 방정식과 `GET` 함수",
     ),
     (
+        r"is non-negative in the file, and its inflow",
+        "a non-negative stock with an inflow that can be negative, which XMILE does not limit",
+        "음수가 될 수 있는 유입량이 있는, 음수가 될 수 없는 저량(XMILE은 유입량을 제한하지 않는다)",
+    ),
+    (
         r"is non-negative in the file",
-        "non-negative stocks",
-        "음수가 될 수 없는 저량",
+        "a non-negative stock with an outflow of other dimensions",
+        "차원이 다른 유출량이 있는, 음수가 될 수 없는 저량",
     ),
     (
         r"the time setting",

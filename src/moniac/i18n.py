@@ -1510,9 +1510,37 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "'{name}' uses '{ref}', a variable of a module that the file does not have or that was left out; the variable was left out",
         "ko": "'{name}'이(가) 파일에 없거나 빠진 모듈의 변수 '{ref}'을(를) 씁니다. 이 변수를 뺐습니다",
     },
-    "import_macro": {
-        "en": "the macro '{name}' was left out; macros are not read yet",
-        "ko": "매크로 '{name}'을(를) 뺐습니다. 매크로는 아직 읽지 못합니다",
+    "import_macro_filter": {
+        "en": "the macro '{name}' is an option filter (filter=\"{filter}\"), which would change every such variable of the model; moniac has no option filters, so it was left out",
+        "ko": "매크로 '{name}'은(는) 옵션 필터(filter=\"{filter}\")라서 모형의 해당 변수를 모두 바꿉니다. moniac에는 옵션 필터가 없으므로 이 매크로를 뺐습니다",
+    },
+    "import_macro_namespace": {
+        "en": "the macro '{name}' belongs to the namespace {namespace}; moniac reads the macros of the file's own names only, so it was left out",
+        "ko": "매크로 '{name}'은(는) 네임스페이스 {namespace}에 속합니다. moniac은 파일 자체 이름의 매크로만 읽으므로 이 매크로를 뺐습니다",
+    },
+    "import_macro_sim_specs": {
+        "en": "the macro '{name}' has simulation settings of its own, which a macro of moniac cannot hold; it was left out",
+        "ko": "매크로 '{name}'에 자체 시뮬레이션 설정이 있습니다. moniac의 매크로는 이를 담지 못하므로 뺐습니다",
+    },
+    "import_macro_overload": {
+        "en": "the file defines the macro '{name}' more than once (XMILE allows one definition for each number of parameters); a macro of moniac has one definition, so every definition of this name was left out",
+        "ko": "파일에 매크로 '{name}'의 정의가 둘 이상 있습니다(XMILE은 매개변수 개수마다 정의를 하나씩 둘 수 있습니다). moniac의 매크로는 정의가 하나뿐이므로 이 이름의 정의를 모두 뺐습니다",
+    },
+    "import_macro_recursive": {
+        "en": "the macro '{name}' calls itself, directly or through other macros, which a macro of moniac cannot; it was left out",
+        "ko": "매크로 '{name}'이(가) 직접 또는 다른 매크로를 거쳐 자기 자신을 호출합니다. moniac의 매크로는 그럴 수 없으므로 뺐습니다",
+    },
+    "import_macro_default": {
+        "en": "'{name}' calls the macro '{text}' without the parameters that have default values; a macro of moniac has no default values, so it was left out",
+        "ko": "'{name}'이(가) 매크로 '{text}'을(를) 기본값이 있는 매개변수 없이 호출합니다. moniac의 매크로에는 기본값이 없으므로 뺐습니다",
+    },
+    "import_macro_default_value": {
+        "en": "parameters of the macro '{name}' have default values, which a macro of moniac cannot hold. A call that gives every parameter computes the same; one that leaves a parameter out is left out",
+        "ko": "매크로 '{name}'의 매개변수에 기본값이 있는데, moniac의 매크로는 기본값을 담지 못합니다. 매개변수를 모두 주는 호출은 같은 값을 계산하고, 매개변수를 빠뜨린 호출은 뺍니다",
+    },
+    "import_macro_graphical": {
+        "en": "'{name}' is or calls a graphical function, which a macro of moniac cannot hold; it was left out",
+        "ko": "'{name}'은(는) 표 함수이거나 표 함수를 호출합니다. moniac의 매크로는 표 함수를 담지 못하므로 뺐습니다",
     },
     "import_element": {
         "en": "'{name}' is a <{tag}>, which moniac does not read; it was left out",
@@ -1726,9 +1754,25 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: {error}",
         "ko": "{where}: {error}",
     },
-    "xmile_macro_call": {
-        "en": "{where}: the equation calls the macro '{name}'; macros are not read yet",
-        "ko": "{where}: 방정식이 매크로 '{name}'을(를) 호출합니다. 매크로는 아직 읽지 못합니다",
+    "xmile_macro_count": {
+        "en": "{where}: the file has more than {limit} macros",
+        "ko": "{where}: 파일의 매크로가 {limit}개를 넘습니다",
+    },
+    "xmile_macro_params": {
+        "en": "{where}: the macro '{name}' has more than {limit} parameters",
+        "ko": "{where}: 매크로 '{name}'의 매개변수가 {limit}개를 넘습니다",
+    },
+    "xmile_macro_arity": {
+        "en": "{where}: the macro '{name}' takes {expected} parameters and is called with {got}",
+        "ko": "{where}: 매크로 '{name}'의 매개변수는 {expected}개인데 {got}개로 호출했습니다",
+    },
+    "xmile_macro_depth": {
+        "en": "{where}: the macro '{name}' calls macros more than {limit} levels deep",
+        "ko": "{where}: 매크로 '{name}'에서 매크로 호출이 {limit}단계보다 깊게 이어집니다",
+    },
+    "xmile_macro_check": {
+        "en": "{where}: {error}",
+        "ko": "{where}: {error}",
     },
     "xmile_equation": {
         "en": "{where}: cannot read the equation '{text}' ({error})",

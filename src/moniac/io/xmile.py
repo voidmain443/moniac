@@ -45,6 +45,7 @@ from .. import ir
 from ..core.dims import MAX_DIMS, REDUCERS, not_too_deep, shown_count, shown_text
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
+from ..core.macros import MAX_DEPTH
 from ..core.model import Model
 from ..errors import ModelError, ParseError
 from ..i18n import msg
@@ -59,6 +60,7 @@ from .arrays import (
     check_depth,
     element_label,
 )
+from .macros import MAX_MACRO_PARAMS, MAX_MACROS, call_order, check
 from .naming import Local, Used, canonical, identifier, is_function, plain_identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
@@ -244,6 +246,15 @@ class _Shared(XmileSyntaxError):
     """A subscript that names an element which two dimensions of the variable share."""
 
 
+class _LeftOut(XmileSyntaxError):
+    """An equation that moniac cannot hold for a reason of macros: ``what`` is the kind
+    of the entry of the report, ``params`` the words that it shows."""
+
+    def __init__(self, what: str, **params: str):
+        super().__init__(what)
+        self.what, self.params = what, params
+
+
 #: The array functions of XMILE (section 3.7.1) and of Stella that moniac reads, with
 #: moniac's function; ``MEAN`` and ``SIZE`` are written with ``SUM`` and ``ELMCOUNT``.
 #: The most parts for a whole dimension (``moniac:part``) that one variable may have.
@@ -295,6 +306,22 @@ class _Variable:
     connected: _Variable | None = None  # what a <connect> gives this input
 
 
+@dataclass
+class _Macro:
+    """One ``<macro>`` of the file (XMILE 4.8)."""
+
+    node: ET.Element
+    name: str  # as the file writes it
+    key: str  # canonical
+    where: str
+    arity: int  # the number of its parameters
+    optional: int = 0  # how many of the last ones have a default value
+    ident: str = ""  # its name in moniac
+    skip: str | None = None  # the kind of the entry that left it out
+    calls: dict[str, None] = field(default_factory=dict)  # the keys of the macros it calls
+    built: ir.Macro | None = None
+
+
 class _Reader:
     def __init__(self, root: ET.Element, report: ImportReport):
         self.root = root
@@ -313,7 +340,12 @@ class _Reader:
         self.sizes = Sizes(self.budget)
         self.chains: set[str] = set()  # the equations that compare a comparison
         self.owner: str | None = None
-        self.macros: set[str] = set()
+        self.macros: dict[str, _Macro] = {}  # the first macro of each name
+        self.macro_list: list[_Macro] = []  # every macro of the file
+        self.macro_idents: dict[str, _Macro] = {}
+        self.macro: _Macro | None = None  # the macro whose equations are being read
+        self.shared: set[str] = set()  # what no name in a macro may be (Local)
+        self.behaviors: dict[tuple[int, str], bool | None] = {}  # see default_non_negative
         self.current = ""  # the element being read, for error messages
         self.where = ""
         self._by_ident: dict[str, _Variable] | None = None
@@ -439,17 +471,24 @@ class _Reader:
 
     def default_non_negative(self, kind: str, scope: _Scope) -> bool:
         """Whether ``<behavior>`` makes every stock or every flow of the model of
-        ``scope`` non-negative (XMILE 2.6)."""
+        ``scope`` non-negative (XMILE 2.6). What a model or the file says is looked up
+        once: the children of a model in the old layout, and of the file, are many."""
         for parent in (scope.node, self.root):  # the model's own setting comes first
-            behavior = self.child(parent, "behavior")
-            if behavior is None:
-                continue
-            section = self.child(behavior, kind)
-            own = None if section is None else _flag(self.child(section, "non_negative"))
-            result = _flag(self.child(behavior, "non_negative")) if own is None else own
+            if (id(parent), kind) not in self.behaviors:
+                self.behaviors[id(parent), kind] = self.behavior(parent, kind)
+            result = self.behaviors[id(parent), kind]
             if result is not None:
                 return result
         return False
+
+    def behavior(self, parent: ET.Element, kind: str) -> bool | None:
+        """What the ``<behavior>`` of ``parent`` says of every ``kind``, or None."""
+        behavior = self.child(parent, "behavior")
+        if behavior is None:
+            return None
+        section = self.child(behavior, kind)
+        own = None if section is None else _flag(self.child(section, "non_negative"))
+        return _flag(self.child(behavior, "non_negative")) if own is None else own
 
     # ---- the model ------------------------------------------------------
     def root_model(self) -> ET.Element:
@@ -476,17 +515,17 @@ class _Reader:
         main = next((m for m in models if not m.get("name", "").strip()), None)
         if main is None:
             main = next((m for m in models if canonical(m.get("name", "")) not in named), models[0])
-        for macro in self.children(self.root, "macro"):
-            name = macro.get("name", "")
-            self.macros.add(canonical(name))
-            self.report.skipped("macro", f"/xmile/macro[@name='{name}']", name)
         return main
 
-    def ident(self, name: str, used: Used, translated: frozenset[str] | None = None) -> str:
+    def ident(
+        self, name: str, used: Used, translated: frozenset[str] | None = None, plain: bool = False
+    ) -> str:
         """An identifier for a name of the file. In a file with modules none has two
         underscores in a row: moniac writes a path with them (LANG-MOD-5), and a name
-        ``a__b`` of the root would be the element ``b`` of the module ``a``."""
-        if not self.has_modules:
+        ``a__b`` of the root would be the element ``b`` of the module ``a``. With
+        ``plain``, the names of macros and of their parameters and variables, it has
+        none in any file (LANG-MACRO-1)."""
+        if not (self.has_modules or plain):
             return identifier(name, used, translated)
         return plain_identifier(name.strip().strip('"').replace("\\n", " "), used, translated)
 
@@ -746,6 +785,8 @@ class _Reader:
         if key in self.variables:
             return ir.Name(self.variables[key].ident)
         if key in self.dims:  # the argument of ELMCOUNT
+            if self.macro is not None:
+                raise _LeftOut("macro_subscript")
             return ir.Name(self.dims[key].ident)
         if not quoted:
             if text.lower() in _BUILTIN_NAMES:
@@ -753,6 +794,8 @@ class _Reader:
             if text.lower() == "moniac.saveper":
                 return ir.Name("saveper")
             if "." in text:  # a qualified name: a variable of another model of the file
+                if self.macro is not None:  # a macro reads nothing of the models
+                    raise _UnknownName(text)
                 found = self.find(text, self.scope)
                 if found is None:
                     raise ModuleError(text)
@@ -763,6 +806,11 @@ class _Reader:
 
     def call(self, text: str, args: tuple[ir.Expr, ...], quoted: bool = False) -> ir.Expr:
         key = canonical(text)
+        macro = None if quoted else self.macros.get(key)
+        if macro is not None:  # the file's own macro, before a function of its name
+            return self.macro_call(macro, text, args)
+        if self.macro is not None and (quoted or text.upper() == "LOOKUP"):
+            raise _LeftOut("macro_graphical")  # no variable of a macro is a table
         if quoted:  # the name of a variable: the table of that name, or nothing
             var = self.variables.get(key)
             if var is None:
@@ -780,15 +828,18 @@ class _Reader:
         named = is_function(text.strip(), FUNCTION_NAMES)
         if var is not None and not named and (var.tag == "gf" or var.points is not None):
             return self.lookup(var, args)  # a variable that is no table leaves the function
-        if key in self.macros:
-            raise ParseError(msg("xmile_macro_call", where=self.where, name=text))
         if "." in text and not text.lower().startswith(("std.", "moniac.")):
+            other = self.macros.get(canonical(text.rpartition(".")[2]))
+            if other is not None and other.skip == "macro_namespace":
+                raise _LeftOut("macro_call", text=shown_text(other.name))
+            if self.macro is not None:  # a macro reads nothing of the models
+                raise _UnknownName(text)
             found = self.find(text, self.scope)  # the table of another model of the file
             if found is None or (found.tag != "gf" and found.points is None):
                 raise ModuleError(text)
             return self.lookup(found, args)
         upper = text.upper().removeprefix("STD.")
-        if upper in ARRAY_FUNCTIONS and len(args) == 1 and self.dims:
+        if upper in ARRAY_FUNCTIONS and len(args) == 1 and self.dims and self.macro is None:
             return self.array_call(upper, args[0])
         built = read_call(text, args)
         # DELAY(x, t) is DELAY_FIXED(x, t, INITIAL(x)): the second x is counted here,
@@ -845,6 +896,8 @@ class _Reader:
 
     def subscript(self, text: str, items: list[tuple[str, str]]) -> ir.Expr:
         """``text[...]``: the subscripts stand in the order of the variable's dimensions."""
+        if self.macro is not None:
+            raise _LeftOut("macro_subscript")
         var = self.variables.get(canonical(text))
         if var is None and "." in text:
             var = self.find(text, self.scope)
@@ -961,6 +1014,8 @@ class _Reader:
             ) from None
         except _Shared as exc:
             self.report.skipped("subscript_shared", var.where, var.node.get("name"), text=str(exc))
+        except _LeftOut as exc:
+            self.report.skipped(exc.what, var.where, var.node.get("name"), **exc.params)
         except ArrayError:
             self.report.skipped("array", var.where, var.node.get("name"))
         except ModuleError as exc:
@@ -1016,12 +1071,17 @@ class _Reader:
             self.report.skipped("data", "/xmile/data")
         self.sim = self.settings()
         dims = self.dimensions()
+        self.file_macros()
         box = self.child(self.model, "variables")
         base = "/xmile/model/variables" if box is not None else "/xmile/model"
         root = self.scope = _Scope(self.model, "", base, self.used)
         self.collect(root)
         self.unused_models()
         self.connect()
+        # before the equations of the models: a call asks whether its macro was left out
+        self.name_macros()
+        macros = self.read_macros()
+        self.scope = root
         taken = [var for scope in self.scopes for var in scope.taken]
         for var in taken:
             gf = var.node if var.tag == "gf" else self.child(var.node, "gf")
@@ -1033,6 +1093,8 @@ class _Reader:
         for var in taken:
             self.scope = var.scope
             element = self.element(var)
+            if element is not None:
+                element = self.initial_calls(element, var)
             names.update(self.tables[added:])
             added = len(self.tables)
             path = _strange_path(element, names) if element is not None else None
@@ -1046,9 +1108,213 @@ class _Reader:
                 elements[var.table] = ir.Element(var.table, "lookup", points=var.points)
         self.attach(taken, elements)
         modules = self.ports(elements)
-        return ir.Model(
-            "xmile_model", self.sim, tuple(elements.values()), dims=dims, modules=modules
+        model = ir.Model(
+            "xmile_model",
+            self.sim,
+            tuple(elements.values()),
+            dims=dims,
+            macros=macros,
+            modules=modules,
         )
+        check(model, self.macro_error)
+        return model
+
+    # ---- macros (XMILE 3.6.1, 4.8) ------------------------------------------
+    def file_macros(self) -> None:
+        """The ``<macro>``s of the file, counted before anything is read for them. A macro
+        that moniac cannot hold is left out here with an entry: an option filter, one in
+        a namespace of its own, one with simulation settings and a name with two or more
+        definitions (XMILE lets a name have one for each number of parameters)."""
+        nodes = self.children(self.root, "macro")
+        if len(nodes) > MAX_MACROS:
+            raise ParseError(msg("xmile_macro_count", where="/xmile", limit=MAX_MACROS))
+        for node in nodes:
+            name = node.get("name", "")
+            where = f"/xmile/macro[@name='{name}']"
+            parms = self.children(node, "parm")
+            if len(parms) > MAX_MACRO_PARAMS:
+                shown = shown_text(name)
+                raise ParseError(
+                    msg("xmile_macro_params", where=where, name=shown, limit=MAX_MACRO_PARAMS)
+                )
+            macro = _Macro(node, name, canonical(name), where, len(parms))
+            for parm in reversed(parms):
+                if parm.get("default") is None:
+                    break
+                macro.optional += 1
+            if any(parm.get("default") is not None for parm in parms):
+                self.report.ignored("macro_default_value", where, name)
+            self.macro_list.append(macro)
+            first = self.macros.setdefault(macro.key, macro)
+            if first is not macro:
+                for m in (first, macro):
+                    self.leave_out(m, "macro_overload")
+            elif node.get("filter") is not None:
+                self.leave_out(macro, "macro_filter", filter=shown_text(node.get("filter", "")))
+            elif node.get("namespace") is not None:
+                space = shown_text(node.get("namespace", ""))
+                self.leave_out(macro, "macro_namespace", namespace=space)
+            elif self.child(node, "sim_specs") is not None:
+                self.leave_out(macro, "macro_sim_specs")
+
+    def leave_out(self, macro: _Macro, what: str, **params: str) -> None:
+        """Leave ``macro`` out, with the entry ``what``; once for each macro."""
+        if macro.skip is None:
+            macro.skip = what
+            self.report.skipped(what, macro.where, macro.name, **params)
+
+    def name_macros(self) -> None:
+        """Give every macro its name in moniac. No macro has the name of a function or
+        of a variable of the root model, and no name in a macro is the name of a macro
+        or of a dimension (:class:`Local`)."""
+        for macro in self.macro_list:
+            macro.ident = self.ident(macro.name, self.used, FUNCTION_NAMES, plain=True)
+            if macro.ident != macro.name.strip():
+                self.report.changed("name", macro.where, macro.name, ident=macro.ident)
+            self.macro_idents[macro.ident] = macro
+        self.shared = {ident.lower() for ident in self.macro_idents} | self.dim_keys
+
+    def read_macros(self) -> tuple[ir.Macro, ...]:
+        """The macros of the model: each macro of the file that moniac can hold, after
+        those that it calls. A macro that calls itself, directly or through others, is
+        left out, and so is every macro that calls a macro that was left out."""
+        for macro in self.macro_list:
+            if macro.skip is None:
+                self.read_macro(macro)
+        self.macro = None
+
+        def too_deep(key: str) -> ParseError:
+            macro = self.macros[key]
+            name = shown_text(macro.name)
+            return ParseError(
+                msg("xmile_macro_depth", where=macro.where, name=name, limit=MAX_DEPTH)
+            )
+
+        def cycle(key: str) -> None:
+            self.leave_out(self.macros[key], "macro_recursive")
+
+        out: list[ir.Macro] = []
+        calls = {key: macro.calls for key, macro in self.macros.items()}
+        for key in call_order(calls, too_deep, cycle):
+            macro = self.macros[key]
+            called = next((self.macros[k] for k in macro.calls if self.macros[k].skip), None)
+            if called is not None:
+                self.leave_out(macro, "macro_call", text=shown_text(called.name))
+            if macro.skip is None and macro.built is not None:
+                out.append(macro.built)
+        return tuple(out)
+
+    def read_macro(self, macro: _Macro) -> None:
+        """The parameters, variables and result of ``macro``, whose names are its own
+        (XMILE 3.6.1). What a macro of moniac cannot hold leaves it out: a variable with
+        dimensions, a graphical function, a module or any other element."""
+        node = macro.node
+        scope = _Scope(node, "", f"{macro.where}/variables", Local(self.shared))
+        self.scope, self.macro = scope, macro
+        params: list[str] = []
+        for i, parm in enumerate(self.children(node, "parm"), start=1):
+            text, where = (parm.text or "").strip(), f"{macro.where}/parm[{i}]"
+            params.append(self.local_name(scope, parm, "parm", text, where).ident)
+        box = self.child(node, "variables")
+        for child in self.children(box) if box is not None else []:
+            tag, name = _local(child.tag), child.get("name", "")
+            where = f"{scope.base}/{tag}[@name='{name}']"
+            cause: tuple[str, dict[str, str]] | None = None
+            if tag not in ("stock", "flow", "aux"):
+                cause = ("element", {"tag": tag})
+            elif self.child(child, "dimensions") is not None:
+                cause = ("macro_subscript", {})
+            elif self.child(child, "gf") is not None:
+                cause = ("macro_graphical", {})
+            elif (
+                self.child(child, "conveyor") is not None or self.child(child, "queue") is not None
+            ):
+                cause = ("conveyor", {})
+            if cause is not None:
+                self.report.skipped(cause[0], where, name, **cause[1])
+                self.leave_out(macro, "macro_left_out", text=shown_text(name))
+                return
+            scope.taken.append(self.local_name(scope, child, tag, name, where))
+        elements: dict[str, ir.Element] = {}
+        for var in scope.taken:
+            element = self.element(var)
+            if element is not None:
+                element = self.initial_calls(element, var)
+            if element is None:
+                self.leave_out(macro, "macro_left_out", text=shown_text(var.node.get("name", "")))
+                return
+            elements[var.ident] = element
+        self.attach(scope.taken, elements)
+        self.once(node, "eqn", macro.where, macro.name)
+        result_of = _Variable(node, "macro", macro.key, macro.ident, macro.where, scope)
+        result = self.equation(result_of, self.text(node, "eqn"))
+        if result is None:  # the entry is there: no equation, or one that moniac cannot hold
+            macro.skip = "result"
+            return
+        if self.child(node, "views") is not None:
+            self.report.ignored("layout", f"{macro.where}/views")
+        doc = self.common(result_of)["doc"]
+        macro.built = ir.Macro(macro.ident, tuple(params), tuple(elements.values()), result, doc)
+
+    def local_name(
+        self, scope: _Scope, node: ET.Element, tag: str, name: str, where: str
+    ) -> _Variable:
+        """A parameter or a variable of a macro, with an identifier that is no function's
+        name: a macro may call the function as well."""
+        key = canonical(name)
+        if key in scope.variables:
+            raise ParseError(msg("xmile_duplicate", where=where, name=shown_text(name)))
+        local = self.ident(name, scope.used, FUNCTION_NAMES, plain=True)
+        if local != name.strip():
+            self.report.changed("name", where, name, ident=local)
+        var = _Variable(node, tag, key, local, where, scope, local)
+        scope.variables[key] = var
+        return var
+
+    def macro_call(self, macro: _Macro, text: str, args: tuple[ir.Expr, ...]) -> ir.Expr:
+        """A call of ``macro``, whose name the equation writes as ``text``."""
+        var = self.variables.get(macro.key)
+        if var is not None and (var.tag == "gf" or var.points is not None):
+            # a call of a table of that name could mean either
+            raise ParseError(msg("xmile_duplicate", where=self.where, name=shown_text(text)))
+        if macro.skip is not None:
+            raise _LeftOut("macro_call", text=shown_text(macro.name))
+        if len(args) != macro.arity:
+            if macro.arity - macro.optional <= len(args) < macro.arity:
+                raise _LeftOut("macro_default", text=shown_text(macro.name))
+            raise ParseError(
+                msg(
+                    "xmile_macro_arity",
+                    where=self.where,
+                    name=shown_text(macro.name),
+                    expected=macro.arity,
+                    got=len(args),
+                )
+            )
+        if self.macro is not None:
+            self.macro.calls[macro.key] = None
+        return ir.Call(macro.ident, args)
+
+    def initial_calls(self, element: ir.Element, var: _Variable) -> ir.Element | None:
+        """``element`` without a call of a macro where moniac allows none (LANG-MACRO-2):
+        a stock that calls one in its initial value is left out with an entry, and a
+        constant that calls one is an auxiliary, which computes the same."""
+        if not self.macro_idents or element.kind not in ("stock", "const"):
+            return element
+        trees = [element.equation, *(case.equation for case in element.cases)]
+        if not any(c.func in self.macro_idents for t in trees if t for c in ir.calls(t)):
+            return element
+        if element.kind == "const":
+            return replace(element, kind="aux")
+        self.report.skipped("macro_initial", var.where, var.node.get("name"))
+        return None
+
+    def macro_error(self, name: str, text: str) -> ParseError:
+        """The error of the check of the macros (:func:`moniac.io.macros.check`) at the
+        macro or the variable ``name``."""
+        macro, var = self.macro_idents.get(name), self.by_ident().get(name)
+        where = macro.where if macro else var.where if var else "/xmile"
+        return ParseError(msg("xmile_macro_check", where=where, error=text))
 
     def common(self, var: _Variable) -> dict:
         doc = self.text(var.node, "doc")
@@ -1325,7 +1591,7 @@ class _Reader:
         zero, which the report says. What the limits write is counted for the file
         before it is written (:data:`moniac.io.arrays.MAX_WRITTEN`).
         """
-        idents = self.by_ident()
+        idents = {var.ident: var for var in taken}  # of the models, or of one macro
         limits: dict[str, list[tuple[_Variable, list[str], int]]] = {}
         for var in taken:
             if elements.get(var.ident, _NONE).kind != "stock" or not self.flag(var, "stock"):
@@ -1389,6 +1655,7 @@ class _Reader:
     def attach(self, taken: list[_Variable], elements: dict[str, ir.Element]) -> None:
         """Connect the flows to the stocks that name them as ``<inflow>``/``<outflow>``."""
         ends: dict[str, dict[str, list[str]]] = {}  # flow -> {"in": stocks, "out": stocks}
+        wheres = {var.ident: var.where for var in taken}
         for var in taken:
             if var.tag != "stock" or elements.get(var.ident, _NONE).kind != "stock":
                 continue
@@ -1407,7 +1674,7 @@ class _Reader:
             element = elements[flow]
             if element.kind != "flow":  # an auxiliary or a constant used as a flow
                 element = self.as_flow(element)
-                self.report.changed("aux_as_flow", self.by_ident()[flow].where, flow)
+                self.report.changed("aux_as_flow", wheres[flow], flow)
             if len(sides["in"]) <= 1 and len(sides["out"]) <= 1:
                 element = replace(
                     element,
