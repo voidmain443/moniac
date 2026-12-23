@@ -505,16 +505,23 @@ mapping with these keys. `id` is required, and any other key is kept and changes
 Running an experiment runs the baseline and the scenario with the same settings.
 
 - `id`: text. A whole number or a date that YAML reads becomes its text (`2030`,
-  `2030-01-01`); any other value is an error.
+  `2030-01-01`); any other value is an error, and so are two experiments with
+  the same `id` and the `id` `baseline`, the name of the baseline run.
 - `question`: text, or a mapping from language code to text.
-- `params`: the constants of the model that the scenario changes, and their values. A
-  constant with dimensions may be named with the elements to change in brackets, as in
-  `capacity[provinces]`. A value is a finite number, or text that is a number of the
-  language ([LANG-LEX-6](#LANG-LEX-6)).
-- `baseline`: the constants that the baseline run changes, written as `params`.
+- `params`: the constants, lookups and data variables of the model that the scenario
+  changes, and their values. A constant with dimensions may be named with the elements to
+  change in brackets, as in `capacity[provinces]`. The value of a constant or a data
+  variable is a finite number, or text that is a number of the language
+  ([LANG-LEX-6](#LANG-LEX-6)). The value of a lookup is the list of its points, at least
+  one pair of such numbers, as in `[[0, 0], [1, 3]]`, and replaces all its points.
+- `baseline`: what the baseline run changes, written as `params`.
 - `run`: the settings of both runs: `start`, `stop`, `dt`, `saveper` and `method` as in
-  `time` ([LANG-FM-1](#LANG-FM-1)), and `seed`, the whole number from which the random
-  numbers come. The unit of time belongs to the model and is no setting of a run.
+  `time` ([LANG-FM-1](#LANG-FM-1)); `seed`, the whole number from which the random
+  numbers come, or `rng`, another name for it (both with different values is an error);
+  and `data`, a mapping from data variables to finite numbers, over which `params` and
+  `baseline` win. The unit of time and the constants belong to the model and are no
+  settings of a run: a constant to change in both runs stands under `baseline` and under
+  `params`.
 - `watch`: a list of the variables to compare: stocks, flows, auxiliaries and data. The
   name of a variable with dimensions stands for all its elements, and `people[seoul]` for
   one of them.

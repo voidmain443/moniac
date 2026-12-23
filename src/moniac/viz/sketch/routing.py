@@ -19,6 +19,10 @@ from .text import num as _f
 #: one for every eight units, so a longer link than 2,400 units has them further apart.
 MAX_SAMPLES = 300
 
+#: The most comparisons of a piece of a curve with a drawn piece that one diagram makes.
+#: The links after that keep clear of boxes, and may cross more of the links before them.
+MAX_COMPARISONS = 3_000_000_000
+
 
 class Routing:
     """The part of :class:`~moniac.viz.sketch.layout.Layout` that draws links and markers.
@@ -44,6 +48,7 @@ class Routing:
         rects = np.array([n.bbox() for n in self.nodes.values()] + pipe_rects or np.zeros((0, 4)))
         drawn = Segments()
         self._n_segs: list[int] = []
+        self._comparisons = 0
         for row in self.link_table:
             s, t = row["source"], row["target"]
             if s not in self.nodes or t not in self.nodes or s == t:
@@ -91,7 +96,12 @@ class Routing:
             area = (x0 - 4, y0 - 4, x1 + 4, y1 + 4)
             keep = _touching(rects, area)
             keep[list(ends)] = False
-            others, near = rects[keep], drawn.near(area)
+            others = rects[keep]
+            if self._comparisons < MAX_COMPARISONS:
+                near = drawn.near(area)
+                self._comparisons += len(near) * (n_samples - 1) * len(curves)
+                if self._comparisons > MAX_COMPARISONS:  # not this link, and none after it
+                    self._comparisons, near = MAX_COMPARISONS, near[:0]
         for sign, frac, p0, c, p2, xs, ys in curves:
             if len(others):
                 inside = (

@@ -127,6 +127,38 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: '{name}' is not a constant of the model.{hint}",
         "ko": "{where}: '{name}'은(는) 모형의 상수가 아닙니다.{hint}",
     },
+    "spec_input": {
+        "en": "{where}: '{name}' is not a constant, a lookup or a data variable of the model.{hint}",
+        "ko": "{where}: '{name}'은(는) 모형의 상수, 표 함수, 자료 변수가 아닙니다.{hint}",
+    },
+    "spec_data": {
+        "en": "{where}: '{name}' is not a data variable of the model.{hint}",
+        "ko": "{where}: '{name}'은(는) 모형의 자료 변수가 아닙니다.{hint}",
+    },
+    "spec_points": {
+        "en": "{where}: '{key}' is a lookup and takes a list of points such as "
+        "[[0, 0], [1, 3]], not '{text}'",
+        "ko": "{where}: '{key}'은(는) 표 함수이므로 [[0, 0], [1, 3]] 같은 점의 목록을 "
+        "써야 하는데 '{text}'입니다",
+    },
+    "spec_run_input": {
+        "en": "{where}: '{key}' belongs to the model and is not a setting of the run. To change "
+        "it in both runs, write it under 'baseline' and under 'params'",
+        "ko": "{where}: '{key}'은(는) 모형에 속하며 실행의 설정이 아닙니다. 두 실행에서 모두 "
+        "바꾸려면 'baseline'과 'params'에 각각 쓰십시오",
+    },
+    "spec_two_seeds": {
+        "en": "{where}: 'seed' and 'rng' mean the same and differ: {seed} and {rng}",
+        "ko": "{where}: 'seed'와 'rng'는 뜻이 같은데 값이 다릅니다: {seed}, {rng}",
+    },
+    "spec_id_baseline": {
+        "en": "{where}: the id '{name}' is the name of the baseline run; give the experiment another",
+        "ko": "{where}: id '{name}'은(는) 기준 시나리오의 이름이므로 다른 id를 쓰십시오",
+    },
+    "spec_same_id": {
+        "en": "two thought experiments have the id '{name}'",
+        "ko": "id가 '{name}'인 사고실험이 둘입니다",
+    },
     "spec_variable": {
         "en": "{where}: '{name}' is not a variable that a run records.{hint}",
         "ko": "{where}: '{name}'은(는) 실행 결과에 나오는 변수가 아닙니다.{hint}",

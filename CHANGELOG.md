@@ -198,6 +198,12 @@ All notable changes are listed here. The format follows
   A line break or a run of blanks in a unit is still written as one blank, and the line
   of one element (`definition_line`, the `repr` of a variable) is written as before
   (LANG-LIMIT-1).
+- A document may now be refused when it is read for what stands under `experiments` or
+  `game` (LANG-FM-3, LANG-FM-4): a name under `params`, `baseline` or `watch` that the
+  model does not have, a value that is no number (or, for a lookup, no list of points), a
+  constant or an unknown key under `run`, a second experiment with the same `id`, the
+  `id` `baseline`, or an unknown key under `game`. Version 0.2.0 read such a document, and the error came when
+  the experiment ran, or never.
 
 ### Fixed
 
@@ -382,8 +388,10 @@ All notable changes are listed here. The format follows
     drawing a link no longer grows with its length: a position of 1.6e6 took 485 MB.
   - A diagram of 400 constants that one auxiliary adds takes 2.6 s and 114 MB, where it
     took 24 s and 500 MB. With more than 1,000 variables and links together the
-    variables stand in rows and links take plain curves. A causal loop diagram with
-    links longer than 2,400 units may bend one of them another way than before.
+    variables stand in rows and links take plain curves. A diagram with a link longer
+    than 2,400 units may bend one of them another way than before. A dense causal loop
+    diagram, 950 links between 45 variables, takes 5 s: after 3 billion comparisons
+    the remaining links keep clear of names and no longer of the links before them.
   - `mn.plot` and `sd.plot` draw a variable with more than eight elements, which ended in
     an `IndexError`: up to 24 lines differ in colour and line style, and of more elements
     the first 24 are drawn and the legend says how many there are.

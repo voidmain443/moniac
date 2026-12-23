@@ -61,7 +61,9 @@ Double-clicking a slider also puts it back, and the Reset button resets every co
 The menu at the top lists the thought experiments in the model file. Choosing one sets its
 constants, shows its question above the diagram and selects the first variable it watches.
 For `stock_management`, `full_pipeline` asks what happens when the supply line counts as
-much as inventory. Reset returns to the default run.
+much as inventory. Reset returns to the default run. The studio changes whole constants
+only. An experiment that changes a lookup, a data variable, one element of a constant, the
+baseline or the settings of the run is shown in full by `m.experiment(id)`.
 
 ## Keep runs to compare
 

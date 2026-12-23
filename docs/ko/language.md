@@ -272,7 +272,7 @@ Vensim 제어 줄(`INITIAL TIME = 0`, `FINAL TIME = 100`, `TIME STEP = 0.25`, `S
 | `experiments` | 사고실험(아래). |
 | `game` | 의사결정 게임(아래). |
 | `summary` | `description`이 없을 때 설명으로 보여 준다. |
-| `layout: {name: [x, y]}` | 그림에서 변수를 그리는 자리([LANG-FM-5](spec/language.md#LANG-FM-5)). |
+| `layout: {name: [x, y]}` | 구조도에서 변수를 그리는 자리([LANG-FM-5](spec/language.md#LANG-FM-5)). |
 
 ### 사고실험
 
@@ -287,9 +287,17 @@ experiments:
 ```
 
 `m.experiment("debt_crisis")`는 기준 시나리오와 비교 시나리오를 실행하고 결과를 돌려준다. 결과에서는
-`question`, `table()`, `plot(column)`을 쓸 수 있다. `params`와 `baseline`에는 모형의 상수와 유한한
-숫자를, `watch`에는 변수를, `run`에는 `start`, `stop`, `dt`, `saveper`, `method`, `seed`를 쓴다. 그 밖의
-것은 사고실험과 키와 줄 번호를 밝히는 `ParseError`다([LANG-FM-3](spec/language.md#LANG-FM-3)).
+`question`, `table()`, `plot(column)`을 쓸 수 있다. `params`와 `baseline`에는 상수와 자료 변수의
+숫자, 그리고 표 함수의 점을 적는다.
+
+```yaml
+    params: {growth_rate: 0.03, effect_of_crowding: [[0, 1], [1, 0.5], [2, 0]]}
+```
+
+`watch`에는 변수를 적는다. `run`의 설정은 `start`, `stop`, `dt`, `saveper`, `method`, `seed`(또는
+`rng`)와, 자료 변수의 숫자를 적는 `data`다. 상수는 `run`에 적지 않는다. 두 실행에서 모두 바꾸려면
+`baseline`과 `params`에 각각 적는다. `id`는 사고실험마다 달라야 하며 `baseline`은 쓸 수 없다. 그 밖의 것은 사고실험과 키와 줄
+번호를 밝히는 `ParseError`다([LANG-FM-3](spec/language.md#LANG-FM-3)).
 
 ### 의사결정 게임
 

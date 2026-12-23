@@ -905,10 +905,11 @@ def test_what_a_thought_experiment_may_hold():
         ("[{id: a, params: {rate: true}}]", "'rate' must be a finite number"),
         ("[{id: a, params: {rate: 1" + "0" * 400 + "}}]", "'rate' must be a finite number"),
         ("[{id: a, params: [rate]}]", "'params' must be a mapping"),
-        ("[{id: a, params: {rat: 1}}]", "'rat' is not a constant of the model. Did you mean"),
-        ("[{id: a, baseline: {people: 1}}]", "'people' is not a constant of the model"),
+        ("[{id: a, params: {rat: 1}}]", "'rat' is not a constant, a lookup or a data variable"),
+        ("[{id: a, baseline: {people: 1}}]", "'people' is not a constant, a lookup or"),
         ("[{id: a, params: {'limit[east]': 1}}]", "east"),
-        ("[{id: a, params: {'rate[north]': 1}}]", "is not a constant of the model"),
+        ("[{id: a, params: {'rate[north]': 1}}]", "is not a constant, a lookup or"),
+        ("[{id: a, params: {rate: [1, 2]}}]", "'rate' must be a finite number, not '[1, 2]'"),
         ("[{id: a, watch: [nope]}]", "'nope' is not a variable that a run records"),
         ("[{id: a, watch: [rate]}]", "'rate' is not a variable that a run records"),
         ("[{id: a, watch: people}]", "'watch' must be a list"),
@@ -916,6 +917,14 @@ def test_what_a_thought_experiment_may_hold():
         ("[{id: a, run: {replicates: 3}}]", "'replicates' is not one of its settings: start"),
         ("[{id: a, run: {method: guess}}]", "there is no integration method 'guess'"),
         ("[{id: a, run: {seed: 1.5}}]", "'seed' must be a whole number"),
+        ("[{id: a, run: {rng: 1.5}}]", "'rng' must be a whole number"),
+        ("[{id: a, run: {seed: 1, rng: 2}}]", "'seed' and 'rng' mean the same and differ: 1 and 2"),
+        ("[{id: a, run: {rate: 1}}]", "write it under 'baseline' and under 'params'"),
+        ("[{id: a, run: {'limit[south]': 1}}]", "write it under 'baseline' and under 'params'"),
+        ("[{id: a, run: {data: {rate: 1}}}]", "'rate' is not a data variable of the model"),
+        ("[{id: a, run: {data: 5}}]", "'data' must be a mapping"),
+        ("[{id: baseline, params: {rate: 2}}]", "the id 'baseline' is the name of the baseline"),
+        ("[{id: 1}, {id: b}, {id: '1'}]", "two thought experiments have the id '1'"),
     ],
 )
 def test_another_thought_experiment_is_an_error_that_names_it(value, message):
@@ -929,6 +938,69 @@ def test_another_thought_experiment_is_an_error_that_names_it(value, message):
     for use in (lambda: m.experiments, m.explore, m.experiment, lambda: m.studio(port=0)):
         with pytest.raises(mn.ParseError, match="must be a list"):
             use()
+
+
+_TABLE = """```sd
+stock water = 10
+const rate = 5
+lookup effect = (0, 0), (1, 1)
+data inflow_data
+flow fill: -> water = inflow_data
+flow drain: water -> = water / rate * effect(water / 10)
+@sim stop=4 dt=1
+```
+"""
+
+
+def _table(experiment: str) -> str:
+    return f"---\nexperiments:\n  - {{id: e, {experiment}}}\n---\n{_TABLE}"
+
+
+@pytest.mark.spec("LANG-FM-3")
+@pytest.mark.parametrize(
+    ("experiment", "changes"),
+    [
+        ("params: {effect: [[0, 0], [1, 3]]}", {"effect": [(0, 0), (1, 3)]}),
+        ("params: {effect: [[1, '3e0'], [0, 0]]}", {"effect": [(0, 0), (1, 3)]}),
+        ("params: {effect: [[0, 2]]}", {"effect": [(0, 2)]}),
+        ("params: {inflow_data: 1}", {"inflow_data": 1}),
+        ("params: {rate: 2}, run: {rng: 3}", {"rate": 2}),
+        ("params: {rate: 2}, run: {seed: 3, rng: 3}", {"rate": 2}),
+    ],
+)
+def test_an_experiment_changes_what_a_run_takes(experiment, changes):
+    """Version 0.2.0 ran these: a lookup, a data variable and ``rng``."""
+    for m in (mn.parse(_table(experiment)), mn.parse(mn.parse(_table(experiment)).to_markdown())):
+        got = m.experiment("e", data={"inflow_data": 0.5})
+        rng = 3 if "rng" in experiment else 0
+        assert got["e"].equals(m.run(changes, data={"inflow_data": 0.5}, rng=rng))
+        assert got["e"].attrs["rng"] == rng
+        assert not got["e"].equals(got["baseline"])
+
+
+@pytest.mark.spec("LANG-FM-3")
+def test_an_experiment_changes_the_baseline_and_gives_data():
+    m = mn.parse(
+        _table(
+            "params: {inflow_data: 2}, baseline: {effect: [[0, 0], [1, 3]]}, run: {data: {inflow_data: 1}}"
+        )
+    )
+    got = m.experiment("e")
+    data = {"inflow_data": 1}
+    assert got["baseline"].equals(m.run({"effect": [(0, 0), (1, 3)]}, data=data))
+    assert got["e"].equals(m.run({"inflow_data": 2}))  # params win over the data of the run
+
+
+@pytest.mark.spec("LANG-FM-3")
+@pytest.mark.parametrize(
+    "points",
+    ["[]", "5", "abc", "{0: 1}", "[1, 2]", "[[0, 1, 2]]", "[[0]]", "[[0, abc]]", "[[0, .inf]]",
+     "[[.nan, 0]]", "[[0, true]]", "[[0, [1]]]", "[[0, 0], null]", "null", "'(0, 0), (1, 3)'"],
+)  # fmt: skip
+def test_what_is_no_list_of_points_is_an_error(points):
+    for key in ("params", "baseline"):
+        with pytest.raises(mn.ParseError, match="line 3: thought experiment 'e': 'effect'"):
+            mn.parse(_table(f"{key}: {{effect: {points}}}"))
 
 
 @pytest.mark.spec("LANG-FM-3")

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html
 import math
+from typing import Any
 
 from ..core.frames import expand_families
 from ..core.symbolic import plain
@@ -99,7 +100,7 @@ class Explorer:
         tried: dict[str, list[float]] = {}
         for spec in model.experiments:
             for k, v in (spec.get("params") or {}).items():
-                if isinstance(v, (int, float)):
+                if k in numbers and isinstance(v, (int, float)):  # no points of a lookup
                     tried.setdefault(k, []).append(v)
         units = model.units
         given = dict(ranges or {})
@@ -135,7 +136,8 @@ class Explorer:
         self.baseline = model.run(**run_kwargs)
         self.watch = self._check_watch(watch)
         self._default_watch = list(self.watch)
-        self.values: dict[str, float] = dict(self.defaults)
+        #: what the next run changes; an experiment may add the points of a lookup
+        self.values: dict[str, Any] = dict(self.defaults)
         self.result = self.baseline
         self.experiment_id: str | None = None
         self.question: str | None = None
@@ -183,8 +185,7 @@ class Explorer:
             raise ModelError(msg("explore_no_experiment", id=id, names=names))
         self.values = dict(self.defaults)
         for k, v in (spec.get("params") or {}).items():
-            if isinstance(v, (int, float)):
-                self.values[k] = float(v)
+            self.values[k] = float(v) if isinstance(v, (int, float)) else v
         watch = expand_families(self.baseline, spec.get("watch") or [])
         watch = [w for w in watch if w in self.baseline.columns]
         self.watch = watch or list(self._default_watch)

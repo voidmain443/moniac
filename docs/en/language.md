@@ -299,10 +299,18 @@ experiments:
 ```
 
 `m.experiment("debt_crisis")` runs the baseline and the scenario and returns a result with
-`question`, `table()` and `plot(column)`. `params` and `baseline` take constants of the
-model and finite numbers, `watch` takes variables, and `run` takes `start`, `stop`, `dt`,
-`saveper`, `method` and `seed`. Anything else is a `ParseError` that names the experiment,
-the key and the line ([LANG-FM-3](spec/language.md#LANG-FM-3)).
+`question`, `table()` and `plot(column)`. `params` and `baseline` take numbers for
+constants and data variables, and the points of a lookup:
+
+```yaml
+    params: {growth_rate: 0.03, effect_of_crowding: [[0, 1], [1, 0.5], [2, 0]]}
+```
+
+`watch` takes variables, and `run` takes `start`, `stop`, `dt`, `saveper`, `method`,
+`seed` (or `rng`) and `data`, numbers for data variables. A constant does not go under
+`run`: to change it in both runs, write it under `baseline` and under `params`. Every
+experiment has an `id` of its own, other than `baseline`. Anything else is a `ParseError` that names the
+experiment, the key and the line ([LANG-FM-3](spec/language.md#LANG-FM-3)).
 
 ### Decision games
 

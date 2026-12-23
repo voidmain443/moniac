@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime
 import math
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from ..errors import ModelError, ParseError, shown_text
 from ..i18n import msg
@@ -24,7 +24,11 @@ if TYPE_CHECKING:
     from .model import Model
 
 #: The settings that ``run`` of a thought experiment may give.
-RUN_KEYS = ("start", "stop", "dt", "saveper", "method", "seed")
+RUN_KEYS = ("start", "stop", "dt", "saveper", "method", "seed", "rng", "data")
+#: The kinds of elements that a run takes values for (``Model.run(params)``).
+INPUTS = ("const", "lookup", "data")
+#: The name of the first run of an experiment, which no scenario can have.
+BASELINE = "baseline"
 #: The keys of ``game``.
 GAME_KEYS = ("decision", "switch", "observe", "period", "horizon", "score", "minimize")
 
@@ -83,23 +87,68 @@ class _Reader:
             raise self.fail(message, path, name=shown_text(name), hint=hint)
         return found, inside[:-1] if bracket else None
 
-    def constant(self, name: object, *path: str, part: bool = True) -> str:
-        """The name of a constant; with ``part``, or of some of its elements."""
+    def constant(self, name: object, *path: str) -> str:
+        """The name of a constant."""
 
         def fits(e: Element) -> bool:
             return e.kind == "const"
 
         e, inside = self._element(name, path, fits, "spec_constant")
-        if inside is None:
-            return e.name
-        if not part:
+        if inside is not None:
             raise self.fail("spec_constant", path, name=shown_text(name), hint="")
+        return e.name
+
+    def changes(self, value: object, key: str) -> dict:
+        """What a run changes, as ``Model.run(params)`` takes it: numbers for constants,
+        for some elements of one and for data variables, and points for lookups."""
+        out = {}
+        for name, given in self.mapping(value, key).items():
+            e, shown = self._input(name, key, name)
+            read = self.points if e.kind == "lookup" else self.number
+            out[shown] = read(given, key, name)
+        return out
+
+    def _input(self, name: object, *path: str) -> tuple[Element, str]:
+        """The element that a run takes a value for, and its name with the elements."""
+
+        def fits(e: Element) -> bool:
+            return e.kind in INPUTS
+
+        e, inside = self._element(name, path, fits, "spec_input")
+        if inside is None:
+            return e, e.name
+        if e.kind != "const":
+            raise self.fail("spec_input", path, name=shown_text(name), hint="")
         labels = tuple(x.strip().strip("\"'") for x in inside.split(","))
         try:
             key_subs(labels, [self.model.dims[d] for d in e.dims or ()], e.name)
         except ModelError as exc:
             raise self.fail("spec_element", path, error=exc) from None
-        return f"{e.name}[{','.join(labels)}]"
+        return e, f"{e.name}[{','.join(labels)}]"
+
+    def points(self, value: object, *path: str) -> list[list[int | float]]:
+        """The points of a lookup: at least one pair of finite numbers (LANG-DEF-8)."""
+        pairs = isinstance(value, (list, tuple)) and all(
+            isinstance(p, (list, tuple)) and len(p) == 2 for p in value
+        )
+        if not pairs or not value:
+            key, text = shown_text(path[-1]), shown_text(value)
+            raise self.fail("spec_points", path, key=key, text=text)
+        return [[self.number(x, *path) for x in p] for p in cast(Any, value)]
+
+    def data(self, value: object, *path: str) -> dict[str, int | float]:
+        """The numbers of data variables, as ``Model.run(data=...)`` takes them."""
+
+        def fits(e: Element) -> bool:
+            return e.kind == "data"
+
+        out = {}
+        for name, number in self.mapping(value, path[-1]).items():
+            e, inside = self._element(name, (*path, name), fits, "spec_data")
+            if inside is not None:
+                raise self.fail("spec_data", (*path, name), name=shown_text(name), hint="")
+            out[e.name] = self.number(number, *path, name)
+        return out
 
     def variable(self, name: object, *path: str | int, whole: bool = True) -> str:
         """The name of a variable of a run, or of one of its elements. A variable with
@@ -143,6 +192,8 @@ def _experiment(model: Model, spec: object, i: int) -> dict:
     name = _text(spec.get("id"))
     if not name:
         raise read.fail("spec_text", ("id",), key="id", text=shown_text(spec.get("id")))
+    if name == BASELINE:
+        raise read.fail("spec_id_baseline", ("id",), name=name)
     out["id"] = name
     read.where = msg("where_experiment", name=f"'{shown_text(name)}'")
     question = spec.get("question")
@@ -152,8 +203,7 @@ def _experiment(model: Model, spec: object, i: int) -> dict:
             raise read.fail("spec_text", ("question",), key="question", text=shown_text(text))
     for key in ("params", "baseline"):
         if key in spec:
-            given = read.mapping(spec[key], key)
-            out[key] = {read.constant(n, key, n): read.number(v, key, n) for n, v in given.items()}
+            out[key] = read.changes(spec[key], key)
     if "watch" in spec:
         out["watch"] = read.variables(spec["watch"], "watch")
     if "run" in spec:
@@ -165,6 +215,8 @@ def _run_settings(read: _Reader, given: dict) -> dict:
     out: dict = {}
     for key, value in given.items():
         if key not in RUN_KEYS:
+            if _is_input(read.model, key):
+                raise read.fail("spec_run_input", ("run", key), key=shown_text(key))
             known = ", ".join(RUN_KEYS)
             raise read.fail("spec_key", ("run", key), key=shown_text(key), names=known)
         if key == "method":
@@ -173,12 +225,26 @@ def _run_settings(read: _Reader, given: dict) -> dict:
                 raise read.fail("spec_element", ("run", key), error=error)
             out[key] = value.lower()
             continue
+        if key == "data":
+            out[key] = read.data(value, "run", key)
+            continue
         out[key] = read.number(value, "run", key)
-        if key == "seed" and out[key] != int(out[key]):
-            raise read.fail("spec_whole", ("run", key), key=key, text=shown_text(value))
-        if key == "seed":
+        if key in ("seed", "rng"):
+            if out[key] != int(out[key]):
+                raise read.fail("spec_whole", ("run", key), key=key, text=shown_text(value))
             out[key] = int(out[key])
+    if out.get("seed", out.get("rng")) != out.get("rng", out.get("seed")):
+        raise read.fail("spec_two_seeds", ("run", "rng"), seed=out["seed"], rng=out["rng"])
     return out
+
+
+def _is_input(model: Model, key: object) -> bool:
+    """Whether ``key`` names what belongs under ``params``, with or without brackets."""
+    try:
+        e = model.elements.get(normalize_name(str(key).partition("[")[0]))
+    except ModelError:
+        return False
+    return e is not None and e.kind in INPUTS
 
 
 def read_experiments(model: Model) -> list[dict]:
@@ -189,7 +255,14 @@ def read_experiments(model: Model) -> list[dict]:
     if not isinstance(given, (list, tuple)):
         read = _Reader(model, msg("where_front_matter"), ("experiments",))
         raise read.fail("spec_list", (), key="experiments", text=shown_text(given))
-    return [_experiment(model, spec, i) for i, spec in enumerate(given)]
+    out: dict[str, dict] = {}
+    for i, spec in enumerate(given):
+        read = _experiment(model, spec, i)
+        if read["id"] in out:
+            error = msg("spec_same_id", name=shown_text(read["id"]))
+            raise FrontMatterError(error, ("experiments", i, "id"))
+        out[read["id"]] = read
+    return list(out.values())
 
 
 def read_game(model: Model) -> dict:
@@ -209,7 +282,7 @@ def read_game(model: Model) -> dict:
         raise read.fail("spec_missing", (), key="decision")
     for key in ("decision", "switch"):
         if key in out:
-            out[key] = read.constant(out[key], key, part=False)
+            out[key] = read.constant(out[key], key)
     if "observe" in out:
         out["observe"] = read.variables(out["observe"], "observe", whole=False)
     if "score" in out:

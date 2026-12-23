@@ -749,7 +749,10 @@ solow.diagram("cld")       # causal loop diagram of the same model
 A diagram looks for a free place for every variable and for curves that cross little. With
 more than 1,000 variables and links together it does not search: the variables stand in
 rows in the order of the model, and links may run over names. Every variable and link is
-still drawn. For a large model, `expand=` and modules, or `positions=`, give a better view.
+still drawn. Below that size, a diagram compares each link with the links before it at most
+3 billion times. A causal loop diagram of closely connected variables reaches this at about
+300 links; the links after that still keep clear of names, but may cross more of the
+others. For a large model, `expand=` and modules, or `positions=`, give a better view.
 
 A causal loop diagram can also be written on its own, without equations:
 

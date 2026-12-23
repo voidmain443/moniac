@@ -5507,9 +5507,13 @@ def test_the_answer_of_a_model_is_read_in_one_pass():
 
 def _drawn(text: str, seconds: float, megabytes: float) -> str:
     """The diagram of ``text``, within the bounds; the memory is traced in a second call."""
+    return _within(mn.parse(text), seconds, megabytes)
+
+
+def _within(m, seconds: float, megabytes: float) -> str:
+    """The diagram of a model or a causal loop diagram, as :func:`_drawn` measures it."""
     import tracemalloc
 
-    m = mn.parse(text)
     svg = _in_time(seconds, lambda: m.diagram().svg)
     tracemalloc.start()
     try:
@@ -5527,6 +5531,36 @@ def test_a_diagram_of_many_variables_takes_seconds():
     hub = "".join(f"const c{i} = 1\n" for i in range(220))
     svg = _drawn(hub + "aux y = " + " + ".join(f"c{i}" for i in range(220)), 2, 10)
     assert svg.count(' data-src="') == 220
+
+
+def test_the_links_of_a_dense_diagram_are_compared_at_most_a_number_of_times(monkeypatch):
+    """Every link was compared with all pieces of the links before it. Of 25 variables and
+    100 links the diagram took 3.8 s and 105 MB before the review and takes 0.3 s and 6 MB;
+    950 links between 45 variables still took 16 s, and take 5 s."""
+    import random
+
+    from moniac.viz.sketch import routing
+
+    rng = random.Random(7)
+    names = [f"v{i}" for i in range(25)]
+    c = mn.cld("".join("{} -> {} (+)\n".format(*rng.sample(names, 2)) for _ in range(100)))
+    whole = _within(c, 1.5, 30)
+
+    made = []
+    crossings = routing._crossings
+
+    def counted(xs, ys, segs):
+        made.append(len(segs) * (len(xs) - 1))
+        return crossings(xs, ys, segs)
+
+    monkeypatch.setattr(routing, "_crossings", counted)
+    assert c.diagram().svg == whole
+    assert 50_000_000 < sum(made) < 3_000_000_000
+    made.clear()
+    monkeypatch.setattr(routing, "MAX_COMPARISONS", 20_000_000, raising=False)
+    svg = c.diagram().svg
+    assert 10_000_000 < sum(made) <= 20_000_000
+    assert svg != whole and svg.count(' data-src="') == whole.count(' data-src="')
 
 
 def test_a_diagram_above_the_size_of_the_search_draws_everything_in_rows(monkeypatch):
