@@ -108,3 +108,8 @@ names the variable, the function and the limit. The reader does not count these 
 second time. Of the other functions with a memory, `SMOOTH`, `SMOOTH3`, `SMOOTH N` of order
 8, `DELAY FIXED`, `TREND` and `FORECAST` run at the limit of the reader. Test:
 `test_a_file_with_more_hidden_elements_than_a_model_may_have_names_the_call`.
+
+A document in JSON may nest an equation 100 levels deep (IR-DOC-5), and a reader of XMILE or
+Vensim takes 80. `to_xmile()` writes 80 levels and refuses more with a `ModelError`, so
+`test_a_document_that_is_read_is_no_deeper_than_the_rest_takes` of the engine's readers asks
+for that at 100 levels, and for the same number after reading back at 80.

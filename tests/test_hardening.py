@@ -6285,8 +6285,16 @@ def test_a_document_that_is_read_is_no_deeper_than_the_rest_takes():
             with pytest.raises(mn.ModelError, match="100 levels.* 250 terms"):
                 model(make, n)
         m = _deep(100, lambda make=make, most=most: model(make, most))
-        for call in (m.run, m.to_xmile, m.to_markdown, m.check, m.loops, m.compiled.source):
+        for call in (m.run, m.to_markdown, m.check, m.loops, m.compiled.source):
             _deep(100, call)
+        if name == "row":
+            _deep(100, m.to_xmile)
+        else:  # XMILE is written as deep as read_xmile takes it, 80 levels, and no deeper
+            with pytest.raises(mn.ModelError, match="written as XMILE.* levels deep"):
+                _deep(100, m.to_xmile)
+            m80 = model(make, 80)
+            back = mn.read_xmile(text=_deep(100, m80.to_xmile))
+            assert back.run()["x"].iloc[-1] == m80.run()["x"].iloc[-1]
         text = _deep(100, lambda m=m: m.to_ir().to_json())
         assert mn.from_ir(mn.ir.Model.from_json(text)).to_ir() == m.to_ir()
 
