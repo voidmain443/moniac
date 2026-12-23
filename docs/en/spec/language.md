@@ -363,7 +363,9 @@ aux slow = ADJUST(demand, 12)
 macro's own elements, which are stocks, flows, auxiliaries and constants without
 subscripts, and the last line is `return expression` (`반환`), the value of a call. The
 equations of a macro use its parameters, its own elements, the reserved names, the
-built-in functions and other macros, and nothing else of the model. A function that a
+built-in functions and other macros, and nothing else of the model; the equation of a
+constant uses only numbers and other constants of the macro
+([SEM-MACRO-2](semantics.md#SEM-MACRO-2)). A function that a
 macro calls, other than through a parameter, is therefore never a lookup of the model: a
 model with a lookup that has the name of such a function
 ([FN-CALL-1](functions.md#FN-CALL-1)) is an error that names the macro and the lookup. The names of the

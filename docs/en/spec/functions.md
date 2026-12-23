@@ -76,6 +76,11 @@ computes it, so their last digit may differ from one platform to another.
 and a value halfway between two goes to the even one: `ROUND(2.5)` is 2 and `ROUND(3.5)`
 is 4. Python: `mn.round`.
 
+**FN-MATH-6**{ #FN-MATH-6 } `MIN` and `MAX` are NaN when an argument is NaN, whatever the
+number and the order of the arguments, in a single run as in an ensemble and with
+dimensions; `VMIN` and `VMAX` ([FN-DIM-1](#FN-DIM-1)) do the same with a value that is NaN.
+A guard such as `MAX(0, x)` therefore shows a NaN of `x` and does not turn it into 0.
+
 **FN-LOGIC-1**{ #FN-LOGIC-1 } `IF_THEN_ELSE(c, a, b)` is defined by
 [SEM-VAL-4](semantics.md#SEM-VAL-4); `AND(a, ...)` is true when all its arguments are,
 `OR(a, ...)` when any is, and `NOT(a)` when `a` is not ([SEM-VAL-3](semantics.md#SEM-VAL-3)).
@@ -99,7 +104,9 @@ whatever `end` is. Python: `mn.pulse_train`.
 when `t >= end`: a pulse that starts before `end` stops at `end`.
 
 **FN-TIME-5**{ #FN-TIME-5 } `RAMP(slope, t0, t1)` is `slope * (min(t, t1) - t0)` when
-`t > t0` and 0 otherwise; without `t1` it does not stop rising. Python: `mn.ramp`.
+`t > t0` and 0 otherwise; without `t1` it does not stop rising. A `slope` or a `t1` of NaN
+gives NaN from the first time after `t0` on; no time is after a `t0` of NaN, which gives 0.
+Python: `mn.ramp`.
 
 **FN-TIME-6**{ #FN-TIME-6 } *Provisional.* Under `rk2` and `rk4`, time functions are
 computed at the times of the stages, so a pulse's effect on a stock depends on the
@@ -176,7 +183,7 @@ stands with these functions because of where it may appear
 number becomes a hidden auxiliary, computed at every step; an argument that gives an
 initial value is used at the start.
 
-**FN-STATE-2**{ #FN-STATE-2 } The calls of these functions add at most 100,000 hidden
+**FN-STATE-2**{ #FN-STATE-2 } The calls of these functions add at most 20,000 hidden
 elements to one model in all. The number is counted in the expanded IR
 ([IR-EXP-1](ir.md#IR-EXP-1)): every hidden stock and hidden auxiliary that a call adds. A
 `SMOOTHN` of order `n` adds `n` and a `DELAYN` `2n`, a stock and what it passes on for
@@ -194,7 +201,13 @@ is `SMOOTHN(x, τ, init, 3)`. Python: `mn.smooth(x, τ, initial=, order=)`.
 
 **FN-SMOOTH-2**{ #FN-SMOOTH-2 } The order `n` of `SMOOTHN` and `DELAYN` is a whole number of
 at least 1, written as a number or as the name of a constant with a number for its value;
-anything else is an error.
+anything else is an error. A constant with dimensions gives an order when all its elements
+have the same value. A run that gives the constant another value
+([SEM-RUN-2](semantics.md#SEM-RUN-2)) has that value for its order and gives the numbers of
+the model written with it; the value must meet the same conditions, the limit of
+[FN-STATE-2](#FN-STATE-2) included, and the error names the constant and the function. An
+order is a number of hidden stocks and so a part of the structure: it cannot vary in time,
+and it cannot change while a simulation is under way.
 
 **FN-DELAY-1**{ #FN-DELAY-1 } `DELAYN(x, τ, init, n)` adds `n` stocks `L1 ... Ln`, each
 starting at `init * τ / n` with `τ` at the start. Stage `i` passes on `Oi = Li / (τ / n)`,
@@ -214,9 +227,15 @@ time makes the value move away from the input without a warning.
 step. Python: `mn.delay_fixed`.
 
 **FN-FIXED-2**{ #FN-FIXED-2 } *Provisional.* When `t - τ` falls between two steps, the
-value is the linear interpolation of the inputs stored at those steps; a `τ` that changes
-during the run is read at every step as it is; and a `τ` of 0 or less gives the input of
-the previous step.
+value is the linear interpolation of the inputs stored at those steps, and a `τ` that
+changes during the run is read at every step as it is. The function does not read the input
+of the step itself, so that a cycle through it is not an algebraic loop
+([SEM-LOOP-1](semantics.md#SEM-LOOP-1)). The shortest delay is therefore one step: a `τ`
+above 0 and under one step, and a `τ` of 0 or less, minus infinity included, give the input
+of the previous step. With `dt = 0.25` and `x = TIME`, `DELAY_FIXED(x, 0.1, -1)` gives -1,
+0, 0.25, 0.5, 0.75. A `τ` of infinity gives `init` at every step, and a `τ` of NaN gives
+NaN. At the first step, before which no input is stored, the value is `init` whatever `τ`
+is.
 
 **FN-CONVEYOR-1**{ #FN-CONVEYOR-1 } `DELAY_CONVEYOR(x, τ, init[, capacity])` is a belt that
 material rides for a fixed time: its value is the outflow, what leaves the belt per unit
@@ -243,8 +262,8 @@ aux time_in_transit = ZIDZ(in_transit, leaving)
 the start: `τ / dt` rounded to the nearest whole number, halfway cases to the even one,
 and at least 1. A `τ` that is no whole number of steps is therefore rounded, a `τ` of 0 or
 less gives one step, and a `τ` that changes during the run has no effect after the start.
-A length of more than 10,000,000 steps, an infinite `τ` and a `τ` of NaN are errors that
-name `DELAY_CONVEYOR`, raised before the belt is laid. In an ensemble, and with
+A length of more than 10,000,000 steps, an infinite `τ` above 0 and a `τ` of NaN are errors
+that name `DELAY_CONVEYOR`, raised before the belt is laid. In an ensemble, and with
 dimensions, every run and element has a belt of its own length.
 
 **FN-CONVEYOR-3**{ #FN-CONVEYOR-3 } With a `capacity`, the amount on the belt, in the unit
@@ -254,8 +273,10 @@ room is `max((capacity - belt) / dt + out, 0)`, the belt takes in
 `taken = min(x + waiting / dt, room)`, and then `belt` grows by `dt * (taken - out)` and
 `waiting` by `dt * (x - taken)`. What does not fit waits and is taken in first, before
 later input, as soon as there is room. A belt that starts above its capacity takes in
-only what brings it up to the capacity once the outflow has left. A capacity of 0 or less
-takes in nothing, so the outflow is 0 once the starting amount has left; an infinite
+only what brings it up to the capacity once the outflow has left. With a capacity of 0 or
+less, and an `init` and an input that are not below 0, the belt takes in nothing, so the
+outflow is 0 once the starting amount has left; an `init` below 0 starts the belt below 0,
+and there is room on it up to the capacity as on any other belt. An infinite
 capacity is no capacity; a capacity of NaN gives a NaN outflow from step `n` on. The
 capacity is read at every step.
 
@@ -383,6 +404,13 @@ range of the table, NaN included, gives NaN at that step: for the run, and the e
 a variable with dimensions, that has such a parameter, and for no other. It is never an
 error. A `shift`, a `stretch` or a bound of NaN gives NaN in the same way.
 
+**FN-RAND-8**{ #FN-RAND-8 } `RANDOM_UNIFORM` gives NaN when `lo` is above `hi`, and when a
+bound or the distance `hi - lo` is NaN or infinite; `RANDOM_NORMAL` gives NaN when `sd` is
+below 0 or NaN. As in [FN-RAND-7](#FN-RAND-7) this holds for the run and the element that
+has such an argument, at that step, and for no other: the others draw the numbers that they
+draw without it. It is never an error. `RANDOM_UNIFORM(a, a)` is `a`, and an `sd` of 0 gives
+`mean`, held inside the bounds.
+
 **FN-NOISE-1**{ #FN-NOISE-1 } `PINK_NOISE(mean, sd, τ, seed)` adds a stock `P` starting at
 `mean`, with the rate `(W - P) / τ`, where `W` is drawn once per step as
 `mean + sd * sqrt((2 - a) / a) * Z`, with `a = dt / τ` and `Z` standard normal
@@ -412,7 +440,9 @@ the result of the function.
 
 **FN-DIM-4**{ #FN-DIM-4 } A random function in an equation with dimensions draws an
 independent number for every element of the equation's variable at every step, all from
-the stream of the call ([FN-RAND-2](#FN-RAND-2)). The numbers therefore differ from those
+the stream of the call ([FN-RAND-2](#FN-RAND-2)). In the equation of one part of a variable
+([LANG-DIM-5](language.md#LANG-DIM-5)) it draws one for every element of the part. The
+numbers therefore differ from those
 of a model that writes every element out as its own variable, where each call has its
 own stream.
 
