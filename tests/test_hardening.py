@@ -4621,6 +4621,54 @@ def test_thousands_of_elements_named_by_an_experiment_or_a_run_take_time_that_gr
         m.run(params={"x0[f1]": 2})
 
 
+def test_the_studio_starts_and_sends_a_run_in_time_that_grows_with_the_model(tmp_path):
+    """Found when the studio for dimensions was measured before its merge. For each
+    constant with dimensions it asked the model for the values of all its constants, and
+    for each key of a thought experiment it read the model again, at the start and for
+    every state of the page. To send a run it asked the frame for each column, and a frame
+    copies what it says about all its columns each time, in 0.2.0 too.
+
+    A model with 2,000 constants that each have a dimension of their own took 10 s to
+    open, one thought experiment that sets 2,000 elements took 10 s to open and 4 s for
+    each state, and a run with 4,000 columns took 23 s to send. They take under 0.1 s."""
+    from moniac.viz.studio import Studio
+
+    nowhere = tmp_path / "none.json"
+
+    def model(n: int) -> mn.Model:
+        text = "".join(f"dim q{i}: e{i}, f{i}\nconst x{i}[q{i}] = 1\n" for i in range(n))
+        return mn.parse(text + "aux y = x0[e0] + 10 * x1[f1]\n@sim stop=1\n")
+
+    def start(n: int):
+        m = model(n)
+        return lambda: Studio(m, layout_file=nowhere)
+
+    def experiment(n: int):
+        m = model(n)
+        keys = {f"x{i}[{e}{i}]": 2 for i in range(n) for e in "ef"}
+        m.meta["experiments"] = [{"id": "one", "params": keys, "watch": ["y"]}]
+        return lambda: Studio(m, layout_file=nowhere).state()
+
+    def columns(n: int):
+        text = "".join(f"dim q{i}: e{i}, f{i}\naux v{i}[q{i}] = TIME + {i}\n" for i in range(n))
+        st = Studio(mn.parse(text + "@sim stop=1\n"), layout_file=nowhere)
+        return lambda: st.run({})
+
+    _four_times(start, 250, 1)  # 0.007 s and 0.024 s; 0.15 s and 2.2 s before
+    _four_times(experiment, 125, 2)  # 0.03 s and 0.12 s; 0.27 s and 3.8 s before
+    _four_times(columns, 125, 1)  # 0.003 s and 0.012 s; 0.09 s and 1.4 s before
+    m = model(3)
+    m.meta["experiments"] = [{"id": "one", "params": {"x0[e0]": 5, "x1": 7}, "watch": ["y"]}]
+    st = Studio(m, layout_file=nowhere)
+    state = st.state()
+    assert state["experiments"][0]["params"] == {"x0[e0]": 5, "x1[e1]": 7, "x1[f1]": 7}
+    assert list(state["constants"]) == [f"x{i}[{e}{i}]" for i in range(3) for e in "ef"]
+    sent = st.run(state["experiments"][0]["params"], exp="one")
+    assert set(sent["v"]) == {"y"} and set(sent["v"]["y"]) == {75}
+    assert set(st.run({})["v"]["y"]) == {11}
+    assert not nowhere.exists()
+
+
 def test_a_definition_without_exceptions_looks_at_no_element_of_its_range():
     """Found when the fix of F10 was read: it made a set of every range on the left side
     of a definition for its exceptions, also where the definition has none. An equation

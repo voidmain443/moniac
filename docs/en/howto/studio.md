@@ -63,6 +63,9 @@ are many. Moving the slider of `capacity[provinces]` runs the model as
 `m.run({"capacity[provinces]": 60})` does. A constant of more than 10,000 elements has no
 sliders: change it from Python.
 
+A constant whose value is an equation of other constants (`const cost = wage * hours`) has
+no slider, with or without dimensions. Move the sliders of the constants in its equation.
+
 ## Run a thought experiment
 
 The menu at the top lists the thought experiments in the model file. Choosing one sets its
@@ -78,6 +81,10 @@ variable, a setting of the run or a change of the baseline holds as long as the 
 chosen. An experiment with a baseline or settings of its own is compared with its own
 baseline, and the chip of that run says "baseline of the experiment" instead of "default
 run".
+
+An experiment may also set a constant that is an equation, or some of its elements. That
+constant keeps the values that the experiment leaves it with as long as the experiment is
+chosen, also while you move the sliders of the constants in its equation.
 
 ## Keep runs to compare
 
@@ -136,11 +143,11 @@ menu runs it from half to four times the normal speed.
 Drag variables to move them. The + and − buttons, or Ctrl (Cmd on a Mac) with the mouse
 wheel, zoom, and the wheel alone moves the view; Fit, or the F key, shows the whole diagram.
 "Save layout" writes the positions to `<model>.layout.json`: next to the model file, or in
-the working folder for a library model. The next studio and `m.diagram()` read it. The model file itself does not change, so
-moving boxes never shows up as a change of the model. The file holds the positions of
-variables only: a closed module stands in the middle of its variables, and a layout saved
-before modules could close still loads. A model with modules whose layout was never saved
-starts with each module laid out as one block.
+the working folder for a library model. The next studio and `m.diagram()` read it. The model
+file itself does not change, so moving boxes never shows up as a change of the model. The
+file holds the positions of variables only: a closed module stands in the middle of its
+variables, and a layout saved before modules could close still loads. A model with modules
+whose layout was never saved starts with each module laid out as one block.
 
 ## Link to a state
 

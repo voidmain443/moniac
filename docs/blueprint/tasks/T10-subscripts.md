@@ -575,3 +575,32 @@ dimensions; the guide (`docs/en/howto/studio.md`) says how a reader uses them.
   request in 0.04 s, 95 KB. The engine's own limits bound a run.
 
 Not done: lookups and data variables with dimensions, subranges and mappings, as before.
+
+### What the check of the branch found
+
+The branch was measured at doubling sizes for each thing that a model may have thousands
+of, and its runs were compared with `m.experiment()`. The faults were corrected after the
+merge, each with a test that fails on the merged code.
+
+- An experiment that sets one element of a constant whose value is an equation
+  (`const c[r] = a * k[r]`) and then a constant of that equation ran with other numbers
+  than `m.experiment()`: the page sent the two as sliders, in the order of the page. A
+  constant that is an equation has no slider now, with or without dimensions, and the
+  server gives it the values that the experiment leaves it with, in the order of the
+  experiment (`changed_constants` of `core/model.py`).
+- A request for a column with a blank in its name (`pop[ c1 ]`) ended in an error of the
+  server in a large model, and a small model accepted any spelling. A request names a
+  column as the run does, or it is refused.
+- The server kept the own baseline of every experiment that was asked for. It keeps one.
+- The start read the values of all constants for each constant with dimensions, and the
+  thought experiments read the model again for each of their keys, at the start and at
+  every state of the page. A model of 2,000 constants with a dimension each took 9.7 s to
+  open and takes 0.05 s. One experiment that sets 2,000 elements took 10 s to open and
+  4 s for each state, and takes 0.1 s and 0.06 s.
+- To send a run the server asked the frame for one column at a time, and pandas copies
+  what a frame says about its columns (`attrs`) each time, in 0.2.0 too. A run of 4,000
+  columns took 23 s to send and takes 0.05 s; a model of 6,400 variables without
+  dimensions took 23 s to open for the same reason.
+
+For the maintainer to confirm: a constant that is an equation has no slider; a request
+names a column exactly as the run does; the server keeps one own baseline.

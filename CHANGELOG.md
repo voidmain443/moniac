@@ -160,15 +160,17 @@ All notable changes are listed here. The format follows
   and for a variable of several dimensions the dimension its lines run along and where
   the others stand. A run of more than 200 columns sends the page only the columns it
   draws. A constant with dimensions has a slider for each element, as rows in the diagram
-  and as a list in the panel (none for more than 10,000 elements), and its key
-  (`capacity[provinces]`) goes to the run as `m.run()` takes it. The address takes an
-  element (`?sel=population[capital]`).
+  and as a list in the panel, and its key (`capacity[provinces]`) goes to the run as
+  `m.run()` takes it. A constant of more than 10,000 elements has none, and neither has
+  one whose value is an equation of other constants, as without dimensions. The address
+  takes an element (`?sel=population[capital]`).
 - The studio runs a thought experiment by its id with everything it changes, as
   `m.experiment(id)` does: elements of constants, lookups, data variables, the settings of
   the run and its own baseline, which the page then compares with. The banner lists the
   changes and marks those without a slider. A request names the experiment, and the
   server takes its changes from the model: a request still sets only constants and their
-  elements.
+  elements. A constant that is an equation keeps the values that the experiment leaves it
+  with while the reader moves other sliders.
 - The studio shows modules. A frame with the module's name surrounds its variables at
   every depth; its button closes the module to a box with its ports, as
   `m.diagram(expand=...)` draws it, and opens it again (`?closed=labour` in the address).
@@ -568,6 +570,10 @@ All notable changes are listed here. The format follows
     methods (SEM-INT-5).
   - A thought experiment and a run that give thousands of elements of constants a value
     by name (`"capacity[provinces]"`) take time that grows with their number.
+  - The studio sends a run of thousands of columns in time that grows with their number.
+    It asked the run for one column at a time, which took the square: 23 s for 4,000
+    columns, and 0.05 s now. A request for a column that the run does not have, such as
+    a name with a blank in it, is answered as a request the server refuses.
 - Readers, units and messages, after a review of the whole engine:
   - A line of a model is read in time in proportion to its length. A run of blanks took up
     to the cube of its length in `mn.parse` and the fourth power in `mn.cld`: 5 s for a

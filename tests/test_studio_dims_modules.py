@@ -365,6 +365,19 @@ def test_a_request_for_columns_is_checked(serve, series):
     assert code == 400 and error["error"]
 
 
+@pytest.mark.parametrize("columns", [120, 10])
+@pytest.mark.parametrize("series", [["pop[ c1 ]"], ["pop[c1 ]"], [" pop[c1]"], ["pop[c1]]"]])
+def test_a_column_is_written_as_the_run_names_it(serve, columns, series):
+    """A name with a space passed the check and was no column of the run: the server
+    answered 500, where a request that it refuses gets 400. A model that sends every
+    column took any spelling of a column."""
+    st = serve(mn.parse(wide(columns)))
+    code, error = call(st, "api/run", {"params": {}, "series": series})
+    assert code == 400 and "no column of a variable with dimensions" in error["error"]
+    code, out = call(st, "api/run", {"params": {}, "series": ["pop[c1]"]})
+    assert code == 200 and "pop[c1]" in out["v"]
+
+
 def test_a_small_model_sends_every_column(serve):
     m = mn.parse(wide(10))
     st = serve(m)
@@ -372,6 +385,90 @@ def test_a_small_model_sends_every_column(serve):
     assert state["series"] == "all" and len(state["baseline"]["v"]) == len(m.run().columns)
     code, out = call(st, "api/run", {"params": {}, "series": ["pop[c9]"]})
     assert code == 200 and len(out["v"]) == len(state["baseline"]["v"])
+
+
+def as_sent(values) -> list[float]:
+    """The numbers of a column as the server sends them: six significant digits."""
+    return [float(f"{v:.6g}") for v in values.tolist()]
+
+
+EQUATION = """
+dim q: x, y
+const a = 2
+const k[q] = 1, 2
+const c[q] = a * k[q]
+const b = 1
+stock s[q] = 0
+flow f[q]: -> s = c[q] * b
+@sim stop=2 dt=1
+"""
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"a": 5, "c[y]": 1},
+        {"c[y]": 1, "a": 5},
+        {"k[x]": 7, "c[y]": 1},
+        {"c[y]": 1, "k[x]": 7},
+        {"c[y]": 1},
+        {"c": 3, "a": 5},
+        {"a": 5},
+        {"k": 3, "c[y]": 1, "k[x]": 9},
+    ],
+    ids=lambda params: " then ".join(params),
+)
+def test_an_experiment_on_a_constant_that_is_an_equation_runs_as_in_python(tmp_path, params):
+    """A constant whose value is an equation of other constants starts from its value at
+    the changes before it (``c[y]`` then ``a`` leaves ``c[x]`` at the default of ``a``).
+    The studio gave such a constant with dimensions a slider for each element, and the
+    page sends its sliders in an order of its own: two of these experiments ran with
+    other numbers than ``m.experiment()``. It has no slider, as one without dimensions,
+    and the server gives it the values that the experiment leaves it with."""
+    m = mn.parse(EQUATION)
+    m.meta["experiments"] = [{"id": "one", "params": params, "watch": ["s"]}]
+    want = m.experiment("one").results["one"]
+    st = Studio(m, lang="en", layout_file=tmp_path / "layout.json")
+    state = st.state()
+    assert list(state["constants"]) == ["a", "b", "k[x]", "k[y]"]
+    assert "c" not in st.sliders_of and st.rows.keys() == {"k"}
+    spec = state["experiments"][0]
+    assert all(key in state["constants"] for key in spec["params"])
+    assert [row["slider"] for row in spec["changes"]] == [not key.startswith("c") for key in params]
+    # the page sends the constants that differ from their default, in the order of the state
+    values = {**{n: c["value"] for n, c in state["constants"].items()}, **spec["params"]}
+    sent = {n: values[n] for n, c in state["constants"].items() if values[n] != c["value"]}
+    run = st.run(sent, exp="one")
+    for column in want.columns:
+        assert run["v"][column] == as_sent(want[column]), column
+    # another slider moves: what the experiment set stays as it was
+    more = st.run({**sent, "b": 1.5}, exp="one")
+    assert more["v"]["s[x]"][-1] == 1.5 * run["v"]["s[x]"][-1]
+    assert more["v"]["s[y]"][-1] == 1.5 * run["v"]["s[y]"][-1]
+    # and without the experiment the constant is its equation again
+    plain = st.run({"a": 5})
+    assert [plain["v"]["s[x]"][-1], plain["v"]["s[y]"][-1]] == [10, 20]
+
+
+def test_the_server_keeps_the_own_baseline_of_one_experiment(tmp_path):
+    """It kept the whole run of every baseline that was asked for, for as long as it ran."""
+    m = mn.parse(PEOPLE)
+    m.meta["experiments"] = [
+        *m.meta["experiments"],
+        {"id": "another", "baseline": {"lifetime": 50}, "params": {"lifetime": 40}},
+    ]
+    st = Studio(m, lang="en", layout_file=tmp_path / "layout.json")
+    held = []
+    for exp in ("own_baseline", "another", "longer_run", "own_baseline", "richer_north"):
+        got = m.experiment(exp).results
+        state = st.state()
+        spec = next(x for x in state["experiments"] if x["id"] == exp)
+        run = st.run(spec["params"], exp=exp, base=True)
+        for sent, frame in ((run["v"], got[exp]), (run["b"]["v"], got["baseline"])):
+            for column in frame.columns:
+                assert sent[column] == as_sent(frame[column]), (exp, column)
+        held.append(st._reference_of[0])
+    assert held == ["own_baseline", "another", "longer_run", "own_baseline", "own_baseline"]
 
 
 # -- modules ---------------------------------------------------------------------------

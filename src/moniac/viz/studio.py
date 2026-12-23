@@ -43,7 +43,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from .._runtime import in_browser
-from ..core.model import changed_constant
+from ..core.model import changed_constants
 from ..errors import MoniacError, shown_text
 from ..experiment.scenarios import experiment_settings
 from ..i18n import MESSAGES, SUPPORTED, get_lang, msg, pick, unit_text
@@ -130,16 +130,21 @@ def _num(x) -> float | None:
     return float(f"{x:.6g}") if math.isfinite(x) else None
 
 
-def _series(df, max_points: int = MAX_POINTS) -> dict:
-    """A run as plain lists, thinned to at most ``max_points`` time points."""
+def _series(df, max_points: int = MAX_POINTS, columns=None) -> dict:
+    """A run as plain lists, thinned to at most ``max_points`` time points: every column,
+    or those of ``columns``."""
     n = len(df.index)
     idx = np.arange(n)
     if n > max_points:
         idx = np.unique(np.linspace(0, n - 1, max_points).round().astype(int))
     times = df.index.to_numpy(dtype=float)[idx]
+    # A frame copies what it says about its columns into every column it is asked for,
+    # which takes the square of their number. This one shares the values and says nothing.
+    plain = df.copy(deep=False)
+    plain.attrs = {}
     values = {}
-    for col in df.columns:
-        arr = df[col].to_numpy(dtype=float)[idx]
+    for col in plain.columns if columns is None else columns:
+        arr = plain[col].to_numpy(dtype=float)[idx]
         values[str(col)] = [_num(v) for v in arr]
     return {"t": [_num(t) for t in times], "v": values}
 
@@ -197,6 +202,7 @@ class Studio:
         self._grouped: dict[str, dict] = {}  # the first layout of a model with modules
         comp = model.compiled
         self.families = comp.families()  # the variables of a run that have dimensions
+        self._space = model.dims  # asked once: the model gives a copy each time
         self.defaults = {
             n: float(e.value)
             for n, e in model.elements.items()
@@ -205,26 +211,31 @@ class Studio:
             and not isinstance(e.value, bool)
             and not self.dims(n)
         }
-        # the constants with dimensions that have a slider for each element, by key
+        # the constants with dimensions that have a slider for each element, by key. One
+        # whose value is an equation of other constants has none, as one without dimensions
         self.element_defaults: dict[str, float] = {}
         self.element_of: dict[str, str] = {}
         self.sliders_of: dict[str, list[str]] = {}
+        self._arrays: dict[str, np.ndarray] = {}  # their default values, an element each
         for n, e in model.elements.items():
             dims = self.dims(n)
-            if e.kind != "const" or not dims or comp.space.size(dims) > MAX_ELEMENTS:
+            if e.kind != "const" or e.value is None or not dims:
                 continue
-            values = model.element_values(n).to_numpy(dtype=float)
+            if comp.space.size(dims) > MAX_ELEMENTS:
+                continue
+            full = np.broadcast_to(e.value, comp.space.shape(dims))
+            values = np.array(full, dtype=float).reshape(-1)
             if not np.isfinite(values).all():
                 continue
             keys = comp.space.columns(n)
-            self.sliders_of[n] = keys
+            self.sliders_of[n], self._arrays[n] = keys, values
             for k, v in zip(keys, values.tolist()):
                 self.element_defaults[k], self.element_of[k] = v, n
         self.experiments = model.experiments  # checked (LANG-FM-3)
         tried: dict[str, list[float]] = {}
         for spec in self.experiments:
             for key in ("params", "baseline"):
-                for n, v in self._on_sliders(spec.get(key) or {})[0].items():
+                for n, v in self._split(spec.get(key) or {})[0].items():
                     tried.setdefault(n, []).append(v)
         # None: a constant without a slider
         self.ranges = {
@@ -238,16 +249,25 @@ class Studio:
         for n in [
             n for n, keys in self.sliders_of.items() if None in map(self.element_ranges.get, keys)
         ]:
+            del self._arrays[n]
             for k in self.sliders_of.pop(n):  # an element without a range: no sliders
                 del self.element_defaults[k], self.element_of[k], self.element_ranges[k]
         self.rows = {n: self._first_lines(n, labels=True) for n in self.sliders_of}
-        self._fixed = {
-            s["id"]: self._on_sliders(s.get("params") or {})[1] for s in self.experiments
-        }
-        self._references: dict[str, object] = {}  # the baselines of thought experiments
+        # what each thought experiment changes, read once: what the page sets with its
+        # sliders, what holds as long as the experiment is chosen, and the constants that
+        # are equations and of which it sets some elements
+        self._page: dict[str, dict[str, float]] = {}
+        self._fixed: dict[str, dict] = {}
+        self._pinned: dict[str, tuple[str, ...]] = {}
+        for s in self.experiments:
+            self._page[s["id"]], self._fixed[s["id"]], self._pinned[s["id"]] = self._split(
+                s.get("params") or {}
+            )
+        self._reference_of: tuple[str, object] | None = None  # the last own baseline
         with self.lock:
             self.baseline_df = model.run(None, **run_kwargs)
         self.columns = [str(c) for c in self.baseline_df.columns]
+        self._column_set = set(self.columns)
         self.all_series = len(self.columns) <= ALL_SERIES
         self.plain_columns = [c for c in self.columns if "[" not in c]
         self.default_columns = [
@@ -274,36 +294,53 @@ class Studio:
         line for each of the first elements of its first dimension, at the first element
         of every other one. Their columns, or with ``labels`` the elements and the text
         that says where the other dimensions stand."""
-        dims = [self.model.dims[d] for d in self.dims(name)]
+        dims = [self._space[d] for d in self.dims(name)]
         first = list(dims[0].elements[:MAX_LINES])
         rest = [d.elements[0] for d in dims[1:]]
         if labels:
             return first, ", ".join(rest) or None
         return [f"{name}[{','.join([e, *rest])}]" for e in first]
 
-    def _on_sliders(self, changes: dict) -> tuple[dict[str, float], dict]:
-        """The changes of a thought experiment that the page makes with its sliders, as
-        numbers by key (a constant, or an element of one), and the others as they are."""
+    def _split(self, changes: dict) -> tuple[dict[str, float], dict, tuple[str, ...]]:
+        """The changes of a thought experiment in three parts: those that the page makes
+        with its sliders, as numbers by key (a constant, or an element of one); the others
+        as they are; and the names of the constants with dimensions that are equations
+        and that the changes name.
+
+        The value of such a constant depends on the changes before it, and the page
+        sends its sliders after the others. So :meth:`run` gives it the values that the
+        experiment leaves it with, for every element."""
         page: dict[str, float] = {}
         rest: dict = {}
-        arrays: dict = {}  # the constants with dimensions that the changes set, so far
+        ours: dict = {}  # the changes of constants with a slider for each element
+        pinned: dict[str, None] = {}
         for key, value in changes.items():
             name = key.partition("[")[0]
+            e = self.model.elements.get(name)
             if key in self.defaults:
                 page[key] = float(value)
-            elif name in self.sliders_of and not isinstance(value, list):
-                got = changed_constant(self.model, arrays, key, value)
-                if got is not None:
-                    arrays[got[0]] = got[1]
-                    continue
-                rest[key] = value
+            elif name in self.sliders_of:
+                ours[key] = value
+            elif e is not None and e.kind == "const" and e.value is None and self.dims(name):
+                pinned[name] = None
             else:
                 rest[key] = value
-        for name, values in arrays.items():
-            for k, v in zip(self.sliders_of[name], np.reshape(values, -1).tolist()):
-                if v != self.element_defaults[k]:
-                    page[k] = v
-        return page, rest
+        for name, values in changed_constants(self.model, ours)[0].items():
+            flat = np.reshape(values, -1)
+            keys = self.sliders_of[name]
+            for i in np.flatnonzero(flat != self._arrays[name]).tolist():
+                page[keys[i]] = float(flat[i])
+        return page, rest, tuple(pinned)
+
+    def _equations(self, spec: dict) -> dict:
+        """The constants with dimensions that are equations and that the thought experiment
+        names, with the value of every element as the experiment leaves it: what a run
+        with its changes, in their order, gives them."""
+        names = self._pinned[spec["id"]]
+        if not names:
+            return {}
+        arrays = changed_constants(self.model, spec.get("params") or {})[0]
+        return {n: arrays[n] for n in names}
 
     def _spec(self, exp) -> dict | None:
         """The thought experiment with the id ``exp`` (None for none)."""
@@ -316,17 +353,10 @@ class Studio:
 
     def _column(self, text) -> str:
         """The variable of the column ``text`` of a variable with dimensions: the name and
-        one element of each of its dimensions, ``population[capital]``."""
-        name, bracket, inside = text.partition("[") if isinstance(text, str) else ("", "", "")
-        dims = self.families.get(name)
-        labels = inside[:-1].split(",")
-        if (
-            not bracket
-            or not dims
-            or not inside.endswith("]")
-            or len(labels) != len(dims)
-            or not all(x in self.model.dims[d] for x, d in zip(labels, dims))
-        ):
+        one element of each of its dimensions, ``population[capital]``, written as the
+        run names the column."""
+        name = text.partition("[")[0] if isinstance(text, str) else ""
+        if name not in self.families or text not in self._column_set:
             raise StudioError(f"no column of a variable with dimensions: {shown_text(text)}")
         return name
 
@@ -346,16 +376,18 @@ class Studio:
 
     @staticmethod
     def _send(df, columns) -> dict:
-        return _series(df if columns is None else df[columns])
+        return _series(df, columns=columns)
 
     def _reference(self, spec, kwargs):
         """The run that a thought experiment is compared with: its own baseline when it
-        changes the baseline or the settings of the run, else the default run."""
+        changes the baseline or the settings of the run, else the default run. The server
+        keeps the own baseline of one experiment, the last that was asked for."""
         if spec is None or not (spec.get("baseline") or spec.get("run")):
             return self.baseline_df
-        if spec["id"] not in self._references:
-            self._references[spec["id"]] = self.model.run(spec.get("baseline") or None, **kwargs)
-        return self._references[spec["id"]]
+        if self._reference_of is None or self._reference_of[0] != spec["id"]:
+            run = self.model.run(spec.get("baseline") or None, **kwargs)
+            self._reference_of = (spec["id"], run)
+        return self._reference_of[1]
 
     def run(self, params: dict, exp=None, series=None, base: bool = False) -> dict:
         """A run with the constants of ``params`` changed, of the thought experiment
@@ -377,7 +409,7 @@ class Studio:
         kwargs, changes = self.run_kwargs, clean
         if spec is not None:
             kwargs = experiment_settings(spec, self.run_kwargs)
-            changes = {**self._fixed[spec["id"]], **clean}
+            changes = {**self._fixed[spec["id"]], **self._equations(spec), **clean}
         started = time.perf_counter()
         with self.lock:
             df = self.model.run(changes or None, **kwargs)
@@ -495,7 +527,7 @@ class Studio:
                 {
                     "id": spec["id"],
                     "question": pick(spec.get("question"), lang) or "",
-                    "params": self._on_sliders(spec.get("params") or {})[0],
+                    "params": self._page[spec["id"]],
                     "watch": list(spec.get("watch") or []),
                     "changes": self._changes(spec, lang),
                     "own_baseline": bool(spec.get("baseline") or spec.get("run")),
