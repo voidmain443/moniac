@@ -545,3 +545,33 @@ exceptions looks at no element now, and the set of a range is made once
 (`test_a_definition_without_exceptions_looks_at_no_element_of_its_range`). The guide
 named a superscript two as a character that becomes an underscore; NFKC makes it the
 digit 2, so that example is gone.
+
+## State after the studio for dimensions, 23 December 2026
+
+The branch `p2-studio-dims-modules` gave the studio variables and constants with
+dimensions; the guide (`docs/en/howto/studio.md`) says how a reader uses them.
+
+- A variable with dimensions has one chart with a line for each element that the page
+  shows, in the colour of the element: the eight colours of `moniac.viz.style.PALETTE`, in
+  the order of the dimension. An element keeps its colour while it is shown, and one that
+  the reader adds takes the colour that is free. The chart has a legend of the elements, a
+  legend of the styles of the runs (current solid, compared dashed, kept dotted), labels
+  at the ends of the lines where they do not collide, and a table of the value of each
+  element at the player's time. A variable of several dimensions draws along one of
+  them, chosen in the panel, at one element of each of the others. The page computes
+  no sums or other reductions.
+- A constant with dimensions has a slider for each element: a row in the diagram for each
+  line that the charts draw, and a list in the panel, 40 at a time with a box to find an
+  element. The key of an element (`capacity[provinces]`) is a key of `state.constants`
+  and of a request, and goes to `m.run()` as it is. A constant with one value for every
+  element (`const k[r] = 5`) was a single constant of the page before; it has a slider
+  for each element now.
+- Limits, for the maintainer to confirm: at most 8 lines in a chart and 8 rows in the
+  diagram (`MAX_LINES`, one for each colour); sliders and the list of a dimension's
+  elements for at most 10,000 elements (`MAX_ELEMENTS`); a run of more than 200 columns
+  (`ALL_SERIES`) sends only the columns without dimensions and those that the request
+  names in `series`, at most 8 of each variable. 400 columns of 601 points took 0.09 s
+  and 2.1 MB to send. A model of 500 elements (2,000 columns) starts in 0.04 s and runs a
+  request in 0.04 s, 95 KB. The engine's own limits bound a run.
+
+Not done: lookups and data variables with dimensions, subranges and mappings, as before.

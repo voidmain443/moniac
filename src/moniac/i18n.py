@@ -1296,8 +1296,8 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "studio_values": {"en": "Values", "ko": "값"},
     "studio_no_sliders": {
-        "en": "This constant has no sliders: it has more elements than the page shows, or a value that is not finite. Change it with m.run() in Python.",
-        "ko": "이 상수에는 슬라이더가 없습니다. 원소가 화면에 다 보일 수 있는 것보다 많거나 유한하지 않은 값이 있습니다. 파이썬에서 m.run()으로 바꾸십시오.",
+        "en": "This constant has no sliders: it has too many elements, or a value without a range. Change it with m.run() in Python.",
+        "ko": "이 상수에는 슬라이더가 없습니다. 원소가 너무 많거나 범위를 정할 수 없는 값이 있습니다. 파이썬에서 m.run()으로 바꾸십시오.",
     },
     "studio_changes": {"en": "Changes", "ko": "바꾸는 것"},
     "studio_part_baseline": {"en": "Baseline", "ko": "기준 시나리오"},
