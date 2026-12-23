@@ -238,9 +238,14 @@ one Python and one NumPy; sizes above 100 KB; the Korean messages.
 
 ### The fixes of area A
 
-Two workers fix the twenty findings that are left, each in a branch of its own: the
+Two workers fixed the twenty findings that were left, each in a branch of its own: the
 numbers and the runs (A01, A02, A11 to A19, A21), and the readers, the units and the
-messages (A03, A05 to A09, A20, A22). What the coordinator decided for them: a value that
+messages (A03, A05 to A09, A20, A22). Both branches are merged. Each worker recorded what
+happens now for every finding, with its tests and its measurements, in a file of its own:
+[the numbers and the runs](2026-12-23-phase-2-fixes-engine-numbers.md) and
+[the readers, the units and the messages](2026-12-23-phase-2-fixes-engine-readers.md).
+
+What the coordinator decided for them: a value that
 a run gives to an order is the order of that run; a NaN argument gives NaN in every form
 of a run; every number of an equation is a double; a random function outside its domain
 gives NaN for its run or element; the readers take time in proportion to the length of a
@@ -249,9 +254,68 @@ when it is made; NaN in the points of a lookup, in a data value and in a list of
 is refused when a model is built, as the NaN of a constant is since 0.2.0; A16 and A21
 are corrections of the rules. The limit of FN-STATE-2 becomes 20,000: a stage costs about
 13 KB of memory when the model is compiled and about 40 KB with a dimension, so that
-50,000 stages with a dimension took 2.2 GB and 20,000 take 0.9 GB. Each worker records its
-fixes and its measurements in a file of its own beside this one, which is linked here
-when its branch is merged.
+50,000 stages with a dimension took 2.2 GB and 20,000 take 0.9 GB.
+
+### What the check of the fixes of area A found
+
+The coordinator ran each branch against the code before it, on a fixed copy of its
+source, and sent one thing back. It is fixed in the branch of the numbers.
+
+- Of a zero and a minus zero, `MIN` and `MAX` gave the first argument in a single run and
+  what NumPy gives for arrays. One random model of 600 therefore still differed from the
+  same model written out: `1 / MIN(p, q)` was infinity in one form and minus infinity in
+  the other. `MIN` and `VMIN` now give the minus zero and `MAX` and `VMAX` the zero, in
+  every form of a run and on every processor (FN-MATH-6). The record of the numbers has
+  the price: an ensemble of 1,000 members of a model of little else than `MIN` and `MAX`
+  takes about 20 % longer.
+
+The reviewer's reproductions, run on the merged source, say "does not show" for the
+twenty findings but A16 and A21. Those two print their numbers as before, because their
+fix is a correction of the rules (FN-FIXED-2, SEM-DIM-2 and SEM-MOD-1).
+
+What was compared with the code before the fixes, bit for bit and with the sign of a zero
+counted, is 2,735 runs: the 13 library models under three methods, the 19 structures of
+`moniac.patterns`, 300 seeds of the reviewer's generators in each of their forms (with
+dimensions, written out, with macros, in modules, with random functions, as ensembles)
+and the 277 public test files.
+
+- With the fixes of the readers, the units and the messages, all 2,735 are the same.
+- With the fixes of the numbers, 2,579 are the same. 110 random models that were refused
+  run (A12). In 41 a NaN shows, in three of them as another number behind a comparison;
+  those that were read hold one `MIN` or `MAX` that hid the NaN (A02). Five differ in the
+  sign of a zero and in no value, two public files among them
+  (`test_non_negative_all1.xmile` and `test_non_negative_all2.xmile`).
+- With both branches merged, the 2,735 runs are those of the branch of the numbers.
+
+The readers were compared on text too. 600,000 texts went through the code before and
+after: nothing differs in `mn.cld`, nor in an equation without one of the eight
+characters of the first note above. 14 SD-Markdown documents have another first error,
+because infinity in one part of a constant reads now. 47 equations with a form feed
+differ: 34 read as the same text with a blank, 11 with a form feed inside a subscript
+are refused, and 2 have another message.
+
+Where the two branches touch (the simulator, a NaN in a model, an order in a decision
+game, long names in messages, the depth of a document in JSON), the merged code does in
+every case what the branch does that made the fix.
+
+One report of a public file changes. A message holds at most 400 characters of names, so
+the report of `test_line_continuation.mdl`, which has a variable with a name of 220
+characters, shows that name and its name in moniac cut at 200. The entry keeps the whole
+name of the file, and the model has the other.
+
+What version 0.2.0 ran and is an error now: a value of an order that is no whole number
+of at least 1 or that varies in time; `Simulator.set` of an order; a call of
+`_PINK_WHITE`; more than 20,000 hidden elements; NaN in a point of a lookup, in a data
+value or in a list of values; a decision game with a period under one time step, or
+with a horizon of more values than a run saves; an equation in JSON over 100 levels or
+250 terms; a method or a time unit that `to_text()` would write so that it reads back as
+something else.
+
+The fixes chose these numbers, which the maintainer has not confirmed: 20,000 hidden
+elements (`MAX_HIDDEN`, FN-STATE-2), 100 levels and 250 terms of an equation in JSON
+(IR-DOC-5), and parentheses 100 deep in a unit. A game and `run_to_end()` keep at most
+the 100,000,000 values that a run saves (`MAX_SAVED`, SEM-RUN-5), a limit that an earlier
+fix of phase 2 gave a run.
 
 ## Area B: files in and out
 
@@ -342,8 +406,12 @@ Vensim's documentation, not Vensim itself.
 
 ### The fixes of area B
 
-A third worker fixes B01 to B10, B12, B13, B14, B16 and B17 in a branch of its own; B11
-and B15 are fixed with A17 and A12. What the coordinator decided: a marked subscript is
+A third worker fixed B01 to B10, B12, B13, B14, B16 and B17 in a branch of its own, which
+is merged; B11 and B15 are fixed with A17 and A12. The worker recorded what happens now
+for every finding, with its tests and its measurements, in
+[a file of its own](2026-12-23-phase-2-fixes-files.md).
+
+What the coordinator decided: a marked subscript is
 the dimension that its own function removes, in every part; nothing after a brace that
 never closes vanishes; the limits on what the reader writes out bound the first run as
 the other limits of the guide do, about 5 s and 1 GB; `to_xmile()` refuses a model in
@@ -352,6 +420,78 @@ in quotes is the control; an unknown function of several words does what one of 
 does; a flow with a `<multiplier>` gets an entry `skipped`, and the settings of the
 model itself override those of the file; a file that is not UTF-8 is a `ParseError`, and
 a byte order mark is accepted; the writer puts parentheses where a reader of XMILE may
-read otherwise, and whatever PySD raises becomes a `ModelError`. The worker records its
-fixes and its measurements in a file of its own beside this one, which is linked here
-when its branch is merged.
+read otherwise, and whatever PySD raises becomes a `ModelError`.
+
+### What the check of the fixes of area B found
+
+The coordinator ran the branch against the code before it, on a fixed copy of its source,
+and sent three things back. All are fixed in the same branch.
+
+- Two kinds of lines of a Vensim file took the square of their length, which neither the
+  code before nor version 0.2.0 does. A name of 64,000 letters before a text in quotes
+  took 3.4 s, before 0.06 s, and 16,000 words before a parenthesis took 7.65 s, before
+  0.04 s. The reader now looks for a function with a text only where a word begins, and
+  the name of a function that moniac does not have has at most six words; the longest of
+  Vensim has four. Looking for the same fault, the worker found it in the names that
+  `to_xmile()` and `to_pysd()` make for the parts of a variable, where 3,000 parts took
+  3 s, and fixed it there.
+- The changelog named two sets of limits for a Vensim file: the 100,000 parts and
+  2,000,000 terms of an earlier fix beside 20,000 and 50,000. It names each limit once.
+- The Korean message for a flow with a `<multiplier>` was hard to read. It is reworded.
+
+The reviewer's reproductions, run on the merged source, say "does not show" for all 17.
+
+What was compared with the code before the fixes:
+
+- The 2,735 runs of area A: every number is the same. Nine public models have another
+  error: four pass the import and name the unknown function at the first run (B12), and
+  five have another message, four of them one that names the function that takes a text.
+- The 278 public model files, read with and without `strict=True`: of the 556 readings,
+  with the entries of the report, the settings and the model as JSON, 534 are the same,
+  14 have another error text, and 8 were an error and are read. These are the four files
+  with an unknown function of several words.
+- 26 shapes of a line of a Vensim file and 18 of an XMILE file, each read at eight sizes
+  from 500 to 64,000 letters, words or calls: each takes time in proportion to its
+  length.
+- What `to_xmile()` writes: sums, products and rows of signs of up to 250 terms, and
+  calls, signs and conditions as deep as the reader takes them, read back with the same
+  value, and one term or one level more is a `ModelError` of the writer. A model of
+  16,000 elements is written in 0.5 s.
+- Calls, conditions and operators nested in an XMILE equation, read from a caller that is
+  300 calls deep too: 80 levels are a model, and 81 to 2,000 are a `ParseError`.
+  Parentheses that change nothing do not count.
+- At the limits of the reader, the files that the coordinator tried take at most 0.6 s to
+  read and 1.8 s for the first run. The record of the branch has the worker's shapes: at
+  most 0.5 s and 2.8 s.
+
+Two things came with the merge of the engine's fixes, and the record of the branch has
+both. A file with thousands of delays passes the limits of the reader and stops at the
+first run, at the limit of hidden elements: `DELAY3` adds seven for each part, so 2,857
+parts run, and more are a `ModelError` that names the variable, the function and the
+limit. And `to_xmile()` writes the 80 levels that `read_xmile()` takes, where a document
+in JSON may have 100, so the test of IR-DOC-5 asks for the error at 100 levels and for
+the same number after reading back at 80.
+
+The coordinator changed one test after the merge. The test of the names that a writer
+makes asked for 3,000 parts, where the code before the fix was 4 to 7 % over the bound
+of the test; it asks for 5,000, where that code takes 1.7 times the bound.
+
+What version 0.2.0 read and is an error now: a Vensim file that makes more than 20,000
+parts of one variable, or that writes out more than 50,000 names, numbers, signs and
+calls for single elements. A function that gets a text in quotes stopped the first run
+there and stops the import now.
+
+The fixes chose these numbers, which the maintainer has not confirmed: 20,000 parts of a
+variable (`MAX_PARTS`) and 50,000 written out (`MAX_WRITTEN`), where the limits before
+were 100,000 and 2,000,000; lists of numbers keep those two (`MAX_LISTED`,
+`MAX_NUMBERS`). The others are six words in the name of a function
+(`MAX_FUNCTION_WORDS`) and three entries of the report in the message of `strict=True`.
+
+Left as it is, for later work:
+
+- A model in SD-Markdown may hold a sum of about 320 terms, where JSON, XMILE and the
+  document for PySD take 250; JSON takes 100 levels and XMILE 80. One limit for every
+  form would be simpler to state. `to_pysd()` refuses a sum of more than 250 terms with
+  the words of the limit of JSON.
+- `INTEGER` of an infinity comes back from XMILE as NaN, and PySD stops with
+  `ZeroDivisionError` where moniac has an infinity.
