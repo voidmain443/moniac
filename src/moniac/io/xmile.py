@@ -351,6 +351,7 @@ class _Reader:
         self._by_ident: dict[str, _Variable] | None = None
         self.has_modules = False  # the file has a <module>: see ident()
         self.tables: list[str] = []  # the tables made of the points of variables
+        self.order: list[_Variable] = []  # the variables of every model that take() took
 
     @property
     def variables(self) -> dict[str, _Variable]:
@@ -617,6 +618,7 @@ class _Reader:
                 self.report.changed("name", where, name, ident=local)
             scope.variables[key] = var
             scope.taken.append(var)
+            self.order.append(var)
 
     def submodel(self, parent: _Scope, node: ET.Element) -> _Scope | None:
         """The model that the ``<module>`` ``node`` of ``parent`` holds, as a module of
@@ -643,6 +645,10 @@ class _Reader:
         if canonical(name) in self.by_model:
             raise ParseError(msg("xmile_module_twice", where=where, name=shown_text(name)))
         local = self.ident(name, parent.used)
+        given = node.get(f"{{{MONIAC_NAMESPACE}}}name", "")
+        if given and given.lower() not in parent.used and plain_identifier(given, Used()) == given:
+            local = given  # the name of the module in moniac, where it is not its model's
+            parent.used.add(given.lower())
         try:  # asked before the module is made, and before the variables of its model
             check_module_path(parent.path, local)
         except ModelError as exc:
@@ -751,7 +757,15 @@ class _Reader:
                         inputs.append(var.local)
                 elif access == "output":
                     outputs.append(var.local)
-            modules.append(ir.Module(scope.path, tuple(inputs), tuple(outputs)))
+            node = scope.module
+            doc = self.text(node, "doc") if node is not None else None
+            inputs = _ordered(
+                inputs, node.get(f"{{{MONIAC_NAMESPACE}}}inputs") if node is not None else None
+            )
+            outputs = _ordered(
+                outputs, node.get(f"{{{MONIAC_NAMESPACE}}}outputs") if node is not None else None
+            )
+            modules.append(ir.Module(scope.path, tuple(inputs), tuple(outputs), doc or None))
         return tuple(modules)
 
     def control(self, node: ET.Element, key: str, where: str, name: str) -> None:
@@ -1082,7 +1096,7 @@ class _Reader:
         self.name_macros()
         macros = self.read_macros()
         self.scope = root
-        taken = [var for scope in self.scopes for var in scope.taken]
+        taken = self.order  # in the order of the file, a module's in the place of its <module>
         for var in taken:
             gf = var.node if var.tag == "gf" else self.child(var.node, "gf")
             if gf is not None:
@@ -1711,6 +1725,17 @@ def _bind(
 
 # an element that is none, for a variable whose element was left out
 _NONE = ir.Element("", "aux")
+
+
+def _ordered(found: list[str], given: str | None) -> list[str]:
+    """The ports ``found`` in the order that ``moniac:inputs`` or ``moniac:outputs``
+    gives, which moniac writes; those it does not name after them, in the file's order."""
+    if not given:
+        return found
+    place: dict[str, int] = {}
+    for i, name in enumerate(given.split(",")):
+        place.setdefault(name.strip(), i)
+    return sorted(found, key=lambda name: place.get(name, len(place)))
 
 
 def _strange_path(element: ir.Element, names: set[str]) -> str | None:

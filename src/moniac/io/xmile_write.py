@@ -23,6 +23,20 @@ What XMILE has no place for:
   (:mod:`moniac.io.xmile_functions`); other tools will not know them.
 - No diagram is written: the tool that opens the file lays the model out.
 
+A module is written as a ``<model>`` of its own, with a name that no other model of the
+document has, and a ``<module>`` of that name in the model that holds it (XMILE 4.7). Its
+inputs and outputs carry ``access="input"`` and ``access="output"``; an input whose
+equation names one variable of another model gets a ``<connect>``. Where an equation
+reads a variable of another model, the name is qualified: ``.x`` for the root and
+``m.x`` for the model ``m``. When the name of the model differs from the name of the
+module in moniac, ``moniac:name`` keeps the module's. A flow between a stock of one
+module and another module, which XMILE has no place for, cannot be written.
+
+A macro is written as a ``<macro>`` with its parameters, its result as ``<eqn>`` and its
+stocks, flows and auxiliaries in ``<variables>`` (XMILE 4.8). A macro whose parameter
+stands for a lookup, or which looks a value up in a table, cannot be written: a macro of
+XMILE holds no graphical function that moniac reads back.
+
 A model with dimensions is written with ``<dimensions>`` and arrayed variables. A
 variable with dimensions is always written with its subscripts (``population[region]``),
 and a subscript marked for ``SUM``, ``PROD``, ``VMIN`` or ``VMAX`` as ``*``; ``VMIN`` and
@@ -148,6 +162,13 @@ class _Document:
         self.tables: list[str] = []  # graphical functions made from tables in equations
         self.written: list[str] = []  # the text of every equation
         self.owner = ""
+        self.modules = {module.name: module for module in self.ir.modules}
+        self.macros = {macro.name: macro for macro in self.ir.macros}
+        # the module whose model is being written: "" for the root, None in a macro
+        self.current: str | None = ""
+        self.model_names = self.name_models()
+        self.inflows: dict[str, list[str]] = {}
+        self.outflows: dict[str, list[str]] = {}
 
     def check_dims(self) -> None:
         """Names of XMILE do not distinguish case, nor a blank from an underscore."""
@@ -163,6 +184,30 @@ class _Document:
                     raise ModelError(msg("xmile_case", first=labels[key], second=label))
                 labels[key] = label
         self.taken |= {self.key(d) for d in self.dims}
+
+    def name_models(self) -> dict[str, str]:
+        """The name of the ``<model>`` of each module: the module's own, unless another
+        module of the document has it already. Names of models are unique in a document
+        (XMILE 3.7.4), and none is a namespace of functions."""
+        used = {self.key(n) for n in ("std", "moniac", "isee")}
+        names: dict[str, str] = {}
+        for path in self.modules:
+            local = path.rpartition(".")[2]
+            if self.key(path) in self.taken:
+                own = sorted((*self.names, *self.dims))
+                same = next(n for n in own if self.key(n) == self.key(path))
+                raise ModelError(msg("xmile_case", first=same, second=path))
+            name, i = local, 2
+            while self.key(name) in used:
+                name, i = f"{local}_{i}", i + 1
+            used.add(self.key(name))
+            names[path] = name
+        self.taken |= {self.key(path) for path in self.modules}
+        lookups = {self.key(n.rpartition(".")[2]): n for n in self.lookups}
+        for macro in self.macros:  # a call could mean the macro or the table
+            if self.key(macro) in lookups:
+                raise ModelError(msg("xmile_case", first=lookups[self.key(macro)], second=macro))
+        return names
 
     def unique(self, base: str) -> str:
         """A name for a variable that the document has and the model does not."""
@@ -266,28 +311,38 @@ class _Document:
         return map_references(expr, one)
 
     def plain(self, name: str) -> str:
-        if "." in name:  # the path of a member of a module: XMILE gets no such name
-            raise ModelError(msg("xmile_modules", names=name))
+        """A name as the model being written reads it: a variable of another model with
+        the name of that model in front, and of the root with a dot (XMILE 3.7.4)."""
+        path, _, local = name.rpartition(".")
+        outside = self.current is not None and path != self.current
+        if outside and (path or name in self.names):
+            return f"{self.model_names[path]}.{local}" if path else f".{local}"
         if name not in self.names:
             kind = reserved_kind(name)
             if kind is not None:
                 return self.reserved[kind]
-        reserved = name.lower() in RESERVED_WORDS or name.lower() in STANDARD_NAMES
-        return f'"{name}"' if reserved else name
+        reserved = local.lower() in RESERVED_WORDS or local.lower() in STANDARD_NAMES
+        return f'"{local}"' if reserved else local
 
     def call(self, call: ir.Call, write: Callable[[ir.Expr], str]) -> str:
         if call.func.upper() == "WITH_LOOKUP" and len(call.args) == 2:
             table = call.args[1]
             if isinstance(table, ir.Points):
+                if self.current is None:  # in a macro
+                    raise ModelError(msg("xmile_macro_table", name=shown_text(self.owner)))
                 name = self.unique(f"{self.owner}_table")
-                self.tables.append(self.gf(name, table.points))
-                return f"{name}({write(call.args[0])})"
+                self.tables.append(self.gf(name.rpartition(".")[2], table.points))
+                return f"{self.plain(name)}({write(call.args[0])})"
         args = [write(a) for a in call.args]
+        if call.func in self.macros:
+            return f"{call.func}({', '.join(args)})"
         if call.func in self.lookups:
             name = self.plain(call.func)
-            if call.func.lower() in _FUNCTIONS and name[0] != '"':
+            if call.func.lower() in _FUNCTIONS and name[0] not in '".':
                 name = f'"{name}"'  # in quotes it is the name of a variable
             return f"{name}({', '.join(args)})"
+        if self.current is None and call.func in self.names:  # a parameter for a lookup
+            raise ModelError(msg("xmile_macro_table", name=shown_text(self.owner)))
         if call.func in ("SUM", "PROD", "VMIN", "VMAX") and len(args) == 1:
             # the array functions of XMILE (3.7.1): MIN and MAX of one array are VMIN, VMAX
             return f"{call.func.removeprefix('V')}({args[0]})"
@@ -328,7 +383,13 @@ class _Document:
         # reads the document back, and other tools ignore it
         computed = e.kind == "const" and e.value is None and not e.values
         mark = ' moniac:kind="const"' if computed else ""
-        lines = [f"      <{tag} name={quoteattr(e.name)}{mark}>"]
+        path, _, local = e.name.rpartition(".")
+        module = self.modules.get(path) if self.current is not None else None
+        if module is not None and local in module.inputs:
+            mark += ' access="input"'
+        elif module is not None and local in module.outputs:
+            mark += ' access="output"'
+        lines = [f"      <{tag} name={quoteattr(local)}{mark}>"]
         doc = _doc(e.doc)
         if doc:
             lines.append(f"        <doc>{escape(doc)}</doc>")
@@ -350,6 +411,8 @@ class _Document:
             and len(expr.args) == 2
             and isinstance(expr.args[1], ir.Points)
         ):
+            if self.current is None:  # in a macro, which holds no graphical function
+                raise ModelError(msg("xmile_macro_table", name=shown_text(owner)))
             text = escape(self.equation(owner, expr.args[0]))
             return [
                 f"        <eqn>{text}</eqn>",
@@ -392,17 +455,30 @@ class _Document:
                 hint = ""
         return lines
 
-    def variables(self) -> list[str]:
-        inflows: dict[str, list[str]] = {e.name: list(e.inflows) for e in self.ir}
-        outflows: dict[str, list[str]] = {e.name: list(e.outflows) for e in self.ir}
-        for e in self.ir:
+    def ends(self, elements: tuple[ir.Element, ...]) -> None:
+        """The inflows and outflows of every stock of ``elements``. A flow between models
+        has no place in XMILE, whose stocks name flows of their own model."""
+        inflows: dict[str, list[str]] = {e.name: list(e.inflows) for e in elements}
+        outflows: dict[str, list[str]] = {e.name: list(e.outflows) for e in elements}
+        for e in elements:
             if e.kind == "flow":
                 if e.target and e.name not in inflows[e.target]:
                     inflows[e.target].append(e.name)
                 if e.source and e.name not in outflows[e.source]:
                     outflows[e.source].append(e.name)
+        for stock in inflows:
+            for flow in (*inflows[stock], *outflows[stock]):
+                if flow.rpartition(".")[0] != stock.rpartition(".")[0]:
+                    raise ModelError(msg("xmile_module_flow", flow=flow, stock=stock))
+        self.inflows, self.outflows = inflows, outflows
+
+    def variables(self, elements: list[ir.Element]) -> list[str]:
+        """The variables of one model, or of one macro, with the graphical functions that
+        their equations make."""
+        inflows, outflows = self.inflows, self.outflows
+        self.tables = []
         out: list[str] = []
-        for e in self.ir:
+        for e in elements:
             if e.kind == "stock":
                 initial = e.equation
                 if initial is None and not e.values and not e.cases:
@@ -426,15 +502,120 @@ class _Document:
             elif e.kind == "flow":
                 out.append(self.variable("flow", e, self.body(e, e.equation)))
             elif e.kind == "lookup":
-                out.append(self.gf(e.name, e.points, e.extrapolate))
+                # a definition carries the bare local name: only an equation quotes a
+                # name that XMILE has itself
+                out.append(self.gf(e.name.rpartition(".")[2], e.points, e.extrapolate))
             elif e.kind == "data":
                 out.append(self.data(e))
             elif e.value is not None:
                 out.append(self.variable("aux", e, [f"        <eqn>{number_text(e.value)}</eqn>"]))
             else:
                 out.append(self.variable("aux", e, self.body(e, e.equation)))
-        self.check_built_in(" ".join(self.written))
         return out + self.tables
+
+    def models(self) -> list[str]:
+        """The root model and the model of each module. The ``<module>`` of a module
+        stands in the model that holds it, where the first element of the module stands
+        among the elements, so that a reader that reads a module in the place of its
+        ``<module>`` reads the elements in the order of the model."""
+        self.ends(self.ir.elements)
+        self.placed: set[str] = set()  # the modules whose <module> stands in its model
+        self.by_name = {e.name: e for e in self.ir}
+        parts: dict[str, list[ir.Element | str]] = {"": []}
+        for path in self.modules:
+            parts[path] = []
+        for e in self.ir:
+            path = e.name.rpartition(".")[0]
+            self.place(path, parts)
+            parts[path].append(e)
+        for path in self.modules:
+            self.place(path, parts)
+        lines: list[str] = []
+        for path, items in parts.items():
+            self.current = path
+            name = f" name={quoteattr(self.model_names[path])}" if path else ""
+            lines += [f"  <model{name}>", "    <variables>"]
+            elements = [item for item in items if isinstance(item, ir.Element)]
+            written = iter(self.variables(elements))
+            for item in items:
+                if isinstance(item, str):
+                    lines.append(self.module(item))
+                else:  # a stock defined by a net rate writes its flow after it
+                    lines.append(next(written))
+                    if item.kind == "stock" and item.rate is not None:
+                        lines.append(next(written))
+            lines += list(written)  # the graphical functions made from tables
+            lines += ["    </variables>", "  </model>"]
+        self.current = ""
+        self.check_built_in(" ".join(self.written))
+        return lines
+
+    def place(self, path: str, parts: dict[str, list[ir.Element | str]]) -> None:
+        """Put the ``<module>`` of ``path``, and of the modules around it, in the models
+        that hold them, unless they stand there already."""
+        placed: list[str] = []
+        while path and path not in self.placed:
+            placed.append(path)
+            self.placed.add(path)
+            path = path.rpartition(".")[0]
+        for inner in reversed(placed):
+            parts[inner.rpartition(".")[0]].append(inner)
+
+    def module(self, path: str) -> str:
+        """The ``<module>`` of ``path`` in the model that holds it, with a ``<connect>``
+        for each input that takes the value of one variable of another model."""
+        module, name = self.modules[path], self.model_names[path]
+        local = path.rpartition(".")[2]
+        attrs = f"name={quoteattr(name)}"
+        if local != name:
+            attrs += f" moniac:name={quoteattr(local)}"
+        for kind, ports in (("inputs", module.inputs), ("outputs", module.outputs)):
+            if len(ports) > 1:  # the order of the module, which its elements need not have
+                attrs += f" moniac:{kind}={quoteattr(', '.join(ports))}"
+        lines = [f"      <module {attrs}>"]
+        doc = _doc(module.doc)
+        if doc:
+            lines.append(f"        <doc>{escape(doc)}</doc>")
+        parent, self.current = self.current, path.rpartition(".")[0]
+        for port in module.inputs:
+            e = self.by_name.get(f"{path}.{port}")
+            source = e.equation if e is not None else None
+            if not isinstance(source, ir.Name) or source.id.rpartition(".")[0] == path:
+                continue
+            if self.shape.get(source.id, ()) != e.dims or source.id in self.lookups:
+                continue
+            text = self.plain(source.id)
+            lines.append(f"        <connect to={quoteattr(port)} from={quoteattr(text)}/>")
+        self.current = parent
+        lines.append("      </module>")
+        return "\n".join(lines)
+
+    def macro(self, macro: ir.Macro) -> list[str]:
+        """One ``<macro>``: its names are its own, and nothing of the model is read."""
+        saved = self.names, self.shape, self.lookups, self.current
+        self.names = {*macro.params, *(e.name for e in macro.elements)}
+        self.shape, self.lookups, self.current = {}, set(), None
+        try:
+            keys: dict[str, str] = {}
+            for name in self.names:
+                if self.key(name) in keys:
+                    raise ModelError(msg("xmile_case", first=keys[self.key(name)], second=name))
+                keys[self.key(name)] = name
+            lines = [f"  <macro name={quoteattr(macro.name)}>"]
+            lines += [f"    <parm>{escape(p)}</parm>" for p in macro.params]
+            assert macro.result is not None
+            lines.append(f"    <eqn>{escape(self.equation(macro.name, macro.result))}</eqn>")
+            doc = _doc(macro.doc)
+            if doc:
+                lines.append(f"    <doc>{escape(doc)}</doc>")
+            if macro.elements:
+                self.ends(macro.elements)
+                lines += ["    <variables>", *self.variables(list(macro.elements))]
+                lines.append("    </variables>")
+            lines.append("  </macro>")
+            return lines
+        finally:
+            self.names, self.shape, self.lookups, self.current = saved
 
     def data(self, e: ir.Element) -> str:
         if e.data is None or e.dims:
@@ -454,7 +635,8 @@ class _Document:
             specs += f" time_units={quoteattr(s.time_unit)}"
         if s.saveper is not None:
             specs += f" moniac:saveper={quoteattr(number_text(s.saveper))}"
-        variables = self.variables()
+        macros = [line for macro in self.ir.macros for line in self.macro(macro)]
+        models = self.models()
         dims: list[str] = []
         if self.dims:
             dims.append("  <dimensions>")
@@ -478,11 +660,8 @@ class _Document:
             f"    <dt>{number_text(s.dt)}</dt>",
             "  </sim_specs>",
             *dims,
-            "  <model>",
-            "    <variables>",
-            *variables,
-            "    </variables>",
-            "  </model>",
+            *macros,
+            *models,
             "</xmile>",
         ]
         return "\n".join(lines) + "\n"
@@ -493,14 +672,16 @@ def document(
     mark: str = "*",
     reserved: dict[str, str] | None = None,
     key: Callable[[str], str] = canonical,
+    parts: bool = True,
 ) -> str:
     """The text of the XMILE document of ``model``. ``mark`` is how a subscript that a
     function runs over is written: ``*`` in XMILE; ``{dim}!``, the name of the dimension
     with ``!``, is the form that PySD reads. ``key`` compares names as the tool does that
-    reads the document."""
+    reads the document. Without ``parts``, a model with modules or macros is refused:
+    PySD's reader puts the models of a document into one and reads no macro."""
     if model.functions:
         raise ModelError(msg("function_save", names=shown_names(sorted(model.functions))))
-    if model.module_records or model.macro_records:  # modules and macros are not written yet
+    if not parts and (model.module_records or model.macro_records):
         names = shown_names([*model.module_records, *model.macro_records])
         raise ModelError(msg("xmile_modules", names=names))
     return _Document(model, mark, reserved, key).text()
@@ -533,8 +714,9 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
 
     Returns the text of the document. The same model always gives the same text. See
     the module's description for what XMILE has no place for; a model that calls Python
-    functions, has modules or macros, has a data variable without values or has two names
-    that differ only in case raises :class:`~moniac.ModelError`.
+    functions, has a data variable without values, a flow between modules, a macro with a
+    table, or two names that differ only in case raises :class:`~moniac.ModelError`.
+    Modules and macros are written as models and macros of XMILE.
     """
     # what is written is a model that compiles: the names, the wiring and the number of
     # arguments of every call are checked here, with the errors of the compiler

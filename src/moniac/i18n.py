@@ -1787,8 +1787,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "{where}: 차원이나 첨자를 읽을 수 없습니다({detail})",
     },
     "xmile_modules": {
-        "en": 'moniac does not write modules and macros to XMILE yet, and this model has {names}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
-        "ko": '모듈이나 매크로가 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형에는 {names}이(가) 있습니다. 모듈과 매크로를 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
+        "en": 'PySD gets no model with modules or macros: its reader of XMILE puts every model of a file into one and reads no macro, so it would run another model. This model has {names}. Run it with moniac, or save it with m.to_xmile() or as SD-Markdown: m.save("model.md")',
+        "ko": 'PySD에는 모듈이나 매크로가 있는 모형을 넘기지 않습니다. PySD의 XMILE 리더는 파일의 모형을 모두 하나로 합치고 매크로를 읽지 않아서 다른 모형을 실행하게 됩니다. 이 모형에는 {names}이(가) 있습니다. moniac으로 실행하거나, m.to_xmile() 또는 SD-Markdown으로 저장하십시오: m.save("model.md")',
+    },
+    "xmile_module_flow": {
+        "en": "the flow '{flow}' joins the stock '{stock}' of another module, and a stock of XMILE has flows of its own model only. Save the model as SD-Markdown or JSON, which keep it: m.save(\"model.md\")",
+        "ko": "유량 '{flow}'이(가) 다른 모듈의 저량 '{stock}'에 이어져 있는데, XMILE의 저량에는 같은 모형의 유량만 이을 수 있습니다. 이 모형을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save(\"model.md\")",
+    },
+    "xmile_macro_table": {
+        "en": "the macro or element '{name}' looks a value up in a table inside a macro, or in a parameter that stands for a lookup; a macro of XMILE holds no graphical function that moniac reads back. Save the model as SD-Markdown or JSON, which keep it: m.save(\"model.md\")",
+        "ko": "매크로 또는 요소 '{name}'이(가) 매크로 안에서 표 함수로 값을 찾거나, 표 함수를 대신하는 매개변수를 씁니다. XMILE의 매크로에는 moniac이 다시 읽을 수 있는 표 함수를 담을 수 없습니다. 이 모형을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save(\"model.md\")",
     },
     "xmile_case": {
         "en": "'{first}' and '{second}' differ only in case, blanks or underscores, which make no difference in a name of XMILE; rename one before writing XMILE",

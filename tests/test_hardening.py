@@ -1005,7 +1005,10 @@ def test_a_name_from_an_xmile_file_is_never_the_path_of_a_module(dot):
         assert not back.modules and _paths(back) == []
 
 
-def test_xmile_and_pysd_get_no_model_with_modules_with_or_without_dimensions():
+def test_xmile_holds_a_model_with_modules_with_or_without_dimensions_and_pysd_gets_none():
+    """A model with modules never becomes a document that computes something else. XMILE
+    holds its modules, which read back with the same numbers; PySD, whose reader puts
+    every model of a document into one, gets none."""
     from moniac.io.pysd import xmile_for_pysd
 
     plain = mn.load("solow_population")
@@ -1019,11 +1022,18 @@ def test_xmile_and_pysd_get_no_model_with_modules_with_or_without_dimensions():
     assert arrayed.dims and arrayed.modules and arrayed.run()["total"].iloc[-1] > 2
     with_pysd = importlib.util.find_spec("pysd") is not None  # an optional package
     for m in (plain, arrayed):
-        writers = [m.to_xmile, lambda m=m: xmile_for_pysd(m), *([m.to_pysd] if with_pysd else [])]
+        back = mn.read_xmile(m.to_xmile())
+        assert back.to_ir().modules == m.to_ir().modules
+        ours, theirs = m.run(include_constants=True), back.run(include_constants=True)
+        assert list(theirs.columns) == list(ours.columns)
+        np.testing.assert_array_equal(theirs.to_numpy(), ours.to_numpy())
+        writers = [lambda m=m: xmile_for_pysd(m), *([m.to_pysd] if with_pysd else [])]
         for write in writers:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")  # of PySD's own imports
-                with pytest.raises(mn.ModelError, match="modules and macros to XMILE yet"):
+                with pytest.raises(
+                    mn.ModelError, match="PySD gets no model with modules or macros"
+                ):
                     write()
 
 
@@ -5321,8 +5331,12 @@ def test_a_syntax_error_shows_the_text_around_it():
 
 
 @pytest.mark.parametrize("source", ["Vensim", "SD-Markdown"])
-def test_the_error_of_the_writer_of_xmile_names_a_few_macros(source):
-    """M17: 200 macros made a message of 31,000 characters."""
+def test_the_error_for_pysd_names_a_few_macros_and_xmile_holds_them(source):
+    """M17: 200 macros made a message of 31,000 characters. The writer of XMILE writes
+    macros now, and the 200 read back; the document for PySD refuses them, with the
+    message that names a few."""
+    from moniac.io.pysd import xmile_for_pysd
+
     names = [f"m{'v' * 149}{i}" for i in range(200)]
     if source == "Vensim":
         blocks = "".join(_vensim_macro(f"{name}(a)", f"{name} = a") for name in names)
@@ -5334,14 +5348,17 @@ def test_the_error_of_the_writer_of_xmile_names_a_few_macros(source):
         mn.set_lang(language)
         try:
             with pytest.raises(mn.ModelError, match=rest) as caught:
-                m.to_xmile()
+                xmile_for_pysd(m)
         finally:
             mn.set_lang("en")
         assert len(str(caught.value)) < 900
     few = mn.parse("macro A(a):\n  aux r = a\n  return r\nend\naux y = 1\n")
     with pytest.raises(mn.ModelError) as caught:
-        few.to_xmile()
+        xmile_for_pysd(few)
     assert "A" in str(caught.value) and "more" not in str(caught.value)
+    text = _in_time(2, m.to_xmile)
+    back = _in_time(2, lambda: mn.read_xmile(text=text, strict=True))
+    assert back.to_ir().macros == m.to_ir().macros and len(back.to_ir().macros) == 200
 
 
 @pytest.mark.spec("LANG-LIMIT-1")

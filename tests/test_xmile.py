@@ -20,8 +20,7 @@ from moniac.io.xmile_functions import BadArguments, UnknownFunction, read_call
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = sorted(p.stem for p in (ROOT / "src" / "moniac" / "library" / "models").glob("*.md"))
 WITH_DIMS = [n for n in MODELS if mn.load(n).dims]
-WITH_MODULES = [n for n in MODELS if mn.load(n).modules]  # modules are not written yet
-LIBRARY = [n for n in MODELS if n not in WITH_MODULES]
+LIBRARY = list(MODELS)  # solow_population, with modules, among them
 NS = 'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0"'
 
 
@@ -1193,19 +1192,133 @@ def test_a_model_with_dimensions_is_written_with_dimensions_and_arrayed_variable
     assert "<eqn>SUM(out_migration[region!])</eqn>" in xmile_for_pysd(m)
 
 
-def test_a_model_with_modules_or_macros_is_not_written():
-    assert "solow_population" in WITH_MODULES
+def test_a_model_with_modules_is_written_as_models_and_pysd_gets_none():
     m = mn.load("solow_population")
-    with pytest.raises(mn.ModelError, match=r"modules and macros to XMILE yet.*labour.*m\.save"):
-        m.to_xmile()
-    with pytest.raises(mn.ModelError, match="labour"):
-        xmile_for_pysd(m)  # PySD gets its document from the same writer
+    text = m.to_xmile()
+    assert '<module name="economy">' in text and '<model name="labour">' in text
+    assert '<connect to="population_growth" from="labour.growth_rate"/>' in text
+    assert "<eqn>economy.y * labour.population</eqn>" in text
+    back = mn.read_xmile(text, strict=True)
+    assert back.to_ir().elements == m.to_ir().elements
+    assert back.to_ir().modules == m.to_ir().modules
+    with pytest.raises(mn.ModelError, match=r"PySD gets no model with modules.*labour.*to_xmile"):
+        xmile_for_pysd(m)
     macro = mn.parse("macro F(x):\n return x * 2\nend\naux y = F(time)")
     with pytest.raises(mn.ModelError, match="F"):
-        macro.to_xmile()
+        xmile_for_pysd(macro)
     mn.set_lang("ko")
-    with pytest.raises(mn.ModelError, match=r"labour.*SD-Markdown"):
+    try:
+        with pytest.raises(mn.ModelError, match=r"PySD.*labour.*SD-Markdown"):
+            xmile_for_pysd(m)
+    finally:
+        mn.set_lang("en")
+
+
+NESTED = """@sim stop=4 dt=1
+const area = 2
+module outer:
+  input rate = area * 2
+  module inner:
+    input scale = 3
+    stock level = 1
+    flow grow: -> level = level * scale / 10
+    output level
+  end
+  aux seen = inner.level + area + rate
+  output seen
+end
+module other:
+  input x = outer.seen
+  module inner:
+    aux z = area * 10
+  end
+end
+aux total = outer.seen + other.inner.z + other.x
+"""
+
+
+def test_nested_modules_and_modules_of_one_name_are_written_and_read_back():
+    m = mn.parse(NESTED)
+    text = m.to_xmile()
+    # a name of a model is unique in a document; moniac:name keeps the module's
+    assert '<module name="inner_2" moniac:name="inner">' in text
+    assert "<eqn>outer.seen + inner_2.z + other.x</eqn>" in text
+    assert '<connect to="x" from="outer.seen"/>' in text  # an input of one name
+    assert "<eqn>.area * 2</eqn>" in text  # any other input keeps its equation
+    assert '<stock name="level" access="output">' in text
+    assert '<aux name="scale" access="input">' in text
+    back = mn.read_xmile(text, strict=True)
+    assert back.to_ir().elements == m.to_ir().elements
+    assert back.to_ir().modules == m.to_ir().modules
+    assert back.run().equals(m.run())
+    # a moniac:name that the model has already, or that is no name of moniac, is not taken
+    for given in ("rate", "a__b", "x.y", "class"):
+        other = text.replace(
+            '<module name="inner">', f'<module name="inner" moniac:name="{given}">'
+        )
+        assert "outer.inner.level" in mn.read_xmile(other, strict=True).elements
+
+
+def test_a_table_of_a_module_is_defined_by_its_bare_name():
+    """A graphical function carries its local name, unquoted, also when XMILE has the name
+    itself (an equation quotes it); a table inside an equation of a module gets a name in
+    that module."""
+    m = mn.parse(
+        "@sim stop=2\nmodule a:\n  lookup ABS = (0, 10), (1, 20), (2, 30)\n  aux z = ABS(1)\n"
+        "  aux y = WITH_LOOKUP(time, ((0, 1), (2, 3))) * 2\nend\naux w = a.z + a.y\n"
+    )
+    text = m.to_xmile()
+    assert '<gf name="ABS">' in text and '<eqn>"ABS"(1)</eqn>' in text
+    assert '<gf name="y_table">' in text and "<eqn>y_table(TIME) * 2</eqn>" in text
+    back = mn.read_xmile(text, strict=True)
+    assert back.run().equals(m.run())
+    entries = back.meta["import"]["entries"]
+    assert [(e["action"], e["name"]) for e in entries] == [("changed", "ABS")]
+
+
+def test_macros_are_written_with_their_stocks_and_read_back():
+    m = mn.parse(
+        "@sim stop=4 dt=1\nmacro ACC(input):\n  stock level = 0\n"
+        "  flow fill: -> level = input\n  return level\nend\n"
+        "macro TWICE(x):\n  return ACC(x) + ACC(x)\nend\naux a = ACC(1)\naux b = TWICE(time)\n"
+    )
+    text = m.to_xmile()
+    assert '<macro name="TWICE">' in text and "<parm>input</parm>" in text
+    assert "<eqn>ACC(x) + ACC(x)</eqn>" in text
+    back = mn.read_xmile(text, strict=True)
+    assert back.to_ir().macros == m.to_ir().macros
+    assert back.to_ir().elements == m.to_ir().elements
+    assert back.run().equals(m.run())
+
+
+@pytest.mark.spec("LANG-LIMIT-1")
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        ("module m:\n  stock s = 5\nend\nflow drain: m.s -> = 1\n", "joins the stock 'm.s'"),
+        (
+            "macro G(x):\n  aux t = WITH_LOOKUP(x, ((0, 0), (1, 10)))\n  return t\nend\n"
+            "aux y = G(0.5)\n",
+            "'t' looks a value up",
+        ),
+        (
+            "macro G(x):\n  aux t = WITH_LOOKUP(x, ((0, 0), (1, 10))) + 1\n  return t\nend\n"
+            "aux y = G(0.5)\n",
+            "'t' looks a value up",
+        ),
+        (
+            "macro H(f, x):\n  return f(x)\nend\nlookup tab = (0, 0), (1, 10)\naux y = H(tab, 0.5)\n",
+            "'H' looks a value up",
+        ),
+        ("module labour:\n  aux x = 1\nend\naux Labour = 2\n", "Labour"),
+    ],
+)
+def test_what_xmile_has_no_place_for_is_refused_with_how_to_save_it(text, match):
+    m = mn.parse(text)
+    assert m.run() is not None
+    with pytest.raises(mn.ModelError, match=match) as caught:
         m.to_xmile()
+    assert "save" in str(caught.value) or "differ" in str(caught.value)
 
 
 @pytest.mark.parametrize("name", LIBRARY)

@@ -3,6 +3,7 @@ published result, its units, its names and the beer game of the design document.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -111,6 +112,12 @@ def test_a_structure_is_a_module_with_units_and_labels(name, tmp_path):
     assert list(again.modules) == ["s"]
     assert again.check() == []
     assert np.array_equal(again.run().to_numpy(), table.to_numpy())
+    # and so does its XMILE document, with the structure as a module; XMILE has no labels
+    back = mn.read_xmile(m.to_xmile(), strict=True)
+    unlabelled = [dataclasses.replace(e, label=None) for e in m.to_ir().elements]
+    assert list(back.to_ir().elements) == unlabelled
+    assert back.to_ir().modules == m.to_ir().modules
+    assert np.array_equal(back.run().to_numpy(), table.to_numpy())
 
 
 # --------------------------------------------------------------------------
