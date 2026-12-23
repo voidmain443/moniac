@@ -14,9 +14,10 @@ readers never put another name in its place.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 
 from .. import ir
+from ..core import functions as F
 from ..core.dims import MARKED, shown_count, shown_text
 from ..errors import ParseError
 from ..i18n import msg
@@ -24,17 +25,31 @@ from ..ir.nodes import is_label, label_text
 
 #: The most elements a dimension of a file may have.
 MAX_ELEMENTS = 100_000
-#: The most parts (equations for single elements) and the most numbers that the readers
-#: build for one variable.
-MAX_PARTS = 100_000
+#: The most parts (equations for single elements, and terms of a function written out over
+#: a subrange) that the Vensim reader writes for one variable.
+MAX_PARTS = 20_000
+#: The most numbers in the lists of one variable, and the most elements that an XMILE file
+#: gives one variable with an ``<element>`` each: the text of the file pays for those.
+MAX_LISTED = 100_000
 #: The most elements one variable may have: the product of the sizes of its dimensions.
 MAX_CELLS = 1_000_000
 #: The most elements that all the dimensions of one file may have together.
 MAX_FILE_ELEMENTS = 200_000
-#: The most that the readers write out for one file: the terms of the equations that
-#: they write for single elements, and the numbers that they give a variable for each of
-#: its elements where the file has fewer.
-MAX_WRITTEN = 2_000_000
+#: The most that the Vensim reader writes out for one file: the names, numbers, signs and
+#: calls in the equations that it writes for single elements and in the terms that it
+#: writes for the elements of a subrange. The first run checks and compiles each of them,
+#: in up to 0.07 ms and 12 KB, so a file at this limit is read and runs in less than 5
+#: seconds and 1 GB. A file with many delays may pass here and have more hidden elements
+#: than the engine takes (FN-STATE-2, ``core.stateful.MAX_HIDDEN``): the first run says so.
+MAX_WRITTEN = 50_000
+#: What a part or a term costs in :data:`MAX_WRITTEN` beside what stands in it: a part is an
+#: equation of its own.
+PART_COST = 1
+#: What each hidden stock of a function with a memory costs there (``SMOOTH`` has one,
+#: ``DELAY3`` three), and each call of a macro beside what the macro holds.
+HIDDEN_COST = 3
+#: The most numbers that the variables of one file get from lists of numbers.
+MAX_NUMBERS = 2_000_000
 #: The characters of a name that cost nothing where long names are counted: a term is
 #: counted by :data:`MAX_WRITTEN` and :data:`MAX_AGAIN`, and what it writes beyond a
 #: name of this length by :data:`MAX_WRITTEN_TEXT`.
@@ -65,6 +80,8 @@ __all__ = [
     "MAX_AGAIN",
     "MAX_CELLS",
     "MAX_ELEMENTS",
+    "MAX_LISTED",
+    "MAX_NUMBERS",
     "MAX_FILE_ELEMENTS",
     "MAX_NESTED",
     "MAX_ROW",
@@ -78,7 +95,40 @@ __all__ = [
     "check_count",
     "element_label",
     "numbered",
+    "own_subscripts",
+    "rebuild",
+    "removes",
 ]
+
+
+def rebuild(node: ir.Expr, fn: Callable[[ir.Expr], ir.Expr]) -> ir.Expr:
+    """``node`` with ``fn`` applied to each of its children."""
+    if isinstance(node, ir.Call):
+        return ir.Call(node.func, tuple(fn(a) for a in node.args), node.site)
+    if isinstance(node, ir.Unary):
+        return ir.Unary(node.op, fn(node.operand))
+    if isinstance(node, ir.Binary):
+        return ir.Binary(node.op, fn(node.left), fn(node.right))
+    if isinstance(node, ir.Compare):
+        return ir.Compare(node.ops, tuple(fn(o) for o in node.operands))
+    if isinstance(node, ir.Conditional):
+        return ir.Conditional(fn(node.test), fn(node.then), fn(node.orelse))
+    return node
+
+
+def removes(node: ir.Expr) -> bool:
+    """Whether a mark inside ``node`` belongs to it and to nothing around it."""
+    return isinstance(node, ir.Call) and node.func.upper() in MARKED
+
+
+def own_subscripts(node: ir.Expr) -> Iterator[ir.Subscript]:
+    """The subscripted variables of ``node`` that are not inside a function over
+    dimensions of their own."""
+    if isinstance(node, ir.Subscript):
+        yield node
+    elif not removes(node):
+        for child in node.children():
+            yield from own_subscripts(child)
 
 
 class Budget:
@@ -95,6 +145,7 @@ class Budget:
         self.pending = 0  # of the dimensions that are being read around this one
         self.parts = 0  # of the variable being read
         self.written = 0  # for all variables
+        self.numbers = 0  # of all variables whose definitions are lists of numbers
         self.text = 0  # the characters of the long names in what is written out
         self.again = 0  # terms written a second time, for all variables
 
@@ -128,10 +179,17 @@ class Budget:
         self.parts += count
 
     def write(self, count: int, where: str) -> None:
-        """``count`` more terms or numbers written out for the file."""
+        """``count`` more names, numbers, signs and calls written out for the file, a part
+        and a hidden stock with what they cost beside them."""
         if self.written + count > MAX_WRITTEN:
             raise ParseError(msg("import_too_much_written", where=where, limit=MAX_WRITTEN))
         self.written += count
+
+    def number(self, count: int, where: str) -> None:
+        """``count`` more numbers that a variable gets from its lists of numbers."""
+        if self.numbers + count > MAX_NUMBERS:
+            raise ParseError(msg("import_too_many_file_numbers", where=where, limit=MAX_NUMBERS))
+        self.numbers += count
 
     def write_text(self, count: int, where: str) -> None:
         """``count`` more characters of long names written out for the file
@@ -178,6 +236,32 @@ def _long(node: ir.Expr) -> int:
     return 0
 
 
+#: The hidden stocks of the functions with a memory that have more than one.
+_STAGES = {"SMOOTH3": 3, "SMOOTH3I": 3, "DELAY3": 3, "DELAY3I": 3, "TREND": 2, "FORECAST": 2}
+
+
+def weight(
+    expr: ir.Expr, order: Callable[[ir.Expr], float], macros: Callable[[str], int | None]
+) -> int:
+    """What ``expr`` costs in :data:`MAX_WRITTEN` each time that it is written: its names,
+    numbers, signs and calls, and what the first run makes of the calls. ``order`` gives the value of the order of
+    ``DELAY N``, and ``macros`` what the macro of a name costs (None for no macro)."""
+    total = 0
+    for node in ir.walk(expr):
+        # a variable with subscripts is one name, and an operator joins two of the rest
+        total += not isinstance(node, (ir.Subscript, ir.Binary, ir.Compare))
+        if not isinstance(node, ir.Call):
+            continue
+        func, inside = node.func.upper(), macros(node.func)
+        if inside is not None:
+            total += HIDDEN_COST + inside
+        elif func in ("DELAYN", "SMOOTHN") and len(node.args) == 4:
+            total += HIDDEN_COST * int(min(max(order(node.args[3]), 1), MAX_WRITTEN))
+        elif func in F.BUILTINS and F.BUILTINS[func].kind == "stateful":
+            total += HIDDEN_COST * _STAGES.get(func, 1)
+    return total
+
+
 def name_size(expr: ir.Expr) -> int:
     """What the long names of ``expr`` cost each time that ``expr`` is written."""
     return sum(_long(node) for node in ir.walk(expr))
@@ -207,7 +291,7 @@ def measure(expr: ir.Expr) -> tuple[int, int, int, int, int]:
             stack.extend(waiting)
             continue
         stack.pop()
-        size, nested, longest, text = 1, 1, 0, _long(node)
+        size, nested, longest, text = 1, 0, 0, _long(node)  # a name or a number: no level
         once += text
         for place, child in enumerate(children):
             child_size, child_nested, child_longest, child_text = seen[id(child)]

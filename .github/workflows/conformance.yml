@@ -19,6 +19,7 @@ concurrency:
 jobs:
   test-models:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -39,5 +40,6 @@ jobs:
           print("\nModels that differ (the report explains each):\n")
           for r in results:
               if r["status"] == "differs":
-                  print(f"- `{r['model']}`: {r['variable'] or r['en']}")
+                  why = " ".join((r["variable"] or r["en"]).replace("`", "'").split())
+                  print(f"- `{r['model']}`: `{why[:200]}`")
           PY

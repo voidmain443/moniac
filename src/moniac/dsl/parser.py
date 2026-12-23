@@ -55,6 +55,7 @@ from ..core.frontmatter import FrontMatterError, read_experiments, read_game
 from ..core.integrator import METHODS
 from ..core.model import Model
 from ..errors import DimensionError, EquationError, ModelError, ParseError
+from ..files import read_utf8
 from ..i18n import msg
 from .blocks import Reader
 from .subscripts import (
@@ -713,7 +714,7 @@ def add_part(first: Element | Parts, new: Element | Parts, name: str, first_line
 def parse_file(path) -> Model:
     """Read a model from a ``.md`` / ``.sd`` file."""
     p = Path(path)
-    model = parse(p.read_text(encoding="utf-8"), name=None)
+    model = parse(read_utf8(p), name=None)
     if model.name == "model":
         model.name = p.stem.split(".")[0]
     model.path = p.resolve()

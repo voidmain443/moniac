@@ -32,9 +32,11 @@ defines for a whole dimension is written out for every element, and the first of
 carries the part as moniac holds it (``moniac:part``, ``moniac:eqn``), so that moniac
 reads the same model back and other tools read the elements.
 
-Names in XMILE do not distinguish case, so a model with two names that differ only in
-case cannot be written. The same holds for the dimensions and for the elements of one
-dimension, where a blank and an underscore are the same character too.
+Names in XMILE do not distinguish case, and a blank and an underscore, one or several,
+are the same, so a model with two names that differ only in these cannot be written. The
+same holds for the dimensions and for the elements of one dimension. A variable with the
+name of a setting of the run (``time__step``) cannot be written, and one with a name that
+XMILE has itself (``pi``, ``starttime``) only where no equation uses that name of XMILE.
 """
 
 from __future__ import annotations
@@ -42,21 +44,31 @@ from __future__ import annotations
 import itertools
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from os import PathLike
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 from .. import ir
 from .._version import __version__
-from ..core.dims import check_dims, not_too_deep, shown_names, shown_text
+from ..core import functions as F
+from ..core.dims import REDUCERS, check_dims, not_too_deep, shown_names, shown_text
 from ..core.expr import reserved_kind
 from ..core.integrator import ADAPTIVE
 from ..core.model import Model
-from ..errors import ModelError
+from ..errors import ModelError, ParseError
 from ..i18n import msg
+from .arrays import MAX_NESTED, MAX_ROW, measure, own_subscripts, rebuild
 from .naming import canonical
 from .xmile_expr import RESERVED_WORDS, Writer, map_references, number_text
-from .xmile_functions import MONIAC_NAMESPACE, NAMESPACE, STANDARD_NAMES, write_call
+from .xmile_functions import (
+    MONIAC_NAMESPACE,
+    NAMESPACE,
+    OTHER_NAMES,
+    READ_NAMES,
+    STANDARD_NAMES,
+    write_call,
+)
 
 _METHOD_NAMES = {"euler": "Euler", "rk2": "RK2", "rk4": "RK4"}
 _RESERVED_TEXT = {
@@ -77,12 +89,16 @@ def _doc(text: ir.Text | None) -> str | None:
     return text.get("en") or next(iter(text.values()), None)
 
 
-def _unique(base: str, taken: set[str]) -> str:
-    name, i = base, 2
-    while name.lower() in taken:
-        name, i = f"{base}_{i}", i + 1
-    taken.add(name.lower())
-    return name
+#: The names of XMILE for the time, its settings, pi and infinity. An equation that has one
+#: and a variable of the same name cannot be told apart.
+_BUILT_IN = ("TIME", "DT", "STARTTIME", "STOPTIME", "PI", "INF")
+#: The settings of a run as Vensim's converter writes them into a file, as variables. A
+#: reader of XMILE takes a variable of such a name for the setting.
+_SETTINGS = ("TIME STEP", "INITIAL TIME", "FINAL TIME", "SAVEPER")
+_WORD = re.compile(r"[A-Za-z_][\w.]*|\"[^\"]*\"")
+#: The names that the reader takes for a function where a name in front of a parenthesis
+#: stands without quotes.
+_FUNCTIONS = frozenset(n.lower() for n in (*F.BUILTINS, *READ_NAMES, *OTHER_NAMES))
 
 
 _PLAIN_LABEL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*|[0-9]+")
@@ -93,9 +109,19 @@ class _Document:
 
     ``mark`` is how a subscript over which a function runs is written: ``*`` in XMILE,
     and the name of the dimension with ``!`` for PySD, whose reader knows no ``*``.
+    ``key`` gives the form in which two names are the same name for the tool that reads
+    the document: in XMILE without case, with a blank for each run of blanks, no-break
+    spaces, line breaks and underscores (section 3.2.2.2).
     """
 
-    def __init__(self, model: Model, mark: str = "*", reserved: dict[str, str] | None = None):
+    def __init__(
+        self,
+        model: Model,
+        mark: str = "*",
+        reserved: dict[str, str] | None = None,
+        key: Callable[[str], str] = canonical,
+    ):
+        self.key = key
         self.reserved = {**_RESERVED_TEXT, **(reserved or {})}
         self.model = model
         self.mark = mark
@@ -103,38 +129,102 @@ class _Document:
         if self.ir.dims:  # the parts of a variable are written out for single elements
             check_dims(self.ir)
         self.names = {e.name for e in self.ir}
-        self.taken = {n.lower() for n in self.names}
+        self.taken = {key(n) for n in self.names}
+        self.tried: dict[str, int] = {}  # the next number that unique() tries for a name
         if len(self.taken) != len(self.names):
             seen: dict[str, str] = {}
             for n in sorted(self.names):
-                if n.lower() in seen:
-                    raise ModelError(msg("xmile_case", first=seen[n.lower()], second=n))
-                seen[n.lower()] = n
+                if key(n) in seen:
+                    raise ModelError(msg("xmile_case", first=seen[key(n)], second=n))
+                seen[key(n)] = n
         self.lookups = {e.name for e in self.ir if e.kind == "lookup"}
         self.fixed_step = self.ir.settings.method not in ADAPTIVE
         self.dims = {d.name: d.elements for d in self.ir.dims}
         self.shape = {e.name: e.dims for e in self.ir if e.dims}
+        if self.dims:
+            self.ir = replace(self.ir, elements=tuple(map(self.marked, self.ir.elements)))
         self.check_dims()
         self.writer = Writer(self.name, self.call, self.subscript)
         self.tables: list[str] = []  # graphical functions made from tables in equations
+        self.written: list[str] = []  # the text of every equation
         self.owner = ""
 
     def check_dims(self) -> None:
         """Names of XMILE do not distinguish case, nor a blank from an underscore."""
-        seen = {n.lower(): n for n in self.names}
+        seen = {self.key(n): n for n in self.names}
         for dim, elements in self.dims.items():
-            if dim.lower() in seen:
-                raise ModelError(msg("xmile_case", first=seen[dim.lower()], second=dim))
-            seen[dim.lower()] = dim
+            if self.key(dim) in seen:
+                raise ModelError(msg("xmile_case", first=seen[self.key(dim)], second=dim))
+            seen[self.key(dim)] = dim
             labels = {canonical(dim): dim}
             for label in elements:
                 key = canonical(label)
                 if key in labels:
                     raise ModelError(msg("xmile_case", first=labels[key], second=label))
                 labels[key] = label
-        self.taken |= {d.lower() for d in self.dims}
+        self.taken |= {self.key(d) for d in self.dims}
+
+    def unique(self, base: str) -> str:
+        """A name for a variable that the document has and the model does not."""
+        name, i = base, self.tried.get(base, 2)
+        while self.key(name) in self.taken:
+            name, i = f"{base}_{i}", i + 1
+        self.tried[base] = i
+        self.taken.add(self.key(name))
+        return name
+
+    def check_built_in(self, equations: str) -> None:
+        """Refuse a document in which a variable and a name that XMILE has itself are one
+        name: a reader looks among the variables of the model first (section 3.2.2.3), so
+        the equations that mean the time or pi would get the variable."""
+        own = {self.key(n): n for n in (*self.names, *self.dims)}
+        for text in _SETTINGS:
+            if self.key(text) in own:
+                name = own[self.key(text)]
+                raise ModelError(msg("xmile_built_in", name=name, built_in=text))
+        used = set(_WORD.findall(equations)) if own.keys() & set(map(self.key, _BUILT_IN)) else ()
+        for text in _BUILT_IN:
+            if self.key(text) in own and text in used:  # a variable TIME stands in quotes
+                name = own[self.key(text)]
+                raise ModelError(msg("xmile_built_in", name=name, built_in=text))
 
     # ---- equations ------------------------------------------------------
+    def marked(self, e: ir.Element) -> ir.Element:
+        """``e`` with a mark on every subscript that a function over a dimension removes.
+
+        ``SUM(x[r!] * y[r])`` removes both ``r`` in moniac (SEM-DIM-5). In XMILE the second
+        one is the element of the variable that the equation defines, so it is written as
+        ``*`` too. Inside another such function the mark would be the inner one's, and
+        nothing in XMILE names the outer one's: the equation is refused.
+        """
+        none: frozenset[str] = frozenset()
+
+        def mark(node: ir.Expr, own: frozenset[str], outer: frozenset[str]) -> ir.Expr:
+            if isinstance(node, (ir.Name, ir.Subscript)):
+                name = node if isinstance(node, ir.Name) else node.value
+                subs = self.shape.get(name.id, ()) if isinstance(node, ir.Name) else node.subs
+                reduce = () if isinstance(node, ir.Name) else node.reduce
+                free = {s for s in subs if s in self.dims and s not in reduce}
+                if free & outer:
+                    dim = min(free & outer)
+                    raise ModelError(msg("xmile_inner", name=e.name, dim=dim))
+                if not free & own:
+                    return node
+                return ir.Subscript(name, subs, tuple(s for s in subs if s in reduce or s in own))
+            if isinstance(node, ir.Call) and node.func in (*REDUCERS, "VECTOR_SELECT"):
+                marks = frozenset(
+                    s for arg in node.args for sub in own_subscripts(arg) for s in sub.reduce
+                )
+                own, outer = marks, (own | outer) - marks
+            return rebuild(node, lambda child: mark(child, own, outer))
+
+        return replace(
+            e,
+            equation=None if e.equation is None else mark(e.equation, none, none),
+            rate=None if e.rate is None else mark(e.rate, none, none),
+            cases=tuple(ir.Case(c.subs, mark(c.equation, none, none)) for c in e.cases),
+        )
+
     def name(self, name: str) -> str:
         """A name in an equation; a variable with dimensions comes with its subscripts."""
         if name in self.shape:
@@ -189,12 +279,15 @@ class _Document:
         if call.func.upper() == "WITH_LOOKUP" and len(call.args) == 2:
             table = call.args[1]
             if isinstance(table, ir.Points):
-                name = _unique(f"{self.owner}_table", self.taken)
+                name = self.unique(f"{self.owner}_table")
                 self.tables.append(self.gf(name, table.points))
                 return f"{name}({write(call.args[0])})"
         args = [write(a) for a in call.args]
         if call.func in self.lookups:
-            return f"{self.plain(call.func)}({', '.join(args)})"
+            name = self.plain(call.func)
+            if call.func.lower() in _FUNCTIONS and name[0] != '"':
+                name = f'"{name}"'  # in quotes it is the name of a variable
+            return f"{name}({', '.join(args)})"
         if call.func in ("SUM", "PROD", "VMIN", "VMAX") and len(args) == 1:
             # the array functions of XMILE (3.7.1): MIN and MAX of one array are VMIN, VMAX
             return f"{call.func.removeprefix('V')}({args[0]})"
@@ -208,7 +301,9 @@ class _Document:
 
     def equation(self, owner: str, expr: ir.Expr) -> str:
         self.owner = owner
-        return self.writer.text(expr)
+        text = self.writer.text(expr)
+        self.written.append(text)
+        return text
 
     # ---- elements -------------------------------------------------------
     def gf(
@@ -315,7 +410,7 @@ class _Document:
                 body = self.body(e, initial)
                 extra = None
                 if e.rate is not None:
-                    net = _unique(f"{e.name}_net_flow", self.taken)
+                    net = self.unique(f"{e.name}_net_flow")
                     inflows[e.name].append(net)
                     flow = ir.Element(net, "flow", unit=None, dims=e.dims)
                     extra = self.variable("flow", flow, self.body(flow, e.rate))
@@ -338,6 +433,7 @@ class _Document:
                 out.append(self.variable("aux", e, [f"        <eqn>{number_text(e.value)}</eqn>"]))
             else:
                 out.append(self.variable("aux", e, self.body(e, e.equation)))
+        self.check_built_in(" ".join(self.written))
         return out + self.tables
 
     def data(self, e: ir.Element) -> str:
@@ -392,16 +488,39 @@ class _Document:
         return "\n".join(lines) + "\n"
 
 
-def document(model: Model, mark: str = "*", reserved: dict[str, str] | None = None) -> str:
+def document(
+    model: Model,
+    mark: str = "*",
+    reserved: dict[str, str] | None = None,
+    key: Callable[[str], str] = canonical,
+) -> str:
     """The text of the XMILE document of ``model``. ``mark`` is how a subscript that a
     function runs over is written: ``*`` in XMILE; ``{dim}!``, the name of the dimension
-    with ``!``, is the form that PySD reads."""
+    with ``!``, is the form that PySD reads. ``key`` compares names as the tool does that
+    reads the document."""
     if model.functions:
         raise ModelError(msg("function_save", names=shown_names(sorted(model.functions))))
     if model.module_records or model.macro_records:  # modules and macros are not written yet
         names = shown_names([*model.module_records, *model.macro_records])
         raise ModelError(msg("xmile_modules", names=names))
-    return _Document(model, mark, reserved).text()
+    return _Document(model, mark, reserved, key).text()
+
+
+def _check_depth(model: Model, text: str) -> None:
+    """Refuse a document that moniac itself could not read: a function that XMILE lacks is
+    written with functions inside functions, and a reader takes 80 levels."""
+    for e in model.to_ir():
+        for expr in e.equations():
+            _, _, nested, longest, _ = measure(expr)
+            # what is written has at most 4 levels where the equation has one
+            if nested > MAX_NESTED // 4 or longest > MAX_ROW // 4:
+                from .xmile import read_xmile
+
+                try:
+                    read_xmile(text=text)
+                except ParseError as exc:
+                    raise ModelError(msg("xmile_deep", error=str(exc))) from None
+                return
 
 
 # The characters that XML 1.0 has no way to write: a document with one of them is not
@@ -422,6 +541,7 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     with not_too_deep(ModelError):
         model.compiled  # noqa: B018
         text = document(model)
+        _check_depth(model, text)
     found = _NOT_XML.search(text)
     if found:  # a description or a unit with a character that no XML document may hold
         around = text[max(0, found.start() - 30) : found.start()]

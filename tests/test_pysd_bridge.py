@@ -54,8 +54,9 @@ def test_the_bridge_hands_pysd_a_file_and_cleans_up(monkeypatch):
     del loaded
     gc.collect()
     assert not seen["path"].parent.exists()  # the folder goes with the model
-    with pytest.raises(RuntimeError):
+    with pytest.raises(mn.ModelError, match="RuntimeError: cannot translate") as caught:
         m.to_pysd(fail=True)
+    assert isinstance(caught.value.__cause__, RuntimeError)
     assert not seen["path"].parent.exists()
     with pytest.raises(mn.ModelError, match="TANH"):
         mn.load("market_reflexivity").to_pysd()
@@ -362,3 +363,186 @@ def test_pysd_gets_its_own_names_for_the_time_settings():
     assert "TIME + time_step / 2" in text and "DT" not in text and "STARTTIME" not in text
     standard = sample("x * dt + initial_time + final_time + PI").to_xmile()
     assert "<eqn>x * DT + STARTTIME + STOPTIME + PI</eqn>" in standard
+
+
+# ---- names, forms and numbers that PySD takes differently -------------------------------
+
+
+def test_the_names_of_functions_that_the_bridge_knows_are_pysds():
+    """A lookup with the name of a function gets another name in the document: the list of
+    these names holds every one of the installed PySD."""
+    pytest.importorskip("pysd")
+    from pysd.builders.python.python_functions import functionspace
+    from pysd.translators.xmile.xmile_structures import structures
+
+    names = {n.lower() for n in (*functionspace, *structures) if not n.endswith("_ops")}
+    from moniac.io.pysd import PYSD_FUNCTIONS
+
+    assert names - PYSD_FUNCTIONS == set()
+
+
+def compare(text: str) -> None:
+    """The columns of ``text``, a model, from moniac's run and from PySD's."""
+    pytest.importorskip("pysd")
+    m = mn.parse(text)
+    ours = m.run(method="euler")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        theirs = m.to_pysd().run()
+    for column in ours.columns:
+        np.testing.assert_allclose(
+            theirs[column].to_numpy(dtype=float),
+            ours[column].to_numpy(dtype=float),
+            rtol=1e-6,
+            atol=1e-9,
+            err_msg=column,
+        )
+
+
+HEAD = (
+    "@sim start=0 stop=4 dt=0.5\ndim r: r1, r2, r3\ndim k: k1, k2\nconst a = 1\nconst b = 2.5\n"
+    "const c = 5\nconst v[r] = 1, 3, -2\nconst u[r] = 2, 0, 4\nconst m[r, k] = 1, 2, 3, 4, 5, 6\n"
+    "const t[k] = 1, 2\nstock s = 1\nflow f: -> s = 0.5\n"
+)
+
+
+@pytest.mark.parametrize(
+    "name", ["int", "INIT", "min", "Max", "ramp", "abs", "sum", "xidz", "smth1", "delay_n", "logic"]
+)
+def test_a_lookup_named_like_a_function_of_pysd_is_still_the_lookup(name):
+    text = f"{HEAD}lookup {name} = (0, 0), (2, 7), (4, 1)\naux x = {name}(time) * 2\n"
+    assert f"{name}_table(TIME)" in xmile_for_pysd(mn.parse(text))
+    compare(text)
+
+
+SCALARS = [
+    "-(-a)",
+    "a - -b",
+    "MIN(a, b, c)",
+    "MAX(a, time, b, c, s)",
+    "(not a > b) * c",
+    "c * (not a > b)",
+    "(not a > b) + c",
+    "-(not a > b)",
+    "-((a < b) * b)",
+    "(a < b) + (b < c)",
+    "(a < b) - (b < c)",
+    "IF_THEN_ELSE((not a > b) == (b > a), 1, 2)",
+    "a < b < c",
+    "AND(a < b, NOT(b < c)) + OR(a > b, time > 2)",
+    "SMOOTHN(b, 3, 1, 2)",  # whole numbers at the start, decimals after it
+    "SMOOTHI(b, 3, a)",
+    "SMOOTH3I(b, 3, 1)",
+    "DELAY1I(b, 3, 1)",
+    "DELAYN(b, 3, a, 2)",
+    "(VMIN(v[r!] * u[r!]) > v[r1]) * time",
+    "IF_THEN_ELSE(a > 5, VMAX(v[r!]), time)",
+    "SUM(v[r!] * u[r!]) / PROD(m[r!, k!])",
+]
+ARRAYS = [
+    "VMAX(v[r!])",
+    "VMIN(m[r!, k!]) + v[r]",
+    "MAX(v[r] - 1, VMAX(v[r!] * a), u[r])",
+    "(v[r] > 1) + (v[r] > 0)",
+    "(v[r] > 1) - (u[r] > 1)",
+    "(not (time != time)) * b",
+    "SUM(m[r, k!] * t[k!])",
+    "SUM(m[r, k!]) * v[r]",
+    "PROD(m[r, k!])",
+    "IF_THEN_ELSE(v[r] > a, VMAX(v[r!]), s)",
+    "SMOOTHI(b, 2, 1)",
+    "SMOOTH(v[r] * time, 2)",
+    "DELAY3(u[r] + time, 2)",
+    "m[r, k2] - m[r1, k1]",
+]
+
+
+def test_logic_extremes_and_starting_values_have_moniacs_numbers():
+    text = HEAD + "".join(f"aux x{i} = {e}\n" for i, e in enumerate(SCALARS))
+    text += "".join(f"aux y{i}[r] = {e}\n" for i, e in enumerate(ARRAYS))
+    text += "stock q[r] = VMAX(v[r!])\nflow g[r]: -> q = 0.1 * v[r]\n"
+    text += "stock p[r] = 1, 2, 3\nflow h[r]: p -> = 0.1 * p[r]\n"
+    text += "const n[r] = 1, 2, 3\n"
+    compare(text)
+
+
+def test_small_random_models_have_moniacs_numbers():
+    pytest.importorskip("pysd")
+    import random
+
+    rnd = random.Random(20261223)
+
+    def logic(depth: int, leaf) -> str:
+        a, b = number(depth - 1, leaf), number(depth - 1, leaf)
+        one = f"{a} {rnd.choice(['<', '<=', '>', '>=', '==', '!='])} {b}"
+        kind = rnd.randrange(4) if depth > 0 else 0
+        if kind == 1:
+            return f"not ({logic(depth - 1, leaf)})"
+        return (
+            one if kind != 2 else f"({one}) {rnd.choice(['and', 'or'])} ({logic(depth - 1, leaf)})"
+        )
+
+    def number(depth: int, leaf) -> str:
+        if depth <= 0:
+            return rnd.choice([*leaf, "a", "b", "s", "time", "2", "0.5"])
+        a, b, c = (number(depth - 1, leaf) for _ in range(3))
+        return rnd.choice(
+            [
+                f"({a} + {b})",
+                f"({a} - {b})",
+                f"({a} * {b})",
+                f"{a} / (ABS({b}) + 1)",
+                f"-(-({a}))",
+                f"({logic(depth - 1, leaf)}) * {number(0, leaf)}",
+                f"IF_THEN_ELSE({logic(depth - 1, leaf)}, {a}, {b})",
+                f"MIN({a}, {b}, {c})",
+                f"MAX({a}, {b})",
+                f"ZIDZ({number(0, leaf)}, {number(0, leaf)})",
+                "SUM(v[r!] * u[r!])",
+                "VMAX(m[r!, k!] - t[k!])",
+            ]
+        )
+
+    for _ in range(4):
+        text = HEAD
+        for i in range(12):
+            text += f"aux x{i} = {number(3, ())}\naux y{i}[r] = {number(2, ('v[r]', 'u[r]'))}\n"
+            text += f"aux z{i}[r, k] = {number(2, ('v[r]', 't[k]', 'm[r, k]'))}\n"
+        compare(text)
+
+
+@pytest.mark.parametrize("name", ["VMIN", "VMAX"])
+def test_an_extreme_that_leaves_a_dimension_is_named(name):
+    m = mn.parse(f"{HEAD}aux x[r] = {name}(m[r, k!]) * v[r]\n")
+    assert lacking(m) == [name]
+    m = mn.parse(f"{HEAD}aux x[r] = {name}(m[r!, k!]) * v[r]\n")
+    assert lacking(m) == []
+
+
+@pytest.mark.parametrize("name", ["time__step", "Initial__Time", "final_time_", "saveper_"])
+def test_a_variable_named_like_a_setting_of_pysd_is_refused(name):
+    m = mn.parse(f"{HEAD}aux x = time_step * 2\nconst {name} = 3\n")
+    if name.endswith("_"):  # another name for PySD
+        compare(f"{HEAD}aux x = time_step * 2\nconst {name} = 3\n")
+        return
+    with pytest.raises(mn.ModelError, match=f"'{name}'.*rename"):
+        xmile_for_pysd(m)
+
+
+@pytest.mark.parametrize("name", ["pi", "_dt", "time_", "starttime", "Inf", "stoptime"])
+def test_a_variable_named_like_a_built_in_of_xmile_runs_in_pysd(name):
+    equations = f"aux x = PI * {name} + initial_time + TIME_STEP + PULSE(1, 1) * time\n"
+    compare(f"{HEAD}const {name} = 3\n{equations}")
+
+
+def test_whatever_pysd_raises_is_a_short_error_of_moniac(monkeypatch):
+    import sys
+    import types
+
+    def read_xmile(path, **kwargs):
+        raise ValueError("first line " + "tree " * 5000 + "\n" + "more\n" * 500)
+
+    monkeypatch.setitem(sys.modules, "pysd", types.SimpleNamespace(read_xmile=read_xmile))
+    with pytest.raises(mn.ModelError, match="ValueError: first line") as caught:
+        mn.load("bathtub").to_pysd()
+    assert len(str(caught.value)) < 500 and isinstance(caught.value.__cause__, ValueError)

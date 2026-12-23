@@ -64,6 +64,11 @@ PAGES = {
     "ko": ROOT / "docs" / "ko" / "conformance.md",
 }
 
+# The archive at PIN has about 10 MB and 67 MB unpacked: more is not that archive.
+MAX_DOWNLOAD = 100_000_000
+MAX_UNPACKED = 500_000_000
+MAX_MEMBERS = 20_000
+
 RTOL = 1e-6
 RANDOM_SAMPLES = 200_000
 # Columns that describe the run rather than the model.
@@ -459,7 +464,7 @@ CONSTRUCTS = [
         "Vensim의 컨베이어·대기열 변수 함수",
     ),
     (
-        r"(ALLOCATE AVAILABLE|ALLOCATE BY PRIORITY|INVERT MATRIX|VECTOR SELECT|TABBED ARRAY)",
+        r"(ALLOCATE[ _]AVAILABLE|ALLOCATE BY PRIORITY|INVERT[ _]MATRIX|VECTOR SELECT|TABBED[ _]ARRAY)",
         "the function `{0}`",
         "`{0}` 함수",
     ),
@@ -553,7 +558,7 @@ def construct(message: str) -> tuple[str, str]:
     for pattern, en, ko in CONSTRUCTS:
         m = re.search(pattern, message, re.IGNORECASE)
         if m:
-            groups = [g.strip() for g in m.groups()]
+            groups = [g.strip().replace("_", " ").upper() for g in m.groups()]
             return en.format(*groups), ko.format(*groups)
     first = message.strip().splitlines()[0] if message.strip() else "error"
     return first[:100], first[:100]
@@ -573,8 +578,13 @@ def cache_root() -> Path:
 
 def safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
     """Regular files and folders of the archive; refuse paths that leave the target."""
-    members = []
-    for member in tar.getmembers():
+    members, size = [], 0
+    for count, member in enumerate(tar, start=1):  # stops before it unpacks the rest
+        size += member.size
+        if size > MAX_UNPACKED or count > MAX_MEMBERS:
+            raise RuntimeError(
+                f"the archive holds more than {MAX_UNPACKED} bytes or {MAX_MEMBERS} files"
+            )
         parts = Path(member.name).parts
         if member.name.startswith(("/", "\\")) or ".." in parts:
             raise RuntimeError(f"unsafe path in the archive: {member.name!r}")
@@ -595,7 +605,12 @@ def fetch(root: Path | None = None) -> Path:
         archive = Path(tmp) / "test-models.tar.gz"
         with urllib.request.urlopen(ARCHIVE, timeout=120) as response:
             with archive.open("wb") as out:
-                shutil.copyfileobj(response, out)
+                size = 0
+                while chunk := response.read(1 << 20):
+                    size += len(chunk)
+                    if size > MAX_DOWNLOAD:
+                        raise RuntimeError(f"the archive has more than {MAX_DOWNLOAD} bytes")
+                    out.write(chunk)
         unpacked = Path(tmp) / "unpacked"
         unpacked.mkdir()
         with tarfile.open(archive, "r:gz") as tar:
@@ -1105,7 +1120,13 @@ moniac은 [SDXorg test-models]({repo})의 모형을 실행하고, 각 모형 옆
 
 
 def _cell(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ")
+    """``text`` for a cell of a table. An error may hold any text of a model file, so only
+    the code spans of a line keep their meaning, and nothing in them can end the cell: the
+    rest shows as it is written, no tag, no link and no attribute."""
+    spans = re.split(r"(`[^`]+`)", " ".join(text.split()))
+    for i in range(0, len(spans), 2):
+        spans[i] = re.sub(r"[&<>\[\]{}*\\`]", lambda m: f"&#{ord(m[0])};", spans[i])
+    return "".join(spans).replace("|", "\\|")
 
 
 def render(results: list[Result], lang: str) -> str:

@@ -30,11 +30,13 @@ import itertools
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from os import PathLike
+from typing import Any
 
 from .. import ir
-from ..core.dims import MAX_DIMS, not_too_deep, shown_count, shown_text
+from ..core.dims import MAX_DIMS, REDUCERS, not_too_deep, shown_count, shown_text
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
 from ..core.model import Model
@@ -42,7 +44,7 @@ from ..errors import ParseError
 from ..i18n import msg
 from .arrays import (
     MAX_CELLS,
-    MAX_PARTS,
+    MAX_LISTED,
     Budget,
     Sizes,
     check_count,
@@ -220,6 +222,10 @@ class _Dim:
     keys: dict[str, str]  # canonical name of an element -> the element
 
 
+#: The functions of moniac that remove the dimensions marked in their argument.
+_REMOVE = frozenset(REDUCERS)
+
+
 class _UnknownName(XmileSyntaxError):
     """A name in an equation that no variable of the file has."""
 
@@ -263,6 +269,9 @@ class _Reader:
         self.dims: dict[str, _Dim] = {}
         self.used = Used()
         self.budget = Budget()
+        # the references of an equation that name every dimension of an array, x[region];
+        # with the node, whose id is then its own as long as the equation is read
+        self.by_name: dict[int, tuple[ir.Name, tuple[str, ...]]] = {}
         self.sizes = Sizes(self.budget)
         self.chains: set[str] = set()  # the equations that compare a comparison
         self.owner: str | None = None
@@ -306,6 +315,13 @@ class _Reader:
             return None
         return found.text.strip()
 
+    def once(self, node: ET.Element, tag: str, where: str, name: str | None = None) -> None:
+        """An entry when ``node`` has several ``<tag>`` that do not say the same: only the
+        first one is read."""
+        texts = {(c.text or "").strip() for c in self.children(node, tag)}
+        if len(texts) > 1:
+            self.report.skipped("twice", where, name, tag=tag)
+
     def number(self, node: ET.Element, tag: str, where: str) -> float | None:
         text = self.text(node, tag)
         if text is None:
@@ -316,39 +332,58 @@ class _Reader:
 
     # ---- settings -------------------------------------------------------
     def settings(self) -> ir.Settings:
-        specs = self.child(self.root, "sim_specs")
-        where = "/xmile/sim_specs"
-        if specs is None:  # the standard also allows it inside the root model
-            specs = self.child(self.model, "sim_specs")
-            where = "/xmile/model/sim_specs"
-        if specs is None:
-            return ir.Settings()
-        start = self.number(specs, "start", where)
-        stop = self.number(specs, "stop", where)
-        dt = self.number(specs, "dt", where)
-        dt_node = self.child(specs, "dt")
-        if dt and dt_node is not None and dt_node.get("reciprocal", "").lower() == "true":
-            dt = 1.0 / dt
-        # "gear, rk4" names a method and the one to fall back on
-        written = [m.strip().lower() for m in specs.get("method", "euler").split(",")]
-        method = next((METHODS[m] for m in written if m in METHODS), None)
-        if method is None:
-            method = "euler"
-            self.report.changed("method", where, None, method=specs.get("method", ""))
-        saveper = None
-        for key, value in specs.attrib.items():
-            if _local(key) in ("saveper", "save_interval"):
-                if not _NUMBER.fullmatch(value.strip()):
-                    place = f"{where}/@{_local(key)}"
-                    raise ParseError(msg("xmile_number", where=place, text=shown_text(value)))
-                saveper = float(value)
+        # the model may have settings of its own, and each of them replaces the one of the
+        # file (XMILE 1.0, section 2.3); what the model leaves out is the file's
+        found = [
+            (specs, where)
+            for parent, where in (
+                (self.model, "/xmile/model/sim_specs"),
+                (self.root, "/xmile/sim_specs"),
+            )
+            if (specs := self.child(parent, "sim_specs")) is not None
+        ]
+        for specs, where in found:
+            for tag in ("start", "stop", "dt"):
+                self.once(specs, tag, where)
+
+        def first(read: Callable[[ET.Element, str], Any]) -> Any:
+            return next((v for v in (read(*f) for f in found) if v is not None), None)
+
+        def step(specs: ET.Element, where: str) -> float | None:
+            dt, node = self.number(specs, "dt", where), self.child(specs, "dt")
+            reciprocal = node is not None and node.get("reciprocal", "").lower() == "true"
+            return 1.0 / dt if dt and reciprocal else dt
+
+        def interval(specs: ET.Element, where: str) -> float | None:
+            saveper = None
+            for key, value in specs.attrib.items():
+                if _local(key) in ("saveper", "save_interval"):
+                    if not _NUMBER.fullmatch(value.strip()):
+                        place = f"{where}/@{_local(key)}"
+                        raise ParseError(msg("xmile_number", where=place, text=shown_text(value)))
+                    saveper = float(value)
+            return saveper
+
+        start = first(lambda specs, where: self.number(specs, "start", where))
+        stop = first(lambda specs, where: self.number(specs, "stop", where))
+        dt, saveper = first(step), first(interval)
+        method = "euler"
+        named = next(((s, w) for s, w in found if s.get("method") is not None), None)
+        if named is not None:
+            # "gear, rk4" names a method and the one to fall back on
+            written = named[0].get("method", "")
+            ours = (METHODS.get(m.strip().lower()) for m in written.split(","))
+            method = next((m for m in ours if m is not None), "")
+            if not method:
+                method = "euler"
+                self.report.changed("method", named[1], None, method=written)
         return ir.Settings(
             start=0.0 if start is None else start,
             stop=100.0 if stop is None else stop,
             dt=1.0 if dt is None else dt,
             saveper=saveper if saveper and saveper != dt else None,
             method=method,
-            time_unit=specs.get("time_units") or None,
+            time_unit=first(lambda specs, where: specs.get("time_units") or None),
         )
 
     def default_non_negative(self, kind: str) -> bool:
@@ -451,16 +486,20 @@ class _Reader:
         whose values come from the settings, so the variable is dropped.
         """
         text = self.text(node, "eqn") or ""
-        number = float(text) if _NUMBER.fullmatch(text) else None
         s = self.sim
-        setting = {
-            "time step": s.dt,
-            "initial time": s.start,
-            "final time": s.stop,
+        settings = {
+            "time_step": s.dt,
+            "dt": s.dt,
+            "initial_time": s.start,
+            "final_time": s.stop,
             "saveper": s.saveper if s.saveper is not None else s.dt,
-        }[key]
-        same = number == setting if number is not None else canonical(text) in _CONTROL
-        if same:
+        }
+        if _NUMBER.fullmatch(text):
+            value: float | None = float(text)
+        else:  # the name of a setting, this one or another, has the value of that setting
+            named = _CONTROL.get(canonical(text.strip('"'))) or _BUILTIN_NAMES.get(text.lower())
+            value = settings.get(named or "")
+        if value == settings[_CONTROL[key]]:
             self.report.changed("control", where, name, setting=_CONTROL[key])
         else:
             self.report.skipped("control_value", where, name, setting=_CONTROL[key], text=text)
@@ -582,8 +621,10 @@ class _Reader:
                 picked = True
             else:
                 raise ArrayError(text)
-        if not picked and not marks:
-            return ir.Name(var.ident)  # every dimension of the variable, by its name
+        if not picked and not marks:  # every dimension of the variable, by its name
+            node = ir.Name(var.ident)
+            self.by_name[id(node)] = (node, tuple(subs))
+            return node
         return ir.Subscript(ir.Name(var.ident), tuple(subs), tuple(marks))
 
     def array_call(self, name: str, arg: ir.Expr) -> ir.Expr:
@@ -591,10 +632,16 @@ class _Reader:
         idents = self.by_ident()
 
         def marks(tree: ir.Expr) -> list[str]:
+            """The dimensions marked for this function: not those that a function inside
+            ``tree`` removes itself."""
             found: list[str] = []
-            for node in ir.walk(tree):
+            stack = [tree]
+            while stack:
+                node = stack.pop()
                 if isinstance(node, ir.Subscript):
                     found += [d for d in node.reduce if d not in found]
+                elif not (isinstance(node, ir.Call) and node.func in _REMOVE):
+                    stack.extend(reversed(node.children()))
             return found
 
         def mark(node: ir.Expr) -> ir.Expr:  # a bare array stands for all its elements
@@ -604,6 +651,14 @@ class _Reader:
             return node
 
         marked = marks(arg)
+        for node in ir.walk(arg) if marked else ():
+            # SUM(x[*] * y[region]) has the region of the left side beside all regions,
+            # and moniac has one name for both
+            own = self.by_name.get(id(node), (None, ()))[1]
+            if not own and isinstance(node, ir.Subscript):
+                own = tuple(s for s in node.subs if s not in node.reduce)
+            if not set(own).isdisjoint(marked):
+                raise ArrayError(name)
         if not marked:
             arg = map_references(arg, mark)
             marked = marks(arg)
@@ -647,6 +702,7 @@ class _Reader:
         self.where = var.where
         self.owner = var.node.get("name")
         self.sizes.clear()
+        self.by_name.clear()
         full, text = text, text if len(text) <= 120 else text[:117] + "..."
         try:
             expr = parse(full, self)
@@ -668,7 +724,7 @@ class _Reader:
             ) from None
         except XmileSyntaxError as exc:
             raise ParseError(
-                msg("xmile_equation", where=var.where, text=text, error=str(exc))
+                msg("xmile_equation", where=var.where, text=text, error=shown_text(exc, 120))
             ) from None
         return None
 
@@ -739,6 +795,12 @@ class _Reader:
     def element(self, var: _Variable) -> ir.Element | None:
         name = var.node.get("name")
         common = self.common(var)
+        if var.tag == "flow" and (factor := self.child(var.node, "multiplier")) is not None:
+            # the stock behind the flow gets this many times what the one in front of it
+            # loses (XMILE 1.0, section 4.3); a flow of moniac is one number for both
+            text = (factor.text or "").strip()
+            if not _NUMBER.fullmatch(text) or float(text) != 1:
+                self.report.skipped("multiplier", var.where, name, text=shown_text(text))
         if var.gf_type not in ("continuous", "extrapolate"):
             self.report.skipped("gf_type", var.where, name, type=var.gf_type)
             return None
@@ -756,6 +818,7 @@ class _Reader:
             return None
         if var.dims:
             return self.arrayed(var, common)
+        self.once(var.node, "eqn", var.where, name)
         equation = self.equation(var, self.text(var.node, "eqn"))
         if equation is None:
             return None
@@ -790,7 +853,7 @@ class _Reader:
         name = var.node.get("name")
         common = {**common, "dims": tuple(d.ident for d in var.dims)}
         parts = self.children(var.node, "element")
-        check_count(len(parts), MAX_PARTS, var.where, "parts")
+        check_count(len(parts), MAX_LISTED, var.where, "parts")
         non_negative = var.tag == "flow" and self.flag(var, "flow")
 
         def wrap(equation: ir.Expr) -> ir.Expr:
@@ -835,15 +898,25 @@ class _Reader:
             if self.child(part, "gf") is not None:
                 self.report.skipped("array", var.where, name)
                 return None
+            self.once(part, "eqn", var.where, name)
             equation = self.equation(var, self.text(part, "eqn"))
             if equation is None:
                 return None
             cases.append(ir.Case(subs, wrap(equation)))
         numbers = [ir.literal_number(c.equation) for c in cases]
         size = math.prod(len(d.elements) for d in var.dims)
+        # the name of a dimension in an <element> stands for all of its elements: these and
+        # the others have to be each element once
+        sizes = {d.ident: len(d.elements) for d in var.dims}
+        wide = [c for c in cases if not sizes.keys().isdisjoint(c.subs)]
+        cells = sum(math.prod(sizes.get(s, 1) for s in c.subs) for c in cases)
+        if len({c.subs for c in cases}) < len(cases) or (wide and cells != size and not whole):
+            self.report.skipped("array", var.where, name)
+            return None
         if kind in ("aux", "stock") and all(n is not None for n in numbers) and not whole:
             by_subs = dict(zip((c.subs for c in cases), numbers))
-            if len(by_subs) == len(cases) == size:
+            # a subscript may be the name of a whole dimension; that is a part
+            if len(by_subs) == size and not wide:
                 every = itertools.product(*(d.elements for d in var.dims))
                 values = tuple(float(by_subs[s] or 0.0) for s in every)
                 kind = "const" if kind == "aux" else kind
@@ -938,7 +1011,7 @@ class _Reader:
             return None
         # as many pieces as the variable has elements: counted before the list is made,
         # with the limit that the Vensim reader has for the numbers of one variable
-        check_count(size, MAX_PARTS, var.where, "numbers")
+        check_count(size, MAX_LISTED, var.where, "numbers")
         cells = [c.strip() for c in re.split(r"[,;]", text)]
         if not all(_NUMBER.fullmatch(c) for c in cells):
             return None

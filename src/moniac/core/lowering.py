@@ -21,6 +21,7 @@ import numpy as np
 
 from .. import ir
 from ..errors import ModelError
+from ..files import read_utf8
 from ..i18n import msg
 from ..ir.nodes import MAX_LEVELS, MAX_TERMS, label_text
 from . import functions as F
@@ -396,6 +397,6 @@ def _from_ir(model_ir: ir.Model) -> Model:
 def read_json(path: str | PathLike[str]) -> Model:
     """Read a model saved as JSON (``m.save("model.json")``, or ``ir.to_json()``)."""
     p = Path(path)
-    model = from_ir(ir.Model.from_json(p.read_text(encoding="utf-8")))
+    model = from_ir(ir.Model.from_json(read_utf8(p)))
     model.path = p.resolve()
     return model

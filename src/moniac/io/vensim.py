@@ -24,7 +24,7 @@ out is in ``model.meta["import"]``, with line numbers (:mod:`moniac.io.report`).
 from __future__ import annotations
 
 import re
-from collections.abc import Container, Iterator
+from collections.abc import Callable, Container, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -37,7 +37,7 @@ from ..core.model import Model
 from ..dsl.parser import split_top_level
 from ..errors import MoniacError, ParseError
 from ..i18n import msg
-from .arrays import check_depth, name_size
+from .arrays import PART_COST, check_depth, name_size, weight
 from .naming import Used, canonical, dotted, identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
@@ -59,8 +59,11 @@ from .vensim_text import (
     READER_FUNCTIONS,
     WORDS,
     Directive,
+    called,
+    function_name,
     read_directive,
     spelled,
+    text_argument,
 )
 
 # The line that starts the sketch: three backslashes, or two in files that passed through
@@ -166,22 +169,45 @@ class Definition:
     excepts: tuple[tuple[str, ...], ...] = ()  # the subscripts after :EXCEPT:
 
 
-def _fields(text: str) -> Iterator[tuple[list[str] | Directive, int]]:
+def _closing_braces(text: str) -> dict[int, int]:
+    """The place of each ``{`` of ``text`` that a ``}`` closes, and of that ``}``. A comment
+    may hold others; whatever else stands in one is plain text."""
+    closing: dict[int, int] = {}
+    opened: list[int] = []
+    for m in re.finditer(r"[{}]", text):
+        if m.group() == "{":
+            opened.append(m.start())
+        elif opened:
+            closing[opened.pop()] = m.start()
+    return closing
+
+
+def _fields(
+    text: str, note: Callable[[str, int], None] = lambda what, line: None
+) -> Iterator[tuple[list[str] | Directive, int]]:
     """The equations of ``text``: the fields that ``~`` separates, and the first line.
 
     ``|`` ends an equation. Neither character counts inside a quoted name of the equation
     itself (quotes in a unit or a description are plain text), and comments in braces
     are dropped. The line that opens or closes a macro stands between two equations and
     is given as a :class:`Directive`.
+
+    A brace that nothing closes drops no equation after it. In a unit or a description
+    the comment ends where its field ends, as Vensim's own separators say; in an equation
+    it is an error. ``note`` is told of such a comment, and of one that opens in a unit or
+    a description and closes behind the end of the equation, with the code of the entry
+    in the report and the line.
     """
     # the text is cut at the characters that mean something; what lies between two of
     # them is taken as one piece, so the time grows with the length of the text
     fields: list[list[str]] = [[]]
-    line, start, pos, depth, n = 1, None, 0, 0, len(text)
+    line, start, pos, n = 1, None, 0, len(text)
+    closing = _closing_braces(text) if "{" in text else {}
+    open_comment = False  # in a comment that nothing closes, up to the end of its field
 
     def take(piece: str) -> None:
         nonlocal line, start
-        if depth == 0:
+        if not open_comment:
             fields[-1].append(piece)
             if start is None:
                 lead = len(piece) - len(piece.lstrip())
@@ -200,24 +226,32 @@ def _fields(text: str) -> Iterator[tuple[list[str] | Directive, int]]:
         if m.start() > pos:
             take(text[pos : m.start()])
         ch, pos = m.group(), m.end()
-        if ch == '"' and depth == 0 and len(fields) == 1:
+        if ch == '"' and len(fields) == 1:
             quoted = _QUOTED.match(text, m.start())
             end = quoted.end() if quoted else n
             fields[-1].append(text[m.start() : end])
             start = start or line
             line += text.count("\n", m.start(), end)
             pos = end
+        elif ch == "{" and m.start() in closing:
+            end = closing[m.start()] + 1
+            if len(fields) > 1 and "~" in text[m.start() : end].partition("|")[2]:
+                note("comment_long", line)
+            line += text.count("\n", m.start(), end)
+            pos = end
+        elif ch == "{" and len(fields) == 1:
+            shown = shown_text(" ".join(text[m.start() : m.start() + 200].split()))
+            raise ParseError(msg("vensim_brace", line=line, text=shown), line)
         elif ch == "{":
-            depth += 1
-        elif ch == "}" and depth:
-            depth -= 1
-        elif depth:  # a mark in a comment may go over line breaks
-            line += ch.count("\n")
+            if not open_comment:
+                note("comment_open", line)
+            open_comment = True
         elif ch == "~":
             fields.append([])
+            open_comment = False
         elif ch == "|":
             yield done(), start or line
-            fields, start = [[]], None
+            fields, start, open_comment = [[]], None, False
         elif ch[0] == ":" and len(fields) == 1:
             if "".join(fields[0]).strip():  # an equation that no | ends
                 shown = shown_text(" ".join("".join(fields[0]).split()))
@@ -235,6 +269,13 @@ def _fields(text: str) -> Iterator[tuple[list[str] | Directive, int]]:
         yield done(), start or line
 
 
+def _same_value(a: str, b: str) -> bool:
+    """Whether two right sides of a time setting are the same number or the same name."""
+    if is_vensim_number(a) and is_vensim_number(b):
+        return number_value(a) == number_value(b)
+    return canonical(a) == canonical(b)
+
+
 def _plain(name: str) -> str:
     """A name as written, without the double quotes around a quoted name."""
     name = name.strip()
@@ -247,6 +288,8 @@ class Reader:
         self.arrays = Arrays(report)
         self.defs: list[Definition] = []
         self.macros = Macros(self)
+        self.arrays.weigh = self.weigh
+        self.orders: dict[str, float] | None = None  # the constants of the model
         self.controls: dict[str, tuple[str, str, int]] = {}  # setting -> (text, unit, line)
         if "\0" in text:  # the reader has a use of its own for it (Macros.outputs_of)
             line = text.count("\n", 0, text.index("\0")) + 1
@@ -257,7 +300,14 @@ class Reader:
             line = text.count("\n", 0, sketch.start()) + 1
             report.ignored("layout", f"line {line}")
             text = text[: sketch.start()]
-        for fields, line in _fields(text):
+
+        def note(what: str, line: int) -> None:
+            if what == "comment_long":  # what stands behind the end of the equation is lost
+                self.report.skipped(what, f"line {line}")
+            else:
+                self.report.ignored(what, f"line {line}")
+
+        for fields, line in _fields(text, note):
             if isinstance(fields, Directive):
                 self.macros.directive(fields, line)
             else:
@@ -304,8 +354,12 @@ class Reader:
                 return
             defs = self.defs if macro is None else macro.defs
             defs.append(Definition("lookup", name, m.group("body"), unit, doc, line))
-        elif macro is None and canonical(name) in _CONTROL and not name.startswith('"'):
-            self.controls[_CONTROL[canonical(name)]] = (rhs, unit, line)
+        elif macro is None and canonical(name) in _CONTROL:  # in quotes it is the same name
+            key = _CONTROL[canonical(name)]
+            before = self.controls.get(key)
+            if before is not None and not _same_value(before[0], rhs):
+                self.report.skipped("control_twice", where, _plain(name), text=str(before[2]))
+            self.controls[key] = (rhs, unit, line)
         else:
             name, subs, excepts = split_name(name, line)
             defs = self.defs if macro is None else macro.defs
@@ -397,9 +451,13 @@ class Reader:
         def name(m: re.Match) -> str:
             if m.group()[0] == ":":  # an operator, also where a variable is named ``or``
                 return m.group()
-            return self.plain_names.get(canonical(m.group()), m.group())
+            words, known = m.group(), self.plain_names.get(canonical(m.group()))
+            if known is None and called(text, m.end()):
+                return function_name(words, self.plain_names)
+            return known or words
 
-        return _PLAIN.sub(name, spelled(expr))
+        text = spelled(expr)
+        return _PLAIN.sub(name, text)
 
     # ---- settings -------------------------------------------------------
     def settings(self) -> ir.Settings:
@@ -535,13 +593,13 @@ class Reader:
             return [ir.Element(ident, "const", values=values, **common)]
         cases: list[ir.Case] = []
         rates: list[ir.Case] = []
-        stock = False
+        stock: bool | None = None  # what the parts with an equation are; none was read
         for d, listed_numbers in zip(defs, numbers):
             subs = d.subs or ()
             if listed_numbers is not None:  # numbers beside equations: one for each part
                 every = {s: s for s in subs if s in a.ranges}
                 parts = a.parts(ident, subs, d.excepts, every, d.line, name)
-                a.budget.write(2 * len(parts), f"line {d.line}")
+                a.budget.write((PART_COST + 1) * len(parts), f"line {d.line}")
                 if len(listed_numbers) not in (1, len(parts)):
                     raise ParseError(
                         msg(
@@ -556,10 +614,11 @@ class Reader:
                 for n, (case, _) in enumerate(parts):
                     value = listed_numbers[n if len(listed_numbers) > 1 else 0]
                     cases.append(ir.Case(case, ir.Number(value)))
+                    rates.append(ir.Case(case, ir.Number(0.0)))  # beside a stock, it stays
                 continue
             text = self.text(d)
             integ = self.integ(text, ident, d)
-            if (integ is not None) != stock and (cases or rates):
+            if stock is not None and (integ is not None) != stock:
                 raise ParseError(msg("vensim_integ", line=d.line, name=shown_text(name)), d.line)
             stock = integ is not None
             trees = integ[::-1] if integ else (self.expression(text, ident, d),)
@@ -567,8 +626,9 @@ class Reader:
             for tree in trees:
                 bound.update(a.needs(tree, subs, d.line, name))
             parts = a.parts(ident, subs, d.excepts, bound, d.line, name)
-            size = sum(1 for tree in trees for _ in ir.walk(tree))
-            a.budget.write(len(parts) * size, f"line {d.line}")
+            size = sum(map(self.weigh, trees))
+            if len(parts) > 1 or parts and parts[0][1]:  # written for single elements
+                a.budget.write(len(parts) * (size + PART_COST), f"line {d.line}")
             if len(parts) > 1:
                 names = sum(name_size(tree) for tree in trees)
                 a.budget.write_text(len(parts) * names, f"line {d.line}")
@@ -608,13 +668,16 @@ class Reader:
         name = shown_text(_plain(d.name))
         try:
             tree = parse_ir(text, ident)
-        except ParseError as exc:  # show the subscripts as the file has them
-            exc.args = (self.arrays.shown(str(exc)), *exc.args[1:])
-            raise
         except MoniacError as exc:  # an equation that is no equation: with its line
+            if (func := text_argument(text)) is not None:
+                error = msg("vensim_text_argument", name=name, func=shown_text(func))
+            else:  # show the subscripts as the file has them
+                error = self.arrays.shown(str(exc))
+            if isinstance(exc, ParseError):
+                exc.args = (error, *exc.args[1:])
+                raise
             if caller is not None:
                 raise  # Macros.element names the macro as well
-            error = self.arrays.shown(str(exc))
             raise ParseError(msg("line_error", line=d.line, error=error), d.line) from None
         check_depth(tree, f"line {d.line}", name)
         if any(isinstance(node, ir.Compare) and len(node.ops) > 1 for node in ir.walk(tree)):
@@ -637,6 +700,22 @@ class Reader:
         rewritten = ir.transform(tree, game)
         check_depth(rewritten, f"line {d.line}", name, self.arrays.budget)
         return rewritten
+
+    def weigh(self, tree: ir.Expr) -> int:
+        """What ``tree`` costs each time that it is written (:func:`~arrays.weight`)."""
+        return weight(tree, self.order, self.macros.cost)
+
+    def order(self, arg: ir.Expr) -> float:
+        """The order of a ``DELAY N``: a number, or a constant of the model."""
+        if isinstance(arg, ir.Name):
+            if self.orders is None:
+                self.orders = {
+                    self.idents[canonical(d.name)]: number_value(d.body)
+                    for d in self.defs
+                    if d.kind == "eq" and is_vensim_number(d.body)
+                }
+            return self.orders.get(arg.id, 1.0)
+        return ir.literal_number(arg) or 1.0
 
     def read(self) -> ir.Model:
         self.arrays.finish()
