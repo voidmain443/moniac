@@ -283,6 +283,8 @@ Arguments to `m.run(...)` override all of them.
 | `references` | A list of citations, each a string with a DOI link where one exists. |
 | `experiments` | Thought experiments (below). |
 | `game` | A decision game (below). |
+| `summary` | Shown as the description when there is none. |
+| `layout: {name: [x, y]}` | Where diagrams draw variables ([LANG-FM-5](spec/language.md#LANG-FM-5)). |
 
 ### Thought experiments
 
@@ -297,7 +299,10 @@ experiments:
 ```
 
 `m.experiment("debt_crisis")` runs the baseline and the scenario and returns a result with
-`question`, `table()` and `plot(column)`.
+`question`, `table()` and `plot(column)`. `params` and `baseline` take constants of the
+model and finite numbers, `watch` takes variables, and `run` takes `start`, `stop`, `dt`,
+`saveper`, `method` and `seed`. Anything else is a `ParseError` that names the experiment,
+the key and the line ([LANG-FM-3](spec/language.md#LANG-FM-3)).
 
 ### Decision games
 

@@ -375,6 +375,32 @@ All notable changes are listed here. The format follows
     Tamil number `௰`, gets an identifier, where the file ended in an error that showed
     a name it does not have.
 
+- Diagrams, charts, sliders and front matter, after the review of phase 2:
+  - A position of a variable is two finite numbers from -500,000 to 500,000 (LANG-FM-5).
+    Another value in `layout:` or in a layout file is ignored, `positions=` raises a
+    `ValueError` for it, and the studio refuses it before it keeps it. The cost of
+    drawing a link no longer grows with its length: a position of 1.6e6 took 485 MB.
+  - A diagram of 400 constants that one auxiliary adds takes 2.6 s and 114 MB, where it
+    took 24 s and 500 MB. With more than 1,000 variables and links together the
+    variables stand in rows and links take plain curves. A causal loop diagram with
+    links longer than 2,400 units may bend one of them another way than before.
+  - `mn.plot` and `sd.plot` draw a variable with more than eight elements, which ended in
+    an `IndexError`: up to 24 lines differ in colour and line style, and of more elements
+    the first 24 are drawn and the legend says how many there are.
+  - The thought experiments and the game of a model are checked when a document is read
+    (LANG-FM-3, LANG-FM-4). A name that the model does not have, a value that is no finite
+    number or an unknown setting is a `ParseError` that names the experiment, the key and
+    the line. `run` of an experiment takes `seed`.
+  - A constant whose slider would leave the range of the doubles, such as `1e308`, has no
+    slider; `m.explore()` and the studio ended in an `OverflowError`.
+  - A message shows at most 60 characters of a line of a model and none that does not
+    print, so that a model file cannot send commands to a terminal. The `moniac` command
+    ends in a message and not in a traceback when a number is too large.
+  - `llm.extract` reads an answer in one pass, and `LLMAgent` raises an `LLMError` for
+    every reply without a finite decision; NaN passed its bounds.
+  - In the studio a constant may be called `valueOf` or `constructor`, and a request whose
+    body is no JSON object is answered with 400.
+
 ## [0.2.0] - 2026-12-22
 
 The foundation for 1.0: a public model representation, a first specification of what a

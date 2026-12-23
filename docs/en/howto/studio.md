@@ -49,6 +49,8 @@ A slider runs from a tenth of the default value to three times it. Shares, dimen
 constants between 0 and 1, stop at 1, and a constant whose default is 0 gets a range from 0
 to 1. The range widens to include every value that the model's thought experiments use, so
 the way to give a constant a wider range is to add a thought experiment that uses the value.
+A constant that is infinite, or whose range would pass 1e300 or come closer to 0 than
+1e-300, has no slider: the diagram shows its value.
 
 Click a slider's knob to use the keyboard: the arrow keys move it one step, Page Up and Page
 Down ten steps, Home and End to the ends, and Escape puts it back to the default.
@@ -111,5 +113,7 @@ st.stop()
 In a terminal, Ctrl+C stops the studio. Closing the browser tab does not stop the server.
 
 The studio listens on 127.0.0.1 only, so other computers cannot reach it, and it answers
-only requests that carry the token in its own page, so other web pages cannot drive it. To
-show it to a class, share your screen rather than the address.
+only requests that carry the token in its own page, so other web pages cannot drive it. The
+token does not keep out other users of the same computer: a program of theirs can load the
+page and read the token in it. To show the studio to a class, share your screen rather than
+the address.

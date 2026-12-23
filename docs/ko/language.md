@@ -271,6 +271,8 @@ Vensim 제어 줄(`INITIAL TIME = 0`, `FINAL TIME = 100`, `TIME STEP = 0.25`, `S
 | `references` | 인용 목록. 항목마다 문자열 하나이며, DOI가 있으면 링크를 단다. |
 | `experiments` | 사고실험(아래). |
 | `game` | 의사결정 게임(아래). |
+| `summary` | `description`이 없을 때 설명으로 보여 준다. |
+| `layout: {name: [x, y]}` | 그림에서 변수를 그리는 자리([LANG-FM-5](spec/language.md#LANG-FM-5)). |
 
 ### 사고실험
 
@@ -285,7 +287,9 @@ experiments:
 ```
 
 `m.experiment("debt_crisis")`는 기준 시나리오와 비교 시나리오를 실행하고 결과를 돌려준다. 결과에서는
-`question`, `table()`, `plot(column)`을 쓸 수 있다.
+`question`, `table()`, `plot(column)`을 쓸 수 있다. `params`와 `baseline`에는 모형의 상수와 유한한
+숫자를, `watch`에는 변수를, `run`에는 `start`, `stop`, `dt`, `saveper`, `method`, `seed`를 쓴다. 그 밖의
+것은 사고실험과 키와 줄 번호를 밝히는 `ParseError`다([LANG-FM-3](spec/language.md#LANG-FM-3)).
 
 ### 의사결정 게임
 
