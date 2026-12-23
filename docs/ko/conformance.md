@@ -76,7 +76,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | XMILE 문법이 아닌 방정식 | 1 |
 | `ALLOCATE AVAILABLE` 함수 | 1 |
 | `INVERT MATRIX` 함수 | 1 |
-| `tabbed array` 함수 | 1 |
+| `TABBED ARRAY` 함수 | 1 |
 | line 10 | 1 |
 | 결측값 `:NA:` | 1 |
 | 동작이 5이거나 계산으로 정해지는 `VECTOR SELECT` | 1 |
@@ -459,7 +459,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/subscripted_trig/test_subscripted_trig.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.xmile) | 지원 안 함 | `COSH` 함수 |
 | [tests/subscripted_xidz/test_subscripted_xidz.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_xidz/test_subscripted_xidz.mdl) | 통과 |  |
 | [tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl) | 지원 안 함 | 한 변수의 두 차원에 함께 있는 원소 |
-| [tests/tabbed_arrays/tabbed_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/tabbed_arrays/tabbed_arrays.mdl) | 지원 안 함 | `tabbed array` 함수 |
+| [tests/tabbed_arrays/tabbed_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/tabbed_arrays/tabbed_arrays.mdl) | 지원 안 함 | `TABBED ARRAY` 함수 |
 | [tests/time/test_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/time/test_time.mdl) | 통과 |  |
 | [tests/trend/test_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trend/test_trend.mdl) | 통과 |  |
 | [tests/trig/test_trig.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trig/test_trig.mdl) | 통과 |  |

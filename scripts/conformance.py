@@ -558,7 +558,7 @@ def construct(message: str) -> tuple[str, str]:
     for pattern, en, ko in CONSTRUCTS:
         m = re.search(pattern, message, re.IGNORECASE)
         if m:
-            groups = [g.strip().replace("_", " ") for g in m.groups()]
+            groups = [g.strip().replace("_", " ").upper() for g in m.groups()]
             return en.format(*groups), ko.format(*groups)
     first = message.strip().splitlines()[0] if message.strip() else "error"
     return first[:100], first[:100]

@@ -204,6 +204,27 @@ All notable changes are listed here. The format follows
   constant or an unknown key under `run`, a second experiment with the same `id`, the
   `id` `baseline`, or an unknown key under `game`. Version 0.2.0 read such a document, and the error came when
   the experiment ran, or never.
+- Files in and out, after the review of phase 2. What a file or a model may no longer do:
+  - A Vensim file may make at most 20,000 parts of one variable (it was 100,000) and write
+    out at most 50,000 names, numbers, signs and calls for single elements (it was
+    2,000,000 terms), so that a file at a limit is read and runs in a few seconds and
+    under 1 GB. Lists of numbers have limits of their own: 100,000 for a variable and
+    2,000,000 for a file. The largest public test model writes out 13,332.
+  - `m.to_xmile()` raises `ModelError` where the document would read back with other
+    numbers: a variable named like a built-in of XMILE that an equation uses too (`pi`
+    beside `PI`, `dt`, `starttime`, `time_`) or like a time setting (`time__step`), names
+    that differ only in blanks and underscores, an equation nested deeper than a reader
+    takes, and a function over a dimension inside another one that uses the dimension of
+    the outer one.
+  - `m.to_pysd()` raises `ModelError` for a `VMIN` or `VMAX` that leaves a dimension, for
+    a variable that PySD would take for a time setting, and for every error that PySD
+    raises while it reads the document, with PySD's error as the cause.
+  - A function of a Vensim file that gets a text in quotes, `MESSAGE('done', 1)`, stops
+    the import with its name. Version 0.2.0 stopped at the first run.
+  - An equation may be nested 80 levels in both readers. Parentheses that change nothing
+    do not count.
+  - `strict=True` shows the first three entries of the report and the number of the
+    others, where it listed them all.
 
 ### Fixed
 
@@ -408,6 +429,34 @@ All notable changes are listed here. The format follows
     every reply without a finite decision; NaN passed its bounds.
   - In the studio a constant may be called `valueOf` or `constructor`, and a request whose
     body is no JSON object is answered with 400.
+- Files in and out, after the review of phase 2. These gave other numbers than the file or
+  the model says, without a word:
+  - In an equation for single elements, `SUM(m[r!, c!])` of a Vensim file ran over one
+    element of `r` where the left side has `r` too.
+  - A comment `{` that nothing closes dropped the equations behind it, and `"FINAL TIME"`
+    in quotes was no time setting. A setting that is defined twice with two values is in
+    the report.
+  - `MEAN` and `SIZE` of XMILE counted the elements of a `SUM` inside them. A flow with a
+    `<multiplier>`, a second `<eqn>` and a variable `SAVEPER` with another value than the
+    setting's are in the report, and the `<sim_specs>` of a model go before those of the
+    file.
+  - `m.to_xmile()` wrote a call of a lookup named like a function of XMILE (`sum`,
+    `lookup`) so that it read back as the function.
+  - `m.to_pysd()`: `(not a > b) * c`, a sum of two comparisons, `SMOOTHN` and `SMOOTHI`
+    with a whole number as their initial value, and a lookup named `int`, `init`, `min` or
+    `max` had other numbers in PySD. Two signs in a row, `MIN` and `MAX` of more than two
+    values, and `VMIN` and `VMAX` in a variable with dimensions run in PySD now.
+- Files in and out, errors and time:
+  - `mn.load` raises `ParseError` with the name of the file for a `.md`, `.sd` or `.json`
+    file that is not in UTF-8, where it was a `UnicodeDecodeError`, and takes a byte-order
+    mark.
+  - An `<element>` whose subscript fits no dimension no longer ends in a `KeyError`.
+  - An unknown function of a Vensim file with several words in its name
+    (`ALLOCATE AVAILABLE`) passes the import, and the first run names it, as the guide
+    says. The order of `SMOOTH N` from a variable of a macro is an entry in the report.
+  - Many subscript ranges with a variable each are read in time that grows with the file.
+  - The conformance page shows text of a model file as text, and the script downloads and
+    unpacks at most a fixed number of bytes.
 
 ## [0.2.0] - 2026-12-22
 

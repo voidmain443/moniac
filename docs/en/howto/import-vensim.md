@@ -100,6 +100,14 @@ A character that an identifier cannot hold becomes an underscore, a character th
 looks like a letter or a digit as well (the Tamil number `௰`). An equation that is no
 equation, such as `y = 1 +`, stops the import with a `ParseError` that names its line.
 
+A comment `{…}` may stand anywhere and hold other comments. One that nothing closes is a
+`ParseError` with its line in an equation, and ends with its field in a unit or a
+description (the entry `comment_open`). One that opens there and closes behind the end of
+the equation hides equations, and is the entry `comment_long`. A time setting may stand in
+quotes, `"FINAL TIME" = 4`. Defined twice with two values it is the entry `control_twice`,
+and the last one counts. A text without an equation is an empty model, with a run from 0
+to 100 by steps of 1.
+
 `DELAY N` and `SMOOTH N` are read as `DELAYN` and `SMOOTHN`. `GAME(x)` is read as `x`,
 because moniac has no gaming mode.
 
@@ -136,8 +144,10 @@ of one of these functions changes nothing of this: only a table function of the 
 called in place of a function, and a table never gets a function's name.
 
 Data equations and time settings that are not constants stop the import with a
-`ParseError` that names the line. An unknown function passes the import and stops the
-first run with an error that names the function and the variable. For a model that needs
+`ParseError` that names the line, and so does a function that gets a text in quotes. An
+unknown function passes the import, also with a name of several words
+(`ALLOCATE AVAILABLE`), and stops the first run with an error that names the function and
+the variable. For a model that needs
 these features, PySD, a separate package, runs the full Vensim language. Modules are
 planned.
 
@@ -210,6 +220,7 @@ every macro and variable that calls it:
 | `macro_sum` | A call of a macro with a marked subscript, `SUM(ADJUST(x[region!], 4))` |
 | `macro_random`, `macro_random_argument` | A random function in a macro with outputs, or in an argument of one. Each output is computed in a copy, which would draw other numbers |
 | `macro_parameter_function` | An input of the macro with the name of a function that the macro calls |
+| `macro_order` | `SMOOTH N` or `DELAY N` in a macro with an order that a variable of the macro gives. A number or an input of the macro is read |
 | `macro_left_out`, `macro_call` | The macro that holds, or the macro or variable that calls, what was left out |
 
 A macro that is defined twice or inside another, a block without an end, a name in it that
@@ -257,6 +268,7 @@ regions.run()["population[north,age3]"].iloc[-1]    # 81.7...
 | An equation whose subscripts are the ranges of its variables, `births[region] = population[region] * rate` | One equation for all elements, without the subscripts |
 | An equation for one element or for a subrange, `growth[region, grown] = …` | A part of the variable for each element that the equation stands for |
 | `x[region!]` in `SUM`, `PROD`, `VMIN` and `VMAX`; `ELMCOUNT(region)` | The same in moniac. Over a subrange the function is written out: `SUM(x[grown!])` becomes `x[age2] + x[age3]` |
+| A marked subscript beside the same range on the left side, `x[r] = v[r] * SUM(w[r!])` | The marked one belongs to its function and runs over the whole range, whichever element the equation is for |
 | A mapping by position, `from: f1, f2 -> to` or `a <-> b` | In each part, the element at the same place |
 | `:EXCEPT:` | The parts that are left. An exception has one subscript for each subscript of the left side, each inside that subscript; any other is a `ParseError` |
 | A range or an element as a number, `IF THEN ELSE(region = south, 1, 0)` | The number of the element: its place in the largest range that holds it |
@@ -311,14 +323,16 @@ for entry in m.meta["import"]["entries"]:
 | `changed` | The reader wrote something another way with the same meaning: a new name, `MAX(…, 0)` for a one-way flow |
 | `ignored` | Something that does not affect the results was not kept: the diagram, a range of values |
 
-`strict=True` turns every `skipped` entry into a `ParseError` that lists the places, so a
-model that loads with it has all of its equations:
+`strict=True` turns the `skipped` entries into a `ParseError`, so a model that loads with
+it has all of its equations. The error shows the first three entries and the number of
+the others:
 
 ```python
 m = mn.read_vensim("population.mdl", strict=True)
 ```
 
-The report is saved with the model in the JSON form (`m.save("population.json")`), not in
+An entry holds a name as the file has it, however long it is; only the messages of errors
+shorten it. The report is saved with the model in the JSON form (`m.save("population.json")`), not in
 SD-Markdown.
 
 ## Stella and XMILE { #xmile }
@@ -373,11 +387,11 @@ writes numbers; `1_0` and digits of other scripts are not numbers.
 | Read | Skipped, with an entry in the report |
 |---|---|
 | Stocks with their inflows and outflows, flows, auxiliaries | Graphical functions with dimensions, and subscripts that are expressions (`x[i + 1]`) |
-| [Arrays](#xmile-arrays): `<dimensions>`, arrayed variables, `<element>`, subscripts and the array functions | A variable with a dimension that the file does not define, or with several `<eqn>` |
+| [Arrays](#xmile-arrays): `<dimensions>`, arrayed variables, `<element>`, subscripts and the array functions | A variable with a dimension that the file does not define, or with several `<eqn>`; the second `<eqn>` of a variable without dimensions (the entry `twice`) |
 | Graphical functions (`<gf>`), on their own or inside a variable, with `<xpts>` or `<xscale>`; the types `continuous` and, on their own, `extrapolate` | Graphical functions of the type `discrete` |
 | One-way flows (`<non_negative/>`), as `MAX(equation, 0)` | Non-negative stocks: the stock is read, but nothing stops it from falling below zero |
-| Units, documentation, the simulation settings and the method | Modules, other models in the file and macros; the data section (`<data>`): moniac reads no other file for a model |
-| XMILE's equation syntax: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, quoted names, comments in braces | Conveyors, queues and variables without an equation |
+| Units, documentation, the simulation settings and the method. A model's own `<sim_specs>` replace those of the file, setting by setting | Modules, other models in the file and macros; the data section (`<data>`): moniac reads no other file for a model |
+| XMILE's equation syntax: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, quoted names, comments in braces | The `<multiplier>` of a flow: the flow is read, with the same amount on both sides. Conveyors, queues and variables without an equation |
 
 A comparison of a comparison is grouped as the standard says (section 3.3.1): operators
 of one level join to the left, and `=` and `<>` are a level below `<`, `<=`, `>` and `>=`.
@@ -421,7 +435,8 @@ XMILE's functions map to moniac's:
 `STEP`, `RAMP`, `MIN`, `MAX`, `ABS`, `EXP`, `LN`, `LOG10`, `SQRT` and the trigonometric
 functions keep their names. Files that Vensim exported to XMILE often repeat the time
 settings as variables (`TIME STEP`, `FINAL TIME`); the reader drops them and reads those
-names as the settings.
+names as the settings. A variable of such a name with another value than the setting's,
+`SAVEPER = FINAL_TIME`, is dropped as well, with the `skipped` entry `control_value`.
 
 ### Arrays { #xmile-arrays }
 
@@ -441,6 +456,11 @@ marks the dimension for a function over the array:
 | `SUM(x[*])`, `SUM(x)`, `PROD(x[*])` | `SUM(x[region!])`, `PROD(x[region!])` |
 | `MIN(x[*])`, `MAX(x[*])` with one argument | `VMIN(x[region!])`, `VMAX(x[region!])` |
 | `MEAN(x[*])`, `SIZE(x[*])` | `SUM(x[region!]) / ELMCOUNT(region)`, `ELMCOUNT(region)` |
+
+`MEAN` and `SIZE` count the elements of the dimensions that they remove themselves: with
+2 elements in `x` and 3 in `y`, `MEAN(x[*] * SUM(y[*]))` divides by 2. An equation that
+has a marked dimension of the function and the same dimension of the left side,
+`SUM(x[*] * y[region])`, is left out: moniac has one name for both.
 
 The names of elements are those of the [Vensim reader](#subscripts), and the
 [limits](#limits) are the same. An element that two dimensions of one variable share cannot
@@ -464,10 +484,12 @@ file that asks for more than one of them is refused before anything of that size
 |---|---|
 | 100,000 | The elements of one dimension |
 | 200,000 | The elements of all dimensions of one file together |
-| 100,000 | The parts of one variable, over all its definitions: its equations for single elements, the numbers of its list, and each term of a function that the reader writes out over a subrange |
+| 20,000 | The parts of one variable of a Vensim file, over all its definitions: its equations for single elements, and each term of a function that the reader writes out over a subrange |
+| 100,000 | The numbers in the lists of one variable of a Vensim file, and the `<element>`s of one variable of an XMILE file |
 | 1,000,000 | The elements of one variable over all its dimensions |
 | 16 | The dimensions of one variable, and the subscripts that an equation writes on one variable |
-| 2,000,000 | The terms and numbers that the reader writes out for single elements, over the whole file |
+| 50,000 | What the reader of Vensim writes out for single elements, over the whole file: the names, numbers, signs and calls of the equations and terms in the row above, one more for each of these, three more for each hidden stock of a function such as `SMOOTH` (one) or `DELAY3` (three) and for each call of a macro, and what the macro holds |
+| 2,000,000 | The numbers that the lists of a Vensim file give its variables, over the whole file |
 | 5,000,000 | The characters that the reader writes beyond what the file holds, over the whole file. Of a name, the characters after its first 32 count, each time that the reader writes the name for one more element, a second time (the last row) or for a macro; a name of up to 32 characters costs nothing here. For macros the reader also counts the arguments of a call once more for each output, and, for each output of a macro, the units and descriptions in the macro and the digits of a number after the first 32. The description of the variable with the macro's name counts twice, since it is the macro's as well: with 99 outputs it may have 25,000 characters. Shorten the name, the unit or the description, or give the macro fewer outputs |
 | 11 | The digits of a number in a numbered range, `(a1-a99999999999)` |
 | 100 | Ranges inside one another. A range inside itself is an error as well |
@@ -475,7 +497,7 @@ file that asks for more than one of them is refused before anything of that size
 | 100 | The inputs and outputs in the header of a macro, and the parameters of a macro together with those that the reader adds |
 | 20 | Macros that call one another, one inside the other |
 | 300,000 | The variables, names, numbers and operators that the reader writes for macros beyond those of the file: in the macros that it makes for outputs, in the arguments of a call once more for each output, and the variables of the model that it adds to calls |
-| 80 and 250 | The levels that one equation is nested (parentheses, calls, `IF` inside `IF`, signs in front of a value), and the terms that it joins in a row, `a + b + c + …`. The levels and the terms on the way from the whole equation to any one name or number are together no more than 250, where a level inside a function counts as two terms and one inside a function over a dimension (`SUM`, `VECTOR SELECT`) as five. Split a longer equation into several variables |
+| 80 and 250 | The levels that one equation is nested (calls, `IF` inside `IF`, operators inside operators, signs in front of a value; parentheses that change nothing do not count), and the terms that it joins in a row, `a + b + c + …`. The levels and the terms on the way from the whole equation to any one name or number are together no more than 250, where a level inside a function counts as two terms and one inside a function over a dimension (`SUM`, `VECTOR SELECT`) as five. Split a longer equation into several variables |
 | 20,000 | The terms that the reader writes a second time, over the whole file, for a function that moniac writes with an argument twice: `DELAY`, `DELAYN` and `SMTHN` of XMILE without an initial value (`DELAY(x, t)` is `DELAY_FIXED(x, t, INITIAL(x))`), and `VECTOR SELECT` of Vensim that weights its values. An argument of up to seven terms is not counted. Give a long argument a variable of its own |
 
 With the numbers of the last but one row, a file that a reader accepts also compiles and
@@ -499,6 +521,12 @@ Measured on an Apple laptop, with a file of 2 to 50 KB at one limit each:
 
 | At the limit | Reading | First run |
 |---|---|---|
+| 50,000 written out: 8000 parts with a range as a number | 0.2 s | 1.5 s and 340 MB |
+| 50,000 written out: 16,000 parts of a stock | 0.4 s | 2.2 s and 600 MB |
+| 50,000 written out: 3700 parts with a `DELAY3` each | 0.1 s | 1.8 s and 670 MB |
+| 50,000 written out: 2300 parts with a long equation | 0.5 s | 2.8 s and 360 MB |
+| 20,000 terms of one sum over a subrange | 0.4 s | 2.6 s and 240 MB |
+| 1,000,000 numbers in lists | 0.8 s | 0.3 s and 310 MB |
 | 300,000 names, numbers and operators that calls copy (SEM-MACRO-3), in 58,000 small equations | 0.01 s | 1.8 s and 500 MB |
 | The same in 620 long equations | 0.04 s | 5.0 s and 280 MB |
 | 100,000 variables that calls copy (SEM-MACRO-3) | 0.03 s | 2.4 s and 910 MB |
@@ -540,8 +568,9 @@ back = mn.read_xmile("population.xmile", strict=True)
 ```
 
 The same model always gives the same text, so the file can be kept under version control.
-Every model of the library comes back from XMILE with the same results, and a model
-with dimensions with the same variables, equations and values. XMILE holds less than a moniac model, and this is what happens to the rest:
+A document that `to_xmile()` writes reads back with the same results, or `to_xmile()`
+raises a `ModelError` that says what to change. A model with dimensions comes back with the
+same variables, equations and values. XMILE holds less than a moniac model, and this is what happens to the rest:
 
 | In the model | In the XMILE file |
 |---|---|
@@ -560,13 +589,17 @@ with dimensions with the same variables, equations and values. XMILE holds less 
 | Values and equations for the parts of a variable | An `<element>` for each element. A part for a whole dimension is written out for every element; the first carries the part as moniac holds it (`moniac:part`, `moniac:eqn`), which other tools ignore |
 | A character that no XML document may hold, such as a control character other than a tab or a line break | An error that names the character. JSON (`m.save("model.json")`) holds every character |
 | `ELMCOUNT` | `moniac.ELMCOUNT(region)` |
-| Two names that differ only in case; two elements of a dimension that differ only in case, or in a blank against an underscore | An error: XMILE does not tell them apart |
+| Two names that differ only in case, or in blanks and underscores (`a_b` and `a__b`) | An error: XMILE does not tell them apart |
+| A variable with a name that XMILE has itself, `pi`, `dt`, `starttime`, `time_` | Written, unless an equation uses that name of XMILE too: a reader would take one for the other, so this is an error that says to rename the variable. A name of a time setting, `time__step`, is always an error |
+| `MIN` and `MAX` of more than two values, two signs in a row, `not` beside an operator | `MIN(a, MIN(b, c))`, `-(-a)`, `(NOT (a > b)) * c`: every reader of XMILE groups these alike |
+| `SUM(x[r!] * SUM(m[r, k!]))`, where the inner function uses the dimension that the outer one removes | An error: XMILE cannot say which function it belongs to. Give the inner one a variable of its own |
+| An equation that is nested deeper in XMILE than the [readers](#limits) take | An error. Give a part of it a variable of its own |
 
 ## Give the model to PySD { #pysd }
 
 [PySD](https://pysd.readthedocs.io/) runs Vensim and XMILE models in Python. `m.to_pysd()`
 writes the model as XMILE and has PySD read it, which gives a second implementation to
-compare results with. It needs the extra `interop`:
+compare results with, for the models that PySD's reader of XMILE can run. It needs the extra `interop`:
 
 ```bash
 pip install "moniac[interop]"
@@ -582,10 +615,23 @@ PySD's reader of XMILE runs a part of XMILE's functions. It has none of the func
 moniac's namespace, and PySD 3.15 lacks these functions of XMILE as well: `LOG10`, `MOD`
 (`MODULO` and `%`), `RANDOM` (`RANDOM_UNIFORM`), `NORMAL` (`RANDOM_NORMAL`), `EXPRND`
 (`RANDOM_EXPONENTIAL`) and `POISSON` (`RANDOM_POISSON`), and the name `INF`. A model that
-uses one of them raises a `ModelError` that names them, before PySD is called. PySD calls
+uses one of them raises a `ModelError` that names them, before PySD is called; so does one
+with a `VMIN` or `VMAX` that leaves a dimension, `VMAX(m[r, k!])`, of which PySD makes one
+number. PySD calls
 the time step `time_step`, the first time `initial_time` and the last `final_time` where
 XMILE has `DT`, `STARTTIME` and `STOPTIME`, so `m.to_pysd()` writes PySD's names, and pi
 as a number.
+
+What both can run has the same numbers, with two exceptions that lie in Python's
+arithmetic. PySD stops with a `ZeroDivisionError` or an `OverflowError` where moniac
+computes an infinity (`1 / x` and `x ** -1` at `x = 0`), and a negative number to a power
+that is no whole number is a complex number in PySD and no number (NaN) in moniac.
+To get there, `m.to_pysd()` writes some equations in another form than `m.to_xmile()`: a
+comparison that stands as a number is `IF … THEN 1 ELSE 0`, a `VMIN` or `VMAX` inside an
+equation is a variable of its own (`<variable>_vmax`), and a lookup with the name of a
+function of PySD, such as `ramp` or `int`, is called `<name>_table`. PySD's result may
+therefore have more columns than moniac's. A variable that PySD would take for a setting of
+the time (`time__step`) is a `ModelError`.
 
 A model with dimensions goes to PySD as well, with the same names for its columns
 (`population[north]`). PySD writes the names of dimensions and elements into the Python
@@ -594,9 +640,10 @@ therefore gives PySD only names of ASCII letters, digits and underscores that do
 with a digit; for a model with another name, such as the element `0-14`, `m.to_pysd()`
 raises a `ModelError` that lists the names. PySD 3.15 reads an underscore in the name of a
 dimension as a blank and then does not find the dimension, so the name of a dimension has
-letters and digits only (`AgeGroup`, not `age_group`). A name of the model that meets a
-name of PySD's own program, such as a variable named `component`, makes PySD fail with a
-`KeyError` or an `AttributeError`; `m.to_pysd()` raises a `ModelError` with that error. PySD reads the equation of an arrayed stock
+letters and digits only (`AgeGroup`, not `age_group`). Whatever error PySD raises while it reads the document,
+for instance because a variable is named `component`, as a part of PySD's own program,
+`m.to_pysd()` raises a `ModelError` with its kind and its first line; PySD's error is the
+cause (`__cause__`). PySD reads the equation of an arrayed stock
 from the stock itself, so the initial values of such a stock go to PySD in a variable
 named `<stock>_initial`.
 
