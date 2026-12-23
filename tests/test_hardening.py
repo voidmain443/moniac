@@ -6247,26 +6247,27 @@ def test_issues_that_look_alike_when_shortened_are_all_reported():
 def test_a_document_that_is_read_is_no_deeper_than_the_rest_takes():
     """Calls nested 249 to 300 deep passed from_ir, and run, to_xmile and to_json then
     stopped with "has a syntax error"."""
-    a, one = {"type": "name", "id": "a"}, {"type": "number", "value": 1}
+    # written as text: the encoder of Python 3.11 cannot write a tree this deep
+    a, one = '{"type": "name", "id": "a"}', '{"type": "number", "value": 1}'
     levels = {
-        "ABS": lambda x: {"type": "call", "func": "ABS", "args": [x]},
-        "MAX": lambda x: {"type": "call", "func": "MAX", "args": [one, x]},
-        "SMOOTH": lambda x: {"type": "call", "func": "SMOOTH", "args": [x, one]},
-        "if": lambda x: {"type": "conditional", "test": a, "then": one, "else": x},
-        "minus": lambda x: {"type": "unary", "op": "-", "operand": x},
-        "right": lambda x: {"type": "binary", "op": "-", "left": one, "right": x},
-        "row": lambda x: {"type": "binary", "op": "+", "left": x, "right": one},
+        "ABS": '{"type": "call", "func": "ABS", "args": [@]}',
+        "MAX": '{"type": "call", "func": "MAX", "args": [1, @]}',
+        "SMOOTH": '{"type": "call", "func": "SMOOTH", "args": [@, 1]}',
+        "if": '{"type": "conditional", "test": A, "then": 1, "else": @}',
+        "minus": '{"type": "unary", "op": "-", "operand": @}',
+        "right": '{"type": "binary", "op": "-", "left": 1, "right": @}',
+        "row": '{"type": "binary", "op": "+", "left": @, "right": 1}',
     }
 
-    def model(make, n):
-        tree = a
-        for _ in range(n):
-            tree = make(tree)
-        elements = [
-            {"name": "a", "kind": "const", "value": 1},
-            {"name": "x", "kind": "aux", "equation": tree},
-        ]
-        return mn.from_ir(_ir_of(elements))
+    def model(level, n):
+        head, tail = re.sub(r"\b1\b", one, level).split("@")
+        head = head.replace('"test": A', f'"test": {a}')
+        text = (
+            f'{{"moniac_ir": "{mn.ir.IR_VERSION}", "elements": ['
+            '{"name": "a", "kind": "const", "value": 1}, '
+            f'{{"name": "x", "kind": "aux", "equation": {head * n}{a}{tail * n}}}]}}'
+        )
+        return mn.from_ir(mn.ir.Model.from_json(text))
 
     for name, make in levels.items():
         most = 249 if name == "row" else 100
