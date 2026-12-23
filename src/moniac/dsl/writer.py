@@ -428,6 +428,30 @@ class _Blocks:
         self.goto("")
 
 
+def _check_settings(model, key: str, written: str) -> None:
+    """Refuse a method or a time unit that ``written`` does not give back (LANG-LIMIT-1):
+    the text of a setting must not end its value and start another setting."""
+    from ..errors import MoniacError
+    from .parser import parse
+
+    value = getattr(model, key)
+    try:
+        # the line after the settings shows that they end where they should
+        model_back = parse(f"{written}const after = 2\n")
+        back = getattr(model_back, key)
+    except MoniacError:
+        same = False
+    else:
+        if key == "method":
+            same = back == str(value).lower()
+        else:
+            blank = not _one_line(value or "")  # no unit
+            same = back == value or (not back if blank else bool(back) and same_unit(back, value))
+    if not same or list(model_back.elements) != ["after"]:
+        raise ModelError(msg("write_setting", setting=key, text=shown_text(str(value))))
+
+
+@not_too_deep(ModelError)
 def to_text(model, settings: bool = True) -> str:
     """Equations of ``model`` as moniac text, in the order they were defined.
 
@@ -437,12 +461,19 @@ def to_text(model, settings: bool = True) -> str:
     """
     out = []
     if settings:
+        for key in ("start", "stop", "dt", "saveper"):
+            value = getattr(model, key)
+            if value is not None and math.isnan(value):  # @sim has no form for it
+                raise ModelError(msg("bad_setting", setting=key, value=value))
         parts = [f"start={_num(model.start)}", f"stop={_num(model.stop)}", f"dt={_num(model.dt)}"]
         if model.saveper:
             parts.append(f"saveper={_num(model.saveper)}")
-        parts.append(f"method={model.method}")
-        if model.time_unit:
-            parts.append(f"time_unit={_setting_text(_one_line(model.time_unit))}")
+        texts = [f"method={model.method}"]
+        if _one_line(model.time_unit or ""):
+            texts.append(f"time_unit={_setting_text(_one_line(model.time_unit))}")
+        for text in texts:
+            _check_settings(model, text.split("=", 1)[0], f"@sim {text}\n")
+        parts += texts
         out.append("@sim " + " ".join(parts))
     registry = model.dims
     if registry:
@@ -521,6 +552,9 @@ def _to_markdown(model) -> str:
         time["unit"] = model.time_unit
     front["time"] = time
     front["method"] = model.method
+    head = front_matter({"time": time, "method": model.method})
+    for key in ("method", "time_unit"):
+        _check_settings(model, key, f"---\n{head}\n---\n")
     fm = front_matter(front)
     title = model.title
     desc = model.description
