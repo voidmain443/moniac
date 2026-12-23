@@ -4669,6 +4669,146 @@ def test_the_studio_starts_and_sends_a_run_in_time_that_grows_with_the_model(tmp
     assert not nowhere.exists()
 
 
+def test_the_diagram_of_many_modules_looks_at_each_variable_and_link_once(monkeypatch):
+    """Found when the studio for modules was measured after its merge. For every open
+    module the frames looked at every variable and every pipe of the diagram, and the box
+    of a closed module at the place of every variable, at each state of the page. The
+    first layout of a model with modules looked at every variable and every link for each
+    module.
+
+    Of 1,600 modules with four variables each the frames took 0.67 s and the boxes of the
+    closed ones 0.54 s for every state of the page, and take 0.007 s and 0.003 s. The
+    first state of the studio took 10.1 s and takes 3.6 s, and each state after it 1.5 s
+    and 0.4 s: what is left is the layout itself, which grows with the model."""
+    from moniac.viz.sketch import Layout, groups, model_links
+
+    models: dict[int, mn.Model] = {}
+
+    def modules(n: int) -> mn.Model:
+        if n not in models:
+            parts = [
+                f"module m{i}:\n  input x = c\n  output y\n  stock s = 1\n"
+                f"  flow f: -> s = x - s / 4\n  aux y = s * 2\nend\n"
+                for i in range(n)
+            ]
+            models[n] = mn.parse("const c = 1\n" + "".join(parts) + "@sim stop=2\n")
+        return models[n]
+
+    def places(m: mn.Model) -> dict[str, tuple[float, float]]:
+        return {name: (40.0 * (i % 60), 30.0 * (i // 60)) for i, name in enumerate(m.elements)}
+
+    def framed(n: int):
+        m = modules(n)
+        lay = Layout(m, positions=places(m), links=[])
+        paths = list(m.module_records)
+        return lambda: groups.frames(lay, m, paths, "en")
+
+    def boxed(n: int):
+        m = modules(n)
+        where, paths = places(m), list(m.module_records)
+
+        def every_other_closed():
+            groups.open_paths(m, paths[::2])
+            groups.box_positions(where, paths)
+
+        return every_other_closed
+
+    _four_times(framed, 400, 1)  # 0.002 s and 0.007 s; 0.04 s and 0.67 s before
+    _four_times(boxed, 400, 1)  # 0.001 s and 0.003 s; 0.03 s and 0.54 s before
+    # the first layout asks where a variable is shown for the ends of a block's own flows
+    # and links: 360 times for these 40 modules, and 15,000 times before
+    m = modules(40)
+    links = model_links(m)
+    asked = []
+    shown = groups._shown
+    monkeypatch.setattr(
+        groups, "_shown", lambda held, p, name: asked.append(name) or shown(held, p, name)
+    )
+    first = groups.grouped_positions(m, links)
+    monkeypatch.undo()
+    assert set(first) == set(m.elements)
+    assert len(asked) <= 2 * (len(m.elements) + len(links)), len(asked)
+
+    # what they answer, for modules inside modules: the frame of a module is around its
+    # variables and inside the frame of the module around it
+    deep = mn.parse(
+        "const push = 2\n"
+        "module a:\n  input x = push\n  output y\n"
+        "  module b:\n    input x = a.x * 2\n    output y\n"
+        "    module c:\n      input x = a.b.x + 1\n      output y\n      stock s = 1\n"
+        "      flow f: -> s = x - s / 4\n      aux y = s * 2\n    end\n"
+        "    stock t = 0\n    flow g: -> t = a.b.c.y - t / 3\n    aux y = t + a.b.c.y\n  end\n"
+        "  const k = 3\n  aux y = a.b.y * k\nend\n"
+        "module d:\n  input x = a.y\n  output y\n  stock u = 0\n  flow h: -> u = x\n"
+        "  flow out: u -> = u / 5\n  aux y = u\nend\n"
+        "aux total = a.y + d.y\n@sim stop=4 dt=0.5\n"
+    )
+    paths = list(deep.module_records)
+    assert paths == ["a", "a.b", "a.b.c", "d"]
+    links = model_links(deep)
+    placed = groups.grouped_positions(deep, links)
+    assert set(placed) == set(deep.elements)
+    lay = Layout(deep, positions=placed, links=links)
+    rects = {f["path"]: f["rect"] for f in groups.frames(lay, deep, paths)}
+    assert list(rects) == ["a", "d", "a.b", "a.b.c"]  # the outermost first
+    for name, node in lay.nodes.items():
+        x0, y0, x1, y1 = node.bbox()
+        for p, (fx0, fy0, fx1, fy1) in rects.items():
+            if name.startswith(p + "."):
+                assert fx0 < x0 and fy0 < y0 and x1 < fx1 and y1 < fy1, (name, p)
+    for p, (x0, y0, x1, y1) in rects.items():
+        if "." in p:
+            ox0, oy0, ox1, oy1 = rects[p.rpartition(".")[0]]
+            assert ox0 < x0 and oy0 < y0 and x1 < ox1 and y1 < oy1, p
+    a, d = rects["a"], rects["d"]
+    assert a[2] <= d[0] or d[2] <= a[0] or a[3] <= d[1] or d[3] <= a[1]  # side by side
+    # only the frames of the open modules are drawn, and a closed module is a box in the
+    # middle of its variables
+    assert groups.open_paths(deep, []) == paths
+    assert groups.open_paths(deep, ["a.b"]) == ["a", "d"]
+    assert groups.open_paths(deep, ["a", "a.b.c"]) == ["d"]
+    assert [f["path"] for f in groups.frames(lay, deep, ["a", "d"])] == ["a", "d"]
+    boxes = groups.box_positions(placed, ["a.b", "d", "nowhere", "a"])
+    assert list(boxes) == ["a.b", "d", "a"]
+    for p, (x, y) in boxes.items():
+        inside = [xy for name, xy in placed.items() if name.startswith(p + ".")]
+        xs, ys = [i[0] for i in inside], [i[1] for i in inside]
+        assert (x, y) == (round((min(xs) + max(xs)) / 2, 1), round((min(ys) + max(ys)) / 2, 1))
+    for name, held in (("a.b.c.s", "a.b"), ("a.bc.s", "a"), ("ab.s", ""), ("s", ""), ("a", "")):
+        assert groups.owner(name, {"a", "a.b"}) == held, name
+
+
+def test_every_flow_of_a_diagram_goes_to_the_chain_of_its_stocks(monkeypatch):
+    """Each chain of stocks was given every flow of the diagram to look through, in 0.2.0
+    too: 2,000 stocks that each have an inflow looked at 4,000,000 flows, 0.4 s of the
+    1.0 s of their diagram."""
+    from moniac.viz.sketch import skeleton
+
+    given = []
+    chain = skeleton.Skeleton._chain
+
+    def counted(self, group, flows, s2s):
+        given.append((len(group), len(flows), len(s2s)))
+        return chain(self, group, flows, s2s)
+
+    monkeypatch.setattr(skeleton.Skeleton, "_chain", counted)
+    # 30 chains of two stocks, with a flow between them, one in and one out, and a stock
+    # alone that a flow leaves
+    text = "".join(
+        f"stock a{i} = 1\nstock b{i} = 0\nflow in{i}: -> a{i} = 1\n"
+        f"flow move{i}: a{i} -> b{i} = a{i} / 4\nflow out{i}: b{i} -> = b{i} / 8\n"
+        for i in range(30)
+    )
+    m = mn.parse(text + "stock alone = 1\nflow away: alone -> = alone / 2\n@sim stop=2\n")
+    svg = m.diagram().svg
+    # the stocks, the flows and the flows between two stocks that each chain was given:
+    # all 91 flows and all 30 between two stocks for every chain before
+    assert sorted(given) == [(1, 1, 0)] + [(2, 3, 1)] * 30
+    monkeypatch.undo()
+    assert m.diagram().svg == svg
+    assert svg.count('<g class="node ') == len(m.elements) == 152
+
+
 def test_a_simulator_sets_thousands_of_elements_in_time_that_grows_with_their_number():
     """For every key that names a constant with dimensions, whole or by element,
     ``Simulator.set`` read the model again and copied the values of all its constants.

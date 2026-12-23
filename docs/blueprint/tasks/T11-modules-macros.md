@@ -502,3 +502,13 @@ The branch `p2-studio-dims-modules` gave the studio modules; the guide
   above the other, which leaves the diagram tall; the layout prefers no width.
 - A thought experiment runs by its id with all that it changes, as
   `run_thought_experiment` does, which now shares `experiment_settings` with the studio.
+- Measured after the merge with thousands of modules. The frames looked at every variable
+  and every pipe for each open module, the boxes of closed modules at the place of every
+  variable, and the first layout at every variable and every link for each module
+  (`frames`, `box_positions` and `grouped_positions` of `groups.py`). Each looks once now
+  and draws the same diagram: the states of nine models with modules open and closed, 126
+  in all, are the same byte for byte. Of 1,600 modules with four variables each, the
+  first state took 10.1 s and takes 3.6 s, and each state after it 1.5 s and 0.4 s. What
+  is left is the layout of each block, which is not made faster here. The chains of
+  stocks of every diagram each looked through all flows (`skeleton.py`, in 0.2.0 too):
+  2,000 stocks that each have an inflow took 1.0 s to draw and take 0.4 s.

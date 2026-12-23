@@ -579,6 +579,9 @@ All notable changes are listed here. The format follows
     keys before the one that was refused: `sim["rate"]` and `sim.changes` said that the
     constant had changed, while the run went on with the old value until the next call
     of `set`.
+  - A diagram gives each chain of stocks its own flows, where every chain looked through
+    all of them: the diagram of 2,000 stocks that each have an inflow took 1.0 s and
+    takes 0.4 s.
 - Readers, units and messages, after a review of the whole engine:
   - A line of a model is read in time in proportion to its length. A run of blanks took up
     to the cube of its length in `mn.parse` and the fourth power in `mn.cld`: 5 s for a

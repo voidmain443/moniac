@@ -374,6 +374,15 @@ Too small for a specification of their own; take one beside a related task.
   every lookup of the model: 4,000 such variables take 0.7 s with one dimension, and 7 s
   when each has a dimension of its own. A model from a file names the dimensions of every
   variable.
+- Large models in the studio, measured on 23 December 2026 and left for later; no
+  number is wrong. The first state lays out each module as a block of its own (3.6 s for
+  1,600 modules of four variables), and a diagram of fewer than 1,000 variables and links
+  searches for free places (1.7 s for 100 such modules). `Studio.move` looks at every
+  variable for each closed module that a request moves. The page names every column that
+  it draws in each request, for a model of tens of thousands of variables with dimensions
+  too. `mn.equilibrium` copies the dimensions of the model for each guess of a stock with
+  dimensions, and a label of thousands of characters is shortened in time that grows with
+  the square of its length (`render._short`, `fitText` of the page).
 
 ## Rules for every task
 
