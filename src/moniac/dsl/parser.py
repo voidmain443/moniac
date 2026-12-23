@@ -40,13 +40,14 @@ A ``#`` starts a comment; a comment after a definition becomes its description.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import yaml
 
-from ..core.dims import Dim, check_dims, shown_text
+from ..core.dims import Dim, check_dims, not_too_deep, shown_text
 from ..core.elements import Element, normalize_name
 from ..core.expr import NUMBER, SIGN, is_number, is_signed_number, number_value, parse_expr
 from ..core.expr import read_points as _read_points
@@ -87,28 +88,26 @@ KIND_WORDS = {
     "자료": "data",
 }
 
-_IDENT = r"[^\W\d]\w*"
+# Every line of a document meets the expressions below, and a line can be long. They read
+# it in time in proportion to its length: a run of blanks or of letters is possessive
+# (``*+``), and no two runs stand side by side that could share it, also not when an
+# optional part between them is absent. Such a pair tries every way to share the run
+# before the line is refused.
+_IDENT = r"[^\W\d]\w*+"
 # the stock at an end of a flow may be one of a module (LANG-MOD-4)
-_PATH = rf"{_IDENT}(?:\s*\.\s*{_IDENT})*+"  # possessive: no memory for each name
+_PATH = rf"{_IDENT}(?:\s*+\.\s*+{_IDENT})*+"
 _KIND_ALT = "|".join(sorted(map(re.escape, KIND_WORDS), key=len, reverse=True))
-DEF_RE = re.compile(
-    rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"
-    rf"(?P<name>{_IDENT})"
-    rf"(?P<arrow>\s*:\s*(?P<src>{_PATH})?\s*(?:->|→)\s*(?P<dst>{_PATH})?)?"
-    rf"\s*(?:\[(?P<unit1>[^\[\]]*)\])?"
-    rf"\s*(?:=\s*(?P<rhs>.*))?$"
+_KIND = rf"^(?:(?P<kind>{_KIND_ALT})\s++)?(?P<name>{_IDENT})"
+_ENDS = (  # the arrow of a flow, its unit in front of "=", and the right side
+    rf"(?P<arrow>\s*+:\s*+(?:(?P<src>{_PATH})\s*+)?(?:->|→)(?:\s*+(?P<dst>{_PATH}))?+)?"
+    r"(?:\s*+\[(?P<unit1>[^\[\]]*+)\])?+"
+    r"\s*+(?:=\s*+(?P<rhs>.*))?$"
 )
+DEF_RE = re.compile(_KIND + _ENDS)
 # In a model with dimensions a bracket directly after the name holds subscripts (LANG-DIM-2).
-DEF_DIM_RE = re.compile(
-    rf"^(?:(?P<kind>{_KIND_ALT})\s+)?"
-    rf"(?P<name>{_IDENT})"
-    rf"(?:\[(?P<subs>[^\[\]]*)\])?"
-    rf"(?P<arrow>\s*:\s*(?P<src>{_PATH})?\s*(?:->|→)\s*(?P<dst>{_PATH})?)?"
-    rf"\s*(?:\[(?P<unit1>[^\[\]]*)\])?"
-    rf"\s*(?:=\s*(?P<rhs>.*))?$"
-)
+DEF_DIM_RE = re.compile(_KIND + r"(?:\[(?P<subs>[^\[\]]*+)\])?+" + _ENDS)
 SETTING_RE = re.compile(
-    r"^(?P<key>INITIAL[ _]TIME|FINAL[ _]TIME|TIME[ _]STEP|SAVEPER)\s*=\s*(?P<value>.+?)\s*(?:\[(?P<unit>[^\[\]]*)\])?\s*$",
+    r"^(?P<key>INITIAL[ _]TIME|FINAL[ _]TIME|TIME[ _]STEP|SAVEPER)\s*+=\s*+(?P<value>.+)$",
     re.IGNORECASE,
 )
 DIRECTIVE_RE = re.compile(r"^@(?P<name>\w+)\s*(?P<rest>.*)$")
@@ -245,7 +244,7 @@ def logical_lines(numbered: list[tuple[int, str]]) -> Iterator[tuple[int, str, s
 
     Yields ``(number of the first line, joined text, first comment)``.
     """
-    buf: str = ""
+    buf: list[str] = []  # the pieces of the line, joined once: a line may have thousands
     doc: str | None = None
     first: int | None = None
     depth = 0
@@ -261,16 +260,17 @@ def logical_lines(numbered: list[tuple[int, str]]) -> Iterator[tuple[int, str, s
         cont = piece.endswith("\\") or piece.endswith(",")
         if piece.endswith("\\"):
             piece = piece[:-1]
-        buf = f"{buf} {piece.strip()}" if buf else piece.strip()
+        if buf or piece.strip():
+            buf.append(piece.strip())
         depth += piece.count("(") + piece.count("[") - piece.count(")") - piece.count("]")
         if depth > 0 or cont:
             continue
         assert first is not None  # set by the first line of this logical line
-        yield first, buf.strip(), doc
-        buf, doc, first, depth = "", None, None, 0
-    if buf.strip():
+        yield first, " ".join(buf).strip(), doc
+        buf, doc, first, depth = [], None, None, 0
+    if buf:
         assert first is not None
-        yield first, buf.strip(), doc
+        yield first, " ".join(buf).strip(), doc
 
 
 # --------------------------------------------------------------------------
@@ -312,6 +312,16 @@ def _integ(text: str) -> list[str] | None:
                 return None  # INTEG(...) is only part of the text
             return split_top_level(text[text.index("(") + 1 : i].replace(";", ","))
     return None
+
+
+def _split_unit(text: str) -> tuple[str, str | None]:
+    """The value of a setting and the unit in brackets that may end it: ``"100"`` and
+    ``"year"`` for ``100 [year]``. The brackets are found from the end of the text."""
+    text = text.rstrip()
+    start = text.rfind("[")
+    if start > 0 and text.find("]", start) == len(text) - 1:
+        return text[:start].rstrip(), text[start + 1 : -1]
+    return text, None
 
 
 def _setting_value(value: str, settings: dict) -> float:
@@ -472,8 +482,9 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
 
 
 def _number_text(value: float) -> str:
-    """A number as text that reads back to the same number."""
-    return repr(float(value))
+    """A number as text that reads back to the same number, infinity as a number too
+    large for a double (LANG-LEX-7): Python's ``inf`` is a name here."""
+    return repr(float(value)) if math.isfinite(value) else ("1e309" if value > 0 else "-1e309")
 
 
 def _method(value: str, line: int) -> str:
@@ -602,6 +613,13 @@ def _front_settings(front: dict) -> dict:
 
 def parse(text: str, name: str | None = None) -> Model:
     """Read a model from moniac text or a Markdown document."""
+    # an equation that parse_expr reads may still be too long for a pass that follows:
+    # the copy of a module, or the check of the dimensions
+    with not_too_deep(EquationError, "model_deep"):
+        return _parse(text, name)
+
+
+def _parse(text: str, name: str | None) -> Model:
     front, numbered, _cld, had_fences = split_document(text)
     if had_fences and not numbered:
         raise ParseError(msg("parse_no_blocks"))
@@ -625,8 +643,9 @@ def parse(text: str, name: str | None = None) -> Model:
         s = SETTING_RE.match(logical)
         if s:
             key = s.group("key").upper().replace(" ", "_")
+            shown, unit = _split_unit(s.group("value"))
             try:
-                value = _setting_value(s.group("value"), settings)
+                value = _setting_value(shown, settings)
             except ValueError:
                 raise ParseError(
                     msg("parse_line", line=line, text=shown_text(logical)), line=line
@@ -639,8 +658,8 @@ def parse(text: str, name: str | None = None) -> Model:
                     "SAVEPER": "saveper",
                 }[key]
             ] = value
-            if s.group("unit") and key in ("INITIAL_TIME", "FINAL_TIME", "TIME_STEP"):
-                settings.setdefault("time_unit", s.group("unit").strip())
+            if unit and key in ("INITIAL_TIME", "FINAL_TIME", "TIME_STEP"):
+                settings.setdefault("time_unit", unit.strip())
             continue
         if dims and parse_dimension(logical, line) is not None:
             continue
