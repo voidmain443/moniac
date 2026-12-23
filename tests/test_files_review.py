@@ -794,7 +794,9 @@ def test_names_that_a_writer_makes_for_the_parts_of_a_variable_take_time_with_th
         m.compiled  # noqa: B018 - the time of the writer alone
         return m
 
-    for n in (1_000, 3_000):
+    # at 5,000 parts the code before the fix took 8 s, 1.7 times the bound; at 3,000 it
+    # was within a tenth of it
+    for n in (1_000, 5_000):
         m = model(n)
         write = m.to_xmile if table else (lambda m=m: xmile_for_pysd(m))
         text = _in_time(0.45 * n / 1_000, write)
