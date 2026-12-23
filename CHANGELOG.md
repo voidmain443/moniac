@@ -104,7 +104,6 @@ All notable changes are listed here. The format follows
   Saving keeps every module and macro. Diagrams draw a module as one box with its ports,
   and `m.diagram(expand="retailer")` shows the inside. The model IR holds `modules` and
   `macros`, and the library has `solow_population`, which composes two library models.
-  The XMILE writer refuses a model with modules or macros for now.
 - More built-in functions, each with its rule in the specification, in SD-Markdown (with
   Vensim's names with blanks) and in Python: the conveyor `DELAY_CONVEYOR` and the queue
   `QUEUE_FIFO`, which give their outflow and lose nothing; `ACTIVE_INITIAL`, which breaks
@@ -144,10 +143,7 @@ All notable changes are listed here. The format follows
 - The library model `regional_migration`: migration between two regions, written once
   for both with a dimension.
 - XMILE, the exchange format of Stella and other tools: `mn.read_xmile` (and `mn.load`)
-  reads `.xmile`, `.stmx` and `.itmx` files, and `m.to_xmile()` writes XMILE 1.0. Every
-  model of the library without dimensions comes back from XMILE with the same results.
-  The arrays of XMILE are not read or written yet: `m.to_xmile()` and `m.to_pysd()` raise
-  a `ModelError` for a model with dimensions, which says how to save it instead.
+  reads `.xmile`, `.stmx` and `.itmx` files, and `m.to_xmile()` writes XMILE 1.0.
   A string with a tag is the text of a model and any other string is the path of a
   file, whatever files exist; `text=` is always text, as in `mn.read_vensim`. A file
   with a document type or an entity declaration is refused, in UTF-16 as well.
