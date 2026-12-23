@@ -102,8 +102,10 @@ _CONTROL = {
 _PREFIX = re.compile(r"[<\s]([A-Za-z_][\w.-]*):[A-Za-z_]")
 # an equation of blanks and comments in braces only; each character is looked at once
 _COMMENTS = re.compile(r"(?:\s|\{[^{}]*\})*")
-# a number as XMILE writes one: the digits 0 to 9, with a point and an exponent
-_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+# a number as XMILE writes one: the digits 0 to 9, with a point and an exponent. The
+# digits before the point are matched in one way only, so text that is no number is
+# refused in time that grows with its length
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 def _local(tag: str) -> str:
@@ -1593,7 +1595,7 @@ class _Reader:
             sizes = {d.ident: d.elements for d in self.dims.values()}
             every = itertools.product(*(sizes[d] for d in element.dims))
             cases = tuple(ir.Case(s, ir.Number(v)) for s, v in zip(every, element.values))
-            return replace(element, kind="flow", cases=cases, values=None)
+            return replace(element, kind="flow", cases=cases, values=())
         if element.cases:
             return replace(element, kind="flow")
         equation = element.equation

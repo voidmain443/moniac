@@ -3151,6 +3151,80 @@ def test_a_number_in_an_xmile_file_uses_the_digits_and_the_form_of_xmile():
                 mn.read_xmile(text)
 
 
+def test_digits_that_are_no_number_are_refused_in_time_that_grows_with_their_number():
+    """The pattern for a number of an XMILE file took the digits before the point in two
+    parts, so that many digits and then a letter were tried in every division: 50,000
+    digits in ``<dt>`` took 24 s to refuse. The digits are matched in one way now."""
+
+    def at(place: str):
+        def make(n: int):
+            digits = "9" * n + "x"
+            variables, dims = '<aux name="y"><eqn>1</eqn></aux>', ""
+            specs = "<start>0</start><stop>2</stop><dt>1</dt>"
+            if place == "start":
+                specs = f"<start>{digits}</start><stop>2</stop><dt>1</dt>"
+            elif place == "dt":
+                specs = f"<start>0</start><stop>2</stop><dt>{digits}</dt>"
+            elif place == "ypts":
+                variables = (
+                    '<aux name="y"><eqn>time</eqn><gf><xscale min="0" max="10"/>'
+                    f"<ypts>0,{digits}</ypts></gf></aux>"
+                )
+            else:  # a number for each element of a variable
+                dims = '<dim name="d" size="2"/>'
+                variables = (
+                    '<aux name="y"><dimensions><dim name="d"/></dimensions>'
+                    f"<eqn>1, {digits}</eqn></aux>"
+                )
+            text = _xmile(variables, dims, specs)
+
+            def read():
+                with pytest.raises(mn.ParseError):
+                    mn.read_xmile(text=text)
+
+            return read
+
+        return make
+
+    for place in ("start", "dt", "ypts", "listed"):
+        _four_times(at(place), 4000, 1)
+    # the same texts are numbers as before
+    gf = '<aux name="y"><eqn>time</eqn><gf><xscale min="0" max="%s"/><ypts>0,1</ypts></gf></aux>'
+    for number in ("10", "10.", "10.0", "+10", "1e1", "1.e1", "1.0E+1", ".1e2", "010"):
+        assert _last(mn.read_xmile(_xmile(gf % number)))["y"] == pytest.approx(0.2), number
+    for bad in ("1.e", "1e", ".", "+", "1..0", "1e1.0", "e1", "--1"):
+        with pytest.raises(mn.ParseError, match="xscale"):
+            mn.read_xmile(_xmile(gf % bad))
+
+
+def test_an_arrayed_auxiliary_of_numbers_that_a_stock_names_as_a_flow_becomes_a_flow():
+    """The numbers of such an auxiliary, listed in its equation or given for each element,
+    become the equations of a flow. The reader left the flow without its tuple of values,
+    and reading the file ended in a TypeError."""
+    own, size = '<dimensions><dim name="d"/></dimensions>', '<dim name="d" size="3"/>'
+    listed = f'<aux name="f">{own}<eqn>1, 2, 3</eqn></aux>'
+    each = (
+        f'<aux name="f">{own}'
+        + "".join(f'<element subscript="{i}"><eqn>{i}</eqn></element>' for i in (1, 2, 3))
+        + "</aux>"
+    )
+    for flow in (listed, each):
+        for end, last in (("outflow", [98, 96, 94]), ("inflow", [102, 104, 106])):
+            stock = f'<stock name="s">{own}<eqn>100</eqn><{end}>f</{end}></stock>'
+            m = mn.read_xmile(text=_xmile(stock + flow, size))
+            assert m.elements["f"].kind == "flow"
+            assert [e["what"] for e in m.meta["import"]["entries"]] == ["aux_as_flow"]
+            got = m.run()
+            assert [got[f"s[{i}]"].iloc[-1] for i in (1, 2, 3)] == last
+            assert [got[f"f[{i}]"].iloc[-1] for i in (1, 2, 3)] == [1, 2, 3]
+            back = mn.read_xmile(text=m.to_xmile(), strict=True).run()
+            np.testing.assert_array_equal(back[list(got.columns)].to_numpy(), got.to_numpy())
+    # a non-negative stock limits such a flow as it limits every other
+    stock = f'<stock name="s">{own}<eqn>2</eqn><outflow>f</outflow><non_negative/></stock>'
+    got = mn.read_xmile(text=_xmile(stock + listed, size)).run()
+    assert [got[f"s[{i}]"].tolist() for i in (1, 2, 3)] == [[2, 1, 0], [2, 0, 0], [2, 0, 0]]
+
+
 @pytest.mark.spec("SEM-TIME-7")
 def test_sem_time_7_a_time_setting_that_a_run_cannot_count_with_is_an_error_that_names_it():
     """Finding 9j, 9k and 9l: a save period of infinity and a step of 1e-320 ended in
