@@ -15,7 +15,7 @@ from ..core.results import Ensemble
 from ..core.seeding import UNSET, Unset, resolve_rng, scipy_seed
 from ..core.symbolic import plain
 from ..core.timeutil import time_values
-from ..errors import ModelError, SimulationWarning
+from ..errors import ModelError, SimulationWarning, shown_text
 from ..i18n import msg
 from ._facade import CalibrationResultFacade
 from .protocol import Summary
@@ -109,7 +109,9 @@ def _bounds(params: dict) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray
     for name, spec in params.items():
         spec = tuple(spec)
         if len(spec) not in (2, 3):
-            raise ModelError(f"bounds for '{name}' must be (low, high) or (low, high, start)")
+            raise ModelError(
+                f"bounds for '{shown_text(name)}' must be (low, high) or (low, high, start)"
+            )
         names.append(name)
         lo.append(float(spec[0]))
         hi.append(float(spec[1]))

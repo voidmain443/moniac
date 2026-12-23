@@ -35,6 +35,8 @@ from .model import (
 from .nodes import (
     BINARY_OPS,
     COMPARE_OPS,
+    MAX_LEVELS,
+    MAX_TERMS,
     NODE_TYPES,
     UNARY_OPS,
     Binary,
@@ -453,7 +455,7 @@ def loads(text: str) -> Model:
     try:
         return _loads(text)
     except RecursionError:
-        raise ModelError(msg("ir_bad", what="nested too deep")) from None
+        raise ModelError(msg("ir_deep", nested=MAX_LEVELS, row=MAX_TERMS)) from None
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
         what = f"{type(exc).__name__}: {str(exc)[:120]}"
         raise ModelError(msg("ir_bad", what=what)) from None

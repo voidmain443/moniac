@@ -3,6 +3,7 @@ classes, the public names and the version number in every place that carries it.
 
 import importlib.util
 import json
+import math
 import re
 import time
 import unicodedata
@@ -5703,3 +5704,637 @@ def test_sliders_and_studio_live_with_a_constant_without_a_slider(tmp_path):
         state = json.loads(json.dumps(st.state(), allow_nan=False))
         assert state["constants"]["rate"]["step"] is None and state["constants"]["b"]["step"] > 0
         assert state["svg"].count('<g class="slider"') == 1
+
+
+# --------------------------------------------------------------------------
+# the review of phase 2, area A: readers, units, long sums, the game, messages
+# --------------------------------------------------------------------------
+
+_HEAD = "@sim start=0 stop=2 dt=1\n"
+_IN_R = _HEAD + "dim r: a, b\nconst a1[r] = 1, 2\n"
+
+# One line with a run of n characters, for the reader that took more than the first power
+# of n, and a size at which the code before took from 0.15 s to about 1 s.
+_LONG_LINES = {
+    "a setting": (mn.parse, lambda n: "FINAL TIME = 1" + " " * n + "x\n", 900),
+    "a setting, tabs": (mn.parse, lambda n: "SAVEPER = 1" + "\t" * n + "[\n", 900),
+    "a definition": (mn.parse, lambda n: "aux x" + " " * n + "y\n", 6000),
+    "a definition with dimensions": (mn.parse, lambda n: _IN_R + "aux x[r]" + " " * n + "y\n", 6000),
+    "a flow without a source": (mn.parse, lambda n: "flow f:" + " " * n + "%\n", 6000),
+    "a flow without a target": (mn.parse, lambda n: "flow f: ->" + " " * n + "%\n", 600),
+    "an input": (mn.parse, lambda n: "module m:\n  input a" + " " * n + "b\nend\n", 6000),
+    "a name beside a mark": (mn.parse, lambda n: _IN_R + "aux x = SUM(a1[r!]) + " + "q" * n + "\n", 6000),
+    "blanks in a subscript": (mn.parse, lambda n: _IN_R + "aux x = a1[a" + " " * n + "+ 1]\n", 700),
+    "a table in a table": (
+        mn.parse,
+        lambda n: "aux x = " + "WITH LOOKUP(" * n + "1" + ", ((0, 0), (1, 1)))" * n + "\n",
+        600,
+    ),
+    "blanks in a target": (mn.cld, lambda n: "a -> b" + " " * n + "c\n", 230),
+    "blanks in a source": (mn.cld, lambda n: "a" + " " * n + "b -> c\n", 12000),
+    "open brackets": (mn.cld, lambda n: "a -> b" + "(" * n + "\n", 12000),
+    "hyphens": (mn.cld, lambda n: "a " + "-" * n + "\n", 6000),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("shape", list(_LONG_LINES))
+def test_a_line_is_read_in_time_in_proportion_to_its_length(shape):
+    """A03, A07: a run of blanks took the square, the cube or the fourth power of its
+    length, 5 s for a line of 2 KB. Eight times the size at which it was 0.15 s or more
+    may take 0.1 s now; the size that the old code met is tried first."""
+    read, line, size = _LONG_LINES[shape]
+
+    def outcome(n):
+        try:
+            return read(line(n))
+        except mn.MoniacError as exc:
+            return exc
+
+    _in_time(0.1, lambda: outcome(size))
+    _in_time(0.1 if "table" not in shape else 0.5, lambda: outcome(8 * size))
+
+
+def test_lines_with_odd_blanks_read_as_before():
+    """The shapes at which the expressions of the reader were rewritten."""
+    elements = mn.parse(
+        "stock s = 1\nmodule m:\n  stock k = 1\nend\n"
+        "flow a \t:  s\t->   [x/y]  =  1 + 2  \nflow b:->s=1\nflow c: m . k -> s = 1  [z]\n"
+        "aux d  [ u v ] = 3 * 4\naux = 5\naux flow = 2\nFINAL TIME  =  1 0 [w]\n".replace("1 0", "10")
+    )  # fmt: skip
+    got = {e.name: (e.source, e.target, e.unit, e.equation) for e in elements.elements.values()}
+    assert got["a"] == ("s", None, "x/y", "1 + 2")
+    assert got["b"] == (None, "s", None, "1")
+    assert got["c"] == ("m.k", "s", "z", "1")
+    assert got["d"][2:] == ("u v", "3 * 4")
+    assert "aux" in got and "flow" in got
+    assert (elements.stop, elements.time_unit) == (10, "w")
+    for value in ("[year]", "1 [a] [b", "1 [a]]", "1 x [a]"):
+        with pytest.raises(mn.ParseError, match="line 1: cannot read this definition"):
+            mn.parse(f"FINAL TIME = {value}\n")
+    wanted = {
+        "b (+)": ("b", "+", False),
+        "b (-, delay)": ("b", "-", True),
+        "b c (+) delay": ("b c", "+", True),
+        "b (x) c": ("b (x) c", "+", False),
+        "b (x) (-)": ("b (x)", "-", False),
+        "b ((-)": ("b", "-", False),
+        "b -": ("b", "-", False),
+        "b-": ("b-", "+", False),
+        "b +/-": ("b +/-", "+", False),
+        "b  ± ||": ("b", "±", True),
+        "b: - delay": ("b", "-", True),
+        "b (+): -": ("b (+)", "-", False),
+        "b:": ("b:", "+", False),
+        "b delay": ("b", "+", True),
+        "b지연": ("b", "+", True),
+        "b DELAY  ": ("b", "+", True),
+        "b -> c": ("b -> c", "+", False),
+    }
+    for text, (target, polarity, delayed) in wanted.items():
+        for arrow in ("->", "--->", " → ", "\t⟶"):
+            (link,) = mn.cld(f"a{arrow}{text}").links
+            assert link == {
+                "source": "a", "target": target, "polarity": polarity, "delayed": delayed,
+            }, text  # fmt: skip
+
+
+def _factors(n: int, sign: str = "*") -> str:
+    return _HEAD + "const x = 1 [" + sign.join(f"u{i}" for i in range(n)) + "]\n"
+
+
+@pytest.mark.parametrize("call", ["check", "to_markdown"])
+def test_a_unit_of_many_factors_is_read_once_through(call):
+    """A08: 1000 factors took 0.2 s in check() and 0.4 s in the writer, and four times as
+    many sixteen times as long. A run of blanks after ``^`` took its square."""
+    for sign in "*/":
+        m = mn.parse(_factors(1500, sign))
+        _in_time(0.1, getattr(m, call))
+        m = mn.parse(_factors(6000, sign))
+        _in_time(0.3, getattr(m, call))
+    m = mn.parse(_HEAD + "const x = 1 [u^" + " " * 12_000 + "x]\n")
+    if call == "to_markdown":  # not the same unit with one blank (LANG-LIMIT-1)
+        with pytest.raises(mn.ModelError, match="does not read back"):
+            _in_time(0.1, m.to_markdown)
+    else:
+        _in_time(0.1, m.check)
+
+
+@pytest.mark.spec("UNIT-1", "UNIT-4")
+def test_a_unit_means_what_the_product_of_its_factors_means():
+    from moniac.core.units import Unit, parse_unit
+
+    def product(text: str) -> Unit:
+        """``a*b/c^2`` as the product of units that each hold one factor."""
+        unit = Unit()
+        for sign, factor in re.findall(r"([*/]|^)([^*/]+)", text):
+            one = parse_unit(factor)
+            unit = unit / one if sign == "/" else unit * one
+        return unit
+
+    for text in (
+        "a*b/c",
+        "a/a",
+        "a*b/a*a/c^2/c^-1",
+        "x^0.5*x^0.5",
+        "1/year/year",
+        "a^0*b",
+        "2*a/3",
+    ):
+        assert parse_unit(text) == product(text), text
+    assert parse_unit("(a/b)^2*(b/a)") == parse_unit("a/b")
+    assert parse_unit("a (b c)^2") == parse_unit("a*b*b*c^2")
+
+
+@pytest.mark.spec("UNIT-3")
+def test_a_power_that_is_no_finite_number_ends_no_unit_check():
+    """A06: ``x ** 1e999`` and a unit with a power of 309 digits ended check(), explain()
+    and to_markdown() in OverflowError."""
+    from moniac.core.units import MAX_NESTED, Unit, parse_unit
+
+    nines = "9" * 309
+    for text in (f"u^{nines}", f"u^-{nines}", f"(u^{'9' * 300})^{'9' * 300}", f"a*u ** {nines}"):
+        assert parse_unit(text) == Unit.of({text: 1}), text[:20]
+    assert parse_unit("u^" + "9" * 308) != Unit.of({"u^" + "9" * 308: 1})  # a double holds it
+    inside = "(" * MAX_NESTED + "u" + ")" * MAX_NESTED
+    assert parse_unit(inside) == parse_unit("u")
+    for text in (f"({inside})", "(" * 5000 + "u" + ")" * 5000):
+        assert parse_unit(text) == Unit.of({text: 1})
+    models = [_HEAD + f"const x [m] = 2\naux y [k] = {e}\n" for e in (
+        "x ** 1e999", "x ** -1e999", "POWER(x, 1e999)", "x ** INF", "(x ** 1e200) ** 1e200",
+        "x ** (1e200) * SQRT(x ** 1e308 ** 2)",
+    )]  # fmt: skip
+    for unit in (f"u^{nines}", f"({inside})", "(" * 400 + "u" + ")" * 400):
+        models.append(_HEAD + f"const x [{unit}] = 2\naux y = x + 1\n")
+        models.append(
+            f"@sim start=0 stop=2 dt=1 unit={unit}\nstock s [m] = 1\nflow f: s -> = STEP(1, 1)\n"
+        )
+    for text in models:
+        m = mn.from_ir(mn.parse(text).to_ir())
+        for call in (
+            m.check,
+            m.explain,
+            m.variables,
+            m.summary,
+            m.to_markdown,
+            lambda m=m: m.units,
+        ):
+            call()
+        assert all(len(i.message) < 400 for i in m.check())
+    api = mn.Model("m", time_unit=f"u^{nines}")
+    x = api.const("x", 2, unit=f"u^{nines}")
+    api.aux("y", x**1e300, unit="m")
+    api.check(), api.explain(), api.to_markdown()
+
+
+def _sum(n: int) -> str:
+    return " + ".join(["1"] * n)
+
+
+_LONG_SUMS = {
+    "a model with a dimension": lambda s: f"dim r: a, b\naux x = {s}\n",
+    "a variable with a dimension": lambda s: f"dim r: a, b\naux x[r] = {s}\n",
+    "a module": lambda s: f"dim r: a, b\nmodule m:\n  aux x[r] = {s}\nend\n",
+    "a copy of a module": lambda s: (
+        f'module m:\n  const c = 1\n  aux x = c + {s}\nend\nmodule k from "m" (c = 2)\n'
+    ),
+    "a macro": lambda s: f"macro M(v):\n  return v + {s}\nend\naux x = M(1)\n",
+    "a constant": lambda s: f"const x = {s}\n",
+    "a flow": lambda s: f"stock k = 1\nflow f: -> k = k * 0 + {s}\n",
+}
+_LONG_SUM_CALLS = {
+    "params": lambda m: m.params,
+    "source": lambda m: m.compiled.source(),
+    "explain": lambda m: str(m.explain()),
+    "explain ir": lambda m: str(m.explain("ir")),
+    "check": lambda m: m.check(),
+    "loops": lambda m: m.loops(),
+    "to_text": lambda m: m.to_text(),
+    "diff": lambda m: mn.diff(m, m.copy()),
+}
+
+
+@pytest.mark.parametrize("shape", list(_LONG_SUMS))
+def test_a_long_sum_ends_no_call_in_a_recursion_error(shape):
+    """A05: a sum of 350 to 900 terms ended mn.parse, params, source() and explain() in
+    RecursionError, and loops() ended so where the model runs."""
+    refused = 0
+    for frames in (0, 300):
+        for n in (300, 450, 700, 1000, 1500):
+            text = _HEAD + _LONG_SUMS[shape](_sum(n))
+            try:
+                m = _deep(frames, lambda text=text: mn.parse(text))
+            except mn.EquationError as exc:
+                assert "split it into several variables" in str(exc)
+                refused += 1
+                continue
+            for name, call in _LONG_SUM_CALLS.items():
+                try:
+                    _deep(frames, lambda call=call, m=m: call(m))
+                except mn.MoniacError as exc:
+                    assert "split" in str(exc), name
+                    refused += 1
+    assert refused  # the sizes reach the place where Python stops
+
+
+def test_loops_are_found_where_a_model_with_a_long_sum_runs():
+    """The search for links copied the tree of an equation level by level."""
+    for equation in (f"k * 0.1 + {_sum(249)}", f"MAX(k * 0.1, {_sum(200)}) + SMOOTH(k, 2)"):
+        m = mn.parse(_HEAD + f"stock k = 1\nflow f: -> k = {equation}\n")
+        m.run()
+        assert list(m.loops()["path"]) == ["k → f → k"]
+
+
+def test_the_search_for_links_leaves_the_trees_of_a_model_as_they_are():
+    import ast
+
+    m = mn.parse(
+        _HEAD + "stock k = 1\nlookup t = (0, 0), (9, 9)\n"
+        "flow f: -> k = MAX(DELAY1(k, 2), 1) + RANDOM_UNIFORM(0, k) * t(k) - WITH LOOKUP(k, ((0,0),(1,1)))\n"
+    )
+    before = {name: ast.dump(tree) for name, tree in m.compiled.user_trees.items()}
+    first = m.links()
+    assert {name: ast.dump(tree) for name, tree in m.compiled.user_trees.items()} == before
+    pd.testing.assert_frame_equal(first, m.links())
+
+
+def _game(period, dt=1.0, **more):
+    front = {"decision": "c", "period": period, **more}
+    return mn.parse(
+        f"---\ntime: {{start: 0, stop: 4, dt: {dt}}}\ngame: {json.dumps(front)}\n---\n"
+        "const c = 1\nstock s = 1\nflow f: -> s = c\n"
+    )
+
+
+@pytest.mark.spec("LANG-FM-4")
+def test_every_round_of_a_game_moves_the_time():
+    """A09: a period of at most half a step made no step, so play() had no end."""
+    for period, dt in ((0.5, 1), (0.49, 1), (1e-300, 1), (0.1, 0.25), (0.13, 0.25), (0.99, 1)):
+        m = _game(period, dt)
+        with pytest.raises(mn.ModelError, match=re.escape(f"dt = {float(dt)}")) as caught:
+            mn.DecisionGame.from_model(m)
+        assert str(float(period)) in str(caught.value)
+        with pytest.raises(mn.ModelError):
+            mn.DecisionGame(m, "c", period=period)
+    m = _game(1)
+    for period in (0, -1, float("nan")):
+        with pytest.raises(mn.ModelError, match="period"):
+            mn.DecisionGame(m, "c", period=period)
+    # a period of no whole number of steps is the nearest whole number of them
+    for period, dt, rounds in ((1, 1, 4), (1.4, 1, 4), (1.6, 1, 2), (0.3, 0.25, 16), (0.1 * 3, 0.3, 13), (9, 1, 1)):  # fmt: skip
+        game = mn.DecisionGame.from_model(_game(period, dt))
+        game.play(lambda observed, t: 2.0, rounds=200)  # never without a bound here
+        assert game.done and len(game.log) == rounds, (period, dt)
+    game = mn.DecisionGame(m, "c", period=float("inf"))
+    assert len(game.play(lambda observed, t: 2.0, rounds=5)) == 1
+
+
+@pytest.mark.spec("LANG-FM-4", "SEM-RUN-5")
+def test_a_game_keeps_at_most_what_a_run_saves():
+    """A horizon in a document of 100 bytes asked for a game without an end, which keeps
+    every step."""
+    for horizon in (1e9, 1e300):
+        with pytest.raises(mn.SimulationError, match="100000000 that a run keeps"):
+            mn.DecisionGame.from_model(_game(1, horizon=horizon))
+        with pytest.raises(mn.SimulationError, match="horizon"):
+            _game(1).simulator(stop=horizon).run_to_end()
+    assert mn.DecisionGame.from_model(_game(1, horizon=10_000)).sim.ctx.t1 == 10_000
+
+
+@pytest.mark.spec("LANG-LEX-7", "IR-DOC-4")
+def test_nan_in_what_a_model_file_holds_is_refused_when_the_model_is_built():
+    """A20: a NaN in a point, a data value or a list of values was saved as text that does
+    not read back."""
+    nan = float("nan")
+    r = {"dims": [{"name": "r", "elements": ["a", "b"]}]}
+    table = {"type": "points", "points": [[0, 0], [1, "NaN"]]}
+    call = {"type": "call", "func": "WITH_LOOKUP", "args": [{"type": "name", "id": "time"}, table]}
+    documents = [
+        {"elements": [{"name": "k", "kind": "lookup", "points": [[0, 0], [1, "NaN"]]}]},
+        {"elements": [{"name": "k", "kind": "lookup", "points": [["NaN", 0], [1, 1]]}]},
+        {"elements": [{"name": "k", "kind": "data", "data": {"value": "NaN"}}]},
+        {"elements": [{"name": "k", "kind": "const", "dims": ["r"], "values": ["NaN", 2]}], **r},
+        {"elements": [{"name": "k", "kind": "stock", "dims": ["r"], "values": ["NaN", 2]}], **r},
+        {"elements": [{"name": "k", "kind": "aux", "equation": call}]},
+        {"macros": [{"name": "k", "params": [], "result": {"type": "number", "value": 1},
+                     "elements": [{"name": "t", "kind": "lookup", "points": [[0, "NaN"]]}]}]},
+    ]  # fmt: skip
+    for document in documents:
+        text = json.dumps({"moniac_ir": mn.ir.IR_VERSION, "settings": {"stop": 2}, **document})
+        with pytest.raises(mn.ModelError, match="'k.*NaN"):
+            mn.from_ir(mn.ir.Model.from_json(text))
+    m = mn.Model("m")
+    m.dim("r", ["a", "b"])
+    for build in (
+        lambda: m.lookup("k", [(0, 0), (1, nan)]),
+        lambda: m.lookup("k", x=[0, 1], y=[0, nan]),
+        lambda: m.data("k", nan),
+        lambda: m.data("k", np.float64(nan)),
+        lambda: m.stock("k", [1, nan], dims="r"),
+        lambda: m.stock("k", {"a": 1, "b": nan}, dims="r"),
+        lambda: m.const("k", [1, nan], dims="r"),
+        lambda: m.const("k", nan),
+    ):
+        with pytest.raises(mn.ModelError, match="'k'.*NaN"):
+            build()
+        assert "k" not in m
+    # what a run is given is no part of a model file
+    m = mn.parse(_HEAD + "const c = 1\naux x = c\n")
+    with pytest.warns(mn.SimulationWarning):
+        assert np.isnan(m.run(c=nan)["x"].iloc[-1])
+
+
+@pytest.mark.spec("LANG-LEX-7", "LANG-LIMIT-1")
+def test_every_number_that_the_writer_writes_reads_back():
+    """Infinity in one part of a constant was read as Python's name ``inf``, and ``@sim``
+    of to_text() can hold no NaN."""
+    m = mn.parse(_HEAD + "dim r: a, b\nconst c[a] = INF\nconst c[b] = -INF\naux x[r] = c\n")
+    assert m.params == {"c[a]": math.inf, "c[b]": -math.inf}
+    assert mn.parse(m.to_text()).params == m.params
+    m = mn.parse(_HEAD + "dim r: a, b\nconst k = 2\nconst c[a] = INF\nconst c[b] = k * 2\n")
+    assert m.params["c[a]"] == math.inf and mn.parse(m.to_text()).params == m.params
+    for value in (math.inf, -math.inf, -0.0, 5e-324, 1e308, 0.1 + 0.2, 1e22, 1e-7):
+        m = mn.Model("m")
+        m.dim("r", ["a", "b"])
+        m.const("c", value)
+        m.const("d", [value, 1], dims="r")
+        m.stock("s", [value, 1], dims="r")
+        m.lookup("t", [(0, value), (1, 1)])
+        m.data("e", value)
+        back = mn.parse(m.to_text())
+        assert back.to_ir().elements == m.to_ir().elements, value
+    m.saveper = float("nan")
+    with pytest.raises(mn.ModelError, match="saveper"):
+        m.to_text()
+
+
+_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("mark", _BREAKS, ids=lambda c: f"U+{ord(c):04X}")
+def test_a_character_that_only_python_strings_break_at_hides_nothing(mark):
+    """``str.splitlines`` ends a line at eight characters where Python's parser does not,
+    so the check of a subscript looked at another part of the equation."""
+    from moniac.core.expr import parse_expr
+
+    head = {"dims": [{"name": "r", "elements": ["a", "b"]}]}
+    refused = [
+        "x[a,{} f(1)]", "x[{}f(1)]", "x[a{} + 1]", "x[a, {}*b]", "x[{}'a b' 'c']", "x[a]{}.real", "x{}.__class__",
+        "(x){}.real", "x[(a{})]", "x{}[f(1)]", "x[a if{} b else a]",
+        "WITH_LOOKUP(x, {}(((0,0),(1,1))))", "WITH_LOOKUP(x, ((0,0),{}(f(1),1)))", "a + b{}[lambda: 1]",
+    ]  # fmt: skip
+    for shape in refused:
+        for lead in ("", "인구 + ", "a.b * "):
+            with pytest.raises(mn.EquationError):  # on one line without the character
+                parse_expr(lead + shape.format(" "))
+            text = lead + shape.format(mark)
+            with pytest.raises(mn.EquationError):
+                parse_expr(text)
+            m = mn.Model("m")
+            m.dim("r", ["a", "b"])
+            m.const("x", [1, 2], dims="r")
+            m.aux("y", text)
+            with pytest.raises(mn.MoniacError):
+                m.compiled  # noqa: B018
+    for value in (f"a{mark}b", f"x{mark}"):
+        for node in ({"type": "name", "id": value}, {"type": "call", "func": value, "args": []},
+                     {"type": "subscript", "value": {"type": "name", "id": "x"}, "subs": [f"a{mark}, f(1)"]}):  # fmt: skip
+            elements = [
+                {"name": "x", "kind": "const", "dims": ["r"], "values": [1, 2]},
+                {"name": "y", "kind": "aux", "equation": node},
+            ]
+            text = json.dumps({"moniac_ir": mn.ir.IR_VERSION, "elements": elements, **head})
+            with pytest.raises(mn.MoniacError):
+                mn.from_ir(mn.ir.Model.from_json(text)).compiled  # noqa: B018
+
+
+def test_a_line_break_in_an_equation_leaves_the_places_right():
+    """The lines of an equation are those that Python's parser counts."""
+    from moniac.core.expr import parse_expr, unparse
+
+    for new_line in ("\n", "\r\n", "\r"):
+        text = f"(인구 +{new_line} x['a b'] * m . k +{new_line}é[r!] + WITH_LOOKUP(k,{new_line} ((0,0),(1,1))))"
+        assert unparse(parse_expr(text.replace("é[r!]", "SUM(é[r!])"))) == (
+            '인구 + x["a b"] * m.k + SUM(é[r!]) + WITH_LOOKUP(k, ((0.0, 0.0), (1.0, 1.0)))'
+        )
+
+
+def test_the_places_of_many_names_are_found_in_one_pass():
+    """Each path, subscript and table of an equation split the whole equation into its
+    lines again: 1.4 s for each of these."""
+    from moniac.core.expr import parse_expr
+
+    for piece, count, limit in (
+        ("m.a", 8000, 0.5),
+        ("x[a]", 8000, 0.5),
+        ("WITH_LOOKUP(1, ((0,0),(1,1)))", 4000, 0.9),
+    ):
+        text = "MAX(" + ",\n".join([piece] * count) + ", 인구)"
+        _in_time(limit, lambda text=text: parse_expr(text))
+
+
+def test_a_function_over_a_dimension_names_its_variable_in_a_model_without_any():
+    for func in ("SUM", "PROD", "VMIN", "VMAX"):
+        for text in (
+            f"aux total = {func}(3)",
+            f"stock total = {func}(3)",
+            f"const total = {func}(3)",
+        ):
+            with pytest.raises(mn.DimensionError, match=rf"{func}\(\) in 'total'"):
+                mn.parse(text).compiled  # noqa: B018
+
+
+def _long_mistakes():
+    """The mistakes of the review with one piece of 20,000 characters: a name, a unit, a
+    label, with characters that do not print where a model can hold them."""
+    n = 20_000
+    word, hostile = "q" * n, "\x1b[31m\u202e\x07" + "x" * n
+    r = _HEAD + "dim r: a, b\n"
+    texts = [
+        f"aux x = {word}\n", f"aux x = {word}(1)\n", f"aux {word} = 1\naux {word} = 2\n", f"{word} x = 1\n", f"aux = {word}\n",
+        f"aux x = ({word} + \n", f"aux x = {word}.real\n", f"aux x = '{word}'\n", f"aux {word} = z{word}\naux z{word} = {word}\n",
+        f"@sim {word}=1\n", f"@sim method={hostile}\n", f"@sim start={hostile}\n", f"aux x[{word}] = 1\n",
+        f"dim r: a, b\naux x[r] = 1\naux y = x[{word}]\n", f"dim r: {word}, {word}\n", f"dim {word}: a, b\ndim {word}: c, d\n",
+        f"dim r: {word}, b\nconst c[r] = 1, 2, 3\n", f"dim r: {word}, b\naux x[{word}] = 1\naux x[{word}] = 2\naux x[b] = 2\n",
+        f"flow f: -> {word} = 1\n", f"flow {word}: -> z{word} = 1\n", f'module m from "{hostile}"\n', f"aux x = {word}.y\n",
+        f"macro {word}(a):\n  return a\nend\naux x = {word}(1, 2)\n", f"macro {word}(a):\n  return {word}(a)\nend\naux x = {word}(1)\n",
+        f"lookup {word} = (0, 0), (1, 1)\naux x = {word}(1, 2)\n", f"aux {word} = SMOOTH(1)\n", f"const {word} = SMOOTH(1, 2)\n",
+        f"aux {word} = SUM(3)\n", f"dim r: a, b\nconst c[r] = 1, 2\naux {word} = SUM(c[z{word}!])\n",
+    ]  # fmt: skip
+    for text in texts:
+        yield text[:40], lambda text=text: mn.parse(_HEAD + text).compiled
+    calls = {
+        "run": lambda m: m.run(**{word: 1}), "set": lambda m: m.set({word: 1}), "simulator": lambda m: m.simulator().set({hostile: 1}),
+        "data": lambda m: m.run(data={word: 1}), "lookup": lambda m: m.lookup(word, [(0, math.nan)]), "name": lambda m: m.aux(hostile, 1),
+        "series": lambda m: m.set({word: {"a": 1}}), "bounds": lambda m: m.calibrate(pd.DataFrame({"x": [1, 2]}), {word: 3}),
+        "decision": lambda m: mn.DecisionGame(m, hostile), "experiment": lambda m: m.experiment(hostile),
+    }  # fmt: skip
+    for name, call in calls.items():
+        yield name, lambda call=call: call(mn.parse(_HEAD + "const c = 1\naux x = c\n"))
+    fields = {
+        "name": hostile,
+        "kind": hostile,
+        "target": hostile,
+        "unit": {hostile: 1},
+        "owner": hostile,
+    }
+    for key, value in fields.items():
+        element = {
+            "name": "x",
+            "kind": "flow",
+            "equation": {"type": "number", "value": 1},
+            key: value,
+        }
+        yield f"ir {key}", lambda e=element: mn.from_ir(_ir_of([e])).compiled
+    one = {"type": "number", "value": 1}
+    for node in ({"type": hostile}, {"type": "name", "id": hostile}, {"type": "call", "func": hostile, "args": [one]},
+                 {"type": "binary", "op": hostile, "left": one, "right": one}, {"type": "number", "value": hostile}):  # fmt: skip
+        element = {"name": "x", "kind": "aux", "equation": node}
+        yield f"ir node {list(node)}", lambda e=element: mn.from_ir(_ir_of([e])).compiled
+    element = {"name": "x", "kind": "aux", "label": {hostile: hostile}, "equation": one}
+    yield "ir label", lambda: mn.from_ir(_ir_of([{**element, "label": [hostile]}])).compiled
+    assert r
+
+
+def _ir_of(elements):
+    return mn.ir.Model.from_json(json.dumps({"moniac_ir": mn.ir.IR_VERSION, "elements": elements}))
+
+
+@pytest.mark.parametrize("language", ["en", "ko"])
+def test_no_message_and_no_issue_holds_a_long_name_whole(language):
+    """A22: an error or an issue of check() held as much text as the document."""
+    mn.set_lang(language)
+    long = []
+
+    def look(name, text):
+        bad = [c for c in text if c != "\n" and not c.isprintable()]
+        if len(text) > 900 or bad:
+            long.append((name, len(text), bad[:3], text[:100]))
+
+    try:
+        count = 0
+        for name, call in _long_mistakes():
+            try:
+                call()
+            except (mn.MoniacError, KeyError, ValueError, TypeError) as exc:
+                count += 1
+                look(name, str(exc))
+        assert count > 40
+        word = "q" * 20_000
+        many = "*".join(f"u{i}" for i in range(3000))
+        kinds = set()
+        for unit in (word, many, "\x1b[31m\u202e" + word):
+            m = mn.Model("m", time_unit=unit)
+            x = m.const("x", 2, unit=unit)
+            k = m.const("k", 1, unit="1/year")
+            m.const("n" + word, 1)
+            s = m.stock("s" + word, 1, unit=unit)
+            m.flow("f" + word, x * k, target=s, unit=unit)
+            m.flow("g" + word, x * k, unit="m")
+            m.aux("z" + word, x + k, unit="m")
+            m.aux("e", mn.exp(x) + mn.smooth(x, k), unit=unit)
+            for issue in m.check():
+                kinds.add(issue.code)
+                look(issue.code, issue.message)
+                look(issue.code, str(issue))
+        assert kinds == {
+            "unit_add", "unit_mismatch", "unit_flow", "unit_dimensionless", "unit_expect", "unit_missing", "flow_unconnected",
+        }  # fmt: skip
+    finally:
+        mn.set_lang("en")
+    assert not long
+
+
+def test_issues_that_look_alike_when_shortened_are_all_reported():
+    head = "a" * 80
+    m = mn.parse(
+        f"const {head}1 = 1\nconst {head}2 = 1\nconst x = 1 [{head}1]\nconst y = 1 [{head}2]\naux z = x + y [w]\n"
+    )
+    codes = [i.code for i in m.check()]
+    assert codes.count("unit_missing") == 2 and codes.count("unit_add") == 1
+
+
+@pytest.mark.spec("IR-DOC-5")
+def test_a_document_that_is_read_is_no_deeper_than_the_rest_takes():
+    """Calls nested 249 to 300 deep passed from_ir, and run, to_xmile and to_json then
+    stopped with "has a syntax error"."""
+    # written as text: the encoder of Python 3.11 cannot write a tree this deep
+    a, one = '{"type": "name", "id": "a"}', '{"type": "number", "value": 1}'
+    levels = {
+        "ABS": '{"type": "call", "func": "ABS", "args": [@]}',
+        "MAX": '{"type": "call", "func": "MAX", "args": [1, @]}',
+        "SMOOTH": '{"type": "call", "func": "SMOOTH", "args": [@, 1]}',
+        "if": '{"type": "conditional", "test": A, "then": 1, "else": @}',
+        "minus": '{"type": "unary", "op": "-", "operand": @}',
+        "right": '{"type": "binary", "op": "-", "left": 1, "right": @}',
+        "row": '{"type": "binary", "op": "+", "left": @, "right": 1}',
+    }
+
+    def model(level, n):
+        head, tail = re.sub(r"\b1\b", one, level).split("@")
+        head = head.replace('"test": A', f'"test": {a}')
+        text = (
+            f'{{"moniac_ir": "{mn.ir.IR_VERSION}", "elements": ['
+            '{"name": "a", "kind": "const", "value": 1}, '
+            f'{{"name": "x", "kind": "aux", "equation": {head * n}{a}{tail * n}}}]}}'
+        )
+        return mn.from_ir(mn.ir.Model.from_json(text))
+
+    for name, make in levels.items():
+        most = 249 if name == "row" else 100
+        for n in (most + 1, 260, 300, 900):
+            with pytest.raises(mn.ModelError, match="100 levels.* 250 terms"):
+                model(make, n)
+        m = _deep(100, lambda make=make, most=most: model(make, most))
+        for call in (m.run, m.to_xmile, m.to_markdown, m.check, m.loops, m.compiled.source):
+            _deep(100, call)
+        text = _deep(100, lambda m=m: m.to_ir().to_json())
+        assert mn.from_ir(mn.ir.Model.from_json(text)).to_ir() == m.to_ir()
+
+
+@pytest.mark.spec("IR-DOC-5")
+def test_a_model_too_deep_for_a_document_is_not_saved_as_one(tmp_path):
+    m = mn.parse(f"aux x = {_sum(251)}\n")
+    with pytest.raises(mn.ModelError, match="'x'.*250 terms"):
+        m.save(tmp_path / "m.json")
+    assert not (tmp_path / "m.json").exists()
+    m.save(tmp_path / "m.md")
+    assert mn.load(tmp_path / "m.md").to_ir().elements == m.to_ir().elements
+
+
+@pytest.mark.spec("LANG-LIMIT-1", "LANG-SET-1")
+def test_the_text_of_a_setting_is_written_as_itself_or_not_at_all(tmp_path):
+    """The method ``euler stop=7`` of a document was written into the line of @sim, where
+    it set the stop time."""
+    from moniac.core.units import same_unit
+
+    texts = [
+        "euler stop=7", "euler\nstop=7", "euler # c", "'euler' stop=7", '"a"', "a'b\"c", "year\nconst z = 3", "year  old", "(a",
+        "a\\", "a # b", "a=b", "[a]", "---", "```", "a\u2028b", "a\x85b", "null", "{a: b}", "a: b", "\x00", "foo", "RK4",
+    ]  # fmt: skip
+    for key in ("method", "time_unit"):
+        written = 0
+        for text in texts:
+            settings = {"start": 0, "stop": 2, "dt": 1, key: text}
+            document = {"moniac_ir": mn.ir.IR_VERSION, "settings": settings, "elements": []}
+            for m in (
+                mn.Model("m", stop=2, **{key: text}),
+                mn.from_ir(mn.ir.Model.from_json(json.dumps(document))),
+            ):
+                m.const("c", 1)
+
+                def saved(m=m):
+                    m.save(tmp_path / "m.md")
+                    return (tmp_path / "m.md").read_text(encoding="utf-8")
+
+                for write in (m.to_text, m.to_markdown, saved):
+                    try:
+                        out = write()
+                    except mn.ModelError as exc:
+                        assert f"setting {key} is" in str(exc)
+                        continue
+                    written += 1
+                    back = mn.parse(out)
+                    got = getattr(back, key)
+                    assert got == text.lower() if key == "method" else same_unit(got, text), text
+                    assert (back.start, back.stop, back.dt, list(back.elements)) == (0, 2, 1, ["c"])
+        assert written > 40

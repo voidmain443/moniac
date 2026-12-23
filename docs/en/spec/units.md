@@ -38,7 +38,8 @@ single `s` names the same unit as the word without it (`years`, `dollars`, `unit
 `class`). Any other word is a base unit of its own.
 
 **UNIT-3**{ #UNIT-3 } Unit text that cannot be read by [UNIT-1](#UNIT-1) is a base unit of
-its own, named by the whole text.
+its own, named by the whole text. So is a unit with a power that is no finite number
+(`m^` and 309 digits), and one with parentheses more than 100 deep.
 
 **UNIT-4**{ #UNIT-4 } Two units are equal when they have the same base units with the same
 powers, however they are written: `people/year`, `person/yr` and `명/년` are one unit.

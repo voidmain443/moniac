@@ -255,6 +255,14 @@ NODE_TYPES: dict[str, type[Expr]] = {
 # --------------------------------------------------------------------------
 
 
+#: The most levels that an equation of a model in JSON form is nested, and the most
+#: terms on the way from the whole equation to one name or number (IR-DOC-5). Python's
+#: parser takes 200 parentheses inside one another, and the code of a level has up to
+#: two; with 250 terms an equation takes 750 of the 1000 frames of Python's stack.
+MAX_LEVELS = 100
+MAX_TERMS = 250
+
+
 def walk(expr: Expr) -> Iterator[Expr]:
     """Every node of ``expr``, parents before children, in written order."""
     stack = [expr]

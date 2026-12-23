@@ -27,11 +27,49 @@ from ..errors import ParseError, shown_text
 from ..i18n import msg
 from ._facade import CLDFacade
 
-_ARROW_RE = re.compile(r"\s*(?:-+>|→|⟶)\s*")
-_TAIL_RE = re.compile(
-    r"^(?P<dst>.*?)\s*(?:\((?P<p1>[^)]*)\)|:\s*(?P<p2>.+)|\s(?P<p3>[+\-−±?]))?\s*(?P<delay>\|\||delay|지연)?\s*$",
-    re.IGNORECASE,
-)
+_ARROW_RE = re.compile(r"->|→|⟶")
+_DELAY_RE = re.compile(r"(?:\|\||delay|지연)\Z", re.IGNORECASE)
+_SIGNS = "+-−±?"
+
+
+def _split_arrow(line: str) -> tuple[str, str] | None:
+    """What stands before and after the first arrow of ``line``, or None without one.
+
+    An arrow is ``→``, ``⟶`` or any number of hyphens and a ``>``.
+    """
+    m = _ARROW_RE.search(line)
+    if m is None:
+        return None
+    before = line[: m.start()]
+    if m.group() == "->":
+        before = before.rstrip("-")
+    return before.strip(), line[m.end() :].strip()
+
+
+def _split_mark(text: str) -> tuple[str, str | None, bool]:
+    """The target of a link, the text of its polarity and whether a word marks a delay:
+    ``("income", "+", True)`` for ``income (+) delay``.
+
+    ``text`` is what follows the arrow, without blanks at its ends. The polarity is text
+    in brackets, text after a colon or a sign after a blank, and the target ends where the
+    first of them begins. Each is looked for from the end of the text or with one search,
+    so a line takes time in proportion to its length, whatever stands in it.
+    """
+    word = _DELAY_RE.search(text[-5:])
+    rest = text[: len(text) - len(word.group())].rstrip() if word else text
+    # where the target ends, the polarity, and whether the word at the end is apart from it
+    found: list[tuple[int, str | None, bool]] = [(len(rest), None, bool(word))]
+    if rest.endswith(")"):
+        start = rest.find("(", rest.rfind(")", 0, -1) + 1)
+        if start >= 0:
+            found.append((start, rest[start + 1 : -1], bool(word)))
+    if len(rest) > 1 and rest[-1] in _SIGNS and rest[-2].isspace():
+        found.append((len(rest) - 1, rest[-1], bool(word)))
+    colon = text.find(":")
+    if 0 <= colon < len(text) - 1:  # everything after the colon, a delay included
+        found.append((colon, text[colon + 1 :].lstrip(), False))
+    end, mark, delay = min(found, key=lambda f: f[0])
+    return text[:end].rstrip(), mark, delay
 
 
 def _polarity(text: str | None) -> tuple[str, bool]:
@@ -71,20 +109,14 @@ class CLD(CLDFacade):
             line = raw.split("#", 1)[0].strip()
             if not line:
                 continue
-            parts = _ARROW_RE.split(line, maxsplit=1)
-            if len(parts) != 2:
+            parts = _split_arrow(line)
+            if parts is None:
                 raise ParseError(
                     msg("parse_line", line=line_no, text=shown_text(raw)), line=line_no
                 )
-            src = parts[0].strip()
-            m = _TAIL_RE.match(parts[1])
-            dst = (m.group("dst") if m else parts[1]).strip()
-            ann = None
-            delay = False
-            if m:
-                ann = m.group("p1") or m.group("p2") or m.group("p3")
-                delay = bool(m.group("delay"))
-            pol, d2 = _polarity(ann)
+            src = parts[0]
+            dst, mark, delay = _split_mark(parts[1])
+            pol, d2 = _polarity(mark)
             if not src or not dst:
                 raise ParseError(
                     msg("parse_line", line=line_no, text=shown_text(raw)), line=line_no

@@ -540,6 +540,11 @@ Measured on an Apple laptop, with a file of 2 to 50 KB at one limit each:
 | 1000 macros with 99 added parameters each | 0.7 s and 50 MB | nothing more |
 | 5,000,000 characters of descriptions | 0.06 s and 1 MB | nothing more; the model is 5 MB of SD-Markdown and 6 MB of JSON |
 
+A document in SD-Markdown can ask for as much: 1.1 KB of `module NAME from "ID"` lines, one
+copy inside another, make some 80,000 elements within
+[LANG-MOD-8](../spec/language.md#LANG-MOD-8). It takes 1.1 s and 110 MB to read, and 3 to 4 s
+and up to 860 MB at its first run.
+
 Most of the memory of a first run belongs to Python's compiler and is free again after it.
 A server that runs models of strangers should give each run a process with a limit of its
 own on memory.

@@ -21,6 +21,8 @@ checked against a whitelist before the compiler turns it into code.
 from __future__ import annotations
 
 import ast
+import bisect
+import itertools
 import math
 import re
 from typing import cast
@@ -134,18 +136,18 @@ def reserved_kind(name: str) -> str | None:
 #: is in it, so Python reads the text between the quotes as it is written.
 STRING = rf"\"{LABEL}\"|'{LABEL}'"
 _STRING_SPLIT_RE = re.compile(f"({STRING})")
-_IDENT = r"[^\W\d]\w*"
-# name! in a subscript marks a dimension that a function removes; Python reads *name
-_BANG_RE = re.compile(rf"({_IDENT})[ \t]*!(?=[ \t]*[,\]])")
+_IDENT = r"[^\W\d]\w*+"  # possessive, as the runs of blanks below: no two share a run
+# name! in a subscript marks a dimension that a function removes; Python reads *name.
+# Every name is matched, with the mark or without it, so that none is read from each of
+# its letters again.
+_BANG_RE = re.compile(rf"({_IDENT})([ \t]*+!(?=[ \t]*[,\]]))?")
 _STAR_RE = re.compile(r"[\[,][ \t]*\*")  # Python's own *name, which the grammar does not have
-_SUB = rf"(?:{_IDENT}[ \t]*!?|{STRING})"
+_SUB = rf"(?:\*[ \t]*+{_IDENT}|{_IDENT}(?:[ \t]*+!)?+|{STRING})"
 # The inside of a subscript (the rule ``subscript`` of the grammar), after ! became *
-_SUBS_RE = re.compile(
-    rf"[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB})(?:[ \t]*,[ \t]*(?:\*[ \t]*{_IDENT}|{_SUB}))*+[ \t]*,?[ \t]*"
-)
+_SUBS_RE = re.compile(rf"[ \t]*+{_SUB}(?:[ \t]*+,[ \t]*+{_SUB})*+(?:[ \t]*+,)?+[ \t]*+")
 
 # The path of a member of a module: names with dots between them (LANG-MOD-4)
-_PATH_RE = re.compile(rf"{_IDENT}(?:[ \t]*\.[ \t]*{_IDENT})++")
+_PATH_RE = re.compile(rf"{_IDENT}(?:[ \t]*+\.[ \t]*+{_IDENT})++")
 
 _ALLOWED_NODES = (
     ast.Expression,
@@ -269,7 +271,7 @@ def _preprocess(s: str, text: str, owner: str) -> str:
         shown = _piece(s, star.start(), text)
         raise EquationError(msg("equation_syntax", owner=owner, text=f"{shown} (*)"))
     if "!" in s:
-        s = _BANG_RE.sub(r"*\1", s)
+        s = _BANG_RE.sub(lambda m: "*" + m.group(1) if m.group(2) else m.group(), s)
     # a lone "=" is a comparison (Vensim style)
     s = re.sub(r"(?<![<>=!])=(?!=)", "==", s)
     return s.strip()  # ":NOT: a" became " not a" (LANG-EXPR-2)
@@ -369,7 +371,7 @@ class _PathJoiner(ast.NodeTransformer):
 
     def __init__(self, source: str):
         self.source = source
-        self.lines = source.splitlines(keepends=True)
+        self.places = _Places(source)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
         path = dotted_name(node)
@@ -380,8 +382,8 @@ class _PathJoiner(ast.NodeTransformer):
     def _written_as_path(self, node: ast.Attribute) -> bool:
         """True when the text of ``node`` is names and dots alone: ``(a).b`` is not."""
         assert node.end_lineno is not None and node.end_col_offset is not None
-        start = _offset(self.lines, node.lineno, node.col_offset)
-        end = _offset(self.lines, node.end_lineno, node.end_col_offset)
+        start = self.places.index(node.lineno, node.col_offset)
+        end = self.places.index(node.end_lineno, node.end_col_offset)
         return bool(_PATH_RE.fullmatch(self.source[start:end]))
 
 
@@ -440,19 +442,17 @@ def _check_subscripts(tree: ast.AST, source: str, owner: str) -> set[int]:
     elements in quotes, separated by commas (the rule ``subscript`` of the grammar).
     """
     inside: set[int] = set()
-    lines: list[str] | None = None
+    places = _Places(source)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Subscript):
             continue
-        if lines is None:
-            lines = source.splitlines(keepends=True)
         value = node.value
         ok = isinstance(value, ast.Name)
         if ok:
             assert value.end_lineno is not None and value.end_col_offset is not None
             assert node.end_lineno is not None and node.end_col_offset is not None
-            start = _offset(lines, value.end_lineno, value.end_col_offset)
-            end = _offset(lines, node.end_lineno, node.end_col_offset)
+            start = places.index(value.end_lineno, value.end_col_offset)
+            end = places.index(node.end_lineno, node.end_col_offset)
             ok = source[start : start + 1] == "[" and bool(
                 _SUBS_RE.fullmatch(source[start + 1 : end - 1])
             )
@@ -665,19 +665,28 @@ def _check_with_lookup(text: str, owner: str) -> None:
     arguments is a call like any other, which the compiler refuses; the grammar has no
     such call for the name with a blank.
     """
-    for m in _WITH_LOOKUP_BLANK_RE.finditer(text):
-        depth, comma, table = 1, None, None
-        for i in range(m.end(), len(text)):
-            ch = text[i]
-            depth += (ch in "([") - (ch in ")]")
-            if depth == 1 and ch == "," and comma is None:
-                comma = i
-            if depth == 0:
-                if comma is not None:
-                    table = read_points(text[comma + 1 : i], table=True)
+    calls = {m.end() - 1 for m in _WITH_LOOKUP_BLANK_RE.finditer(text)}
+    if not calls:
+        return
+    # one pass over the text, whatever calls stand inside each other: the open brackets,
+    # each with the place of the first comma that is directly in it
+    brackets: list[list[int]] = []
+    for m in re.finditer(r"[(\[)\],]", text):
+        i, ch = m.start(), m.group()
+        if ch in "([":
+            brackets.append([i, -1])
+        elif brackets and ch == ",":
+            if brackets[-1][1] < 0:
+                brackets[-1][1] = i
+        elif brackets:
+            start, comma = brackets.pop()
+            if start not in calls:
+                continue
+            if comma < 0 or read_points(text[comma + 1 : i], table=True) is None:
                 break
-        if table is None:
-            raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
+            calls.remove(start)
+    if calls:  # one without a table, or without its closing bracket
+        raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))
 
 
 def _is_table(node: ast.AST) -> bool:
@@ -688,23 +697,47 @@ def _is_table(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.List)
 
 
-def _offset(lines: list[str], lineno: int, col: int) -> int:
-    """The index in the source of an AST position (a line and a UTF-8 byte offset)."""
-    start = sum(len(line) for line in lines[: lineno - 1])
-    return start + len(lines[lineno - 1].encode("utf-8")[:col].decode("utf-8"))
+class _Places:
+    """Finds a position of a syntax tree (a line and an offset in bytes of UTF-8) in the
+    text that the tree was read from.
+
+    The lines are those that Python's parser counts. ``str.splitlines`` also ends a line
+    at a form feed and at seven other characters, and the place that it leads to would be
+    another one than the parser read.
+    """
+
+    def __init__(self, source: str):
+        self.source = source
+        self.starts: list[int] | None = None  # found when the first position is asked
+        self.bytes: dict[int, list[int]] = {}
+
+    def index(self, lineno: int, col: int) -> int:
+        """The index in the text of the character at ``col`` of the line ``lineno``."""
+        if self.starts is None:
+            self.starts = [0, *(m.end() for m in re.finditer(r"\r\n|\r|\n", self.source))]
+        start = self.starts[lineno - 1]
+        if self.source.isascii():
+            return start + col
+        if lineno not in self.bytes:  # the byte at which each character of the line starts
+            end = self.starts[lineno] if lineno < len(self.starts) else len(self.source)
+            sizes = (len(c.encode("utf-8")) for c in self.source[start:end])
+            self.bytes[lineno] = [0, *itertools.accumulate(sizes)]
+        return start + bisect.bisect_left(self.bytes[lineno], col)
 
 
-def _table_text(source: str, call: ast.Call) -> str | None:
+def _table_text(source: str, places: _Places, call: ast.Call) -> str | None:
     """The text of the table of ``WITH_LOOKUP(x, table)``, or None when it has brackets
     of its own around it or a comma after it, which the grammar does not allow."""
     table = call.args[1]
     assert table.end_lineno is not None and table.end_col_offset is not None
     assert call.end_lineno is not None and call.end_col_offset is not None
-    lines = source.splitlines(keepends=True)
-    start = _offset(lines, table.lineno, table.col_offset)
-    end = _offset(lines, table.end_lineno, table.end_col_offset)
-    close = _offset(lines, call.end_lineno, call.end_col_offset) - 1  # the call's ")"
-    if not source[:start].rstrip().endswith(",") or source[end:close].strip():
+    start = places.index(table.lineno, table.col_offset)
+    end = places.index(table.end_lineno, table.end_col_offset)
+    close = places.index(call.end_lineno, call.end_col_offset) - 1  # the call's ")"
+    before = start - 1
+    while before >= 0 and source[before].isspace():
+        before -= 1
+    if before < 0 or source[before] != "," or source[end:close].strip():
         return None
     return source[start:end]
 
@@ -713,6 +746,7 @@ def _read_tables(tree: ast.Expression, source: str, owner: str) -> set[int]:
     """Replace the table of every ``WITH_LOOKUP(x, table)`` with a tuple of number pairs,
     read from its text, and return the ids of the nodes of these tuples."""
     tables: set[int] = set()
+    places = _Places(source)
     for node in ast.walk(tree):
         if not (
             isinstance(node, ast.Call)
@@ -722,7 +756,7 @@ def _read_tables(tree: ast.Expression, source: str, owner: str) -> set[int]:
             and _is_table(node.args[1])
         ):
             continue
-        text = _table_text(source, node)
+        text = _table_text(source, places, node)
         points = None if text is None else read_points(text, table=True)
         if points is None:
             raise EquationError(msg("equation_unsupported", owner=owner, what="lookup points"))

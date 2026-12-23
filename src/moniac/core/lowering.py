@@ -23,9 +23,9 @@ from .. import ir
 from ..errors import ModelError
 from ..files import read_utf8
 from ..i18n import msg
-from ..ir.nodes import label_text
+from ..ir.nodes import MAX_LEVELS, MAX_TERMS, label_text
 from . import functions as F
-from .dims import Space, check_dim_count, not_too_deep
+from .dims import REDUCERS, Space, check_dim_count, not_too_deep
 from .elements import Element
 from .expr import element_ir, parse_ir
 from .timeutil import time_function
@@ -275,6 +275,64 @@ def element_from_ir(e: ir.Element, sizes: Mapping[str, int] | None = None) -> El
     raise ModelError(msg("ir_bad", what=f"element '{e.name}' of kind {e.kind!r}"))
 
 
+def check_depth(model_ir: ir.Model) -> None:
+    """Raise :class:`ModelError` for an equation that is nested deeper, or has a longer row
+    of terms, than a model can run and write from any usual caller (IR-DOC-5)."""
+    trees = [(e.name, t) for e in model_ir.elements for t in e.equations()]
+    for macro in model_ir.macros:
+        trees += [(f"{macro.name}.{e.name}", t) for e in macro.elements for t in e.equations()]
+        if macro.result is not None:
+            trees.append((macro.name, macro.result))
+    for name, tree in trees:
+        levels, terms = _depth(tree)
+        if levels > MAX_LEVELS or terms > MAX_TERMS:
+            text = msg("ir_equation_deep", owner=name, nested=MAX_LEVELS, row=MAX_TERMS)
+            raise ModelError(text)
+
+
+def _depth(expr: ir.Expr) -> tuple[int, int]:
+    """The levels that ``expr`` is nested, and the terms on its longest way to a name or a
+    number: a level of a call counts as two and one of a function over a dimension as
+    five, for the frames of Python's stack that each takes. A tree that stands at two
+    places is looked at once, and nothing here calls itself."""
+    seen: dict[int, tuple[int, int]] = {}
+    stack = [expr]
+    while stack:
+        node = stack[-1]
+        children = node.children()
+        waiting = [c for c in children if id(c) not in seen]
+        if waiting:
+            stack.extend(waiting)
+            continue
+        stack.pop()
+        levels = terms = 0
+        for place, child in enumerate(children):
+            # a + b + c is one row: the sum on the left of a sum is no level deeper
+            row = place == 0 and isinstance(node, ir.Binary) and isinstance(child, ir.Binary)
+            below = seen[id(child)]
+            levels = max(levels, below[0] + (not row))
+            terms = max(terms, below[1])
+        if isinstance(node, ir.Call):
+            up = node.func.upper()
+            cost = 5 if up in REDUCERS or up in F.ALONG or up == "VECTOR_SELECT" else 2
+        else:
+            cost = 2 if isinstance(node, ir.Conditional) else 1
+        seen[id(node)] = (levels, terms + cost)
+    return seen[id(expr)]
+
+
+def refuse_nan(e: ir.Element, name: str) -> None:
+    """Raise :class:`ModelError` when a number of ``e`` is NaN where SD-Markdown writes a
+    plain number (LANG-LEX-7): a value, a point of a lookup or the number of a data
+    variable. A NaN inside an equation is written as an expression that gives it."""
+    given = [e.value, *e.values, e.data.value if e.data is not None else None]
+    given += [x for p in e.points for x in p]
+    tables = (t for tree in e.equations() for t in ir.walk(tree) if isinstance(t, ir.Points))
+    given += [x for t in tables for p in t.points for x in p]
+    if any(x is not None and x != x for x in given):
+        raise ModelError(msg("const_nan" if e.kind == "const" else "value_nan", name=name))
+
+
 def from_ir(model_ir: ir.Model) -> Model:
     """A :class:`~moniac.Model` from its IR, the inverse of :meth:`Model.to_ir`.
 
@@ -306,6 +364,9 @@ def _from_ir(model_ir: ir.Model) -> Model:
     for value in (s.start, s.stop, s.dt):
         if not math.isfinite(value):
             raise ModelError(msg("bad_time", start=s.start, stop=s.stop, dt=s.dt))
+    if s.saveper is not None and math.isnan(s.saveper):
+        raise ModelError(msg("bad_setting", setting="saveper", value=s.saveper))
+    check_depth(model_ir)
     model = Model(
         model_ir.name,
         start=s.start,
@@ -324,6 +385,7 @@ def _from_ir(model_ir: ir.Model) -> Model:
     for m in model_ir.modules:
         model.add_module(m.name, inputs=m.inputs, outputs=m.outputs, doc=copy.deepcopy(m.doc))
     for e in model_ir.elements:
+        refuse_nan(e, e.name)
         model.add(element_from_ir(e, sizes))
     for macro in model_ir.macros:
         if macro.name in model.macro_records:

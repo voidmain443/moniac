@@ -259,6 +259,25 @@ All notable changes are listed here. The format follows
     step, and agreement within the tolerance for the adaptive ones, which is what a run
     always gave. FN-FIXED-2 says that a `DELAY_FIXED` under one step is a delay of one
     step; the numbers are unchanged.
+- After the review of the readers, the units and the messages, some things that version
+  0.2.0 took are errors:
+  - NaN in a point of a lookup, in the number of a data variable or in the list of values
+    of a constant or a stock is a `ModelError` that names the element, from the Python API
+    and from a model in JSON (LANG-LEX-7, IR-DOC-4). Such a model ran, and was saved as
+    text that does not read back. `m.lookup` with a NaN raised a `ValueError`. The values
+    given to a run may be NaN as before.
+  - A decision game whose `period` is shorter than one time step of the model is a
+    `ModelError` when the game is made (LANG-FM-4): give a period of at least `dt`. A
+    period from half a step to one step was rounded up to a step, and a shorter one never
+    moved the time. A game whose horizon asks for more than the 100,000,000 values that a
+    run saves is a `SimulationError` when it is made (SEM-RUN-5).
+  - An equation of a model in JSON is nested at most 100 levels deep and has at most 250
+    terms on the way to one value (IR-DOC-5). `mn.from_ir` and `mn.load` refuse a deeper
+    one, and so does `m.save("model.json")`; split the equation into several variables,
+    or save as Markdown.
+  - `to_text()`, `to_markdown()` and `save()` to a `.md` file refuse a method or a time
+    unit that would read back as something else (LANG-LIMIT-1).
+  - A unit in more than 100 pairs of parentheses is a base unit of its own (UNIT-3).
 
 ### Fixed
 
@@ -518,6 +537,28 @@ All notable changes are listed here. The format follows
     as in a single run (SEM-VAL-3); they gave `x`.
   - A constant named `x_DT` or `a_F_RANDOM` no longer keeps a model from the adaptive
     methods (SEM-INT-5).
+- Readers, units and messages, after a review of the whole engine:
+  - A line of a model is read in time in proportion to its length. A run of blanks took up
+    to the cube of its length in `mn.parse` and the fourth power in `mn.cld`: 5 s for a
+    line of 2 KB. What is read is the same.
+  - `m.check()` and `to_markdown()` read a unit once through. A unit of 4,000 factors
+    took 4 s and 9 s.
+  - A long sum ends no call in Python's `RecursionError` any more: `mn.parse` of a model
+    with dimensions, `params`, `check()`, `explain()`, `loops()`, `links()`, `mn.diff` and
+    `m.compiled.source()` work or raise the `EquationError` of a run, and `loops()` works
+    wherever the model runs.
+  - A power that is no finite number, in an equation (`x ** 1e999`) or in a unit, no longer
+    ends `check()`, `explain()` or `to_markdown()` in an `OverflowError` (UNIT-3).
+  - Every round of a decision game moves the time, so `play()` ends (LANG-FM-4).
+  - Infinity in one part of a constant with dimensions (`const c[a] = INF`) was an unknown
+    name `inf`.
+  - Errors and the issues of `check()` hold at most some hundred characters, whatever the
+    length of a name, a unit or a label.
+  - A form feed in an equation given as text by a program hid a part of a subscript from
+    the check of the equation; the check of the model's tree refused it later.
+  - The method and the time unit of a model in JSON cannot write other settings into
+    `to_text()`: the method `euler stop=7` set the stop time.
+  - The error of `SUM(3)` in a model without dimensions names the variable.
 
 ## [0.2.0] - 2026-12-22
 

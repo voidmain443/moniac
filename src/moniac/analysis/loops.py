@@ -10,7 +10,6 @@ centre of its distribution, so that a draw does not decide the sign of a link.
 from __future__ import annotations
 
 import ast
-import copy
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
@@ -18,9 +17,11 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
+from ..core.dims import not_too_deep
 from ..core.expr import call_name, names_and_calls, reserved_kind
 from ..core.frames import output
 from ..core.model import prepare_inputs
+from ..errors import EquationError
 from ..i18n import label
 from ..ir.nodes import code_name
 from .graph import loop_polarity, simple_cycles
@@ -104,7 +105,7 @@ _DISTRIBUTION_CENTRES: dict = {
 class _Static(ast.NodeTransformer):
     """Replace stateful calls by their input, remembering which names were inside them.
 
-    The tree that comes out holds only what one equation can compute at one moment: a
+    The result is another tree, and the one that is visited stays as it is. The tree that comes out holds only what one equation can compute at one moment: a
     random function gives way to the centre of its distribution, and a table written
     inside ``WITH_LOOKUP`` to the hidden lookup that the compiler made of it.
     """
@@ -154,8 +155,30 @@ class _Static(ast.NodeTransformer):
                 centre = _centre(up, [self.visit(arg) for arg in node.args])
                 if centre is not None:
                     return centre
-        self.generic_visit(node)
-        return node
+        return self.generic_visit(node)
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
+        # a sum is as many levels deep as it has terms: a loop goes down its left sides,
+        # so that the loops of a model are found wherever the model runs
+        spine: list[ast.BinOp] = []
+        left: ast.expr = node
+        while isinstance(left, ast.BinOp):
+            spine.append(left)
+            left = left.left
+        out = self.visit(left)
+        for level in reversed(spine):
+            out = ast.BinOp(left=out, op=level.op, right=self.visit(level.right))
+        return out
+
+    def generic_visit(self, node: ast.AST) -> ast.AST:
+        fields = {}
+        for name, value in ast.iter_fields(node):
+            if isinstance(value, list):
+                value = [self.visit(v) if isinstance(v, ast.AST) else v for v in value]
+            elif isinstance(value, ast.AST):
+                value = self.visit(value)
+            fields[name] = value
+        return type(node)(**fields)
 
 
 class _Evaluator:
@@ -220,7 +243,8 @@ def _distinct(states: list[dict], parts: list) -> list[dict]:
 
 def _static_tree(model, tree):
     tr = _Static(model.compiled.lookups, model.macro_records)
-    return tr.visit(copy.deepcopy(tree)), tr.delayed
+    with not_too_deep(EquationError, "model_deep"):
+        return tr.visit(tree), tr.delayed
 
 
 def _direct_names(tree) -> list[str]:
