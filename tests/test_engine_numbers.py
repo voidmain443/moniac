@@ -26,8 +26,12 @@ def last(text: str, **kw) -> dict[str, float]:
 
 
 def equal(got, expected) -> None:
-    """Two tables or arrays hold the same numbers bit for bit, NaN where NaN is."""
-    np.testing.assert_array_equal(np.asarray(got, float), np.asarray(expected, float))
+    """Two tables or arrays hold the same numbers bit for bit, NaN where NaN is: a zero
+    and a minus zero are two numbers, since 1 divided by them is."""
+    got, expected = np.asarray(got, float), np.asarray(expected, float)
+    np.testing.assert_array_equal(got, expected)
+    signs = [np.where(np.isnan(x), False, np.signbit(x)) for x in (got, expected)]
+    np.testing.assert_array_equal(*signs, "the sign of a zero")
 
 
 # ---- A01: the order that a run gives -----------------------------------------------------
@@ -354,7 +358,8 @@ def test_and_and_or_of_one_argument_are_1_or_0(name):
 
 
 def test_the_two_paths_of_every_pure_and_time_function_agree():
-    """Single values take a path of their own; a grid with NaN and the infinities."""
+    """Single values take a path of their own; a grid with NaN, the infinities and the
+    zeros of both signs, whose sign counts."""
     from moniac.core import functions as F
 
     ctx = F.RunContext(0.0, 10.0, 0.25)
@@ -368,7 +373,109 @@ def test_the_two_paths_of_every_pure_and_time_function_agree():
                 grid = np.array(list(itertools.product(special, repeat=n)))
                 one = [float(F._as_float(b.fn(*head, *row))) for row in grid]
                 many = F._as_float(b.fn(*head, *grid.T.copy()))
-                np.testing.assert_array_equal(np.broadcast_to(many, len(grid)), one, b.name)
+                try:
+                    equal(np.broadcast_to(many, len(grid)), one)
+                except AssertionError as exc:
+                    raise AssertionError(f"{b.name} of {n} arguments: {exc}") from None
+
+
+@pytest.mark.spec("FN-MATH-6")
+@pytest.mark.parametrize("name,zero", [("MIN", -0.0), ("MAX", 0.0)])
+def test_of_a_zero_and_a_minus_zero(name, zero):
+    """What NumPy gives for the two depends on the processor, and Python gives the first."""
+    from moniac.core import functions as F
+
+    fn = F.BUILTINS[name].fn
+    beyond = 3.0 if name == "MIN" else -3.0  # a value that is not the result
+    for values in ((0.0, -0.0), (0.0, 0.0, -0.0), (0.0, beyond, -0.0), (beyond, -0.0, 0.0, 0.0)):
+        for order in itertools.permutations(values):
+            equal(fn(*map(np.float64, order)), zero)
+            for length in (1, 2, 3, 8, 17):  # the parts that a processor computes at once
+                equal(fn(*[np.full(length, x) for x in order]), [zero] * length)
+            equal(fn(np.full(3, order[0]), *map(np.float64, order[1:])), [zero] * 3)
+            column = np.array(order).reshape(-1, 1)
+            equal(F.BUILTINS["V" + name].fn(np.tile(column, 9), (-2,)), [zero] * 9)
+            equal(F.BUILTINS["V" + name].fn(np.array(order * 5), (-1,)), zero)
+    for same in (0.0, -0.0):  # zeros of one sign keep it
+        equal(fn(np.float64(same), np.float64(same)), same)
+        equal(fn(np.full(9, same), np.full(9, same)), [same] * 9)
+        equal(F.BUILTINS["V" + name].fn(np.full(9, same), (-1,)), same)
+    python = {"MIN": mn.minimum, "MAX": mn.maximum}[name]
+    equal(python(0.0, -0.0), zero)
+    equal(python(-0.0, 0.0), zero)
+    assert python(np.array([1, 0]), np.array([0, 2])).dtype.kind == "i"
+
+
+@pytest.mark.spec("FN-MATH-6", "SEM-DIM-2", "SEM-RUN-3")
+def test_a_zero_and_a_minus_zero_under_a_division_with_dimensions_and_written_out():
+    """A model with a dimension gave 3.386 where the same model written out gave an
+    infinity: seed 73 of the reviewer's random models."""
+    lines = {
+        "low": "1 / MIN(p{r}, q{r})", "low2": "1 / MIN(q{r}, p{r}, 1)",
+        "high": "1 / MAX(q{r}, p{r})", "high2": "1 / MAX(p{r}, -1, q{r})",
+        "test": "IF_THEN_ELSE(1 / MIN(p{r}, q{r}) > 0, 3, 4)",
+    }  # fmt: skip
+    signs = {"low": -inf, "low2": -inf, "high": inf, "high2": inf, "test": 4}
+    out = "const p = 0\naux q = p * -1\n"
+    out += "".join(f"aux {n} = {eq.format(r='')}\n" for n, eq in lines.items())
+    reduced = "aux v[a] = p[a]\naux v[b] = q[b]\naux vlow = 1 / VMIN(v[r!])\naux vhigh = 1 / VMAX(v[r!])\n"
+    dims = "dim r: a, b\nconst p[r] = 0\naux q[r] = p * -1\n" + reduced
+    dims += "".join(f"aux {n}[r] = {eq.format(r='[r]')}\n" for n, eq in lines.items())
+    single, row = last(out + "@sim stop=1"), last(dims + "@sim stop=1")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        ensemble = mn.parse(out + "@sim stop=1").run(p=[0.0, 0.0])
+    for name, expected in signs.items():
+        assert single[name] == row[f"{name}[a]"] == row[f"{name}[b]"] == expected
+        assert ensemble[name].iloc[-1].tolist() == [expected] * 2
+    assert (row["vlow"], row["vhigh"]) == (-inf, inf)
+
+
+@pytest.mark.spec("FN-MATH-6", "FN-RAND-5", "FN-DIM-5")
+def test_the_bounds_of_a_draw_and_vector_select_take_the_same_zero():
+    text = (
+        "const z = 0\naux m = z * -1\naux low = 1 / RANDOM_NORMAL(z, 9, m, 0)\n"
+        "aux high = 1 / RANDOM_NORMAL(-9, m, z, 0)\n"
+        "aux low2 = 1 / RANDOM_EXPONENTIAL(z, 9, m, m)\naux high2 = 1 / RANDOM_EXPONENTIAL(-9, m, z, 0)\n"
+        "@sim stop=1"
+    )
+    row = last(text)
+    assert [row[n] for n in ("low", "high", "low2", "high2")] == [inf, -inf, inf, -inf]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        ensemble = mn.parse(text).run(z=[0.0, 0.0])
+    assert ensemble["low"].iloc[-1].tolist() == ensemble["low2"].iloc[-1].tolist() == [inf] * 2
+    assert ensemble["high"].iloc[-1].tolist() == ensemble["high2"].iloc[-1].tolist() == [-inf] * 2
+    row = last(
+        "dim r: a, b\nconst z = 0\naux v[a] = z\naux v[b] = z * -1\n"
+        "aux low = 1 / VECTOR_SELECT(1 + v[r!], v[r!], 5, 2)\n"
+        "aux high = 1 / VECTOR_SELECT(1 + v[r!], v[r!], 5, 3)\n@sim stop=1"
+    )
+    assert (row["low"], row["high"]) == (-inf, inf)
+
+
+@pytest.mark.spec("FN-FIXED-2", "SEM-RUN-3", "SEM-DIM-2")
+def test_a_fixed_delay_of_whole_steps_gives_the_stored_value_in_every_form():
+    """Between two steps the forms for arrays took 0 times the next value: NaN next to an
+    infinity, and a zero for a minus zero."""
+    eq = "DELAY_FIXED(IF_THEN_ELSE(TIME > 2, 1 / z, z * -1), 1 + z, 5)"
+    sim = "@sim stop=5 dt=0.5"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", mn.SimulationWarning)
+        single = mn.parse(f"const z = 0\naux y = {eq}\n{sim}").run()["y"]
+        ensemble = mn.parse(f"const z = 0\naux y = {eq}\n{sim}").run(z=[0.0, 0.0])["y"]
+        dims = mn.parse(f"dim r: a, b\nconst z[r] = 0\naux y[r] = {eq}\n{sim}").run()
+    equal(single, [5.0] * 2 + [-0.0] * 5 + [inf] * 4)
+    equal(ensemble, np.column_stack([single, single]))
+    equal(dims[["y[a]", "y[b]"]], np.column_stack([single, single]))
+
+
+@pytest.mark.spec("FN-MATH-6")
+def test_clip_of_plain_numbers_takes_the_zero_of_minimum_and_maximum():
+    equal([mn.clip(-0.0, 0.0), mn.clip(0.0, -0.0), mn.clip(0.0, None, -0.0)], [0.0, 0.0, -0.0])
+    equal(mn.clip(np.full(9, -0.0), 0.0, 1.0), [0.0] * 9)
+    assert mn.clip([1, -2, 3], 0, 2).tolist() == [1, 0, 2]
+    assert isinstance(mn.clip(2.5, 0, 1), float)
 
 
 # ---- A11: the equations of a macro have the dimensions of its call ----------------------

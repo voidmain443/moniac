@@ -71,14 +71,43 @@ def NOT(a):
     return not a
 
 
+def _minus_zero(x) -> bool:
+    return x == 0 and math.copysign(1.0, x) < 0
+
+
+def _one_zero(args) -> bool:
+    """At most one of ``args`` can be a zero, so no two zeros of them meet."""
+    zeros = 0
+    for x in args:
+        if isinstance(x, _ARR) or x == 0:
+            zeros += 1
+    return zeros < 2
+
+
+def _with_zeros(out, minus):
+    """``out``, the least or the greatest of some values, where each zero is a minus zero
+    if ``minus()`` says so. Of a zero and a minus zero NumPy gives whichever the
+    processor's instruction does, so the sign is asked for here (FN-MATH-6)."""
+    if out.size > 500 and out.min() > 0:  # the cheaper test where there are many values
+        return out
+    if np.count_nonzero(out) == out.size or out.dtype.kind != "f":
+        return out
+    return np.where(out == 0, np.where(minus(), -0.0, 0.0), out)[()]  # [()]: 0-d to a double
+
+
 def MIN(*args):
+    """The smallest argument; NaN if one is, and -0 is below 0 (FN-MATH-6)."""
     if len(args) == 1:
         return args[0]
     if _isarr(*args):
-        return functools.reduce(np.minimum, args)
+        out = functools.reduce(np.minimum, args)
+        if _one_zero(args):
+            return out
+        # where the least is a zero no argument is below it: a sign bit is a minus zero
+        return _with_zeros(out, lambda: functools.reduce(np.logical_or, map(np.signbit, args)))
     low = args[0]
     for x in args[1:]:
-        if x < low or x != x:  # NaN, as np.minimum gives for arrays
+        if x < low or x != x or (low == 0 and _minus_zero(x)):
             low = x
             if low != low:
                 break
@@ -86,17 +115,32 @@ def MIN(*args):
 
 
 def MAX(*args):
+    """The largest argument; NaN if one is, and 0 is above -0 (FN-MATH-6)."""
     if len(args) == 1:
         return args[0]
     if _isarr(*args):
-        return functools.reduce(np.maximum, args)
+        out = functools.reduce(np.maximum, args)
+        if _one_zero(args):
+            return out
+        # where the greatest is a zero no argument is above it: one without a sign bit is 0
+        return _with_zeros(out, lambda: functools.reduce(np.logical_and, map(np.signbit, args)))
     high = args[0]
     for x in args[1:]:
-        if x > high or x != x:  # NaN, as np.maximum gives for arrays
+        if x > high or x != x or (x == 0 and _minus_zero(high)):
             high = x
             if high != high:
                 break
     return high
+
+
+def _least(x, axes):
+    """:func:`MIN` of the values of ``x`` over the dimensions at ``axes``."""
+    return _with_zeros(np.min(x, axis=axes), lambda: np.any(np.signbit(x), axis=axes))
+
+
+def _greatest(x, axes):
+    """:func:`MAX` of the values of ``x`` over the dimensions at ``axes``."""
+    return _with_zeros(np.max(x, axis=axes), lambda: np.all(np.signbit(x), axis=axes))
 
 
 def XIDZ(a, b, x):
@@ -151,12 +195,12 @@ def PROD(x, axes):
 
 def VMIN(x, axes):
     """The smallest value over the dimensions at ``axes``."""
-    return np.min(x, axis=axes)
+    return _least(x, axes)
 
 
 def VMAX(x, axes):
     """The largest value over the dimensions at ``axes``."""
-    return np.max(x, axis=axes)
+    return _greatest(x, axes)
 
 
 def ELMCOUNT(n):
@@ -178,9 +222,9 @@ def VECTOR_SELECT(selection, x, axes, missing, action):
     if action == 1:
         out = np.prod(np.where(on, x, 1.0), axis=axes)
     elif action == 2:
-        out = np.min(np.where(on, x, np.inf), axis=axes)
+        out = _least(np.where(on, x, np.inf), axes)
     elif action == 3:
-        out = np.max(np.where(on, x, -np.inf), axis=axes)
+        out = _greatest(np.where(on, x, -np.inf), axes)
     else:
         out = np.sum(np.where(on, x, 0.0), axis=axes)
         if action == 4:
@@ -230,7 +274,7 @@ def ALLOCATE_BY_PRIORITY(request, priority, width, supply, axis):
     w, s = _along(width, axis), _along(supply, axis)
     n = r.shape[-1]
     total = np.sum(r, axis=-1, keepdims=True)
-    s = np.minimum(np.maximum(s, 0.0), total)
+    s = MIN(MAX(s, 0.0), total)
     # a width above 0: the requests fall in straight lines between the levels where one
     # of them starts or is complete, so the level that clears the supply is exact
     ws = np.where(w > 0, w, 1.0)
@@ -245,13 +289,13 @@ def ALLOCATE_BY_PRIORITY(request, priority, width, supply, axis):
     a0, a1 = np.take_along_axis(asked, k, -1), np.take_along_axis(asked, k1, -1)
     v0, v1 = np.take_along_axis(levels, k, -1), np.take_along_axis(levels, k1, -1)
     v = v0 + (a0 - s) / np.where(a0 == a1, 1.0, a0 - a1) * (v1 - v0)
-    soft = r * np.clip((top - v) / ws, 0.0, 1.0)
+    soft = r * MIN(MAX((top - v) / ws, 0.0), 1.0)
     # a width of 0: a requester is served after all those of a higher priority, and
     # requesters of one priority share in proportion to what they ask for
     higher = np.sum(r[..., None, :] * (p[..., None, :] > p[..., :, None]), axis=-1)
     same = np.sum(r[..., None, :] * (p[..., None, :] == p[..., :, None]), axis=-1)
     part = (s - higher) / np.where(same == 0, 1.0, same)
-    strict = r * np.clip(np.where(same == 0, 0.0, part), 0.0, 1.0)
+    strict = r * MIN(MAX(np.where(same == 0, 0.0, part), 0.0), 1.0)
     out = np.where(w > 0, soft, np.where(w == 0, strict, np.nan))
     bad = np.any(~np.isfinite(r) | (r < 0) | ~np.isfinite(p), axis=-1, keepdims=True)
     out = np.where(bad | np.isnan(s) | np.isinf(w), np.nan, out)
@@ -414,7 +458,7 @@ def PULSE(t, ctx, start, width):
 def RAMP(t, ctx, slope, start, end=np.inf):
     """0 before ``start``, then rises with ``slope`` until ``end``."""
     if _isarr(slope, start, end):
-        return np.where(t > start, slope * (np.minimum(t, end) - start), 0.0)
+        return np.where(t > start, slope * (MIN(t, end) - start), 0.0)
     return slope * (MIN(t, end) - start) if t > start else 0.0
 
 
@@ -464,9 +508,9 @@ def RANDOM_NORMAL(t, ctx, site, lo, hi, mean, sd, seed=0):
     def sampler(rng, size):
         ok = np.asarray(np.greater_equal(sd, 0))
         if ok.all():  # abs: NumPy refuses a standard deviation of -0.0
-            return np.clip(rng.normal(mean, np.abs(sd), size), lo, hi)
+            return MIN(MAX(rng.normal(mean, np.abs(sd), size), lo), hi)
         x = rng.normal(mean, np.where(ok, np.abs(sd), 0.0), size)
-        return np.clip(np.where(ok, x, np.nan), lo, hi)
+        return MIN(MAX(np.where(ok, x, np.nan), lo), hi)
 
     return ctx.draw(site, seed, sampler)
 
@@ -496,7 +540,7 @@ def _draw(ctx, site, seed, bounds, shift, stretch, params, valid, sample):
         ok = np.asarray(valid(*params))
         safe = [np.where(ok, np.asarray(p, dtype=float), 1.0) for p in params]
         x = np.where(ok, sample(rng, size, *safe), np.nan)
-        return np.minimum(np.maximum(shift + stretch * x, lo), hi)
+        return MIN(MAX(shift + stretch * x, lo), hi)
 
     return ctx.draw(site, seed, sampler)
 
@@ -924,6 +968,12 @@ def _place(pos, n: int):
     return index, at >= n - 1
 
 
+def _between(a, b, frac):
+    """The value at ``frac`` of the way from ``a`` to ``b``; ``a`` itself at its own place,
+    where 0 times an infinite ``b`` is NaN and the sum takes the sign of a zero."""
+    return np.where(frac < 1e-9, a, a * (1.0 - frac) + b * frac)
+
+
 class RunContext:
     """Clock, random streams, fixed-delay histories and held samples for one simulation run.
 
@@ -992,7 +1042,7 @@ class RunContext:
                 a, b = hist[lo, cols], hist[hi, cols]
             else:
                 a, b = hist[lo], hist[hi]
-            out = a * (1.0 - frac) + b * frac
+            out = _between(a, b, frac)
             out = np.where(newest, hist[-1] if hist.ndim == 1 else hist[-1, cols], out)
             return np.where(pos < -1e-9, init, out)
         if pos < -1e-9:
@@ -1020,7 +1070,7 @@ class RunContext:
         frac = np.clip(pos - i, 0.0, 1.0)
         a = np.take_along_axis(hist, i[None], axis=0)[0]
         b = np.take_along_axis(hist, np.minimum(i + 1, n - 1)[None], axis=0)[0]
-        out = np.where(newest, hist[-1], a * (1.0 - frac) + b * frac)
+        out = np.where(newest, hist[-1], _between(a, b, frac))
         return np.where(pos < -1e-9, init, out)
 
     def df_put(self, site: int, value) -> None:
@@ -1056,12 +1106,12 @@ class RunContext:
         c = self._conveyors[site]
         step, dt = self.step_index, self.dt
         belt, waiting = c.belt.at(step), c.waiting.at(step)
-        room = np.maximum((capacity - belt) / dt + out, 0.0)
-        taken = np.minimum(x + waiting / dt, room)
+        room = MAX((capacity - belt) / dt + out, 0.0)
+        taken = MIN(x + waiting / dt, room)
         c.take(step, np.copy(taken))
         c.belt.after = belt + dt * (taken - out)
         # what waits is never below 0: a number of the size of a rounding error is 0
-        c.waiting.after = np.maximum(waiting + dt * (x - taken), 0.0)
+        c.waiting.after = MAX(waiting + dt * (x - taken), 0.0)
 
     def conveyor_state(self, site: int) -> tuple:
         """What is on the belt at ``site`` and what waits in front of it, at this step."""
@@ -1076,7 +1126,7 @@ class RunContext:
         if q is None:
             q = self._queues[site] = _Waiting(np.copy(_as_float(init)))
         waiting = q.at(self.step_index)
-        return np.minimum(np.maximum(rate, 0.0), waiting / self.dt + x)
+        return MIN(MAX(rate, 0.0), waiting / self.dt + x)
 
     def queue_in(self, site: int, x, out) -> None:
         """Let ``out`` pass and keep the rest of ``x`` waiting at ``site``."""
