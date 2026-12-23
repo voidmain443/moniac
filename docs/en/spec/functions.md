@@ -79,7 +79,10 @@ is 4. Python: `mn.round`.
 **FN-MATH-6**{ #FN-MATH-6 } `MIN` and `MAX` are NaN when an argument is NaN, whatever the
 number and the order of the arguments, in a single run as in an ensemble and with
 dimensions; `VMIN` and `VMAX` ([FN-DIM-1](#FN-DIM-1)) do the same with a value that is NaN.
-A guard such as `MAX(0, x)` therefore shows a NaN of `x` and does not turn it into 0.
+A guard such as `MAX(0, x)` therefore shows a NaN of `x` and does not turn it into 0. Of a
+zero and a minus zero, `MIN` and `VMIN` give the minus zero and `MAX` and `VMAX` the zero,
+again in any order and form, as `minimum` and `maximum` of IEEE 754-2019 do. The sign shows
+in a division: with `x = 0`, `1 / MIN(x, -x)` is minus infinity.
 
 **FN-LOGIC-1**{ #FN-LOGIC-1 } `IF_THEN_ELSE(c, a, b)` is defined by
 [SEM-VAL-4](semantics.md#SEM-VAL-4); `AND(a, ...)` is true when all its arguments are,

@@ -209,6 +209,16 @@ All notable changes are listed here. The format follows
     (FN-MATH-6). A single run gave the other argument when the NaN stood behind it, so a
     guard such as `MAX(0, x)` hid a NaN of `x`; an ensemble and a model with dimensions
     showed it. `mn.minimum` and `mn.maximum` follow, and `RAMP` with an end of NaN.
+  - Of a zero and a minus zero, `MIN` and `VMIN` give the minus zero and `MAX` and `VMAX`
+    the zero, on every computer (FN-MATH-6). A single run gave the first argument, and an
+    ensemble or a model with dimensions what the processor gave, so `1 / MIN(x, -x)` with
+    `x = 0` was an infinity of either sign. The bounds of the random functions,
+    `VECTOR_SELECT` and `mn.clip` do the same. No number of the library or the patterns
+    changes. In two conformance models, `test_non_negative_all1` and
+    `test_non_negative_all2`, one zero of a flow was a minus zero.
+  - `DELAY_FIXED` with a time that differs by run or element gives the stored value where
+    the time is a whole number of steps, as a single run does (FN-FIXED-2). Next to an
+    infinite value it gave NaN, and it gave a zero for a minus zero.
   - A run that gives another value to the order of a `SMOOTHN` or a `DELAYN` gives other
     numbers than before, because the value counts now (see Fixed). A value that is no
     whole number of at least 1, or that varies in time, is an error, also from an analysis

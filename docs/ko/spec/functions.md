@@ -75,6 +75,10 @@
 값 가운데 NaN이 있으면 NaN이다. 그래서 `MAX(0, x)`처럼 쓴 식은 `x`의 NaN을 0으로 바꾸지 않고 그대로
 드러낸다.
 
+0과 음의 0 가운데 `MIN`과 `VMIN`은 음의 0을, `MAX`와 `VMAX`는 0을 고른다. 이것도 인수의 순서나 실행의
+형태와 관계없으며, IEEE 754-2019의 `minimum`, `maximum`과 같다. 부호는 나눗셈에서 드러난다. `x = 0`이면
+`1 / MIN(x, -x)`는 음의 무한대다.
+
 **FN-LOGIC-1**{ #FN-LOGIC-1 } `IF_THEN_ELSE(c, a, b)`는 [SEM-VAL-4](semantics.md#SEM-VAL-4)가 정한다.
 `AND(a, ...)`는 인수가 모두 참일 때, `OR(a, ...)`는 하나라도 참일 때, `NOT(a)`는 `a`가 참이 아닐 때
 참이다([SEM-VAL-3](semantics.md#SEM-VAL-3)). 파이썬: `mn.where`, `&`, `|`, `~`.

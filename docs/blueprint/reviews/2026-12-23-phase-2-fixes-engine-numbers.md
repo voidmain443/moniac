@@ -13,6 +13,8 @@ name are in `tests/test_engine_numbers.py`.
 |---|---|---|---|
 | A01 | The value that a run gives a constant is the order of the `SMOOTHN` and `DELAYN` calls that name it, on every way to a run, and for each member of an ensemble. A wrong value is an error that names the constant and the function; the simulator's `set` refuses an order. `m.set` after a run counts too | FN-SMOOTH-2, SEM-RUN-2, SEM-RUN-3 | `test_the_value_that_a_run_gives_an_order_is_the_order`, `test_setting_an_order_after_a_run_changes_the_next_run`, `test_an_order_in_a_module_in_a_macro_and_with_dimensions`, `test_an_order_with_dimensions_has_one_value`, `test_the_members_of_an_ensemble_have_their_own_orders`, `test_an_ensemble_of_orders_under_an_adaptive_method`, `test_an_ensemble_of_orders_draws_as_one_ensemble`, `test_everything_that_runs_a_model_gives_the_order`, `test_a_thought_experiment_gives_the_order`, `test_an_equilibrium_has_the_stocks_of_the_order`, `test_an_order_that_a_run_may_not_give`, `test_an_order_cannot_change_while_a_simulation_is_under_way`, `test_the_slider_of_an_order_between_two_whole_numbers`, `test_the_studio_answers_the_slider_of_an_order`, `test_the_forms_of_a_model_that_are_kept_are_few` |
 | A02 | `MIN` and `MAX` are NaN when an argument is NaN, in a single run too, and `RAMP` after its start when its slope or end is. `AND` and `OR` of one argument give 1 or 0 in an ensemble and with dimensions, where they gave the argument (found here) | FN-MATH-6 (new), FN-TIME-5, SEM-VAL-3 | `test_the_smallest_and_the_largest_of_values_with_a_nan`, `test_a_guard_shows_a_nan_and_vmin_and_vmax_do_too`, `test_a_ramp_with_a_nan`, `test_and_and_or_of_one_argument_are_1_or_0`, `test_the_two_paths_of_every_pure_and_time_function_agree` |
+| A02, zeros | Of a zero and a minus zero, `MIN` and `VMIN` give the minus zero and `MAX` and `VMAX` the zero, in every form and on every processor. The bounds of draws, `VECTOR_SELECT`, `ALLOCATE_BY_PRIORITY`, belts, queues and `mn.clip` use the same functions | FN-MATH-6, SEM-DIM-2 | `test_of_a_zero_and_a_minus_zero`, `test_a_zero_and_a_minus_zero_under_a_division_with_dimensions_and_written_out`, `test_the_bounds_of_a_draw_and_vector_select_take_the_same_zero`, `test_clip_of_plain_numbers_takes_the_zero_of_minimum_and_maximum`, `test_the_two_paths_of_every_pure_and_time_function_agree` |
+| `DELAY_FIXED` on a step | A time of a whole number of steps gives the stored value in the forms for arrays too. They added 0 times the next value: NaN next to an infinity, and a zero for a minus zero (found with the signs of zeros) | FN-FIXED-2 | `test_a_fixed_delay_of_whole_steps_gives_the_stored_value_in_every_form` |
 | A11 | The equations of a macro's elements are expanded with the dimensions of the call | SEM-MACRO-2 | `test_noise_in_a_macro_called_with_fewer_dimensions`, `test_every_function_of_the_context_in_an_element_of_a_macro` |
 | A12, B15 | A part is checked with the dimensions of the part, so random functions and `PINK_NOISE` work there | FN-DIM-4 | `test_a_random_function_in_one_part`, `test_a_random_function_in_a_part_of_an_ir_document_and_of_a_python_model`, `test_a_random_function_for_one_element_of_a_vensim_range` |
 | A13 | The key of an element holds a path, `"m.c[a]"`; the simulator's `set` takes the key of an element | SEM-MOD-1 | `test_the_key_of_one_element_of_a_constant_in_a_module`, `test_a_simulator_takes_the_key_of_an_element` |
@@ -69,6 +71,28 @@ draw in any ensemble. Two or three orders cost milliseconds; 50 different orders
   or varies in time, `Simulator.set` of an order, a call of `_PINK_WHITE`, and more than
   20,000 hidden elements. Version 0.2.0 has no limit of hidden elements; the 100,000 was
   never released.
+
+## Zeros of both signs
+
+These were compared after the rest, against `e2257ff`, with the sign of a zero counted.
+
+- 1,243 runs before and after: no number of the library or the patterns changes, nor one of
+  the 120 random models and the 56 with random functions. Of the conformance models,
+  `test_non_negative_all1.xmile` and `test_non_negative_all2.xmile` change in one zero: the
+  flow `if_else`, `MAX(-time, 0)` at time 0, was a minus zero and is a zero. No value
+  changes.
+- Every pure and time function of up to four arguments on 13 special values (7 for four
+  arguments), single against arrays: only `MIN` and `MAX` differed, and nothing does now.
+  476 combinations of a function with state or a table and its inputs, as a single run, an
+  ensemble and with a dimension: only `DELAY_FIXED` differed, and nothing does now.
+- 600 random models against themselves written out: 589 are equal and 11 differ in the last
+  digits, as SEM-DIM-2 allows for sums. Seed 73, which differed in a number, is equal.
+- The tests, the grid and the 476 combinations also ran on x86 (Rosetta, NumPy 2.5.5).
+- Cost: the extra work is done where a result is a zero. Before it, `MIN` of arrays asks
+  whether two arguments can be zero and whether the result has one, 0.3 to 0.5 microseconds
+  a call up to 1,000 members. A model of little else than `MIN` and `MAX` takes as long as
+  before in a single run, about 20 % longer with 1,000 members and 7 to 18 % longer with
+  50,000.
 
 ## What the limit of hidden elements costs
 
