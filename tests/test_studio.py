@@ -305,7 +305,8 @@ def test_static_files_ship_with_the_package():
 
 
 def test_page_functions_pass_their_node_tests():
-    """``fmt``, ``pct``, ``niceTicks``, ``snap`` and ``pathOf``, tested by ``node --test``."""
+    """The pure functions of the page (``fmt``, ``snap``, ``lines``, ``isDouble`` and the
+    others), tested by ``node --test``."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -313,7 +314,7 @@ def test_page_functions_pass_their_node_tests():
         [node, "--test", str(JS_TESTS)], capture_output=True, encoding="utf-8", timeout=120
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "pass 8" in done.stdout and "fail 0" in done.stdout
+    assert "pass 14" in done.stdout and "fail 0" in done.stdout
 
 
 def test_chrome_draws_the_diagram(studio, tmp_path):

@@ -76,6 +76,7 @@ select {
   background: #ffe9ad; border-radius: 999px; padding: 1px 9px;
 }
 .banner { flex-wrap: wrap; row-gap: 4px; }
+.banner #question { min-width: 0; flex: 0 1 auto; }
 .banner .tag.soft { background: none; padding: 0; margin-left: 6px; }
 .changes { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
 .change {
@@ -357,6 +358,7 @@ main { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) var(--p
   .runs { max-width: calc(100% - 28px); bottom: 54px; }
   #tlabel { min-width: 0; }
   .status, .speed span { display: none; }
+  .zoom { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 28px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .moniac-sketch .level, .moniac-sketch .node text, .moniac-sketch .link path { transition: none; }
