@@ -37,7 +37,7 @@ from .elements import Element, normalize_name
 from .explain import Explanation, explain
 from .expr import is_number, number_value
 from .frames import output, to_pandas
-from .integrator import ADAPTIVE, METHODS, integrate, integrate_adaptive
+from .integrator import ADAPTIVE, METHODS, Into, integrate, integrate_adaptive
 from .modules import Module
 from .results import Ensemble
 from .seeding import UNSET, Unset, resolve_rng
@@ -667,7 +667,8 @@ class Model(ModelFacade):
                 e.value, e.equation, e.cases = None, text, None
                 self.invalidate()
             else:
-                if e.value is None or e.is_array:
+                order = self._compiled is not None and name in self._compiled.orders
+                if e.value is None or e.is_array or order:  # an order is part of the structure
                     self.invalidate()
                 e.value, e.equation, e.cases = number_value(text), None, None
         return self
@@ -1099,22 +1100,30 @@ class Model(ModelFacade):
             size = int(replicates)
         base_seed = resolve_rng(rng, seed)
         comp = self.compiled
-        ctx = F.RunContext(t0, t1, step, seed=base_seed, size=size)
-        ctx.saveper = save
-        factory = comp.factory(frozenset(dynamic))
-        init, ev = factory(values, lookups, dynamic, ctx)
-        if method in ADAPTIVE:
-            blockers = comp.step_features(frozenset(dynamic))
+
+        def simulate(orders: dict[str, int], into: Into | None = None):
+            form = comp.with_orders(orders)
+            ctx = F.RunContext(t0, t1, step, seed=base_seed, size=size)
+            ctx.saveper = save
+            init, ev = form.factory(frozenset(dynamic))(values, lookups, dynamic, ctx)
+            shape = (len(form.state_names), len(form.columns), method)
+            if method not in ADAPTIVE:
+                return integrate(init, ev, ctx, *shape, into=into)
+            blockers = form.step_features()
             if blockers:
                 raise SimulationError(
                     f"method {method!r} cannot run a model with {', '.join(blockers)}; use euler, rk2 or rk4"
                 )
             ctx.half_dt = 1e-9 * max(1.0, abs(t1 - t0))
-            times, out = integrate_adaptive(
-                init, ev, ctx, len(comp.state_names), len(comp.columns), method
-            )
-        else:
-            times, out = integrate(init, ev, ctx, len(comp.state_names), len(comp.columns), method)
+            return integrate_adaptive(init, ev, ctx, *shape, into=into)
+
+        # one pass for a run. The members of an ensemble that give an order several
+        # values differ in structure: a pass for each order computes all of them, so that
+        # random functions draw as in one pass, and keeps those that have the order
+        first, *others = comp.run_orders(values, dynamic, size)
+        times, out = simulate(first[0])
+        for orders, members in others:
+            simulate(orders, (out, cast(np.ndarray, members)))
         meta = {**result_meta(self, comp), "method": method, "dt": step, "rng": base_seed}
         self._warn_nonfinite(times, out, comp.columns)
         if size is None:
@@ -1230,7 +1239,8 @@ def flat_values(comp: CompiledModel, values: Mapping) -> dict[str, float]:
     return out
 
 
-_ELEMENT_KEY = re.compile(r"\s*([^\W\d]\w*)\s*\[(.*)\]\s*")
+#: ``mortality[0-14]``, or ``plant.mortality[0-14]`` in a module (SEM-MOD-1)
+_ELEMENT_KEY = re.compile(r"\s*([^\W\d]\w*(?:\.[^\W\d]\w*)*)\s*\[(.*)\]\s*")
 
 
 class _Inputs:
@@ -1327,6 +1337,35 @@ class _Inputs:
         got = as_values(val, space, name, base=self.base(name) if partial else None)
         shape = self.comp.space.shape(dims)
         self.values[name] = np.array(np.broadcast_to(got, shape), dtype=float)
+
+
+def changed_constant(
+    model: Model, values: Mapping[str, Any], key: str, value: Any
+) -> tuple[str, np.ndarray] | None:
+    """The constant with dimensions that ``key`` names, whole or one element of it, and
+    its values after ``value`` was given to it, as :func:`prepare_inputs` takes one.
+
+    ``values`` are the constants as they stand; what ``value`` leaves out keeps them.
+    None when ``key`` names no constant with dimensions.
+    """
+    comp = model.compiled
+    if not comp.space:
+        return None
+    inputs = _Inputs(model, comp)
+    inputs.values.update({k: np.array(v) if np.ndim(v) else v for k, v in values.items()})
+    part = inputs.element_key(key)
+    if part is not None:
+        name = part[0]
+        inputs.set_part(key, name, part[1], value)
+    else:
+        e = model.elements.get(key)
+        if e is None or e.kind != "const" or not inputs.dims(key):
+            return None
+        name = key
+        inputs.set_all(name, value)
+    if inputs.sizes:
+        raise SimulationError(msg("simulator_one_run"))
+    return name, inputs.values[name]
 
 
 def prepare_inputs(

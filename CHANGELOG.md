@@ -205,10 +205,11 @@ All notable changes are listed here. The format follows
   `id` `baseline`, or an unknown key under `game`. Version 0.2.0 read such a document, and the error came when
   the experiment ran, or never.
 - Files in and out, after the review of phase 2. What a file or a model may no longer do:
-  - A Vensim file may make at most 20,000 parts of one variable and write
-    out at most 50,000 names, numbers, signs and calls for single elements, so that a file at a limit is read and runs in a few seconds and
-    under 1 GB. Lists of numbers have limits of their own: 100,000 for a variable and
-    2,000,000 for a file. The largest public test model writes out 13,332.
+  - A Vensim file may make at most 20,000 parts of one variable and write out at most
+    50,000 names, numbers, signs and calls for single elements, so that a file at a limit
+    is read and runs in a few seconds and under 1 GB. Lists of numbers have limits of
+    their own: 100,000 for a variable and 2,000,000 for a file. The largest public test
+    model writes out 13,332.
   - `m.to_xmile()` raises `ModelError` where the document would read back with other
     numbers: a variable named like a built-in of XMILE that an equation uses too (`pi`
     beside `PI`, `dt`, `starttime`, `time_`) or like a time setting (`time__step`), names
@@ -224,6 +225,39 @@ All notable changes are listed here. The format follows
     do not count.
   - `strict=True` shows the first three entries of the report and the number of the
     others, where it listed them all.
+- Numbers and runs, after the review of phase 2. A model or a program may notice this:
+  - `MIN` and `MAX` are NaN when an argument is NaN, whatever the order of the arguments
+    (FN-MATH-6). A single run gave the other argument when the NaN stood behind it, so a
+    guard such as `MAX(0, x)` hid a NaN of `x`; an ensemble and a model with dimensions
+    showed it. `mn.minimum` and `mn.maximum` follow, and `RAMP` with an end of NaN.
+  - Of a zero and a minus zero, `MIN` and `VMIN` give the minus zero and `MAX` and `VMAX`
+    the zero, on every computer (FN-MATH-6). A single run gave the first argument, and an
+    ensemble or a model with dimensions what the processor gave, so `1 / MIN(x, -x)` with
+    `x = 0` was an infinity of either sign. The bounds of the random functions,
+    `VECTOR_SELECT` and `mn.clip` do the same. No number of the library or the patterns
+    changes. In two conformance models, `test_non_negative_all1` and
+    `test_non_negative_all2`, one zero of a flow was a minus zero.
+  - `DELAY_FIXED` with a time that differs by run or element gives the stored value where
+    the time is a whole number of steps, as a single run does (FN-FIXED-2). Next to an
+    infinite value it gave NaN, and it gave a zero for a minus zero.
+  - A run that gives another value to the order of a `SMOOTHN` or a `DELAYN` gives other
+    numbers than before, because the value counts now (see Fixed). A value that is no
+    whole number of at least 1, or that varies in time, is an error, also from an analysis
+    that draws or searches such a constant between two bounds; it was ignored.
+    `Simulator.set` refuses an order.
+  - The stateful functions of one model add at most 20,000 hidden elements in all
+    (FN-STATE-2). Version 0.2.0 has no such limit, so a model with more ran there and is
+    refused now. A model at the limit compiles and runs two steps in 0.8 s with 0.4 GB,
+    and in 1.8 s with 0.93 GB when the call has a dimension; the largest number in the
+    library, the patterns and the conformance models is 28.
+  - `RANDOM_UNIFORM` with `lo` above `hi` or without a finite range, and `RANDOM_NORMAL`
+    with an `sd` below 0, give NaN with the usual warning, where the run ended in an error
+    (FN-RAND-8). The numbers of all other draws are the same.
+  - `_PINK_WHITE`, a function inside `PINK_NOISE`, is an unknown function to a model.
+  - SEM-DIM-2, SEM-MOD-1 and SEM-MACRO-1 promise equal numbers for the methods of a fixed
+    step, and agreement within the tolerance for the adaptive ones, which is what a run
+    always gave. FN-FIXED-2 says that a `DELAY_FIXED` under one step is a delay of one
+    step; the numbers are unchanged.
 
 ### Fixed
 
@@ -253,9 +287,10 @@ All notable changes are listed here. The format follows
 - The order of `SMOOTHN` and `DELAYN` has a limit. It had none, and every stage is a hidden
   stock: a document of 53 bytes with an order of 40,000 took 2.8 s and 75 MB to compile,
   and time and memory grew with the order. The smooths, delays and other stateful
-  functions of one model now add at most 100,000 hidden elements in all (FN-STATE-2),
+  functions of one model now add at most 20,000 hidden elements in all (FN-STATE-2),
   counted from the order before a stage is made, so the call that passes the number is a
-  `ModelError` at once. A model at the limit compiles in about 2.5 s. An order of infinity
+  `ModelError` at once. At the limit a model compiles and runs two steps in 0.8 s with
+  0.4 GB, and in 1.8 s with 0.93 GB when the call has a dimension. An order of infinity
   (`1e999`) is an `EquationError`, where it raised Python's `OverflowError`. Version 0.2.0
   has both faults.
 - The variables of one model hold a limited number of values. A variable with dimensions
@@ -453,10 +488,35 @@ All notable changes are listed here. The format follows
     a `KeyError`: the variable is left out, with an entry in the report.
   - An unknown function of a Vensim file with several words in its name
     (`ALLOCATE AVAILABLE`) passes the import, and the first run names it, as the guide
-    says. Such a name has at most six words. The order of `SMOOTH N` from a variable of a macro is an entry in the report.
+    says. Such a name has at most six words. The order of `SMOOTH N` from a variable of a
+    macro is an entry in the report.
   - Many subscript ranges with a variable each are read in time that grows with the file.
   - The conformance page shows text of a model file as text, and the script downloads and
     unpacks at most a fixed number of bytes.
+- Numbers and runs, after the review of phase 2.
+  - A run gives the order of a `SMOOTHN` or a `DELAYN` its value (FN-SMOOTH-2, SEM-RUN-2).
+    `m.run(n=3)`, `m.with_params(n=3)`, `m.simulator(params={"n": 3})`, thought
+    experiments and every analysis kept the order of the model without a word, and so did
+    `m.set(n=3)` after a run. Every member of an ensemble such as `m.run(n=[1, 3])` has
+    its own order. The error of a wrong order names the constant and the function, and the
+    sliders of `m.explore()` and of the studio show it.
+  - `PINK_NOISE` in an element of a macro runs when the variable has more dimensions than
+    the call (SEM-MACRO-2); it ended in NumPy's error.
+  - A random function and `PINK_NOISE` work in one part of a variable defined part by part
+    (FN-DIM-4), also from a Vensim file with `x[r1] = RANDOM UNIFORM(...)`. The run ended
+    with a message about dimensions that was not true.
+  - `run`, `set` and `with_params` take the key of one element of a constant in a module,
+    `"m.c[a]"`, as `m.params` lists it (SEM-MOD-1), and `Simulator.set` takes the key of an
+    element.
+  - `DELAY_FIXED` with a delay time of NaN gives NaN and with minus infinity the input of
+    the step before (FN-FIXED-2); a single run ended in Python's error.
+  - A whole number written in a call is a double (SEM-VAL-1): `MODULO(10, 0)` is NaN as
+    `10 % 0` is, also through `to_xmile()`, `ABS(-9223372036854775808)` is above 0, and
+    `SQRT` and the like take a whole number of 31 digits.
+  - `AND(x)` and `OR(x)` with one argument give 1 or 0 in an ensemble and with dimensions,
+    as in a single run (SEM-VAL-3); they gave `x`.
+  - A constant named `x_DT` or `a_F_RANDOM` no longer keeps a model from the adaptive
+    methods (SEM-INT-5).
 
 ## [0.2.0] - 2026-12-22
 

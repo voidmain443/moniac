@@ -2009,7 +2009,7 @@ def test_the_order_of_a_smooth_or_a_delay_stops_at_a_limit(function):
     for order in ("10000000", "1e15", "1" + "0" * 300, "n"):
         error = _measured(f"{base}aux y = {function}(x, 3, 0, {order})\n", 5, 5)
         assert isinstance(error, mn.ModelError)
-        assert "'y'" in str(error) and function in str(error) and "100000" in str(error)
+        assert "'y'" in str(error) and function in str(error) and "20000" in str(error)
         assert len(str(error)) < 400
     for order in ("1e999", "big"):
         error = _measured(f"{base}aux y = {function}(x, 3, 0, {order})\n", 5, 5)
@@ -2017,7 +2017,7 @@ def test_the_order_of_a_smooth_or_a_delay_stops_at_a_limit(function):
     m = mn.Model("python")
     x = m.aux("x", 1)
     m.aux("y", (mn.smooth if function == "SMOOTHN" else mn.delay)(x, 3, order=10**7))
-    with pytest.raises(mn.ModelError, match="100000"):
+    with pytest.raises(mn.ModelError, match="20000"):
         m.compiled  # noqa: B018
     # an order that a model may have reads and runs as before
     df = mn.parse(f"aux x = 1\naux y = {function}(x, 3, 1, 200)\n@sim stop=2").run()
@@ -2087,17 +2087,18 @@ def test_the_hidden_elements_of_stateful_functions_are_counted_over_the_model(na
 
 @pytest.mark.spec("FN-STATE-2")
 def test_a_model_at_the_limit_of_hidden_elements_compiles_in_seconds():
-    """What the limit accepts costs seconds: 100,000 hidden stocks take about 2.5 s and
-    115 MB to compile on a laptop under tracing. One more call is an error that names
-    its variable."""
-    at = "aux x = 1\n" + "".join(f"aux y{i} = SMOOTHN(x, 3, 0, 20000)\n" for i in range(5))
-    m = _measured(at, 60, 600)
-    assert isinstance(m, mn.Model) and _hidden(m) == 100_000
-    error = _measured(at + "aux z = SMOOTH(x, 3)\n", 60, 600)
+    """What the limit accepts costs seconds: 20,000 hidden stocks take about 0.5 s to
+    compile on a laptop under tracing. One more call is an error that names its variable.
+    Nothing here runs a model: the source of the stages is compiled then, and that is
+    what takes the memory."""
+    at = "aux x = 1\n" + "".join(f"aux y{i} = SMOOTHN(x, 3, 0, 4000)\n" for i in range(5))
+    m = _measured(at, 20, 200)
+    assert isinstance(m, mn.Model) and _hidden(m) == 20_000
+    error = _measured(at + "aux z = SMOOTH(x, 3)\n", 20, 200)
     assert isinstance(error, mn.ModelError) and "'z'" in str(error)
     # many variables with a delay of a high order each: the sixth passes the limit
-    many = "aux x = 1\n" + "".join(f"aux y{i} = DELAYN(x, 3, 0, 10000)\n" for i in range(40))
-    error = _measured(many, 60, 600)
+    many = "aux x = 1\n" + "".join(f"aux y{i} = DELAYN(x, 3, 0, 2000)\n" for i in range(40))
+    error = _measured(many, 20, 200)
     assert isinstance(error, mn.ModelError) and "'y5'" in str(error)
 
 

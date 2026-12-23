@@ -883,8 +883,28 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "매크로가 자기 자신을 호출합니다: {path}",
     },
     "stateful_total": {
-        "en": "'{owner}': this call of {name} would add {more} hidden variables, and the smooths, delays and other stateful functions of this model have added {have} so far; a model may have at most {limit} of them. Use a lower order, or fewer of these calls",
-        "ko": "'{owner}': {name}의 이 호출은 숨은 변수를 {more}개 더합니다. 이 모형의 평활, 지연과 그 밖의 상태 함수가 지금까지 {have}개를 더했고, 한 모형에서는 모두 {limit}개까지만 더할 수 있습니다. 차수를 낮추거나 이런 호출을 줄이십시오",
+        "en": "'{owner}': this call of {name}{order} would add {more} hidden variables, and the smooths, delays and other stateful functions of this model have added {have} so far; a model may have at most {limit} of them. Use a lower order, or fewer of these calls",
+        "ko": "'{owner}': {name}의 이 호출은{order} 숨은 변수를 {more}개 더합니다. 이 모형의 평활, 지연과 그 밖의 상태 함수가 지금까지 {have}개를 더했고, 한 모형에서는 모두 {limit}개까지만 더할 수 있습니다. 차수를 낮추거나 이런 호출을 줄이십시오",
+    },
+    "order_from": {
+        "en": ", with the constant '{name}' as its order,",
+        "ko": " 상수 '{name}'을(를) 차수로 삼아",
+    },
+    "order_constant": {
+        "en": "the constant '{name}' is the order of {function} in '{owner}', and an order must be a positive whole number, not {value}",
+        "ko": "상수 '{name}'은(는) '{owner}'에서 {function}의 차수입니다. 차수는 1 이상의 정수여야 하는데 받은 값은 {value}입니다",
+    },
+    "order_time": {
+        "en": "the constant '{name}' is the order of {function}, which is part of the model's structure, so it cannot change with time; give it one whole number",
+        "ko": "상수 '{name}'은(는) {function}의 차수이고 차수는 모형의 구조에 속하므로 시간에 따라 바뀔 수 없습니다. 정수 하나를 주십시오",
+    },
+    "simulator_order": {
+        "en": "the constant '{name}' is the order of {function}, which is part of the model's structure, so it cannot change while a simulation is under way. Give it when the simulation starts: m.simulator(params={{'{name}': 3}})",
+        "ko": "상수 '{name}'은(는) {function}의 차수이고 차수는 모형의 구조에 속하므로 시뮬레이션 도중에 바꿀 수 없습니다. 시뮬레이션을 시작할 때 주십시오: m.simulator(params={{'{name}': 3}})",
+    },
+    "simulator_one_run": {
+        "en": "Simulator runs one model at a time; pass scalar parameters",
+        "ko": "Simulator는 한 번에 실행 하나만 다룹니다. 매개변수에는 값을 하나씩 주십시오",
     },
     "macro_total": {
         "en": "the calls of macros in this model would add {asked} hidden variables; a model may add at most {limit}, which the call in '{owner}' passes. Call the macros in fewer places, or make them smaller",

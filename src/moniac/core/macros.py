@@ -349,7 +349,7 @@ def expand_call(ex: Expansion, macro: ir.Macro, args: list[ir.Expr]) -> ir.Expr:
         if state.space is not None:  # known before an equation of the macro reads it
             state.space.of[f"{base}_{e.name}"] = ex.dims
 
-    def copy(tree: ir.Expr) -> ir.Expr:
+    def copy(tree: ir.Expr, context: tuple[str, ...] | None) -> ir.Expr:
         def swap(n: ir.Expr) -> ir.Expr:
             if isinstance(n, ir.Name):
                 return names.get(n.id, n)
@@ -359,7 +359,7 @@ def expand_call(ex: Expansion, macro: ir.Macro, args: list[ir.Expr]) -> ir.Expr:
             return n
 
         renamed = ir.transform(tree, swap)
-        return state.expand_inner(renamed, ex.owner)
+        return state.expand_inner(renamed, ex.owner, context)
 
     from .stateful import net_flow  # stateful imports this module
 
@@ -370,13 +370,13 @@ def expand_call(ex: Expansion, macro: ir.Macro, args: list[ir.Expr]) -> ir.Expr:
         if e.kind == "stock":
             rate = e.rate if e.rate is not None else net_flow(inflows[e.name], outflows[e.name])
             init = e.equation if e.equation is not None else ir.Number(0)
-            ex.hstock(hidden, copy(init), copy(rate))
+            ex.hstock(hidden, copy(init, ex.dims), copy(rate, ex.dims))
         else:
             value = ir.Number(e.value) if e.value is not None else e.equation
             assert value is not None  # check_macros read the equations
-            ex.haux(hidden, copy(value))
+            ex.haux(hidden, copy(value, ex.dims))
     assert macro.result is not None
-    return copy(macro.result)
+    return copy(macro.result, None)  # it stands in the equation of the caller
 
 
 def arity_error(macro: ir.Macro, call: ir.Call, owner: str) -> EquationError | None:

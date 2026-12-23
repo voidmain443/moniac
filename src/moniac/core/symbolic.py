@@ -906,7 +906,10 @@ def clip(x, lower=None, upper=None):
         if lower is None:
             return minimum(x, upper)
         return minimum(maximum(x, lower), upper)
-    return np.clip(x, lower, upper)
+    x = np.asarray(x)  # the types of the result are those of numpy.clip
+    if lower is not None:
+        x = F.MAX(x, np.asarray(lower))
+    return x if upper is None else F.MIN(x, np.asarray(upper))
 
 
 def exp(x):
