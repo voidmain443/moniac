@@ -19,8 +19,10 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from .. import ir
+from ..errors import shown_text
 from ..i18n import msg
 from . import functions as F
+from .dims import shown_count
 from .expr import reserved_kind
 
 _DIMLESS_WORDS = {
@@ -83,7 +85,9 @@ _ALIASES = {
 }
 _TOKEN_RE = re.compile(r"\s*(?:(\*\*|\^)|([*/·×()])|([0-9]+(?:\.[0-9]+)?)|([^\s*/^()·×]+))")
 # the power after ^ or **, which may have a sign: year^-1 (UNIT-1)
-_EXPONENT_RE = re.compile(r"\s*([+-]?)\s*([0-9]+(?:\.[0-9]+)?)")
+_EXPONENT_RE = re.compile(r"\s*+([+-]?)\s*+([0-9]+(?:\.[0-9]+)?)")
+#: The most brackets inside each other in the text of a unit (UNIT-3).
+MAX_NESTED = 100
 
 
 @dataclass(frozen=True)
@@ -122,7 +126,7 @@ class Unit:
 
         def fmt(name, e):
             e = abs(e)
-            return name if e == 1 else f"{name}^{e}"
+            return name if e == 1 else f"{name}^{_power_text(e)}"
 
         num = [fmt(k, v) for k, v in self.dims if v > 0]
         den = [fmt(k, v) for k, v in self.dims if v < 0]
@@ -133,6 +137,20 @@ class Unit:
 
 
 DIMLESS = Unit()
+
+
+def _power_text(power: Fraction) -> str:
+    """A positive power as text. Python writes no whole number of thousands of digits, so
+    one too large for a double is shown as a power of ten."""
+    parts = (power.numerator, power.denominator)
+    if max(parts).bit_length() <= 1024:
+        return str(power)
+    return "/".join(shown_count(p) for p in parts if p != 1)
+
+
+def _too_large(unit: Unit) -> bool:
+    """Whether a power of ``unit`` is no finite number (UNIT-3)."""
+    return any(abs(p.numerator) >= p.denominator << 1024 for _, p in unit.dims)
 
 
 def _normalize_word(word: str) -> str | None:
@@ -183,32 +201,30 @@ def parse_unit(text: str | None) -> Unit | None:
         elif word:
             tokens.append(("word", word))
     try:
-        unit, rest = _parse_product(tokens, 0)
-        if rest != len(tokens):
+        unit, rest = _parse_product(tokens, 0, 0)
+        if rest != len(tokens) or _too_large(unit):
             raise ValueError
         return unit
-    except (ValueError, IndexError, ZeroDivisionError):
+    except (ValueError, IndexError, OverflowError):  # OverflowError: a power beyond a double
         return Unit.of({s: 1})
 
 
-def _parse_product(tokens, i):
-    unit, i = _parse_power(tokens, i)
-    while i < len(tokens) and tokens[i][0] not in (")",):
+def _parse_product(tokens, i, depth):
+    # the powers of all factors, added up in one table: a product of the units one by one
+    # would copy and sort the powers that are there again for every factor
+    unit, i = _parse_power(tokens, i, depth)
+    powers = unit.as_dict()
+    while i < len(tokens) and tokens[i][0] != ")":
         op = tokens[i][0]
-        if op in ("*", "·", "×"):
-            rhs, i = _parse_power(tokens, i + 1)
-            unit = unit * rhs
-        elif op == "/":
-            rhs, i = _parse_power(tokens, i + 1)
-            unit = unit / rhs
-        else:  # implicit multiplication: "person year"
-            rhs, i = _parse_power(tokens, i)
-            unit = unit * rhs
-    return unit, i
+        # without a sign between two factors they are multiplied: "person year"
+        factor, i = _parse_power(tokens, i + (op in ("*", "·", "×", "/")), depth)
+        for name, power in factor.dims:
+            powers[name] = powers.get(name, 0) + (-power if op == "/" else power)
+    return Unit.of(powers), i
 
 
-def _parse_power(tokens, i):
-    base, i = _parse_atom(tokens, i)
+def _parse_power(tokens, i, depth):
+    base, i = _parse_atom(tokens, i, depth)
     if i < len(tokens) and tokens[i][0] == "^":
         kind, value = tokens[i + 1]
         if kind != "num":
@@ -218,10 +234,12 @@ def _parse_power(tokens, i):
     return base, i
 
 
-def _parse_atom(tokens, i):
+def _parse_atom(tokens, i, depth):
     kind, value = tokens[i]
     if kind == "(":
-        unit, i = _parse_product(tokens, i + 1)
+        if depth == MAX_NESTED:
+            raise ValueError
+        unit, i = _parse_product(tokens, i + 1, depth + 1)
         if tokens[i][0] != ")":
             raise ValueError
         return unit, i + 1
@@ -234,6 +252,10 @@ def _parse_atom(tokens, i):
 
 
 def same_unit(a: str | None, b: str | None) -> bool:
+    """Whether two unit texts mean the same unit (UNIT-4); a text without a unit is the
+    same as none."""
+    if a is not None and b is not None and str(a).strip() == str(b).strip():
+        return bool(str(a).strip())  # one text is one unit: nothing to read
     ua, ub = parse_unit(a), parse_unit(b)
     return ua is not None and ub is not None and ua == ub
 
@@ -269,13 +291,17 @@ class _Inferrer:
         time_unit = model.settings.time_unit
         self.time = parse_unit(time_unit) if time_unit else None
         self.issues: list[Issue] = []
-        self._seen: set[tuple[str, str]] = set()
+        self._seen: set[tuple] = set()
 
-    def issue(self, code: str, name: str, message: str, level: str = "warning") -> None:
-        key = (code, message)
+    def issue(self, code: str, about: str, /, level: str = "warning", **words) -> None:
+        """Note the problem ``code`` of the element ``about``, once for the same ``words``
+        (names and units). The message shows each of them shortened: a model can give a
+        variable or a unit any text."""
+        key = (code, about, *words.values())
         if key not in self._seen:
             self._seen.add(key)
-            self.issues.append(Issue(level, code, name, message))
+            message = msg(code, **{k: shown_text(v) for k, v in words.items()})
+            self.issues.append(Issue(level, code, about, message))
 
     # combination helpers ---------------------------------------------------
     def same(self, a, b, owner):
@@ -288,7 +314,7 @@ class _Inferrer:
         if b is None:
             return a
         if a != b:
-            self.issue("unit_add", owner, msg("unit_add", name=owner, a=a, b=b))
+            self.issue("unit_add", owner, name=owner, a=a, b=b)
         return a
 
     @staticmethod
@@ -311,18 +337,12 @@ class _Inferrer:
         if self.time is None or u is None or u is WILD:
             return
         if u != self.time:
-            self.issue(
-                "unit_expect",
-                owner,
-                msg("unit_expect", name=owner, func=func, expected=self.time, got=u),
-            )
+            self.issue("unit_expect", owner, name=owner, func=func, expected=self.time, got=u)
 
     def expect_dimless(self, u, owner, func):
         if u is None or u is WILD or u == DIMLESS:
             return
-        self.issue(
-            "unit_dimensionless", owner, msg("unit_dimensionless", name=owner, func=func, unit=u)
-        )
+        self.issue("unit_dimensionless", owner, name=owner, func=func, unit=u)
 
     # inference -------------------------------------------------------------
     def infer(self, node: ir.Expr, owner: str):
@@ -373,9 +393,13 @@ class _Inferrer:
             return WILD
         if base is None:
             return None
-        if e is None:
-            return DIMLESS if base == DIMLESS else None
-        return base**e
+        if base == DIMLESS:
+            return DIMLESS
+        try:
+            unit = None if e is None else base**e
+        except (OverflowError, ValueError):  # an infinity or NaN: the unit is not known
+            return None
+        return None if unit is None or _too_large(unit) else unit
 
     def call(self, node: ir.Call, owner: str):
         fname = node.func
@@ -505,11 +529,7 @@ class _Inferrer:
         if declared is None or inferred is None or inferred is WILD:
             return
         if declared != inferred:
-            self.issue(
-                "unit_mismatch",
-                name,
-                msg("unit_mismatch", name=name, declared=declared, inferred=inferred),
-            )
+            self.issue("unit_mismatch", name, name=name, declared=declared, inferred=inferred)
 
 
 @dataclass
@@ -584,19 +604,15 @@ def infer_units(
             for f in list(inflows.get(stock, [])) + list(outflows.get(stock, [])):
                 fu = inf.units.get(f)
                 if fu is not None and fu != expected:
-                    inf.issue(
-                        "unit_flow",
-                        f,
-                        msg("unit_flow", flow=f, flow_unit=fu, stock=stock, expected=expected),
-                    )
+                    inf.issue("unit_flow", f, flow=f, flow_unit=fu, stock=stock, expected=expected)
     connected = {f for fl in inflows.values() for f in fl} | {
         f for fl in outflows.values() for f in fl
     }
     for f in model.names("flow"):
         if f not in connected:
-            inf.issue("flow_unconnected", f, msg("flow_unconnected", name=f), level="info")
+            inf.issue("flow_unconnected", f, level="info", name=f)
     for name in missing:
-        inf.issue("unit_missing", name, msg("unit_missing", name=name), level="info")
+        inf.issue("unit_missing", name, level="info", name=name)
     order = {"error": 0, "warning": 1, "info": 2}
     report.issues = sorted(inf.issues, key=lambda i: order[i.level])
     return report

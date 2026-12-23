@@ -42,7 +42,7 @@ from ..errors import (
 from ..i18n import msg
 from ..ir.nodes import binary_op, chain, checked_name, code_name, compare_op, number_ast
 from . import functions as F
-from .dims import REDUCERS, Space, check_dims, union
+from .dims import REDUCERS, Space, check_dims, compiling, not_too_deep, union
 from .expr import reserved_kind
 from .lowering import model_to_ir
 from .passes import (
@@ -367,7 +367,8 @@ class CompiledModel:
         them in the namespace. :mod:`moniac.analysis.loops` uses it to evaluate single
         equations. ``dims`` are the dimensions of the variable the equation defines.
         """
-        return compile(self.code(tree, dims, fill=bool(dims)), filename, "eval")
+        with compiling():
+            return compile(self.code(tree, dims, fill=bool(dims)), filename, "eval")
 
     def value_code(self, name: str, tree: ir.Expr | None = None) -> str:
         """The code of the value of ``name`` from its equation (or ``tree``), its parts
@@ -438,6 +439,7 @@ class CompiledModel:
         trees = [c.equation for c in node.cases] if node.cases else [node.expr]
         return [n for t in trees if t is not None for n in ir.names(t) if n in self.nodes]
 
+    @not_too_deep(EquationError, "model_deep")
     def source(self, dynamic: frozenset = frozenset()) -> str:
         """Generated Python source for the given set of time-varying inputs."""
         consts = [n for n, v in self.nodes.items() if v.kind == "const"]

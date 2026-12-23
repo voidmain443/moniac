@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 
-from .errors import printable, shown_text
+from .errors import SHOWN, printable, shown_text
 
 SUPPORTED = ("en", "ko")
 _lang: str | None = None
@@ -265,6 +265,30 @@ MESSAGES: dict[str, dict[str, str]] = {
     "arity": {
         "en": "{name}() takes {expected} argument(s) but got {got} (in '{owner}')",
         "ko": "{name}() 함수의 인수는 {expected}개인데 {got}개를 넣었습니다 (사용 위치: '{owner}')",
+    },
+    "value_nan": {
+        "en": "'{name}' cannot hold NaN, in a value or a point, because a model file has no way to write it; give a number (infinity, math.inf, is one)",
+        "ko": "'{name}'의 값이나 점에는 NaN을 쓸 수 없습니다. 모형 파일에 NaN을 적을 방법이 없기 때문입니다. 숫자를 쓰십시오(무한대 math.inf도 됩니다)",
+    },
+    "write_setting": {
+        "en": "the setting {setting} is '{text}', which the settings of an SD-Markdown document cannot hold, because it would read back as something else: give the model another {setting}, or save it as JSON",
+        "ko": "설정 {setting}의 값 '{text}'은(는) 다시 읽으면 다른 값이 되므로 SD-Markdown 문서의 설정에 쓸 수 없습니다. 모형의 {setting}을(를) 바꾸거나 모형을 JSON으로 저장하십시오",
+    },
+    "ir_equation_deep": {
+        "en": "equation of '{owner}' is nested more than {nested} levels deep, or has more than {row} terms on the way to one value, the limits of a model in JSON: split it into several variables",
+        "ko": "'{owner}' 식이 {nested}단계보다 깊게 중첩되었거나 값 하나에 이르는 항이 {row}개를 넘습니다. JSON 형식 모형의 한도를 넘으므로 변수 여러 개로 나누십시오",
+    },
+    "ir_deep": {
+        "en": "this model in JSON is nested too deep to read: an equation has at most {nested} levels and at most {row} terms on the way to one value",
+        "ko": "이 JSON 모형은 너무 깊게 중첩되어 읽을 수 없습니다. 식 하나의 한도는 {nested}단계이고, 값 하나에 이르는 항은 {row}개까지입니다",
+    },
+    "game_period": {
+        "en": "the 'period' of the game, {period}, is less than one time step of the model (dt = {dt}), and a round lasts at least one step. Give a period of at least one step, or the model a smaller dt",
+        "ko": "게임의 'period' {period}이(가) 모형의 타임스텝(dt = {dt})보다 짧습니다. 한 라운드는 타임스텝 하나 이상이어야 합니다. period를 타임스텝 이상으로 하거나 모형의 dt를 줄이십시오",
+    },
+    "steps_too_many": {
+        "en": "step by step to {stop}, this run would keep {count} values ({rows} time steps, {columns} columns), more than the {limit} that a run keeps: choose an earlier stop (the horizon of a game) or a larger dt (now {dt})",
+        "ko": "{stop}까지 타임스텝마다 실행하면 값을 {count}개 보관해야 합니다(타임스텝 {rows}개, {columns}열). 한 번의 실행이 보관하는 한도 {limit}개를 넘습니다. 끝나는 시각(게임의 horizon)을 앞당기거나 dt(지금 {dt})를 키우십시오",
     },
     "const_nan": {
         "en": "constant '{name}' cannot be NaN, which a model file has no way to write; give "
@@ -1872,20 +1896,23 @@ def msg(key: str, /, *, language: str | None = None, **kwargs) -> str:
     if entry is None:
         return key
     template = entry.get(language or get_lang()) or entry["en"]
-    return template.format(**{k: _shown(k, v) for k, v in kwargs.items()})
+    # several long values share the room of one, so the number of them adds little
+    long = sum(isinstance(v, str) and len(v) > SHOWN and k not in _WHOLE for k, v in kwargs.items())
+    most = max(LONGEST_VALUE // max(long, 1), SHOWN)
+    return template.format(**{k: _shown(k, v, most) for k, v in kwargs.items()})
 
 
-#: The most characters of one value in a message. The text of a model is shorter where a
-#: message quotes it (:func:`moniac.errors.shown_text`); this bounds a name, and a list of
-#: names.
+#: The most characters of the values in a message that are longer than a quoted piece of
+#: text. The text of a model is shorter where a message quotes it
+#: (:func:`moniac.errors.shown_text`); this bounds a name, and a list of names.
 LONGEST_VALUE = 400
 
 
-def _shown(key: str, value: object) -> object:
+def _shown(key: str, value: object, most: int) -> object:
     """A value as a message shows it. An error inside a message was made by a message, and
     the path of a file or an address is of use only in full."""
     if isinstance(value, str) and key not in _WHOLE:
-        return shown_text(value, LONGEST_VALUE)
+        return shown_text(value, most)
     if isinstance(value, (str, Exception)):
         return printable(str(value))
     return value

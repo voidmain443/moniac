@@ -5,6 +5,7 @@ import json
 import math
 import re
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -274,7 +275,10 @@ def test_json_keeps_non_finite_numbers():
     again = ir.Model.from_json(text)
     assert again.elements[:3] == model_ir.elements[:3]
     assert math.isnan(again["odd"].points[0][1])
-    assert mn.from_ir(again).run()["x"].iloc[-1] == 4
+    with pytest.raises(ModelError, match="'odd' cannot hold NaN"):  # a model does not (IR-DOC-4)
+        mn.from_ir(again)
+    model = mn.from_ir(replace(again, elements=again.elements[:3]))
+    assert model.run()["x"].iloc[-1] == 4
 
 
 def test_infinite_constants_work_end_to_end(tmp_path):

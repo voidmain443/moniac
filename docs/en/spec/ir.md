@@ -40,10 +40,17 @@ from SD-Markdown and written back as SD-Markdown has the same IR, within the lim
 [LANG-LIMIT-1](language.md#LANG-LIMIT-1).
 
 **IR-DOC-4**{ #IR-DOC-4 } A number is a JSON number. The values JSON cannot hold are the
-strings `"Infinity"`, `"-Infinity"` and `"NaN"`. A constant's value may be infinite but
-not NaN ([LANG-LEX-7](language.md#LANG-LEX-7)): reading a document with a NaN constant is
-an error. An integer literal of an equation is written as an integer (`2`) and a decimal
+strings `"Infinity"`, `"-Infinity"` and `"NaN"`. A value of an element or of a point may be
+infinite but not NaN ([LANG-LEX-7](language.md#LANG-LEX-7)): making a model from a document
+with such a NaN is an error. An integer literal of an equation is written as an integer (`2`) and a decimal
 one with a point (`2.0`); both mean the same value.
+
+**IR-DOC-5**{ #IR-DOC-5 } An equation of a document is nested at most 100 levels deep:
+calls, conditionals, signs and operations inside one another. The terms on the way from the
+whole equation to any one name or number are at most 250, where the terms of a row
+`a + b + c` count one each, a call or a conditional counts two, and a function over a
+dimension five. A deeper equation is an error when a model is made from the document, and
+`m.save("model.json")` refuses to write one.
 
 ### Values
 
