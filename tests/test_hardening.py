@@ -7032,7 +7032,7 @@ def test_a_long_name_is_not_kept_again_for_each_variable_connect_or_entry():
     assert [e["what"] for e in entries].count("connect_missing") == 300
     assert [e["what"] for e in entries].count("name") == 301
     assert all(len(e["where"]) < 1000 and len(e["name"] or "") <= 400 for e in entries)
-    assert len(m.to_ir().to_json()) < 3_000_000  # 300 times the name were 12 MB
+    assert len(m.to_ir().to_json()) < 3_000_000  # 300 times the name were 18.6 MB
     assert m.run()["a.v_299"].tolist() == [299, 300, 301]
     # the long name of the model is shortened in the path, the short name of the variable not
     (last,) = [e for e in entries if e["name"] == "v 299"]
