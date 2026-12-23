@@ -59,15 +59,19 @@ The project is in alpha, so the API and the file format can still change before 
   tables instead, and `to_xarray()` gives an xarray Dataset with the units. A variable is
   also a string equal to its name, so `df[debt]` and `m.run({rate: 0.1})` work as they read.
 - **Thought experiments in one line.** An array of parameter values runs as one vectorised
-  NumPy ensemble. Model files carry their own questions, and eleven published economics
-  models come with them.
+  NumPy ensemble. Model files carry their own questions, and the thirteen models of the
+  library come with them.
+- **Structure that scales.** A variable can have named dimensions, so one equation holds
+  for every region or age group. A model can be built from modules and macros, and
+  `mn.patterns` has nineteen standard structures, such as a delay or an inventory with a
+  supply line, each of which is one line of a model.
 - **Models are documents too.** Any model saves as Markdown with YAML front matter and an
   `sd` code block: it reads well on GitHub, diffs cleanly in git and runs as it is. Vensim
   `.mdl` files and XMILE files (Stella) can be imported, and a model can be written as
   XMILE.
 - **An open specification.** The SD-Markdown grammar, the model's intermediate
   representation with its JSON Schema, and the simulation rules are written down in a
-  versioned specification of 134 numbered rules, each checked by a test. `m.explain()` shows
+  versioned specification of 202 numbered rules, each checked by a test. `m.explain()` shows
   how functions such as `SMOOTH` and `DELAY_FIXED` expand into stocks.
 - **See the structure and the dynamics.** Diagrams in the notation of Vensim and Stella,
   with polarities, delays and loop markers; a small graph of the run in every variable; a
@@ -83,7 +87,7 @@ The project is in alpha, so the API and the file format can still change before 
 - **Korean as well as English.** English is the default; `mn.set_lang("ko")` switches labels,
   messages and charts to Korean. The documentation and the library come in both languages,
   models can use Korean names, in Python and in model files, and `mn.glossary("stock")`
-  looks up 141 system dynamics terms in both languages.
+  looks up 146 system dynamics terms in both languages.
 
 ## Install
 
@@ -388,7 +392,7 @@ magics, and `mn.set_lang("ko")` switches labels, messages and charts to Korean.
 | [API reference](docs/en/reference.md) | Every function, class and method, with its parameters |
 | [Practice notebooks](examples/en) | Stocks and feedback; patterns, experiments and games; data, calibration and policy. They also run [in the browser](https://voidmain443.github.io/moniac/lite/lab/index.html) |
 | [Gallery](docs/en/gallery.md) | Every kind of chart and diagram, with the code that draws it |
-| [Model library](docs/en/library.md) | The eleven models and their thought experiments |
+| [Model library](docs/en/library.md) | The thirteen models and their thought experiments |
 | [Roadmap](docs/en/roadmap.md) and [blueprint](docs/blueprint/blueprint.ko.md) | Where the project is going (the blueprint is in Korean) |
 | [Wiki](https://github.com/voidmain443/moniac/wiki) | The project's direction, architecture, decisions, and how to develop and release it |
 

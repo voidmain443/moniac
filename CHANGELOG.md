@@ -6,6 +6,32 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+Phase 2 of the roadmap: named dimensions, modules and macros, a catalog of standard
+structures, more built-in functions, XMILE import and export with a bridge to PySD, a
+studio for models with dimensions and modules, and practice notebooks that run in the
+browser. Every part went through a security review, and what the reviews found is
+fixed and listed below.
+
+Coming from 0.2.0, a model or a program may notice six things; the entries under
+Changed and Fixed have the details:
+
+- Some numbers change where 0.2.0 was wrong: `MIN` and `MAX` give NaN when an argument
+  is NaN, a run that sets the order of a `SMOOTHN` or a `DELAYN` computes with it, and
+  `MODULO(10, 0)` is NaN.
+- A model has limits that are checked before it runs, among them the 100,000,000 values
+  that a run saves and the 20,000 hidden elements of its delays and smooths. A model
+  beyond a limit is refused with an error that names it.
+- Some documents that 0.2.0 took are errors when they are read or saved: an experiment
+  or a game in the front matter that names what the model does not have, a NaN in a
+  lookup or in a list of values, and a unit that SD-Markdown cannot hold.
+- In an SD-Markdown model with a `dim` line, a bracket that touches a name is its
+  subscripts, so a unit after the name needs a blank in front of it.
+- A call of `Simulator.set` that is refused leaves the simulator as it was.
+- A causal loop diagram made from a model shows each variable by its label in the
+  language of the diagram.
+
 ### Added
 
 - `mn.read_xmile` keeps non-negative stocks at zero or above as XMILE defines it: in

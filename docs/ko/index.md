@@ -41,6 +41,9 @@ m.run(금리=np.array([0.03, 0.06, 0.09, 0.12])).plot(부채)
 | 모형을 만들고 실행하기 | [시작하기](getting-started.md) |
 | 변수, 연산자, NumPy 함수, 반복문으로 모형 만들기 | [파이썬 가이드](python.md), [API 레퍼런스](reference.md) |
 | 모형 파일 읽고 쓰기 | [SD-Markdown 레퍼런스](language.md) |
+| 변수에 이름 있는 차원을 주고, 모듈과 매크로로 모형 조립하기 | [파이썬 가이드](python.md#dimensions), [SD-Markdown 레퍼런스](language.md) |
+| 지연이나 공급선 같은 표준 구조를 한 줄로 넣기 | [구조 카탈로그](patterns/index.md) |
+| Vensim이나 Stella(XMILE) 모형 가져오기 | [가져오기 안내서](howto/import-vensim.md) |
 | 논문으로 발표된 경제 모형으로 사고실험하기 | [모형 라이브러리](library.md) |
 | 실습 노트북으로 익히기 | [실습 가이드](guides.md) |
 | 그래프와 구조도의 종류별 예제 보기 | [시각화 예제](gallery.md) |

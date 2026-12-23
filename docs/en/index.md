@@ -44,6 +44,9 @@ than the balancing repayment loop and debt grows without limit.
 | Build a model and run it | [Getting started](getting-started.md) |
 | Write models with Python: variables, operators, NumPy functions, loops | [Python guide](python.md), [API reference](reference.md) |
 | Read and write model files | [SD-Markdown reference](language.md) |
+| Give variables named dimensions, and build a model from modules and macros | [Python guide](python.md#dimensions), [SD-Markdown reference](language.md) |
+| Add a standard structure, such as a delay or a supply line, in one line | [Structure catalog](patterns/index.md) |
+| Bring in a model from Vensim or Stella (XMILE) | [Import guide](howto/import-vensim.md) |
 | Run thought experiments on published economics models | [Model library](library.md) |
 | Work through hands-on exercises | [Practice guides](guides.md) |
 | See every kind of chart and diagram | [Gallery](gallery.md) |

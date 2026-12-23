@@ -46,6 +46,10 @@ only while XMILE is the interchange format.
   lists what was found under Security. A check of how equations compute came with it:
   every value is now an IEEE double, as SEM-VAL-1 and SEM-VAL-3 say (the first entry
   under Fixed). The branches of phase 2 are merged after the release and make up 0.3.
+- Item 26, decided on 23 December 2026: phase 2 is released as version 0.3.0, with the
+  follow-up of T12 in it (non-negative stocks, modules and macros of XMILE). Before the
+  release the work fixes what gives wrong numbers and what a security review finds;
+  the speed of large models is left for later and stands under "Small follow-ups".
 
 ## Dependency graph
 
@@ -133,8 +137,9 @@ security review of 22 December 2026 (decision 25) and is the release that follow
 
 Phase 2 started on 22 December 2026 with T10, T12, T50 and T05, each in a worktree and
 branch of its own. The four branches were merged that day, after the release of 0.2.0,
-in the order T05, T12, T50, T10 and with all checks after each merge. The result is the
-branch `phase-2` on GitHub; `main` stays at 0.2.0 until 0.3 is released. The fixes of the
+in the order T05, T12, T50, T10 and with all checks after each merge. The result was
+collected on the branch `phase-2` on GitHub and went to `main` as version 0.3.0 on
+23 December 2026 (item 26). The fixes of the
 security review touch files that the four tasks changed as well (the diagram code, the
 Vensim reader, the data functions, the compiler), so each merge kept them: the tests in
 `tests/test_hardening.py`, `tests/test_data_sources.py` and
@@ -196,7 +201,7 @@ starts after phase 2. The analysis behind T03–T06 is `../architecture.ko.md` (
 ## Phase 2 after the first merges
 
 What the merges changed in the four tasks beyond keeping the fixes of the review. Each
-change has tests, and `CHANGELOG.md` describes it under `[Unreleased]`.
+change has tests, and `CHANGELOG.md` describes it under `[0.3.0]`.
 
 - T12. A document type that its encoding hides (UTF-16) is refused like any other. One
   rule decides whether `read_xmile` and `read_vensim` were given a path or text, so text
@@ -293,7 +298,7 @@ Merged on 23 December 2026:
   was refused as text of Python when the file wrote it in lower case
   (`if then else(...)`), and it is read now as in an equation of the model.
 
-Open, each for a branch of its own before 0.3:
+Open after 0.3.0, each for a branch of its own:
 
 - The XMILE reader skips conveyor and queue stocks, the `<multiplier>` of a flow and
   arrayed graphical functions. (It reads modules, macros and non-negative stocks since

@@ -11,8 +11,8 @@ abstract: >-
   documents, and an open specification defines what a model means.
 authors:
   - name: "The moniac contributors"
-version: 0.2.0
-date-released: "2026-12-22"
+version: 0.3.0
+date-released: "2026-12-23"
 license: MIT
 keywords:
   - system dynamics

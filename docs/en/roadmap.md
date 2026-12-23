@@ -13,7 +13,7 @@ blueprint and the 1.0 design, in Korean, are in `docs/blueprint/` in the reposit
 |---|---|---|---|
 | 0 | 0.1.0, released December 2026 | Public repository, CI, PyPI release, this site | Done |
 | 1 | 0.2.0, released December 2026 | A public model representation (IR) with `m.explain()`, tests for every built-in function and a conformance suite, polars and xarray output, `rng` arguments, method forms such as `demand.smooth(4)`, a first specification, a bilingual glossary | Done |
-| 2 | 0.3, mid 2027 | Named dimensions (subscripts), modules and macros, a catalog of standard structures, more built-in functions, XMILE import and export, practice notebooks that run in the browser | Textbook chapters 8–10 are covered; the beer game is built from four modules |
+| 2 | 0.3.0, released December 2026 | Named dimensions (subscripts), modules and macros, a catalog of standard structures, more built-in functions, XMILE import and export, practice notebooks that run in the browser | Done |
 | 3 | 0.4, late 2027 | Loop dominance, a validation report and behaviour modes, system archetypes, extension packages, an experimental JAX engine, an open course, teaching models from several fields, more economic models and data sources | An external package can register models; four course units are online |
 | 4 | 1.0, end of 2027 | Stable API, specification 1.0, conda-forge, pyOpenSci review, a JOSS paper | A backward-compatibility policy and specification 1.0 are published |
 
