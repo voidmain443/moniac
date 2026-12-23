@@ -450,7 +450,8 @@ All notable changes are listed here. The format follows
   - `mn.load` raises `ParseError` with the name of the file for a `.md`, `.sd` or `.json`
     file that is not in UTF-8, where it was a `UnicodeDecodeError`, and takes a byte-order
     mark.
-  - An `<element>` whose subscript fits no dimension no longer ends in a `KeyError`.
+  - An `<element>` for a whole dimension beside one for an element of it no longer ends in
+    a `KeyError`: the variable is left out, with an entry in the report.
   - An unknown function of a Vensim file with several words in its name
     (`ALLOCATE AVAILABLE`) passes the import, and the first run names it, as the guide
     says. The order of `SMOOTH N` from a variable of a macro is an entry in the report.

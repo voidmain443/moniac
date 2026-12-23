@@ -599,6 +599,22 @@ def test_an_element_with_a_subscript_that_fits_nowhere_is_named(tag, dims, subsc
     assert "z" in m.elements and ("q" in m.elements or found(m))
 
 
+@pytest.mark.parametrize("tag", ["aux", "stock", "flow"])
+@pytest.mark.parametrize("subscripts", [("A", "a1"), ("a1", "A"), ("A", "A"), ("a1", "a1", "a2")])
+def test_an_element_for_a_whole_dimension_beside_its_elements_is_left_out(tag, subscripts):
+    """The first two ended in a KeyError; nothing says which equation an element has."""
+    parts = "".join(
+        f'<element subscript="{s}"><eqn>{i}</eqn></element>' for i, s in enumerate(subscripts)
+    )
+    text = f'<{tag} name="q"><dimensions><dim name="A"/></dimensions>{parts}</{tag}>'
+    m = xmile(text + '<aux name="z"><eqn>1</eqn></aux>')
+    assert [e[0] for e in found(m)] == ["array"] and list(m.elements) == ["z"]
+    # alone it is the equation of every element
+    one = f'<{tag} name="q"><dimensions><dim name="A"/></dimensions><element subscript="A">'
+    m = xmile(f"{one}<eqn>5</eqn></element></{tag}>", strict=True)
+    assert last(m, "q") == {"a1": 5, "a2": 5}
+
+
 def test_a_flow_with_a_multiplier_is_named_and_the_settings_of_the_model_win():
     flow = (
         '<stock name="s"><eqn>0</eqn><inflow>f</inflow></stock>'

@@ -905,15 +905,19 @@ class _Reader:
             cases.append(ir.Case(subs, wrap(equation)))
         numbers = [ir.literal_number(c.equation) for c in cases]
         size = math.prod(len(d.elements) for d in var.dims)
+        # the name of a dimension in an <element> stands for all of its elements: these and
+        # the others have to be each element once
+        sizes = {d.ident: len(d.elements) for d in var.dims}
+        wide = [c for c in cases if not sizes.keys().isdisjoint(c.subs)]
+        cells = sum(math.prod(sizes.get(s, 1) for s in c.subs) for c in cases)
+        if len({c.subs for c in cases}) < len(cases) or (wide and cells != size and not whole):
+            self.report.skipped("array", var.where, name)
+            return None
         if kind in ("aux", "stock") and all(n is not None for n in numbers) and not whole:
             by_subs = dict(zip((c.subs for c in cases), numbers))
-            every = (
-                list(itertools.product(*(d.elements for d in var.dims)))
-                if (len(by_subs) == len(cases) == size)
-                else []
-            )
             # a subscript may be the name of a whole dimension; that is a part
-            if every and all(s in by_subs for s in every):
+            if len(by_subs) == size and not wide:
+                every = itertools.product(*(d.elements for d in var.dims))
                 values = tuple(float(by_subs[s] or 0.0) for s in every)
                 kind = "const" if kind == "aux" else kind
                 return ir.Element(var.ident, kind, values=values, **common)
