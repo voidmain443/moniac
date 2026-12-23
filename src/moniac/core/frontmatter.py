@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from ..errors import ModelError, ParseError, shown_text
 from ..i18n import msg
-from .dims import did_you_mean, key_subs
+from .dims import Dim, did_you_mean, key_subs
 from .elements import Element, normalize_name
 from .expr import is_signed_number, number_value
 from .integrator import METHODS
@@ -45,8 +45,19 @@ class _Reader:
     """Reads the values under one mapping of the front matter: ``where`` is what a message
     calls it, and ``path`` leads to it."""
 
-    def __init__(self, model: Model, where: str, path: tuple):
+    def __init__(
+        self, model: Model, where: str, path: tuple, dims: Mapping[str, Dim] | None = None
+    ):
         self.model, self.where, self.path = model, where, path
+        # the dimensions of the model, asked once for everything that is read: the model
+        # gives a copy each time, and a document may name thousands of elements
+        self.dims = dims
+
+    def space(self, e: Element) -> list[Dim]:
+        """The dimensions of the element ``e``."""
+        if self.dims is None:
+            self.dims = self.model.dims
+        return [self.dims[d] for d in e.dims or ()]
 
     def fail(self, message: str, path: tuple, /, **words: Any) -> FrontMatterError:
         return FrontMatterError(msg(message, where=self.where, **words), (*self.path, *path))
@@ -121,7 +132,7 @@ class _Reader:
             raise self.fail("spec_input", path, name=shown_text(name), hint="")
         labels = tuple(x.strip().strip("\"'") for x in inside.split(","))
         try:
-            key_subs(labels, [self.model.dims[d] for d in e.dims or ()], e.name)
+            key_subs(labels, self.space(e), e.name)
         except ModelError as exc:
             raise self.fail("spec_element", path, error=exc) from None
         return e, f"{e.name}[{','.join(labels)}]"
@@ -158,7 +169,7 @@ class _Reader:
             return e.kind not in ("const", "lookup")
 
         e, inside = self._element(name, path, fits, "spec_variable")
-        dims = [self.model.dims[d] for d in e.dims or ()]
+        dims = self.space(e)
         if inside is None and (whole or not dims):
             return e.name
         labels = [x.strip().strip("\"'") for x in (inside or "").split(",")]
@@ -184,8 +195,8 @@ def _text(value: object) -> str | None:
     return None
 
 
-def _experiment(model: Model, spec: object, i: int) -> dict:
-    read = _Reader(model, msg("where_experiment", name=str(i + 1)), ("experiments", i))
+def _experiment(model: Model, spec: object, i: int, dims: Mapping[str, Dim]) -> dict:
+    read = _Reader(model, msg("where_experiment", name=str(i + 1)), ("experiments", i), dims)
     if not isinstance(spec, Mapping):
         raise read.fail("spec_experiment", (), text=shown_text(spec))
     out = dict(spec)
@@ -256,8 +267,9 @@ def read_experiments(model: Model) -> list[dict]:
         read = _Reader(model, msg("where_front_matter"), ("experiments",))
         raise read.fail("spec_list", (), key="experiments", text=shown_text(given))
     out: dict[str, dict] = {}
+    dims = model.dims  # once for all the experiments
     for i, spec in enumerate(given):
-        read = _experiment(model, spec, i)
+        read = _experiment(model, spec, i, dims)
         if read["id"] in out:
             error = msg("spec_same_id", name=shown_text(read["id"]))
             raise FrontMatterError(error, ("experiments", i, "id"))

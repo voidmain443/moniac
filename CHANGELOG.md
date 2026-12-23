@@ -540,6 +540,8 @@ All notable changes are listed here. The format follows
     as in a single run (SEM-VAL-3); they gave `x`.
   - A constant named `x_DT` or `a_F_RANDOM` no longer keeps a model from the adaptive
     methods (SEM-INT-5).
+  - A thought experiment and a run that give thousands of elements of constants a value
+    by name (`"capacity[provinces]"`) take time that grows with their number.
 - Readers, units and messages, after a review of the whole engine:
   - A line of a model is read in time in proportion to its length. A run of blanks took up
     to the cube of its length in `mn.parse` and the fourth power in `mn.cld`: 5 s for a

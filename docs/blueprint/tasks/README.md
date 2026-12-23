@@ -372,6 +372,11 @@ Too small for a specification of their own; take one beside a related task.
   take 250; JSON takes 100 levels and XMILE about 80. `to_pysd()` could give each
   `SMOOTH` or `DELAY1` inside another one a variable of its own, since PySD's time to
   read them more than doubles with each level.
+- A variable built with the Python API without `dims=` gets the dimensions of its
+  equation in time that grows with the model, because each one lists every dimension and
+  every lookup of the model: 4,000 such variables take 0.7 s with one dimension, and 7 s
+  when each has a dimension of its own. A model from a file names the dimensions of every
+  variable.
 
 ## Rules for every task
 

@@ -4575,6 +4575,52 @@ def test_thousands_of_ranges_and_of_dimensions_take_time_that_grows_with_their_n
         mn.from_ir(twice)
 
 
+def test_thousands_of_elements_named_by_an_experiment_or_a_run_take_time_that_grows_with_them():
+    """Found by reading more shapes after the scans of the test above. A key that names one
+    element of a constant (``capacity[provinces]``) asked the model for its dimensions, and
+    the model gives a copy each time. With 16,000 constants that each have a dimension of
+    their own, checking an experiment that sets their 32,000 elements took 2 s, and so did
+    a run with these values; they take 0.06 s and 0.2 s."""
+
+    def model(n: int) -> mn.Model:
+        text = "".join(f"dim q{i}: e{i}, f{i}\nconst x{i}[q{i}] = 1\n" for i in range(n))
+        return mn.parse(text + "aux y = x0[e0] + 10 * x1[f1]\n@sim stop=1\n")
+
+    def keys(n: int) -> dict:
+        return {f"x{i}[{e}{i}]": 2 for i in range(n) for e in "ef"}
+
+    def experiments(n: int):  # what the front matter of a document may say (LANG-FM-3)
+        m = model(n)
+        m.meta["experiments"] = [{"id": "one", "params": keys(n), "watch": ["y"]}]
+        return lambda: m.experiments
+
+    def run(n: int):
+        m, params = model(n), keys(n)
+        return lambda: m.run(params=params)
+
+    _four_times(experiments, 4_000, 1)  # 0.015 s and 0.06 s; 0.15 s and 2.0 s before
+    _four_times(run, 4_000, 1)  # 0.045 s and 0.18 s; 0.17 s and 2.1 s before
+    m = model(2)
+    one = {"id": "one", "params": {"x0[e0]": 5, "x1[f1]": 7}, "watch": ["y"]}
+    m.meta["experiments"] = [one]
+    assert m.experiments == [one]
+    last = {name: frame["y"].iloc[-1] for name, frame in m.experiment("one").results.items()}
+    assert last == {"baseline": 11, "one": 75}
+    assert m.run(params=keys(2), include_constants=True).iloc[-1].to_dict() == {
+        "y": 22,
+        "x0[e0]": 2,
+        "x0[f0]": 2,
+        "x1[e1]": 2,
+        "x1[f1]": 2,
+    }
+    # an element of another dimension is still an error of each of the two
+    m.meta["experiments"] = [{"id": "one", "params": {"x0[f1]": 2}}]
+    with pytest.raises(mn.ParseError, match="'f1' is not an element of the dimensions of 'x0'"):
+        m.experiments  # noqa: B018
+    with pytest.raises(mn.DimensionError, match="'f1' is not an element of the dimensions"):
+        m.run(params={"x0[f1]": 2})
+
+
 def test_a_definition_without_exceptions_looks_at_no_element_of_its_range():
     """Found when the fix of F10 was read: it made a set of every range on the left side
     of a definition for its exceptions, also where the definition has none. An equation

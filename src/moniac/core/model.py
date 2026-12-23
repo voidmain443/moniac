@@ -1291,6 +1291,7 @@ class _Inputs:
 
     def __init__(self, model: Model, comp: CompiledModel):
         self.model, self.comp = model, comp
+        self.named: dict[str, Dim] | None = None  # the dimensions of the model, once asked
         self.values: dict[str, Any] = {}
         self.sizes: dict[str, int] = {}
         self.varied: dict[str, np.ndarray] = {}
@@ -1305,6 +1306,13 @@ class _Inputs:
 
     def dims(self, name: str) -> tuple[str, ...]:
         return self.comp.nodes[name].dims if self.comp.space and name in self.comp.nodes else ()
+
+    def space(self, dims: tuple[str, ...]) -> list[Dim]:
+        """The dimensions of the model with the names ``dims``. The model is asked once:
+        it gives a copy each time, and a run may set thousands of elements by name."""
+        if self.named is None:
+            self.named = self.model.dims
+        return [self.named[d] for d in dims]
 
     def dims_of_key(self, raw) -> tuple[str, ...]:
         """The dimensions of the constant that a key of ``params`` names (none if it
@@ -1329,7 +1337,7 @@ class _Inputs:
         if e is None or e.kind != "const" or not dims:
             return None
         labels = tuple(x.strip().strip("\"'") for x in m.group(2).split(","))
-        space = [self.model.dims[d] for d in dims]
+        space = self.space(dims)
         subs = key_subs(labels, space, name)
         return name, tuple(slice(None) if s == d.name else d.index(s) for s, d in zip(subs, space))
 
@@ -1364,7 +1372,7 @@ class _Inputs:
     def set_all(self, name: str, val) -> None:
         """Give a constant with dimensions a value for every element, or for some."""
         dims = self.dims(name)
-        space = [self.model.dims[d] for d in dims]
+        space = self.space(dims)
         if callable(val) and not isinstance(val, np.ndarray):
             raise ModelError(msg("dim_override", name=name))
         if isinstance(val, np.ndarray) and val.ndim == len(dims) + 1:
