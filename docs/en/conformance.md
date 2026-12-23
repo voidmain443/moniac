@@ -84,7 +84,7 @@ Not supported, by construct:
 | line 10 | 1 |
 | the function `ALLOCATE AVAILABLE` | 1 |
 | the function `INVERT MATRIX` | 1 |
-| the function `TABBED ARRAY` | 1 |
+| the function `tabbed array` | 1 |
 | the missing value `:NA:` | 1 |
 
 ## Differences
@@ -258,7 +258,7 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/constant_expressions/test_constant_expressions.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.stmx) | passed |  |
 | [tests/constant_expressions/test_constant_expressions.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/constant_expressions/test_constant_expressions.xmile) | passed |  |
 | [tests/control_vars/test_control_vars.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/control_vars/test_control_vars.mdl) | not supported | time settings that change during the run |
-| [tests/data_from_other_model/model_to_generate_data.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/model_to_generate_data.mdl) | differs | `conflict var[A,D]` at t=0: 6 against 0 (relative error 6.0e+00); no value for out1[A], out1[B], out1[C]; difference between tools |
+| [tests/data_from_other_model/model_to_generate_data.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/model_to_generate_data.mdl) | differs | `conflict var[A,D]` at t=0: 6 against 0 (relative error 6.0e+00); no value for out1&#91;A&#93;, out1&#91;B&#93;, out1&#91;C&#93;; difference between tools |
 | [tests/data_from_other_model/test_data_from_other_model.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/data_from_other_model/test_data_from_other_model.mdl) | not supported | reality checks and data variables with subscripts |
 | [tests/delay_fixed/test_delay_fixed.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_fixed/test_delay_fixed.mdl) | differs | `DT2` at t=50: 625 against 2401 (relative error 7.4e-01); semantic choice |
 | [tests/delay_numeric_error/test_delay_numeric_error.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/delay_numeric_error/test_delay_numeric_error.mdl) | passed |  |
@@ -464,7 +464,7 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/subscripted_trig/test_subscripted_trig.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_trig/test_subscripted_trig.xmile) | not supported | the function `COSH` |
 | [tests/subscripted_xidz/test_subscripted_xidz.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subscripted_xidz/test_subscripted_xidz.mdl) | passed |  |
 | [tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/subset_duplicated_coord/test_subset_duplicated_coord.mdl) | not supported | an element that two dimensions of one variable share |
-| [tests/tabbed_arrays/tabbed_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/tabbed_arrays/tabbed_arrays.mdl) | not supported | the function `TABBED ARRAY` |
+| [tests/tabbed_arrays/tabbed_arrays.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/tabbed_arrays/tabbed_arrays.mdl) | not supported | the function `tabbed array` |
 | [tests/time/test_time.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/time/test_time.mdl) | passed |  |
 | [tests/trend/test_trend.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trend/test_trend.mdl) | passed |  |
 | [tests/trig/test_trig.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/trig/test_trig.mdl) | passed |  |

@@ -238,6 +238,49 @@ def test_unsafe_archives_are_refused(conf):
     assert [m.name for m in conf.safe_members(archive("top/file.mdl"))] == ["top/file.mdl"]
 
 
+def test_an_archive_that_is_too_large_is_refused(conf, monkeypatch, tmp_path):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as tar:
+        for name in ("top/a", "top/b", "top/c"):
+            info = tarfile.TarInfo(name)
+            info.size = 10
+            tar.addfile(info, io.BytesIO(b"0" * 10))
+
+    def members():
+        buffer.seek(0)
+        return conf.safe_members(tarfile.open(fileobj=buffer))
+
+    assert len(members()) == 3
+    monkeypatch.setattr(conf, "MAX_UNPACKED", 25)
+    with pytest.raises(RuntimeError, match="more than 25 bytes"):
+        members()
+    monkeypatch.setattr(conf, "MAX_UNPACKED", 100)
+    monkeypatch.setattr(conf, "MAX_MEMBERS", 2)
+    with pytest.raises(RuntimeError, match="2 files"):
+        members()
+    # the download stops at its limit too, and leaves nothing in the cache
+    monkeypatch.setattr(conf, "MAX_DOWNLOAD", 1000)
+    monkeypatch.setattr(
+        conf.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"0" * 5000)
+    )
+    with pytest.raises(RuntimeError, match="more than 1000 bytes"):
+        conf.fetch(tmp_path / "cache")
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_the_text_of_a_file_is_only_text_in_the_report(conf):
+    """An error quotes the model file, and the page is Markdown that becomes HTML."""
+    assert conf._cell("the function `A | B`") == "the function `A \\| B`"
+    hostile = "x <script>alert(1)</script> [a](javascript:b) **c** {onclick=d} \\` <i> ` | \n\n# e"
+    cell = conf._cell(hostile)
+    outside = "".join(cell.split("`")[::2])
+    assert not set(outside) & set("<>[]{}*") and "\n" not in cell
+    assert cell.count("|") == cell.count("\\|") and cell.count("`") % 2 == 0
+    result = conf.Result("tests/a/a.mdl", conf.UNSUPPORTED, en=hostile, ko=hostile)
+    for lang in ("en", "ko"):
+        assert "<script>" not in conf.render([result], lang)
+
+
 def test_the_report_pages_agree_with_the_baseline(conf):
     """The committed pages and baseline come from the same run of the runner."""
     baseline = conf.load_baseline()
