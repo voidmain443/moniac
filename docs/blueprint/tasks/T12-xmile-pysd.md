@@ -100,3 +100,17 @@ Done on 23 December 2026, on the branch `p2-xmile-stocks-modules`.
   zero fills gets the `skipped` entry `non_negative_inflow` (the formula of 4.8.4 makes
   that outflow negative); a second `<model>` without a name and a `<non_negative>` whose
   text is neither `true` nor `false` get `skipped` entries.
+- **After the review of hostile files.** The review found no way to run code or to open
+  a file and no wrong number. The limit of a non-negative stock is counted against
+  `arrays.MAX_WRITTEN` once for each equation of an outflow, which is an `<element>` or a
+  number of a list, where it was counted once for each outflow: one stock with 50
+  outflows of 100 elements, 241 KB, first ran in 5.8 s with 1.2 GB and is refused now. A
+  name keeps at most 400 characters in the XML path of a place and in an entry of the
+  report, for both readers; a module named with 100,000 characters and 1,000 connects,
+  226 KB, was saved as 201 MB of JSON. A `<connect>` looks up the flows of its target
+  once. `to_xmile()` refuses two macros whose names differ only in case, blanks or
+  underscores, which a reader left out with their caller. In the reader as it was before
+  the task, text of many digits that is no number is refused in one pass, and an arrayed
+  auxiliary of numbers that a stock names as a flow is read as a flow, where the read
+  ended in a `TypeError`. The small follow-ups of the [overview](README.md) list what was
+  left: megabytes that take seconds, and a non-negative stock that starts below zero.

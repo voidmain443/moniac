@@ -86,8 +86,8 @@ class ImportReport:
             return
         lost = [e for e in self.entries if e["action"] == "skipped"]
         if lost:
-            # an entry holds a name as long as the file has it; the error shows the first
-            # entries, each shortened, and says how many more there are
+            # an entry holds a name of up to 400 characters and the place in the file; the
+            # error shows the first entries, each shortened, and says how many more there are
             shown = [f"{shown_text(e['where'])}: {shown_text(msg_text(e), 250)}" for e in lost[:3]]
             if len(lost) > len(shown):
                 shown.append(msg("import_strict_more", count=len(lost) - len(shown)))

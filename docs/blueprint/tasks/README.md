@@ -382,6 +382,23 @@ Too small for a specification of their own; take one beside a related task.
   too. `mn.equilibrium` copies the dimensions of the model for each guess of a stock with
   dimensions, and a label of thousands of characters is shortened in time that grows with
   the square of its length (`render._short`, `fitText` of the page).
+- XMILE files of megabytes, measured on 23 December 2026 by the review of hostile files
+  and left for later; no number is wrong, and memory grows with the file. `to_xmile()`
+  takes about four times as long for twice as many modules whose models share a local
+  name (5.0 s for 4,000 modules, a document of 1 MB) and about three times as long for
+  twice as many inputs of one module (12 s for 32,000 inputs and as many other
+  variables, 4 MB). The reader looks through a list for each outflow of one
+  non-negative stock before the limit of 50,000 refuses the file (3.2 s for 32,000
+  outflows, 2 MB) and for each flow that two stocks share (1.8 s to read 16,000 flows,
+  1.4 MB, and 4 s more until the first run refuses the model). The first run of a
+  module with 32,000 connected inputs takes 4.2 s (`core/passes.py`).
+- A non-negative stock of an XMILE file that starts below zero. XMILE 1.0 says nothing
+  about it (sections 4.2 and 4.8.4), and moniac applies the limit as it stands: the
+  stock holds less than nothing, so a two-way outflow runs backwards in the first step
+  and takes from the stock that it fills. A stock at -10 with an outflow of 4 into a
+  stock at 100 gives 0 and 90. The report has the entry `non_negative_outflow` and
+  nothing about the start, and `strict=True` reads the file. An entry of its own, or a
+  limit of zero for such a stock, waits for a decision.
 
 ## Rules for every task
 

@@ -334,7 +334,8 @@ m = mn.read_vensim("population.mdl", strict=True)
 
 An entry holds a name as the file has it up to 400 characters, the most that a message
 shows of a name; a longer name is shortened there and in the XML path of its place, so
-that a file cannot make the report hold one long name many times. The report is saved with the model in the JSON form (`m.save("population.json")`), not in
+that a file cannot make the report hold one long name many times. The report is saved
+with the model in the JSON form (`m.save("population.json")`), not in
 SD-Markdown.
 
 ## Stella and XMILE { #xmile }

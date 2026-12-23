@@ -28,9 +28,10 @@ All notable changes are listed here. The format follows
   `moniac.patterns` reads back from its XMILE with the same results. A name that XMILE
   has itself in the model of a module or in a macro, where an equation there uses that
   name of XMILE, and a macro with the name of a function or a word of XMILE (`MIN_`,
-  `THEN`) are refused with a `ModelError`: a reader would take one for the other. `m.to_pysd()`
-  still refuses a model with modules or macros, and says why: PySD's reader of XMILE
-  puts every model of a file into one and reads no macro.
+  `THEN`) are refused with a `ModelError`: a reader would take one for the other. So are
+  two macros whose names differ only in case, blanks or underscores, as two such
+  variables are. `m.to_pysd()` still refuses a model with modules or macros, and says
+  why: PySD's reader of XMILE puts every model of a file into one and reads no macro.
 - The importers read dimensions. `mn.read_vensim` turns subscript ranges into dimensions
   and subscripted variables into variables with `dims`: numbered ranges, constants as
   lists, equations for single elements and subranges, `SUM`, `PROD`, `VMIN`, `VMAX` and
