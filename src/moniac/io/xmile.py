@@ -17,9 +17,15 @@ the reader writes the limit into their equations (:meth:`_Reader.limit_outflows`
 writes ``MAX(flow, 0)`` for a flow that goes one way only, and the report says so for
 each flow.
 
-Not read: arrayed graphical functions, subscripts that are expressions, modules and
-macros, conveyors and queues, discrete graphical functions and the diagram. Each of these
-becomes an entry of the import report
+A ``<module>`` and the ``<model>`` of the same file that it names become a module of
+moniac (sections 3.7.4 and 4.7), with its ``<connect>``s and qualified names, and a
+``<macro>`` becomes a macro of moniac (section 4.8), under the limits that the readers
+share (:mod:`moniac.io.macros`). A module of another file is never opened.
+
+Not read: arrayed graphical functions, subscripts that are expressions, modules of other
+files, option filters and what else a macro of moniac cannot hold, conveyors and queues,
+discrete graphical functions and the diagram. Each of these becomes an entry of the
+import report
 in ``model.meta["import"]`` (:mod:`moniac.io.report`), and ``strict=True`` raises an error
 instead of leaving a part of the model out. A function that moniac lacks is always an
 error, which names the function.
@@ -43,6 +49,7 @@ from typing import Any
 
 from .. import ir
 from ..core.dims import MAX_DIMS, REDUCERS, not_too_deep, shown_count, shown_text
+from ..core.integrator import ADAPTIVE
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
 from ..core.macros import MAX_DEPTH
@@ -346,6 +353,9 @@ class _Reader:
         self.macro: _Macro | None = None  # the macro whose equations are being read
         self.shared: set[str] = set()  # what no name in a macro may be (Local)
         self.behaviors: dict[tuple[int, str], bool | None] = {}  # see default_non_negative
+        self.method_where = "/xmile/sim_specs"  # where the file names its method
+        self.method_told = False  # the entry non_negative_method is given once
+        self.marks: set[int] = set()  # the <non_negative> whose text has had its entry
         self.current = ""  # the element being read, for error messages
         self.where = ""
         self._by_ident: dict[str, _Variable] | None = None
@@ -458,6 +468,7 @@ class _Reader:
             written = named[0].get("method", "")
             ours = (METHODS.get(m.strip().lower()) for m in written.split(","))
             method = next((m for m in ours if m is not None), "")
+            self.method_where = named[1]
             if not method:
                 method = "euler"
                 self.report.changed("method", named[1], None, method=written)
@@ -476,20 +487,27 @@ class _Reader:
         once: the children of a model in the old layout, and of the file, are many."""
         for parent in (scope.node, self.root):  # the model's own setting comes first
             if (id(parent), kind) not in self.behaviors:
-                self.behaviors[id(parent), kind] = self.behavior(parent, kind)
+                head = "/xmile" if parent is self.root else scope.base.removesuffix("/variables")
+                self.behaviors[id(parent), kind] = self.behavior(parent, kind, head)
             result = self.behaviors[id(parent), kind]
             if result is not None:
                 return result
         return False
 
-    def behavior(self, parent: ET.Element, kind: str) -> bool | None:
-        """What the ``<behavior>`` of ``parent`` says of every ``kind``, or None."""
+    def behavior(self, parent: ET.Element, kind: str, head: str) -> bool | None:
+        """What the ``<behavior>`` of ``parent`` says of every ``kind``, or None. ``head``
+        is the XML path of ``parent``."""
         behavior = self.child(parent, "behavior")
         if behavior is None:
             return None
         section = self.child(behavior, kind)
-        own = None if section is None else _flag(self.child(section, "non_negative"))
-        return _flag(self.child(behavior, "non_negative")) if own is None else own
+        where = f"{head}/behavior"
+        own = (
+            None
+            if section is None
+            else self.mark(self.child(section, "non_negative"), f"{where}/{kind}")
+        )
+        return self.mark(self.child(behavior, "non_negative"), where) if own is None else own
 
     # ---- the model ------------------------------------------------------
     def root_model(self) -> ET.Element:
@@ -734,6 +752,11 @@ class _Reader:
             if id(model) not in held:
                 name = model.get("name", "")
                 self.report.ignored("model_unused", f"/xmile/model[@name='{name}']", name)
+        # a file has one root model (XMILE 4.7): of several without a name the first is
+        # read, and no module can name the others
+        for i, model in enumerate(self.children(self.root, "model"), start=1):
+            if model is not self.model and not model.get("name", "").strip():
+                self.report.skipped("model_unnamed", f"/xmile/model[{i}]", None)
 
     def ports(self, elements: dict[str, ir.Element]) -> tuple[ir.Module, ...]:
         """The modules of moniac, one for each model that a module holds, with its inputs
@@ -1345,7 +1368,13 @@ class _Reader:
             kind = "flow" if var.tag == "flow" else "aux"
             if var.dims:
                 common["dims"] = tuple(d.ident for d in var.dims)
-            return ir.Element(var.ident, kind, equation=ir.Name(source.ident), **common)
+            given: ir.Expr = ir.Name(source.ident)
+            if kind == "flow" and self.flag(var, "flow"):
+                # the connection gives the value of the flow, and the mark stays the
+                # flow's: an option of XMILE takes the value that the flow computes (4.8.4)
+                given = ir.Call("MAX", (given, ir.Number(0)))
+                self.report.changed("non_negative_flow", var.where, name)
+            return ir.Element(var.ident, kind, equation=given, **common)
         if var.tag == "flow" and (factor := self.child(var.node, "multiplier")) is not None:
             # the stock behind the flow gets this many times what the one in front of it
             # loses (XMILE 1.0, section 4.3); a flow of moniac is one number for both
@@ -1572,22 +1601,20 @@ class _Reader:
             equation = ir.Number(element.value if element.value is not None else 0.0)
         return replace(element, kind="flow", equation=equation, value=None)
 
-    def negative_inflow(self, stock: _Variable, elements: dict[str, ir.Element]) -> str | None:
+    def negative_inflow(
+        self, stock: _Variable, elements: dict[str, ir.Element], pulled: set[str]
+    ) -> str | None:
         """The name of the first inflow of ``stock`` that can be negative, as the file
         writes it, or None: a flow in both directions or an auxiliary that the stock uses
-        as a flow, unless its value is a number that is not negative."""
+        as a flow, unless its value is a number that is not negative and it is not one of
+        ``pulled``, the outflows that a limit can take below zero."""
         for node in self.children(stock.node, "inflow"):
             flow = stock.scope.variables.get(canonical(node.text or ""))
             if flow is None or flow.ident not in elements:
                 continue  # the entry flow_missing says so
             if flow.tag == "flow" and self.flag(flow, "flow"):
                 continue
-            e = elements[flow.ident]
-            values = list(e.values or ())
-            if not values and not e.cases:
-                number = e.value if e.equation is None else ir.literal_number(e.equation)
-                values = [] if number is None else [number]
-            if values and not e.cases and all(v >= 0 for v in values):
+            if flow.ident not in pulled and _not_negative(elements[flow.ident]):
                 continue
             return flow.node.get("name", "")
         return None
@@ -1602,21 +1629,35 @@ class _Reader:
         stays at zero or above, ``MAX(MIN(flow, ...), 0)``; a flow that drains two
         non-negative stocks is limited by both. Inflows are not counted, and an inflow
         that can be negative is limited by nothing: through it the stock can go below
-        zero, which the report says. What the limits write is counted for the file
-        before it is written (:data:`moniac.io.arrays.MAX_WRITTEN`).
+        zero, which the report says. So does a stock that starts below zero, whose
+        outflows in both directions the limit makes negative; another stock that one of
+        them fills goes down. What the limits write is counted for the file before it
+        is written (:data:`moniac.io.arrays.MAX_WRITTEN`).
         """
         idents = {var.ident: var for var in taken}  # of the models, or of one macro
         limits: dict[str, list[tuple[_Variable, list[str], int]]] = {}
-        for var in taken:
-            if elements.get(var.ident, _NONE).kind != "stock" or not self.flag(var, "stock"):
-                continue
+        stocks = [
+            var
+            for var in taken
+            if elements.get(var.ident, _NONE).kind == "stock" and self.flag(var, "stock")
+        ]
+        # the outflows of a stock that can start below zero, as the file writes its
+        # initial value: there the limit takes them below zero too
+        pulled = {
+            flow.ident
+            for var in stocks
+            if not _not_negative(elements[var.ident])
+            for node in self.children(var.node, "outflow")
+            if (flow := var.scope.variables.get(canonical(node.text or ""))) is not None
+        }
+        for var in stocks:
             name = var.node.get("name", "")
             outs: list[str] = []
             for node in self.children(var.node, "outflow"):
                 flow = var.scope.variables.get(canonical(node.text or ""))
                 if flow is not None and flow.ident in elements and flow.ident not in outs:
                     outs.append(flow.ident)
-            negative = self.negative_inflow(var, elements)
+            negative = self.negative_inflow(var, elements, pulled)
             if negative is not None:
                 self.report.skipped("non_negative_inflow", var.where, name, flow=negative)
             elif not outs:
@@ -1661,10 +1702,29 @@ class _Reader:
             self.report.changed(
                 "non_negative_outflow", var.where, var.node.get("name"), stocks=listed
             )
+        if limits and self.sim.method in ADAPTIVE and not self.method_told:
+            # the limit holds DT, which a method with steps of its own cannot run
+            self.method_told = True
+            self.report.changed(
+                "non_negative_method", self.method_where, None, method=self.sim.method
+            )
 
     def flag(self, var: _Variable, kind: str) -> bool:
-        own = _flag(self.child(var.node, "non_negative"))
+        own = self.mark(self.child(var.node, "non_negative"), var.where)
         return self.default_non_negative(kind, var.scope) if own is None else own
+
+    def mark(self, node: ET.Element | None, where: str) -> bool | None:
+        """The value of ``<non_negative>``: None when absent, False for ``false``, True
+        for nothing or ``true``. Any other text counts as true, with an entry once for
+        each such tag: the file may mean false (``0``, ``no``)."""
+        value = _flag(node)
+        if node is not None and id(node) not in self.marks:
+            self.marks.add(id(node))
+            text = (node.text or "").strip()
+            if text.lower() not in ("", "true", "false"):
+                place = f"{where}/non_negative"
+                self.report.skipped("non_negative_text", place, None, text=shown_text(text))
+        return value
 
     def attach(self, taken: list[_Variable], elements: dict[str, ir.Element]) -> None:
         """Connect the flows to the stocks that name them as ``<inflow>``/``<outflow>``."""
@@ -1790,6 +1850,19 @@ def _sum(terms: list[ir.Expr]) -> ir.Expr:
     return terms[0]
 
 
+def _not_negative(element: ir.Element) -> bool:
+    """Whether every value of ``element``, or of the initial value of a stock, is a number
+    that is not negative as the file writes it. An expression may be negative."""
+    if element.cases:
+        return False
+    if element.values:
+        return all(v >= 0 for v in element.values)
+    if element.equation is None:
+        return element.value is not None and element.value >= 0
+    number = ir.literal_number(element.equation)
+    return number is not None and number >= 0
+
+
 def _infinity(expr: ir.Expr) -> float | None:
     """The value of ``INF`` or ``-INF``, else None."""
     if expr == ir.Name("INF"):
@@ -1833,12 +1906,13 @@ def read_xmile(
     What the reader skipped or changed is in ``model.meta["import"]``, a dictionary with
     ``format`` and ``entries``; each entry has ``action`` (``"skipped"``, ``"changed"``
     or ``"ignored"``), ``what``, ``where`` (an XML path), ``name`` and ``message``.
-    Modules, macros, conveyors and arrayed graphical functions are skipped. A
-    non-negative stock limits its outflows: each takes at most what the stock holds for
-    one time step, less what the outflows that the stock lists before it take, and the
-    reader writes that limit into their equations. With
-    ``strict=True`` a skipped part raises :class:`~moniac.ParseError` instead. A function
-    that moniac lacks is always an error that names it.
+    Modules and macros become modules and macros of moniac; a module of another file,
+    conveyors, queues and arrayed graphical functions are skipped. A non-negative stock
+    limits its outflows: each takes at most what the stock holds for one time step, less
+    what the outflows that the stock lists before it take, and the reader writes that
+    limit into their equations. With ``strict=True`` a skipped part raises
+    :class:`~moniac.ParseError` instead. A function that moniac lacks is always an error
+    that names it.
     """
     raw, path = read_source(
         path_or_text, text, reader="read_xmile", is_text=_markup, no_file="xmile_no_file"

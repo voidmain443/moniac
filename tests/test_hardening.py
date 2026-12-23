@@ -1035,6 +1035,63 @@ def test_xmile_holds_a_model_with_modules_with_or_without_dimensions_and_pysd_ge
                     mn.ModelError, match="PySD gets no model with modules or macros"
                 ):
                     write()
+    # the review of the branch: names that XMILE has itself in the model of a module or
+    # in a macro, and macros with the name of a function, read back as other numbers.
+    # Each such model is refused by the writer, or reads back with the same numbers.
+    file = (
+        '<?xml version="1.0"?><xmile version="1.0" '
+        'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+        "<sim_specs><start>0</start><stop>3</stop><dt>1</dt></sim_specs>{macro}"
+        "<model><variables>{root}</variables></model>{models}</xmile>"
+    )
+    stock = (
+        '<stock name="s"><eqn>5</eqn><outflow>a</outflow><non_negative/></stock>'
+        '<flow name="a"><eqn>8</eqn></flow>'
+    )
+    models = [
+        mn.parse(text + "@sim start=5 stop=7\n")
+        for text in (
+            "module m:\n  const pi = 3\n  aux real = PI * 2\n  output real\nend\naux y = m.real\n",
+            "module m:\n  const starttime = 100\n  aux real = initial_time + 1\n  output real\n"
+            "end\naux y = m.real\n",
+            "macro CIRCLE(pi):\n  return PI * pi\nend\naux y = CIRCLE(2)\n",
+            "macro MIN_(a, b):\n  return a + b\nend\naux z = MIN(4, 9)\naux w = MIN_(4, 9)\n",
+            "macro ABS_(a):\n  return a * 10\nend\naux z = ABS(-3)\n",
+            "module m:\n  const pi = 3\n  aux real = pi * 2\n  output real\nend\naux y = PI * m.real\n",
+        )
+    ]
+    models += [
+        mn.read_xmile(
+            file.format(
+                macro="",
+                root='<module name="m"/>',
+                models=f'<model name="m"><variables>{stock}<aux name="dt"><eqn>100</eqn></aux>'
+                "</variables></model>",
+            ),
+            strict=True,
+        ),
+        mn.read_xmile(
+            file.format(
+                macro='<macro name="MIN"><parm>a</parm><parm>b</parm><eqn>a + b</eqn></macro>',
+                root=stock + '<aux name="y"><eqn>MIN(1, 2)</eqn></aux>',
+                models="",
+            ),
+            strict=True,
+        ),
+    ]
+    written = 0
+    for m in models:
+        try:
+            document = m.to_xmile()
+        except mn.ModelError as exc:
+            assert "XMILE" in str(exc)
+            continue
+        written += 1
+        back = mn.read_xmile(document, strict=True)
+        ours, theirs = m.run(include_constants=True), back.run(include_constants=True)
+        assert list(theirs.columns) == list(ours.columns)
+        np.testing.assert_array_equal(theirs.to_numpy(), ours.to_numpy())
+    assert written >= 1  # the last model of moniac, whose module reads its own pi
 
 
 # --------------------------------------------------------------------------

@@ -897,6 +897,84 @@ def test_the_limits_of_a_stock_with_many_outflows_are_counted_before_they_are_wr
         read(stock(300))  # 300 * 299 names of earlier outflows
 
 
+def test_a_stock_that_a_stock_below_zero_fills_through_the_limit_is_in_the_report():
+    """A non-negative stock that starts below zero: the limit makes its outflow in both
+    directions negative, as XMILE writes it (4.8.4), and that flow takes from the
+    non-negative stock that it fills, which can then go below zero."""
+    below = (
+        '<stock name="A"><eqn>{start}</eqn><outflow>f</outflow><non_negative/></stock>'
+        '<stock name="B"><eqn>1</eqn><inflow>f</inflow><non_negative/></stock>'
+        '<aux name="k"><eqn>-4</eqn></aux><flow name="f"><eqn>2</eqn></flow>'
+    )
+    for start in ("-4", "k"):
+        m = read(below.format(start=start))
+        df = m.run()
+        assert df["A"].tolist() == [-4, 0, 0, 0, 0] and df["B"].tolist() == [1, -3, -3, -3, -3]
+        (entry,) = entries(m, "skipped")
+        assert (entry["what"], entry["name"]) == ("non_negative_inflow", "B")
+        assert "'f'" in entry["message"]["en"] and "'f'" in entry["message"]["ko"]
+        assert "non_negative_stock_free" not in {e["what"] for e in entries(m)}
+        with pytest.raises(mn.ParseError, match="'B' is non-negative in the file"):
+            read(below.format(start=start), strict=True)
+    m = read(below.format(start="3"), strict=True)  # a start that is not below zero
+    assert m.run()["B"].tolist() == [1, 3, 4, 4, 4]
+    # a flow that goes one way only stays at zero, and the stock below zero stays there
+    one_way = below.format(start="-4").replace(
+        "<eqn>2</eqn></flow>", "<eqn>2</eqn><non_negative/></flow>"
+    )
+    df = read(one_way, strict=True).run()
+    assert df["A"].tolist() == [-4] * 5 and df["B"].tolist() == [1] * 5
+
+
+def test_a_file_whose_method_cannot_run_the_limit_says_so_and_how_to_run_it():
+    """The limit holds DT; a method that takes steps of its own refuses such a model."""
+    stock = DRAINED.format(first="a", second="b")
+    for method, told in (("RK45", True), ("rk23", True), ("RK4", False), ("Euler", False)):
+        specs = f'<sim_specs method="{method}"><start>0</start><stop>4</stop><dt>1</dt></sim_specs>'
+        m = mn.read_xmile(document(stock, specs), strict=True)
+        found = [e for e in entries(m, "changed") if e["what"] == "non_negative_method"]
+        assert bool(found) is told, method
+        if told:
+            (entry,) = found
+            assert entry["where"] == "/xmile/sim_specs"
+            assert "rk4" in entry["message"]["en"] and "rk4" in entry["message"]["ko"]
+            with pytest.raises(mn.SimulationError, match="use euler, rk2 or rk4"):
+                m.run()
+            assert m.run(method="rk4")["s"].iloc[-1] >= 0
+    # no limit, no entry
+    plain = mn.read_xmile(
+        document('<aux name="x"><eqn>TIME</eqn></aux>', specs.replace("Euler", "RK45"))
+    )
+    assert not entries(plain)
+
+
+@pytest.mark.parametrize(
+    ("text", "told"),
+    [("no", True), ("0", True), ("maybe", True)]
+    + [(t, False) for t in ("true", "", " TRUE ", "false")],
+)
+def test_a_text_of_non_negative_that_is_neither_true_nor_false_is_in_the_report(text, told):
+    """XMILE writes the mark as ``<non_negative/>`` and turns it off with ``false``. Any
+    other text counts as the mark, which the file may not mean."""
+    m = read(
+        f'<stock name="s"><eqn>5</eqn><outflow>a</outflow><non_negative>{text}</non_negative>'
+        '</stock><flow name="a"><eqn>2</eqn></flow>'
+    )
+    found = [e for e in entries(m, "skipped") if e["what"] == "non_negative_text"]
+    assert len(found) == told
+    limited = text.strip().lower() != "false"
+    assert m.run()["s"].tolist() == ([5, 3, 1, 0, 0] if limited else [5, 3, 1, -1, -3])
+    if told:
+        assert found[0]["where"].endswith("stock[@name='s']/non_negative")
+        assert f"'{text}'" in found[0]["message"]["en"] and f"'{text}'" in found[0]["message"]["ko"]
+    # in a <behavior>, once however many stocks it makes non-negative
+    stocks = "".join(f'<stock name="s{i}"><eqn>1</eqn></stock>' for i in range(3))
+    m = mn.read_xmile(
+        document(stocks, extra=f"<behavior><non_negative>{text}</non_negative></behavior>")
+    )
+    assert len([e for e in entries(m) if e["what"] == "non_negative_text"]) == told
+
+
 # --------------------------------------------------------------------------
 # modules: <module>, <connect> and the <model> that a module names (XMILE 3.7.4, 4.7)
 # --------------------------------------------------------------------------
@@ -1074,6 +1152,56 @@ def test_a_connection_that_names_nothing_or_cannot_be_held_is_left_out():
     ]
     assert m.run()["m.s"].tolist() == [2, 3, 4, 5, 6]  # the stock keeps its flows
     with pytest.raises(mn.ParseError, match="strict=True"):
+        mn.read_xmile(text, strict=True)
+
+
+def test_a_flow_that_goes_one_way_only_stays_so_when_a_connection_gives_its_value():
+    """The connection gives the value of the flow, and the mark is the flow's: an option
+    of XMILE takes the value that the flow computes (4.8.4)."""
+    tank = (
+        '<stock name="water"><eqn>4</eqn><inflow>fill</inflow><outflow>drain</outflow>'
+        "<non_negative/></stock>"
+        '<flow name="fill"><eqn>0</eqn><non_negative/></flow>'
+        '<flow name="drain"><eqn>0</eqn><non_negative/></flow>'
+    )
+    root = (
+        '<aux name="push"><eqn>-3</eqn></aux><aux name="pull"><eqn>{pull}</eqn></aux>'
+        '<module name="tank"><connect to="fill" from=".push"/>'
+        '<connect to="drain" from=".pull"/></module>'
+    )
+    m = mn.read_xmile(with_models(root.format(pull=0), ("tank", tank)), strict=True)
+    df = m.run()
+    assert df["tank.fill"].tolist() == [0] * 5 and df["tank.water"].tolist() == [4] * 5
+    assert str(m.elements["tank.fill"].equation) == "MAX(push, 0)"
+    changed = [(e["what"], e["name"]) for e in entries(m, "changed")]
+    assert ("non_negative_flow", "fill") in changed and ("non_negative_flow", "drain") in changed
+    # an outflow that a connection fills is limited by the stock as well
+    df = mn.read_xmile(with_models(root.format(pull=3), ("tank", tank)), strict=True).run()
+    assert df["tank.drain"].tolist() == [3, 1, 0, 0, 0] and df["tank.water"].tolist() == [
+        4,
+        1,
+        0,
+        0,
+        0,
+    ]
+    # without the mark, the connected flow takes the value as it is
+    both = tank.replace('"fill"><eqn>0</eqn><non_negative/>', '"fill"><eqn>0</eqn>')
+    m = mn.read_xmile(with_models(root.format(pull=0), ("tank", both)))
+    assert m.run()["tank.fill"].tolist() == [-3] * 5
+    assert [e["what"] for e in entries(m, "skipped")] == ["non_negative_inflow"]
+
+
+def test_a_second_model_without_a_name_is_left_out_and_the_report_says_so():
+    """A file has one root model: of two without a name the first is read."""
+    text = document('<aux name="x"><eqn>TIME</eqn></aux>').replace(
+        "</xmile>", '<model><variables><aux name="y"><eqn>2</eqn></aux></variables></model></xmile>'
+    )
+    m = mn.read_xmile(text)
+    assert m.run()["x"].tolist() == [0, 1, 2, 3, 4] and "y" not in m.elements
+    (entry,) = entries(m, "skipped")
+    assert (entry["what"], entry["where"]) == ("model_unnamed", "/xmile/model[2]")
+    assert entry["message"]["en"] and entry["message"]["ko"]
+    with pytest.raises(mn.ParseError, match="another model without a name"):
         mn.read_xmile(text, strict=True)
 
 
@@ -1319,6 +1447,122 @@ def test_what_xmile_has_no_place_for_is_refused_with_how_to_save_it(text, match)
     with pytest.raises(mn.ModelError, match=match) as caught:
         m.to_xmile()
     assert "save" in str(caught.value) or "differ" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        (
+            "module m:\n  const pi = 3\n  aux real = PI * 2\n  output real\nend\naux y = m.real\n",
+            r"variable 'm\.pi' has a name that XMILE uses itself \(PI\)",
+        ),
+        (
+            "module m:\n  const starttime = 100\n  aux real = initial_time + 1\n  output real\n"
+            "end\naux y = m.real\n",
+            r"'m\.starttime'.*\(STARTTIME\)",
+        ),
+        (
+            "module m:\n  const final__time = 3\n  aux y = final__time * 2\n  output y\nend\n"
+            "aux z = m.y\n",
+            r"'m\.final__time'.*\(FINAL TIME\)",
+        ),
+        (
+            "macro CIRCLE(pi):\n  return PI * pi\nend\naux y = CIRCLE(2)\n",
+            r"variable 'pi' of the macro 'CIRCLE'.*\(PI\)",
+        ),
+        (
+            "macro G(x):\n  aux stoptime = x * 2\n  return stoptime + final_time\nend\naux y = G(4)\n",
+            r"'stoptime' of the macro 'G'.*\(STOPTIME\)",
+        ),
+    ],
+)
+def test_a_name_that_xmile_has_itself_is_refused_in_every_model_and_macro(text, match):
+    """A reader looks among the variables of a model, or of a macro, before the names of
+    XMILE: ``pi`` in the model of a module would be what the module's ``PI`` reads."""
+    m = mn.parse(text + "@sim start=5 stop=7\n")
+    assert m.run() is not None
+    with pytest.raises(mn.ModelError, match=match):
+        m.to_xmile()
+    mn.set_lang("ko")
+    try:
+        with pytest.raises(mn.ModelError, match="XMILE도 스스로 씁니다"):
+            m.to_xmile()
+    finally:
+        mn.set_lang("en")
+    # the same name where no equation there uses the name of XMILE reads back as it was
+    fine = mn.parse(
+        "module m:\n  const pi = 3\n  aux real = pi * 2\n  output real\nend\naux y = PI * m.real\n"
+    )
+    back = mn.read_xmile(fine.to_xmile(), strict=True)
+    assert back.run()["y"].iloc[-1] == fine.run()["y"].iloc[-1] == 6 * np.pi
+
+
+@pytest.mark.parametrize(
+    ("macro", "word"),
+    [
+        ("MIN_", "MIN"),
+        ("ABS_", "ABS"),
+        ("Delay_Fixed_", "DELAY_FIXED"),
+        ("THEN", "THEN"),
+        ("Mod", "MOD"),
+    ],
+)
+def test_a_macro_with_the_name_of_a_function_or_a_word_of_xmile_is_refused(macro, word):
+    """A reader calls the macro of a document before a function of its name, and ``MIN_``
+    and ``MIN`` are one name in XMILE; ``THEN`` and ``MOD`` are words of an equation."""
+    m = mn.parse(
+        f"macro {macro}(a):\n  aux r = a * 10\n  return r\nend\n"
+        f"aux z = ABS(-3) + MIN(4, 9)\naux w = {macro}(4)\n@sim stop=2\n"
+    )
+    assert m.run()["z"].iloc[-1] == 7 and m.run()["w"].iloc[-1] == 40
+    with pytest.raises(
+        mn.ModelError, match=rf"the macro '{macro}' has, for XMILE, the name {word}"
+    ):
+        m.to_xmile()
+    mn.set_lang("ko")
+    try:
+        with pytest.raises(mn.ModelError, match=rf"매크로 '{macro}'.*{word}"):
+            m.to_xmile()
+    finally:
+        mn.set_lang("en")
+
+
+def test_a_file_read_with_names_that_xmile_has_is_refused_when_written_again():
+    """The reader renames an auxiliary ``dt`` of a module and a macro ``MIN``, and writes
+    the limit of a non-negative stock with DT and MIN: written again, the document would
+    read them as the variable and the macro."""
+    stock = (
+        '<stock name="s"><eqn>5</eqn><outflow>a</outflow><non_negative/></stock>'
+        '<flow name="a"><eqn>8</eqn></flow>'
+    )
+    in_module = with_models(
+        '<module name="m"/>', ("m", stock + '<aux name="dt"><eqn>100</eqn></aux>')
+    )
+    macro = '<macro name="MIN"><parm>a</parm><parm>b</parm><eqn>a + b</eqn></macro>'
+    with_macro = document(stock + '<aux name="y"><eqn>MIN(1, 2)</eqn></aux>', extra=macro)
+    for text, column, match in (
+        (in_module, "m.s", r"'m\.dt_'.*\(DT\)"),
+        (with_macro, "s", r"the macro 'MIN_' has, for XMILE, the name MIN"),
+    ):
+        m = mn.read_xmile(text, strict=True)
+        assert m.run()[column].tolist() == [5, 0, 0, 0, 0]
+        with pytest.raises(mn.ModelError, match=match):
+            m.to_xmile()
+
+
+def test_an_input_that_is_the_time_or_pi_is_written_without_a_connection():
+    m = mn.parse(
+        "dim r: a, b\nmodule m:\n  input clock = time\n  input step = dt\n  input c = PI\n"
+        "  input w[r] = time\n  aux y = clock * step + c\n  output y\nend\naux z = m.y\n"
+        "@sim stop=2 dt=0.5\n"
+    )
+    text = m.to_xmile()
+    assert "<connect" not in text
+    back = mn.read_xmile(text, strict=True)
+    assert back.to_ir().modules == m.to_ir().modules
+    ours, theirs = m.run(), back.run()
+    assert list(theirs.columns) == list(ours.columns)
+    np.testing.assert_array_equal(theirs.to_numpy(), ours.to_numpy())
 
 
 @pytest.mark.parametrize("name", LIBRARY)

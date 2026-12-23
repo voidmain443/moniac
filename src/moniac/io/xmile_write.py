@@ -33,9 +33,10 @@ module in moniac, ``moniac:name`` keeps the module's. A flow between a stock of 
 module and another module, which XMILE has no place for, cannot be written.
 
 A macro is written as a ``<macro>`` with its parameters, its result as ``<eqn>`` and its
-stocks, flows and auxiliaries in ``<variables>`` (XMILE 4.8). A macro whose parameter
-stands for a lookup, or which looks a value up in a table, cannot be written: a macro of
-XMILE holds no graphical function that moniac reads back.
+stocks, flows and auxiliaries in ``<variables>`` (XMILE 4.8). A macro with a table of its
+own, or that calls a parameter as a lookup, cannot be written: a macro of XMILE holds no
+graphical function that moniac reads back. Nor can a macro with the name of a function or
+of a word of XMILE (``MIN_``, ``THEN``): a reader would call the macro there.
 
 A model with dimensions is written with ``<dimensions>`` and arrayed variables. A
 variable with dimensions is always written with its subscripts (``population[region]``),
@@ -50,7 +51,8 @@ Names in XMILE do not distinguish case, and a blank and an underscore, one or se
 are the same, so a model with two names that differ only in these cannot be written. The
 same holds for the dimensions and for the elements of one dimension. A variable with the
 name of a setting of the run (``time__step``) cannot be written, and one with a name that
-XMILE has itself (``pi``, ``starttime``) only where no equation uses that name of XMILE.
+XMILE has itself (``pi``, ``starttime``) only where no equation of its own model or macro
+uses that name of XMILE.
 """
 
 from __future__ import annotations
@@ -113,6 +115,10 @@ _WORD = re.compile(r"[A-Za-z_][\w.]*|\"[^\"]*\"")
 #: The names that the reader takes for a function where a name in front of a parenthesis
 #: stands without quotes.
 _FUNCTIONS = frozenset(n.lower() for n in (*F.BUILTINS, *READ_NAMES, *OTHER_NAMES))
+#: The functions and the words of an equation of XMILE, by the form in which a reader
+#: compares names: a call of a macro of the document with one of these names would
+#: mean the macro wherever the document means the function or the word.
+_CALLED = {canonical(n): n.upper() for n in (*_FUNCTIONS, *RESERVED_WORDS)}
 
 
 _PLAIN_LABEL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*|[0-9]+")
@@ -207,6 +213,12 @@ class _Document:
         for macro in self.macros:  # a call could mean the macro or the table
             if self.key(macro) in lookups:
                 raise ModelError(msg("xmile_case", first=lookups[self.key(macro)], second=macro))
+            # a reader calls the macro of the document before a function of its name
+            # (``MIN_`` and ``MIN`` are one name), and reads a word such as THEN as a word
+            if canonical(macro) in _CALLED:
+                raise ModelError(
+                    msg("xmile_macro_name", name=macro, word=_CALLED[canonical(macro)])
+                )
         return names
 
     def unique(self, base: str) -> str:
@@ -218,20 +230,31 @@ class _Document:
         self.taken.add(self.key(name))
         return name
 
-    def check_built_in(self, equations: str) -> None:
+    def check_built_in(self, names: dict[str, str], equations: list[str], macro: str = "") -> None:
         """Refuse a document in which a variable and a name that XMILE has itself are one
         name: a reader looks among the variables of the model first (section 3.2.2.3), so
-        the equations that mean the time or pi would get the variable."""
-        own = {self.key(n): n for n in (*self.names, *self.dims)}
+        the equations that mean the time or pi would get the variable. ``names`` maps the
+        names as one ``<model>`` or one ``<macro>`` writes them to the names of moniac,
+        and ``equations`` are the equations written there."""
+        own = {self.key(written): name for written, name in names.items()}
+
+        def refuse(built_in: str) -> ModelError:
+            name = own[self.key(built_in)]
+            if macro:
+                return ModelError(
+                    msg("xmile_built_in_macro", name=name, macro=macro, built_in=built_in)
+                )
+            return ModelError(msg("xmile_built_in", name=name, built_in=built_in))
+
         for text in _SETTINGS:
             if self.key(text) in own:
-                name = own[self.key(text)]
-                raise ModelError(msg("xmile_built_in", name=name, built_in=text))
-        used = set(_WORD.findall(equations)) if own.keys() & set(map(self.key, _BUILT_IN)) else ()
+                raise refuse(text)
+        if not own.keys() & set(map(self.key, _BUILT_IN)):
+            return
+        used = {word for text in equations for word in _WORD.findall(text)}
         for text in _BUILT_IN:
             if self.key(text) in own and text in used:  # a variable TIME stands in quotes
-                name = own[self.key(text)]
-                raise ModelError(msg("xmile_built_in", name=name, built_in=text))
+                raise refuse(text)
 
     # ---- equations ------------------------------------------------------
     def marked(self, e: ir.Element) -> ir.Element:
@@ -536,7 +559,11 @@ class _Document:
             name = f" name={quoteattr(self.model_names[path])}" if path else ""
             lines += [f"  <model{name}>", "    <variables>"]
             elements = [item for item in items if isinstance(item, ir.Element)]
+            first = len(self.written)
             written = iter(self.variables(elements))
+            if path:  # the names of a module's model, in the equations written there
+                own = {e.name.rpartition(".")[2]: e.name for e in elements}
+                self.check_built_in(own, self.written[first:])
             for item in items:
                 if isinstance(item, str):
                     lines.append(self.module(item))
@@ -547,7 +574,10 @@ class _Document:
             lines += list(written)  # the graphical functions made from tables
             lines += ["    </variables>", "  </model>"]
         self.current = ""
-        self.check_built_in(" ".join(self.written))
+        # the root and the dimensions, which every model of the document sees, against
+        # every equation of the document
+        root = {n: n for n in (*self.names, *self.dims) if "." not in n}
+        self.check_built_in(root, self.written)
         return lines
 
     def place(self, path: str, parts: dict[str, list[ir.Element | str]]) -> None:
@@ -582,6 +612,8 @@ class _Document:
             source = e.equation if e is not None else None
             if not isinstance(source, ir.Name) or source.id.rpartition(".")[0] == path:
                 continue
+            if source.id not in self.by_name:  # the time or pi: no variable to connect
+                continue
             if self.shape.get(source.id, ()) != e.dims or source.id in self.lookups:
                 continue
             text = self.plain(source.id)
@@ -601,6 +633,7 @@ class _Document:
                 if self.key(name) in keys:
                     raise ModelError(msg("xmile_case", first=keys[self.key(name)], second=name))
                 keys[self.key(name)] = name
+            first = len(self.written)
             lines = [f"  <macro name={quoteattr(macro.name)}>"]
             lines += [f"    <parm>{escape(p)}</parm>" for p in macro.params]
             assert macro.result is not None
@@ -613,6 +646,8 @@ class _Document:
                 lines += ["    <variables>", *self.variables(list(macro.elements))]
                 lines.append("    </variables>")
             lines.append("  </macro>")
+            own = {name: name for name in self.names}
+            self.check_built_in(own, self.written[first:], macro.name)
             return lines
         finally:
             self.names, self.shape, self.lookups, self.current = saved
@@ -715,7 +750,8 @@ def to_xmile(model: Model, path: str | PathLike[str] | None = None) -> str:
     Returns the text of the document. The same model always gives the same text. See
     the module's description for what XMILE has no place for; a model that calls Python
     functions, has a data variable without values, a flow between modules, a macro with a
-    table, or two names that differ only in case raises :class:`~moniac.ModelError`.
+    table or with the name of a function, or two names that differ only in case raises
+    :class:`~moniac.ModelError`.
     Modules and macros are written as models and macros of XMILE.
     """
     # what is written is a model that compiles: the names, the wiring and the number of

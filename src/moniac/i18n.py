@@ -1570,6 +1570,18 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the flow '{name}' is an outflow of the non-negative stock {stocks}. As XMILE defines it, it takes at most what the stock holds for one time step, less what the outflows listed before it take: its equation is written as MIN(equation, stock / DT - those outflows)",
         "ko": "유량 '{name}'은(는) 음수가 될 수 없는 저량 {stocks}의 유출량입니다. XMILE의 정의대로, 저량이 한 타임스텝 동안 가진 양에서 앞에 적힌 유출량이 가져가는 양을 뺀 만큼까지만 가져갑니다. 식을 MIN(식, 저량 / DT - 앞의 유출량)으로 썼습니다",
     },
+    "import_non_negative_method": {
+        "en": "the file runs with the method '{method}', which takes steps of its own and so cannot run the limit of a non-negative stock, which holds DT; run the model with euler, rk2 or rk4: m.run(method=\"rk4\")",
+        "ko": "파일의 적분 방법 '{method}'은(는) 스스로 스텝을 정하므로, DT를 쓰는 음수가 될 수 없는 저량의 제한을 실행할 수 없습니다. euler, rk2, rk4로 실행하십시오: m.run(method=\"rk4\")",
+    },
+    "import_non_negative_text": {
+        "en": "<non_negative> holds '{text}', which is neither true nor false; it counts as <non_negative/>, which may not be what the file means",
+        "ko": "<non_negative>에 true도 false도 아닌 '{text}'이(가) 있습니다. <non_negative/>로 읽었는데, 파일의 뜻과 다를 수 있습니다",
+    },
+    "import_model_unnamed": {
+        "en": "the file has another model without a name; a file has one root model, so moniac read the first one and left this one out",
+        "ko": "파일에 이름 없는 모형이 하나 더 있습니다. 파일의 루트 모형은 하나이므로 moniac은 첫 번째 모형을 읽고 이 모형은 뺐습니다",
+    },
     "import_non_negative_stock_free": {
         "en": "the stock '{name}' is non-negative in the file; no flow can lower it, so nothing is lost",
         "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있습니다. 이 저량을 줄이는 유량이 없으므로 달라지는 것은 없습니다",
@@ -1986,6 +1998,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_built_in": {
         "en": "the variable '{name}' has a name that XMILE uses itself ({built_in}), and a reader of the file would take one for the other; rename the variable before writing XMILE",
         "ko": "변수 '{name}'의 이름을 XMILE도 스스로 씁니다({built_in}). 파일을 읽는 프로그램이 둘을 혼동하므로 XMILE로 쓰기 전에 변수 이름을 바꾸십시오",
+    },
+    "xmile_built_in_macro": {
+        "en": "the parameter or variable '{name}' of the macro '{macro}' has a name that XMILE uses itself ({built_in}), and a reader of the file would take one for the other; rename it before writing XMILE",
+        "ko": "매크로 '{macro}'의 매개변수 또는 변수 '{name}'의 이름을 XMILE도 스스로 씁니다({built_in}). 파일을 읽는 프로그램이 둘을 혼동하므로 XMILE로 쓰기 전에 이름을 바꾸십시오",
+    },
+    "xmile_macro_name": {
+        "en": "the macro '{name}' has, for XMILE, the name {word}, which an equation of XMILE has itself: a reader would call the macro where the document means {word}, or not read the call. Rename the macro before writing XMILE",
+        "ko": "매크로 '{name}'의 이름은 XMILE에서 {word}와(과) 같은데, {word}은(는) XMILE 방정식에 원래 있는 이름입니다. 파일을 읽는 프로그램이 문서가 {word}을(를) 뜻하는 곳에서 매크로를 부르거나 호출을 읽지 못하므로, XMILE로 쓰기 전에 매크로 이름을 바꾸십시오",
     },
     "xmile_inner": {
         "en": "in the equation of '{name}', a function over a dimension stands inside another one that removes '{dim}', and uses '{dim}' itself; XMILE cannot say which one is meant, so give the inner function a variable of its own",
