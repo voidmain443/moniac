@@ -1,8 +1,10 @@
 /* moniac studio · the diagram: mounting the SVG, pan and zoom, the sliders under the
-   constants, dragging a variable to a new place and saving the layout. */
+   constants, dragging a variable, a closed module or an open one to a new place, opening
+   and closing modules and saving the layout. */
 import { api } from './api.js';
+import { dimsOf, keysOf, lines } from './dims.js';
 import { esc, fmt } from './format.js';
-import { $, $$, BASE, CUR, S, hideTip, showTipAt, toast, ui } from './page.js';
+import { $, $$, BASE, CUR, S, baseName, hideTip, hooks, showTipAt, toast, ui } from './page.js';
 import { drawPanel, select, showLoop, toggleLoop } from './panel.js';
 import { drawTime } from './player.js';
 import { afterRun, setParam } from './run.js';
@@ -18,6 +20,11 @@ export function mount(svgText, fit) {
   S.svg = svg;
   const vb = svg.viewBox.baseVal;
   S.home = { x: vb.x, y: vb.y, w: vb.width, h: vb.height };
+  for (const t of $$('g.mtoggle', svg)) {
+    const md = S.st.modules[t.dataset.toggle];
+    const word = t.dataset.open === '1' ? 'close_module' : 'open_module';
+    t.setAttribute('aria-label', ui(word).replace('{name}', md ? md.label : t.dataset.toggle));
+  }
   if (fit || !S.view) fitView();
   else setView(S.view);
   afterRun();
@@ -65,15 +72,30 @@ function svgPoint(evt) {
 
 function nodeTip(e, name) {
   const el = S.st.elements[name];
+  const md = S.st.modules[name];
+  if (!el && md) return showTipAt(e.clientX, e.clientY, `<b>${esc(md.label)}</b><div class="row"><span>${esc(ui('module'))}</span></div>`);
   if (!el) return hideTip();
   const arr = S.run.v[name];
   const unit = el.unit ? ` <span class="muted">${esc(el.unit)}</span>` : '';
   let body = '';
-  if (arr) {
+  if (dimsOf(name) && el.kind !== 'const') {
+    // the value of each line at the time of the player
+    for (const l of lines(name))
+      if (S.run.v[l.key])
+        body += `<div class="row"><i style="background:${l.color}"></i><span>${esc(l.el)}</span>${fmt(S.run.v[l.key][S.ti])}</div>`;
+  } else if (dimsOf(name)) {
+    const ks = keysOf(name);
+    if (ks.length) {
+      const vs = ks.map((k) => S.params[k]);
+      const lo = Math.min(...vs);
+      const hi = Math.max(...vs);
+      body = `<div class="row"><span>${esc(ui('kind_const'))}</span>${lo === hi ? fmt(lo) : `${fmt(lo)} … ${fmt(hi)}`}${unit}</div>`;
+    }
+  } else if (arr) {
     body = `<div class="row"><i style="background:${CUR}"></i><span>${esc(ui('current_run'))}</span>${fmt(arr[S.ti])}${unit}</div>`;
-    const b = S.st.baseline.v[name];
-    if (b && b[S.ti] !== arr[S.ti])
-      body += `<div class="row"><i style="background:${BASE}"></i><span>${esc(ui('default_run'))}</span>${fmt(b[S.ti])}</div>`;
+    const b = S.base.v[name];
+    if (b && b.length === arr.length && b[S.ti] !== arr[S.ti])
+      body += `<div class="row"><i style="background:${BASE}"></i><span>${esc(baseName())}</span>${fmt(b[S.ti])}</div>`;
   } else if (S.st.constants[name]) {
     body = `<div class="row"><span>${esc(ui('kind_const'))}</span>${fmt(S.params[name])}${unit}</div>`;
   }
@@ -89,8 +111,23 @@ export function snap(c, v) {
   return Number(out.toPrecision(10));
 }
 
+// The constant, or the element of one, that a slider of the diagram sets.
+export function keyOf(g) {
+  const key = g.dataset.key || (g.dataset.row === undefined ? g.dataset.var : null);
+  return key && S.st.constants[key] && S.st.constants[key].step !== null ? key : null;
+}
+
+// Whether a press follows the one before on the same thing soon enough and near enough to
+// be the second half of a double click. The page cannot wait for the browser's dblclick:
+// the stage captures the pointer, so the event names the stage and not the slider.
+export function isDouble(prev, next, ms = 400, px = 6) {
+  return !!prev && prev.key === next.key && next.t - prev.t <= ms && Math.hypot(next.x - prev.x, next.y - prev.y) <= px;
+}
+
+let press = null; // the last press on the diagram: {key, t, x, y}
+
 function sliderValue(g, x) {
-  const c = S.st.constants[g.dataset.var];
+  const c = S.st.constants[keyOf(g)];
   const x0 = +g.dataset.x0;
   const x1 = +g.dataset.x1;
   const frac = Math.max(0, Math.min(1, (x - x0) / (x1 - x0)));
@@ -101,19 +138,40 @@ function onDown(e) {
   if (e.button !== 0 || !S.svg) return;
   const stage = $('#stage');
   const slider = e.target.closest('g.slider');
-  if (slider && S.st.constants[slider.dataset.var]) {
+  const key = slider ? keyOf(slider) : null;
+  const toggle = e.target.closest('g.mtoggle');
+  const tab = toggle ? null : e.target.closest('g.ftab');
+  const node = toggle || tab ? null : e.target.closest('g.node');
+  const what = key ? 'slider:' + key : toggle ? 'toggle' : tab ? 'frame:' + tab.dataset.module : node ? 'node:' + node.dataset.var : 'stage';
+  const now = { key: what, t: e.timeStamp, x: e.clientX, y: e.clientY };
+  const second = isDouble(press, now);
+  press = second ? null : now;
+  if (key) {
     e.preventDefault();
-    drag = { type: 'slider', g: slider, id: e.pointerId };
     stage.setPointerCapture(e.pointerId);
-    setParam(slider.dataset.var, sliderValue(slider, svgPoint(e).x));
     $('.knob', slider).focus({ preventScroll: true });
     hideTip();
+    if (second) {
+      // a double click puts the default value back
+      drag = null;
+      setParam(key, S.st.constants[key].value);
+      return;
+    }
+    drag = { type: 'slider', g: slider, key, id: e.pointerId };
+    setParam(key, sliderValue(slider, svgPoint(e).x));
     return;
   }
-  const node = e.target.closest('g.node');
+  if (second && what === 'stage') {
+    fitView();
+    return;
+  }
+  const members = tab ? memberNodes(tab.dataset.module) : null;
   drag = {
-    type: node ? 'node' : 'pan',
+    type: toggle ? 'toggle' : tab ? 'frame' : node ? 'node' : 'pan',
     node,
+    toggle,
+    tab,
+    members,
     loopmark: e.target.closest('g.loopmark'),
     pipe: e.target.closest('g.pipe'),
     id: e.pointerId,
@@ -132,9 +190,10 @@ function onMove(e) {
   if (!drag) return onHover(e);
   if (e.pointerId !== drag.id) return;
   if (drag.type === 'slider') {
-    setParam(drag.g.dataset.var, sliderValue(drag.g, svgPoint(e).x));
+    setParam(drag.key, sliderValue(drag.g, svgPoint(e).x));
     return;
   }
+  if (drag.type === 'toggle') return;
   const dx = e.clientX - drag.sx;
   const dy = e.clientY - drag.sy;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
@@ -148,9 +207,19 @@ function onMove(e) {
     const p = svgPoint(e);
     drag.dx = p.x - drag.p0.x;
     drag.dy = p.y - drag.p0.y;
-    drag.node.setAttribute('transform', `translate(${drag.dx.toFixed(1)},${drag.dy.toFixed(1)})`);
-    drag.node.classList.add('dragging');
+    const shift = `translate(${drag.dx.toFixed(1)},${drag.dy.toFixed(1)})`;
+    for (const g of drag.type === 'frame' ? [drag.tab.closest('g.frame'), ...drag.members] : [drag.node]) {
+      g.setAttribute('transform', shift);
+      g.classList.add('dragging');
+    }
   }
+}
+
+// The nodes of the variables of the module ``path``, at every depth, and of its closed
+// modules.
+function memberNodes(path) {
+  const inner = path + '.';
+  return $$('g.node', S.svg).filter((g) => g.dataset.var.startsWith(inner));
 }
 
 function onUp(e) {
@@ -159,8 +228,13 @@ function onUp(e) {
   drag = null;
   $('#stage').classList.remove('panning');
   if (d.type === 'slider') return;
+  if (d.type === 'toggle') {
+    if (!d.moved) hooks.module(d.toggle.dataset.toggle);
+    return;
+  }
   if (!d.moved) {
-    if (d.loopmark) toggleLoop(d.loopmark.dataset.loop);
+    if (d.tab) select(d.tab.dataset.module === S.sel ? null : d.tab.dataset.module);
+    else if (d.loopmark) toggleLoop(d.loopmark.dataset.loop);
     else if (d.node) select(d.node.dataset.var === S.sel ? null : d.node.dataset.var);
     else if (d.pipe) select(d.pipe.dataset.var);
     else {
@@ -172,13 +246,21 @@ function onUp(e) {
   if (d.type === 'node') {
     const name = d.node.dataset.var;
     const pos = S.st.positions[name];
-    if (pos) moveNode(name, [pos[0] + d.dx, pos[1] + d.dy]);
+    if (pos) moveNodes({ [name]: [pos[0] + d.dx, pos[1] + d.dy] });
+  } else if (d.type === 'frame') {
+    // an open module moves with all of its variables, and its closed modules
+    const moved = {};
+    for (const g of d.members) {
+      const pos = S.st.positions[g.dataset.var];
+      if (pos) moved[g.dataset.var] = [pos[0] + d.dx, pos[1] + d.dy];
+    }
+    moveNodes(moved);
   }
 }
 
-async function moveNode(name, xy) {
+async function moveNodes(positions) {
   try {
-    const out = await api('api/layout', { positions: { [name]: xy }, lang: S.lang });
+    const out = await api('api/layout', { positions, lang: S.lang, closed: S.closed });
     S.st.svg = out.svg;
     S.st.positions = out.positions;
     mount(out.svg, false);
@@ -189,9 +271,9 @@ async function moveNode(name, xy) {
 }
 
 function onHover(e) {
-  const target = e.target.closest ? e.target.closest('g.node, g.pipe, g.loopmark') : null;
+  const target = e.target.closest ? e.target.closest('g.mtoggle, g.node, g.pipe, g.loopmark') : null;
   let name = null;
-  if (target && !target.classList.contains('loopmark')) name = target.dataset.var;
+  if (target && !target.classList.contains('loopmark') && !target.classList.contains('mtoggle')) name = target.dataset.var;
   if (name !== S.hover) {
     S.hover = name;
     for (const l of $$('g.link', S.svg)) {
@@ -207,7 +289,8 @@ function onHover(e) {
 
 function onKnobKey(e) {
   const g = e.target.closest('g.slider');
-  const name = g.dataset.var;
+  const name = keyOf(g);
+  if (!name) return;
   const c = S.st.constants[name];
   let v = S.params[name];
   switch (e.key) {
@@ -269,13 +352,13 @@ export function bindCanvas() {
     },
     { passive: false },
   );
-  stage.addEventListener('dblclick', (e) => {
-    const slider = e.target.closest('g.slider');
-    if (slider && S.st.constants[slider.dataset.var]) setParam(slider.dataset.var, S.st.constants[slider.dataset.var].value);
-    else if (!e.target.closest('g.node')) fitView();
-  });
   stage.addEventListener('keydown', (e) => {
-    if (e.target.classList && e.target.classList.contains('knob')) onKnobKey(e);
+    if (!e.target.classList) return;
+    if (e.target.classList.contains('knob')) onKnobKey(e);
+    else if (e.target.classList.contains('mtoggle') && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      hooks.module(e.target.dataset.toggle);
+    }
   });
   new ResizeObserver(() => {
     if (!S.svg || !S.view) return;
@@ -304,7 +387,7 @@ export function bindCanvas() {
   $('#fit').addEventListener('click', fitView);
   $('#save-layout').addEventListener('click', async () => {
     try {
-      const out = await api('api/layout', { positions: {}, save: true, lang: S.lang });
+      const out = await api('api/layout', { positions: {}, save: true, lang: S.lang, closed: S.closed });
       toast(ui('saved').replace('{path}', out.saved));
     } catch (err) {
       toast(err.message);

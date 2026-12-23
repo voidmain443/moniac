@@ -380,10 +380,11 @@ def _from_ir(model_ir: ir.Model) -> Model:
         time_unit=s.time_unit,
         meta=copy.deepcopy(dict(model_ir.meta)),
     )
+    names: set[str] = set()  # of the dimensions so far; model.dims is a copy each time
     for d in model_ir.dims:
-        if label_text(d.name) in model.dims:  # defined once (LANG-DIM-1)
+        if label_text(d.name) in names:  # defined once (LANG-DIM-1)
             raise ModelError(msg("ir_duplicate_dim", name=d.name))
-        model.dim(d.name, d.elements)
+        names.add(model.dim(d.name, d.elements).name)
     sizes = {name: len(dim.elements) for name, dim in model.dims.items()}
     for m in model_ir.modules:
         model.add_module(m.name, inputs=m.inputs, outputs=m.outputs, doc=copy.deepcopy(m.doc))

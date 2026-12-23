@@ -545,3 +545,67 @@ exceptions looks at no element now, and the set of a range is made once
 (`test_a_definition_without_exceptions_looks_at_no_element_of_its_range`). The guide
 named a superscript two as a character that becomes an underscore; NFKC makes it the
 digit 2, so that example is gone.
+
+## State after the studio for dimensions, 23 December 2026
+
+The branch `p2-studio-dims-modules` gave the studio variables and constants with
+dimensions; the guide (`docs/en/howto/studio.md`) says how a reader uses them.
+
+- A variable with dimensions has one chart with a line for each element that the page
+  shows, in the colour of the element: the eight colours of `moniac.viz.style.PALETTE`, in
+  the order of the dimension. An element keeps its colour while it is shown, and one that
+  the reader adds takes the colour that is free. The chart has a legend of the elements, a
+  legend of the styles of the runs (current solid, compared dashed, kept dotted), labels
+  at the ends of the lines where they do not collide, and a table of the value of each
+  element at the player's time. A variable of several dimensions draws along one of
+  them, chosen in the panel, at one element of each of the others. The page computes
+  no sums or other reductions.
+- A constant with dimensions has a slider for each element: a row in the diagram for each
+  line that the charts draw, and a list in the panel, 40 at a time with a box to find an
+  element. The key of an element (`capacity[provinces]`) is a key of `state.constants`
+  and of a request, and goes to `m.run()` as it is. A constant with one value for every
+  element (`const k[r] = 5`) was a single constant of the page before; it has a slider
+  for each element now.
+- Limits, for the maintainer to confirm: at most 8 lines in a chart and 8 rows in the
+  diagram (`MAX_LINES`, one for each colour); sliders and the list of a dimension's
+  elements for at most 10,000 elements (`MAX_ELEMENTS`); a run of more than 200 columns
+  (`ALL_SERIES`) sends only the columns without dimensions and those that the request
+  names in `series`, at most 8 of each variable. 400 columns of 601 points took 0.09 s
+  and 2.1 MB to send. A model of 500 elements (2,000 columns) starts in 0.04 s and runs a
+  request in 0.04 s, 95 KB. The engine's own limits bound a run.
+
+Not done: lookups and data variables with dimensions, subranges and mappings, as before.
+
+### What the check of the branch found
+
+The branch was measured at doubling sizes for each thing that a model may have thousands
+of, and its runs were compared with `m.experiment()`. The faults were corrected after the
+merge, each with a test that fails on the merged code.
+
+- An experiment that sets one element of a constant whose value is an equation
+  (`const c[r] = a * k[r]`) and then a constant of that equation ran with other numbers
+  than `m.experiment()`: the page sent the two as sliders, in the order of the page. A
+  constant that is an equation has no slider now, with or without dimensions, and the
+  server gives it the values that the experiment leaves it with, in the order of the
+  experiment (`changed_constants` of `core/model.py`).
+- A request for a column with a blank in its name (`pop[ c1 ]`) ended in an error of the
+  server in a large model, and a small model accepted any spelling. A request names a
+  column as the run does, or it is refused.
+- The server kept the own baseline of every experiment that was asked for. It keeps one.
+- The start read the values of all constants for each constant with dimensions, and the
+  thought experiments read the model again for each of their keys, at the start and at
+  every state of the page. A model of 2,000 constants with a dimension each took 9.7 s to
+  open and takes 0.05 s. One experiment that sets 2,000 elements took 10 s to open and
+  4 s for each state, and takes 0.1 s and 0.06 s.
+- To send a run the server asked the frame for one column at a time, and pandas copies
+  what a frame says about its columns (`attrs`) each time, in 0.2.0 too. A run of 4,000
+  columns took 23 s to send and takes 0.05 s; a model of 6,400 variables without
+  dimensions took 23 s to open for the same reason.
+- `Simulator.set` read the model again for each key that names a constant with
+  dimensions: 4,000 keys took 20 s and take 0.06 s (`ConstantChanges`). A call that was
+  refused at a later key kept the keys before it, in 0.2.0 too: the simulator said that
+  the constant had changed while the run went on with the old value. A call sets all
+  that it names or nothing now.
+
+For the maintainer to confirm: a constant that is an equation has no slider; a request
+names a column exactly as the run does; the server keeps one own baseline.

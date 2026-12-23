@@ -1289,13 +1289,22 @@ _ELEMENT_KEY = re.compile(r"\s*([^\W\d]\w*(?:\.[^\W\d]\w*)*)\s*\[(.*)\]\s*")
 class _Inputs:
     """The constants of a run while :func:`prepare_inputs` reads the overrides."""
 
-    def __init__(self, model: Model, comp: CompiledModel):
+    def __init__(self, model: Model, comp: CompiledModel, given: bool = True):
         self.model, self.comp = model, comp
+        self.named: dict[str, Dim] | None = None  # the dimensions of the model, once asked
         self.values: dict[str, Any] = {}
         self.sizes: dict[str, int] = {}
         self.varied: dict[str, np.ndarray] = {}
-        for n, e in model.elements.items():
-            if e.kind == "const" and e.value is not None:
+        if given:
+            self.fill()
+
+    def fill(self) -> None:
+        """The value of every constant that the model gives one, where none is held yet.
+        Without ``given`` they are read when a change needs them: the changes of a thought
+        experiment name a few constants of a model that may have thousands."""
+        comp = self.comp
+        for n, e in self.model.elements.items():
+            if e.kind == "const" and e.value is not None and n not in self.values:
                 dims = self.dims(n)
                 if dims:
                     full = np.broadcast_to(e.value, comp.space.shape(dims))
@@ -1305,6 +1314,13 @@ class _Inputs:
 
     def dims(self, name: str) -> tuple[str, ...]:
         return self.comp.nodes[name].dims if self.comp.space and name in self.comp.nodes else ()
+
+    def space(self, dims: tuple[str, ...]) -> list[Dim]:
+        """The dimensions of the model with the names ``dims``. The model is asked once:
+        it gives a copy each time, and a run may set thousands of elements by name."""
+        if self.named is None:
+            self.named = self.model.dims
+        return [self.named[d] for d in dims]
 
     def dims_of_key(self, raw) -> tuple[str, ...]:
         """The dimensions of the constant that a key of ``params`` names (none if it
@@ -1329,16 +1345,19 @@ class _Inputs:
         if e is None or e.kind != "const" or not dims:
             return None
         labels = tuple(x.strip().strip("\"'") for x in m.group(2).split(","))
-        space = [self.model.dims[d] for d in dims]
+        space = self.space(dims)
         subs = key_subs(labels, space, name)
         return name, tuple(slice(None) if s == d.name else d.index(s) for s, d in zip(subs, space))
 
     def base(self, name: str) -> np.ndarray:
         """The values of a constant with dimensions, to change one part of."""
-        if name not in self.values:  # a computed constant: its value so far
-            got = self.model.constant_values(
-                {k: v for k, v in self.values.items() if np.ndim(v) == len(self.dims(k))}
-            )[name]
+        if name not in self.values:
+            got = self.model.elements[name].value
+            if got is None:  # a computed constant: its value so far
+                self.fill()
+                got = self.model.constant_values(
+                    {k: v for k, v in self.values.items() if np.ndim(v) == len(self.dims(k))}
+                )[name]
             shape = self.comp.space.shape(self.dims(name))
             self.values[name] = np.array(np.broadcast_to(got, shape), dtype=float)
         return self.values[name]
@@ -1364,7 +1383,7 @@ class _Inputs:
     def set_all(self, name: str, val) -> None:
         """Give a constant with dimensions a value for every element, or for some."""
         dims = self.dims(name)
-        space = [self.model.dims[d] for d in dims]
+        space = self.space(dims)
         if callable(val) and not isinstance(val, np.ndarray):
             raise ModelError(msg("dim_override", name=name))
         if isinstance(val, np.ndarray) and val.ndim == len(dims) + 1:
@@ -1382,33 +1401,78 @@ class _Inputs:
         self.values[name] = np.array(np.broadcast_to(got, shape), dtype=float)
 
 
-def changed_constant(
-    model: Model, values: Mapping[str, Any], key: str, value: Any
-) -> tuple[str, np.ndarray] | None:
-    """The constant with dimensions that ``key`` names, whole or one element of it, and
-    its values after ``value`` was given to it, as :func:`prepare_inputs` takes one.
+class ConstantChanges:
+    """The constants with dimensions of a model while keys change them one after the
+    other, as :func:`prepare_inputs` does with the ``params`` of a run.
 
-    ``values`` are the constants as they stand; what ``value`` leaves out keeps them.
-    None when ``key`` names no constant with dimensions.
+    ``values`` are the constants as they stand, those of a simulator. Without them the
+    changes start from the values of the model, and of its constants only those that a
+    change needs are read. Either way the model is read once for all the keys: thousands
+    of them take time that grows with their number.
     """
-    comp = model.compiled
-    if not comp.space:
-        return None
-    inputs = _Inputs(model, comp)
-    inputs.values.update({k: np.array(v) if np.ndim(v) else v for k, v in values.items()})
-    part = inputs.element_key(key)
-    if part is not None:
-        name = part[0]
-        inputs.set_part(key, name, part[1], value)
-    else:
-        e = model.elements.get(key)
-        if e is None or e.kind != "const" or not inputs.dims(key):
+
+    def __init__(self, model: Model, values: Mapping[str, Any] | None = None):
+        self.model = model
+        comp = model.compiled
+        self.inputs = _Inputs(model, comp, given=values is not None) if comp.space else None
+        if self.inputs is not None and values is not None:
+            self.inputs.values.update(
+                {k: np.array(v) if np.ndim(v) else v for k, v in values.items()}
+            )
+
+    def change(self, key: str, value: Any) -> tuple[str, np.ndarray] | None:
+        """Give ``value`` to the constant with dimensions that ``key`` names, whole or one
+        element of it: its name and its values after the change, or None when ``key``
+        names no constant with dimensions. What ``value`` leaves out keeps its value, and
+        a constant that is an equation of others starts from its value at this moment."""
+        inputs = self.inputs
+        if inputs is None:
             return None
-        name = key
-        inputs.set_all(name, value)
-    if inputs.sizes:
-        raise SimulationError(msg("simulator_one_run"))
-    return name, inputs.values[name]
+        part = inputs.element_key(key)
+        if part is not None:
+            name = part[0]
+            inputs.set_part(key, name, part[1], value)
+        else:
+            e = self.model.elements.get(key)
+            if e is None or e.kind != "const" or not inputs.dims(key):
+                return None
+            name = key
+            inputs.set_all(name, value)
+        if inputs.sizes:
+            raise SimulationError(msg("simulator_one_run"))
+        return name, inputs.values[name]
+
+    def number(self, name: str, value: float) -> None:
+        """A constant without dimensions got the number ``value``: a constant that is an
+        equation and that a later key changes is made of it."""
+        if self.inputs is not None:
+            self.inputs.values[name] = np.float64(value)
+
+
+def changed_constants(
+    model: Model, changes: Mapping[str, Any]
+) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """The constants with dimensions that the keys of ``changes`` name, whole or by
+    element, with their values after all the changes in the order given, and the changes
+    that name none of them, as they are.
+
+    The values are those of a run with ``changes`` as its ``params``
+    (:func:`prepare_inputs`): a constant that is an equation of others starts from its
+    value at the changes before it.
+    """
+    made = ConstantChanges(model)
+    arrays: dict[str, np.ndarray] = {}
+    rest: dict[str, Any] = {}
+    for key, value in changes.items():
+        changed = made.change(key, value)
+        if changed is not None:
+            arrays[changed[0]] = changed[1]
+            continue
+        rest[key] = value
+        e = model.elements.get(key)
+        if e is not None and e.kind == "const" and np.ndim(value) == 0 and not callable(value):
+            made.number(key, value)
+    return arrays, rest
 
 
 def prepare_inputs(

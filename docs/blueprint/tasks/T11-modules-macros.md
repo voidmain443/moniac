@@ -479,3 +479,36 @@ compares the two places, and `not (x)`, `if (x)` and `or (x)` are still errors.
 Left as it is: the entries of the import report hold names whole, in both languages, so
 a file of 15 KB with a macro named in 5,000 characters has entries of 50 KB. The entries
 grow with the file and no faster.
+
+## State after the studio for modules, 23 December 2026
+
+The branch `p2-studio-dims-modules` gave the studio modules; the guide
+(`docs/en/howto/studio.md`) says how a reader uses them.
+
+- The diagram of the studio draws a frame around the variables of each open module, with
+  the module's label in its head, at every depth. A button in the head closes the module
+  to the box of `m.diagram(expand=...)`, with its ports; the box has a button that opens
+  it. The request names the closed modules (`closed` in `api/layout`, `?closed=` in
+  `api/state` and in the page's address), and the server checks each against
+  `module_records`. Frames and buttons are drawn for the studio only: the diagrams on
+  paper, in the gallery and in the catalog are the same byte for byte.
+- A closed module stands in the middle of its variables. Moving its box moves its
+  variables by as much, and dragging the head of an open module moves all of its
+  variables. The layout file is as it was, positions of variables only, so a file saved
+  before still loads.
+- A model with modules whose layout was never saved starts with each module laid out as
+  one block, from the innermost out: the module inside another is a box of the size of
+  its block (`moniac.viz.sketch.groups`). `solow_population` gets its two modules one
+  above the other, which leaves the diagram tall; the layout prefers no width.
+- A thought experiment runs by its id with all that it changes, as
+  `run_thought_experiment` does, which now shares `experiment_settings` with the studio.
+- Measured after the merge with thousands of modules. The frames looked at every variable
+  and every pipe for each open module, the boxes of closed modules at the place of every
+  variable, and the first layout at every variable and every link for each module
+  (`frames`, `box_positions` and `grouped_positions` of `groups.py`). Each looks once now
+  and draws the same diagram: the states of nine models with modules open and closed, 126
+  in all, are the same byte for byte. Of 1,600 modules with four variables each, the
+  first state took 10.1 s and takes 3.6 s, and each state after it 1.5 s and 0.4 s. What
+  is left is the layout of each block, which is not made faster here. The chains of
+  stocks of every diagram each looked through all flows (`skeleton.py`, in 0.2.0 too):
+  2,000 stocks that each have an inflow took 1.0 s to draw and take 0.4 s.

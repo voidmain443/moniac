@@ -296,11 +296,13 @@ Merged on 23 December 2026:
 Open, each for a branch of its own before 0.3:
 
 - The XMILE reader skips conveyor and queue stocks, the `<multiplier>` of a flow and
-  arrayed graphical functions.
-- The studio draws no chart and no slider for a variable with dimensions, and it draws
-  the variables of a module one by one, without the module's box. Lookups and data
-  variables cannot have dimensions. Subranges and mappings between dimensions have no
-  form in the IR.
+  arrayed graphical functions. (It reads modules, macros and non-negative stocks since
+  the branch `p2-xmile-stocks-modules`: see the state after it in
+  [T12](T12-xmile-pysd.md).)
+- Lookups and data variables cannot have dimensions. Subranges and mappings between
+  dimensions have no form in the IR. (The studio draws variables with dimensions and
+  modules since the branch `p2-studio-dims-modules`: see the sections on the state after
+  it in [T10](T10-subscripts.md) and [T11](T11-modules-macros.md).)
 - T50: nothing was run in Google Colab, and the `Lite` workflow runs for the first time
   when it is on `main`. The guides run in the JupyterLite site that `build_docs.py` writes
   (`tests/test_lite.py`, with a browser).
@@ -335,9 +337,6 @@ Too small for a specification of their own; take one beside a related task.
   `CHANGELOG.md` instead.
 - The weekly conformance workflow (`conformance.yml`) runs once it is on `main`; check its
   first run.
-- Two faults of the studio that were there before T05 split its page: a double click on
-  a slider does not restore the default value, and the server answers `/favicon.ico` with
-  404.
 - `DecisionGame.widget()` draws an empty axes above its chart (seen in T50).
 - matplotlib reads a pair of `$` in a label or a unit as mathematics, and text that is no
   valid mathematics (`$x^$`) ends a chart in matplotlib's `ValueError`.
@@ -369,6 +368,20 @@ Too small for a specification of their own; take one beside a related task.
   take 250; JSON takes 100 levels and XMILE about 80. `to_pysd()` could give each
   `SMOOTH` or `DELAY1` inside another one a variable of its own, since PySD's time to
   read them more than doubles with each level.
+- A variable built with the Python API without `dims=` gets the dimensions of its
+  equation in time that grows with the model, because each one lists every dimension and
+  every lookup of the model: 4,000 such variables take 0.7 s with one dimension, and 7 s
+  when each has a dimension of its own. A model from a file names the dimensions of every
+  variable.
+- Large models in the studio, measured on 23 December 2026 and left for later; no
+  number is wrong. The first state lays out each module as a block of its own (3.6 s for
+  1,600 modules of four variables), and a diagram of fewer than 1,000 variables and links
+  searches for free places (1.7 s for 100 such modules). `Studio.move` looks at every
+  variable for each closed module that a request moves. The page names every column that
+  it draws in each request, for a model of tens of thousands of variables with dimensions
+  too. `mn.equilibrium` copies the dimensions of the model for each guess of a stock with
+  dimensions, and a label of thousands of characters is shortened in time that grows with
+  the square of its length (`render._short`, `fitText` of the page).
 
 ## Rules for every task
 

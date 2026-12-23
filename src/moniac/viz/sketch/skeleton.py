@@ -47,9 +47,19 @@ class Skeleton:
         for s in stocks:
             groups.setdefault(find(s), []).append(s)
 
+        # Each chain gets its own flows, sorted once and in the order of the model: looking
+        # through every flow for every chain takes the product of the two.
+        root = {s: find(s) for s in stocks}
+        mine: dict[str, list[str]] = {g: [] for g in groups}
+        for f in flows:
+            e = m.elements[f]
+            g = root.get(e.source, root.get(e.target))
+            if g is not None:
+                mine[g].append(f)
+        joining = set(s2s)
         chains = []
-        for group in groups.values():
-            chains.append(self._chain(group, flows, s2s))
+        for g, group in groups.items():
+            chains.append(self._chain(group, mine[g], [f for f in mine[g] if f in joining]))
         # pack chains on shelves, left to right
         cursor_x, shelf_y, shelf_h = 0.0, 0.0, 0.0
         for geom in chains:

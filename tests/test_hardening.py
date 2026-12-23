@@ -3151,6 +3151,80 @@ def test_a_number_in_an_xmile_file_uses_the_digits_and_the_form_of_xmile():
                 mn.read_xmile(text)
 
 
+def test_digits_that_are_no_number_are_refused_in_time_that_grows_with_their_number():
+    """The pattern for a number of an XMILE file took the digits before the point in two
+    parts, so that many digits and then a letter were tried in every division: 50,000
+    digits in ``<dt>`` took 24 s to refuse. The digits are matched in one way now."""
+
+    def at(place: str):
+        def make(n: int):
+            digits = "9" * n + "x"
+            variables, dims = '<aux name="y"><eqn>1</eqn></aux>', ""
+            specs = "<start>0</start><stop>2</stop><dt>1</dt>"
+            if place == "start":
+                specs = f"<start>{digits}</start><stop>2</stop><dt>1</dt>"
+            elif place == "dt":
+                specs = f"<start>0</start><stop>2</stop><dt>{digits}</dt>"
+            elif place == "ypts":
+                variables = (
+                    '<aux name="y"><eqn>time</eqn><gf><xscale min="0" max="10"/>'
+                    f"<ypts>0,{digits}</ypts></gf></aux>"
+                )
+            else:  # a number for each element of a variable
+                dims = '<dim name="d" size="2"/>'
+                variables = (
+                    '<aux name="y"><dimensions><dim name="d"/></dimensions>'
+                    f"<eqn>1, {digits}</eqn></aux>"
+                )
+            text = _xmile(variables, dims, specs)
+
+            def read():
+                with pytest.raises(mn.ParseError):
+                    mn.read_xmile(text=text)
+
+            return read
+
+        return make
+
+    for place in ("start", "dt", "ypts", "listed"):
+        _four_times(at(place), 4000, 1)
+    # the same texts are numbers as before
+    gf = '<aux name="y"><eqn>time</eqn><gf><xscale min="0" max="%s"/><ypts>0,1</ypts></gf></aux>'
+    for number in ("10", "10.", "10.0", "+10", "1e1", "1.e1", "1.0E+1", ".1e2", "010"):
+        assert _last(mn.read_xmile(_xmile(gf % number)))["y"] == pytest.approx(0.2), number
+    for bad in ("1.e", "1e", ".", "+", "1..0", "1e1.0", "e1", "--1"):
+        with pytest.raises(mn.ParseError, match="xscale"):
+            mn.read_xmile(_xmile(gf % bad))
+
+
+def test_an_arrayed_auxiliary_of_numbers_that_a_stock_names_as_a_flow_becomes_a_flow():
+    """The numbers of such an auxiliary, listed in its equation or given for each element,
+    become the equations of a flow. The reader left the flow without its tuple of values,
+    and reading the file ended in a TypeError."""
+    own, size = '<dimensions><dim name="d"/></dimensions>', '<dim name="d" size="3"/>'
+    listed = f'<aux name="f">{own}<eqn>1, 2, 3</eqn></aux>'
+    each = (
+        f'<aux name="f">{own}'
+        + "".join(f'<element subscript="{i}"><eqn>{i}</eqn></element>' for i in (1, 2, 3))
+        + "</aux>"
+    )
+    for flow in (listed, each):
+        for end, last in (("outflow", [98, 96, 94]), ("inflow", [102, 104, 106])):
+            stock = f'<stock name="s">{own}<eqn>100</eqn><{end}>f</{end}></stock>'
+            m = mn.read_xmile(text=_xmile(stock + flow, size))
+            assert m.elements["f"].kind == "flow"
+            assert [e["what"] for e in m.meta["import"]["entries"]] == ["aux_as_flow"]
+            got = m.run()
+            assert [got[f"s[{i}]"].iloc[-1] for i in (1, 2, 3)] == last
+            assert [got[f"f[{i}]"].iloc[-1] for i in (1, 2, 3)] == [1, 2, 3]
+            back = mn.read_xmile(text=m.to_xmile(), strict=True).run()
+            np.testing.assert_array_equal(back[list(got.columns)].to_numpy(), got.to_numpy())
+    # a non-negative stock limits such a flow as it limits every other
+    stock = f'<stock name="s">{own}<eqn>2</eqn><outflow>f</outflow><non_negative/></stock>'
+    got = mn.read_xmile(text=_xmile(stock + listed, size)).run()
+    assert [got[f"s[{i}]"].tolist() for i in (1, 2, 3)] == [[2, 1, 0], [2, 0, 0], [2, 0, 0]]
+
+
 @pytest.mark.spec("SEM-TIME-7")
 def test_sem_time_7_a_time_setting_that_a_run_cannot_count_with_is_an_error_that_names_it():
     """Finding 9j, 9k and 9l: a save period of infinity and a step of 1e-320 ended in
@@ -4292,6 +4366,26 @@ def _twice(make, small: int, seconds: float) -> None:
     assert second < 3 * first + 0.05 * _pace(), f"{first:.2f} s, then {second:.2f} s"
 
 
+def _four_times(make, small: int, seconds: float) -> None:
+    """``make(n)()`` for ``small`` and for four times ``small``: the larger within
+    ``seconds`` at the pace of this machine, and in no more than seven times the time of
+    the smaller one, where a scan inside a scan takes sixteen times. The wider step shows
+    a scan whose step is small: at twice the size it hides behind the rest of the work."""
+
+    def best(n: int) -> float:
+        read = make(n)
+        times = []
+        for _ in range(3):
+            began = time.perf_counter()
+            read()
+            times.append(time.perf_counter() - began)
+        return min(times)
+
+    first, second = best(small), best(4 * small)
+    assert second < seconds * _pace(), f"{second:.2f} s"
+    assert second < 7 * first + 0.05 * _pace(), f"{first:.2f} s, then {second:.2f} s"
+
+
 def test_the_new_limits_are_the_numbers_of_the_guide():
     from moniac.io import arrays, xmile_expr
 
@@ -4572,6 +4666,384 @@ def test_a_file_twice_as_long_takes_about_twice_as_long():
         "x2[e3]": 2,
     }
     assert _last(lookups(1)())["a0"] == 50
+
+
+def test_thousands_of_ranges_and_of_dimensions_take_time_that_grows_with_their_number():
+    """Found when a time test of the review of phase 2 failed in CI: a scan inside a scan
+    in two more places, each with a step so small that it took a file of half a megabyte
+    to see it. For every variable the reader of Vensim went through all the ranges that
+    have its elements, so 24,000 ranges of one element and as many variables took 6.5 s.
+    And ``from_ir`` copied the dimensions of the model for each dimension that it added:
+    32,000 of them took 1.8 s."""
+
+    def equal(n: int):  # every range has the elements of all the others
+        text = "".join(f"q{i}: e0 ~~|\n" for i in range(n))
+        text += "".join(f"x{i}[e0] = {i} ~~|\n" for i in range(n)) + VENSIM_END
+        return lambda: mn.read_vensim(text)
+
+    def dimensions(n: int):  # a model in the IR with a dimension for each of n names
+        tree = replace(
+            mn.parse("aux x = 1\n").to_ir(),
+            dims=tuple(mn.ir.Dimension(f"q{i}", (f"e{i}",)) for i in range(n)),
+        )
+        return lambda: mn.from_ir(tree)
+
+    _four_times(equal, 4_000, 2)  # 0.14 s and 0.54 s; 0.28 s and 3.0 s before
+    _four_times(dimensions, 8_000, 1)  # 0.01 s and 0.06 s; 0.13 s and 1.8 s before
+    m = equal(3)()
+    assert [m.dims_of(f"x{i}") for i in range(3)] == [("q0",)] * 3  # the first of the file
+    assert _last(m) == {"x0[e0]": 0, "x1[e0]": 1, "x2[e0]": 2}
+    # of the ranges with the same elements, a variable has the first of the file that one
+    # of its definitions names, whatever the order of the definitions, and else the first
+    named = mn.read_vensim(
+        "a: e0, e1 ~~|\nb: e1, e0 ~~|\nc: e0, e1 ~~|\nd: e0, e1 ~~|\n"
+        "x[d] :EXCEPT: [e0] = 1 ~~|\nx[c] :EXCEPT: [e1] = 2 ~~|\n"
+        "y[e1] = 3 ~~|\ny[e0] = 4 ~~|\n"
+        "z[b] :EXCEPT: [e0] = 5 ~~|\nz[e0] = 6 ~~|\n" + VENSIM_END
+    )
+    assert [named.dims_of(v) for v in "xyz"] == [("c",), ("a",), ("b",)]
+    assert _last(named) == {
+        "x[e0]": 2,
+        "x[e1]": 1,
+        "y[e0]": 4,
+        "y[e1]": 3,
+        "z[e1]": 5,
+        "z[e0]": 6,
+    }
+    assert len(dimensions(5)().dims) == 5
+    twice = replace(dimensions(2)().to_ir(), dims=(mn.ir.Dimension("q", ("e",)),) * 2)
+    with pytest.raises(mn.ModelError, match="dimension 'q' twice"):
+        mn.from_ir(twice)
+
+
+def test_thousands_of_elements_named_by_an_experiment_or_a_run_take_time_that_grows_with_them():
+    """Found by reading more shapes after the scans of the test above. A key that names one
+    element of a constant (``capacity[provinces]``) asked the model for its dimensions, and
+    the model gives a copy each time. With 16,000 constants that each have a dimension of
+    their own, checking an experiment that sets their 32,000 elements took 2 s, and so did
+    a run with these values; they take 0.06 s and 0.2 s."""
+
+    def model(n: int) -> mn.Model:
+        text = "".join(f"dim q{i}: e{i}, f{i}\nconst x{i}[q{i}] = 1\n" for i in range(n))
+        return mn.parse(text + "aux y = x0[e0] + 10 * x1[f1]\n@sim stop=1\n")
+
+    def keys(n: int) -> dict:
+        return {f"x{i}[{e}{i}]": 2 for i in range(n) for e in "ef"}
+
+    def experiments(n: int):  # what the front matter of a document may say (LANG-FM-3)
+        m = model(n)
+        m.meta["experiments"] = [{"id": "one", "params": keys(n), "watch": ["y"]}]
+        return lambda: m.experiments
+
+    def run(n: int):
+        m, params = model(n), keys(n)
+        return lambda: m.run(params=params)
+
+    _four_times(experiments, 4_000, 1)  # 0.015 s and 0.06 s; 0.15 s and 2.0 s before
+    _four_times(run, 4_000, 1)  # 0.045 s and 0.18 s; 0.17 s and 2.1 s before
+    m = model(2)
+    one = {"id": "one", "params": {"x0[e0]": 5, "x1[f1]": 7}, "watch": ["y"]}
+    m.meta["experiments"] = [one]
+    assert m.experiments == [one]
+    last = {name: frame["y"].iloc[-1] for name, frame in m.experiment("one").results.items()}
+    assert last == {"baseline": 11, "one": 75}
+    assert m.run(params=keys(2), include_constants=True).iloc[-1].to_dict() == {
+        "y": 22,
+        "x0[e0]": 2,
+        "x0[f0]": 2,
+        "x1[e1]": 2,
+        "x1[f1]": 2,
+    }
+    # an element of another dimension is still an error of each of the two
+    m.meta["experiments"] = [{"id": "one", "params": {"x0[f1]": 2}}]
+    with pytest.raises(mn.ParseError, match="'f1' is not an element of the dimensions of 'x0'"):
+        m.experiments  # noqa: B018
+    with pytest.raises(mn.DimensionError, match="'f1' is not an element of the dimensions"):
+        m.run(params={"x0[f1]": 2})
+
+
+def test_the_studio_starts_and_sends_a_run_in_time_that_grows_with_the_model(tmp_path):
+    """Found when the studio for dimensions was measured before its merge. For each
+    constant with dimensions it asked the model for the values of all its constants, and
+    for each key of a thought experiment it read the model again, at the start and for
+    every state of the page. To send a run it asked the frame for each column, and a frame
+    copies what it says about all its columns each time, in 0.2.0 too.
+
+    A model with 2,000 constants that each have a dimension of their own took 10 s to
+    open, one thought experiment that sets 2,000 elements took 10 s to open and 4 s for
+    each state, and a run with 4,000 columns took 23 s to send. They take under 0.1 s."""
+    from moniac.viz.studio import Studio
+
+    nowhere = tmp_path / "none.json"
+
+    def model(n: int) -> mn.Model:
+        text = "".join(f"dim q{i}: e{i}, f{i}\nconst x{i}[q{i}] = 1\n" for i in range(n))
+        return mn.parse(text + "aux y = x0[e0] + 10 * x1[f1]\n@sim stop=1\n")
+
+    def start(n: int):
+        m = model(n)
+        return lambda: Studio(m, layout_file=nowhere)
+
+    def experiment(n: int):
+        m = model(n)
+        keys = {f"x{i}[{e}{i}]": 2 for i in range(n) for e in "ef"}
+        m.meta["experiments"] = [{"id": "one", "params": keys, "watch": ["y"]}]
+        return lambda: Studio(m, layout_file=nowhere).state()
+
+    def columns(n: int):
+        text = "".join(f"dim q{i}: e{i}, f{i}\naux v{i}[q{i}] = TIME + {i}\n" for i in range(n))
+        st = Studio(mn.parse(text + "@sim stop=1\n"), layout_file=nowhere)
+        return lambda: st.run({})
+
+    _four_times(start, 250, 1)  # 0.007 s and 0.024 s; 0.15 s and 2.2 s before
+    _four_times(experiment, 125, 2)  # 0.03 s and 0.12 s; 0.27 s and 3.8 s before
+    _four_times(columns, 125, 1)  # 0.003 s and 0.012 s; 0.09 s and 1.4 s before
+    m = model(3)
+    m.meta["experiments"] = [{"id": "one", "params": {"x0[e0]": 5, "x1": 7}, "watch": ["y"]}]
+    st = Studio(m, layout_file=nowhere)
+    state = st.state()
+    assert state["experiments"][0]["params"] == {"x0[e0]": 5, "x1[e1]": 7, "x1[f1]": 7}
+    assert list(state["constants"]) == [f"x{i}[{e}{i}]" for i in range(3) for e in "ef"]
+    sent = st.run(state["experiments"][0]["params"], exp="one")
+    assert set(sent["v"]) == {"y"} and set(sent["v"]["y"]) == {75}
+    assert set(st.run({})["v"]["y"]) == {11}
+    assert not nowhere.exists()
+
+
+def test_the_diagram_of_many_modules_looks_at_each_variable_and_link_once(monkeypatch):
+    """Found when the studio for modules was measured after its merge. For every open
+    module the frames looked at every variable and every pipe of the diagram, and the box
+    of a closed module at the place of every variable, at each state of the page. The
+    first layout of a model with modules looked at every variable and every link for each
+    module.
+
+    Of 1,600 modules with four variables each the frames took 0.67 s and the boxes of the
+    closed ones 0.54 s for every state of the page, and take 0.007 s and 0.003 s. The
+    first state of the studio took 10.1 s and takes 3.6 s, and each state after it 1.5 s
+    and 0.4 s: what is left is the layout itself, which grows with the model."""
+    from moniac.viz.sketch import Layout, groups, model_links
+
+    models: dict[int, mn.Model] = {}
+
+    def modules(n: int) -> mn.Model:
+        if n not in models:
+            parts = [
+                f"module m{i}:\n  input x = c\n  output y\n  stock s = 1\n"
+                f"  flow f: -> s = x - s / 4\n  aux y = s * 2\nend\n"
+                for i in range(n)
+            ]
+            models[n] = mn.parse("const c = 1\n" + "".join(parts) + "@sim stop=2\n")
+        return models[n]
+
+    def places(m: mn.Model) -> dict[str, tuple[float, float]]:
+        return {name: (40.0 * (i % 60), 30.0 * (i // 60)) for i, name in enumerate(m.elements)}
+
+    def framed(n: int):
+        m = modules(n)
+        lay = Layout(m, positions=places(m), links=[])
+        paths = list(m.module_records)
+        return lambda: groups.frames(lay, m, paths, "en")
+
+    def boxed(n: int):
+        m = modules(n)
+        where, paths = places(m), list(m.module_records)
+
+        def every_other_closed():
+            groups.open_paths(m, paths[::2])
+            groups.box_positions(where, paths)
+
+        return every_other_closed
+
+    _four_times(framed, 400, 1)  # 0.002 s and 0.007 s; 0.04 s and 0.67 s before
+    _four_times(boxed, 400, 1)  # 0.001 s and 0.003 s; 0.03 s and 0.54 s before
+    # the first layout asks where a variable is shown for the ends of a block's own flows
+    # and links: 360 times for these 40 modules, and 15,000 times before
+    m = modules(40)
+    links = model_links(m)
+    asked = []
+    shown = groups._shown
+    monkeypatch.setattr(
+        groups, "_shown", lambda held, p, name: asked.append(name) or shown(held, p, name)
+    )
+    first = groups.grouped_positions(m, links)
+    monkeypatch.undo()
+    assert set(first) == set(m.elements)
+    assert len(asked) <= 2 * (len(m.elements) + len(links)), len(asked)
+
+    # what they answer, for modules inside modules: the frame of a module is around its
+    # variables and inside the frame of the module around it
+    deep = mn.parse(
+        "const push = 2\n"
+        "module a:\n  input x = push\n  output y\n"
+        "  module b:\n    input x = a.x * 2\n    output y\n"
+        "    module c:\n      input x = a.b.x + 1\n      output y\n      stock s = 1\n"
+        "      flow f: -> s = x - s / 4\n      aux y = s * 2\n    end\n"
+        "    stock t = 0\n    flow g: -> t = a.b.c.y - t / 3\n    aux y = t + a.b.c.y\n  end\n"
+        "  const k = 3\n  aux y = a.b.y * k\nend\n"
+        "module d:\n  input x = a.y\n  output y\n  stock u = 0\n  flow h: -> u = x\n"
+        "  flow out: u -> = u / 5\n  aux y = u\nend\n"
+        "aux total = a.y + d.y\n@sim stop=4 dt=0.5\n"
+    )
+    paths = list(deep.module_records)
+    assert paths == ["a", "a.b", "a.b.c", "d"]
+    links = model_links(deep)
+    placed = groups.grouped_positions(deep, links)
+    assert set(placed) == set(deep.elements)
+    lay = Layout(deep, positions=placed, links=links)
+    rects = {f["path"]: f["rect"] for f in groups.frames(lay, deep, paths)}
+    assert list(rects) == ["a", "d", "a.b", "a.b.c"]  # the outermost first
+    for name, node in lay.nodes.items():
+        x0, y0, x1, y1 = node.bbox()
+        for p, (fx0, fy0, fx1, fy1) in rects.items():
+            if name.startswith(p + "."):
+                assert fx0 < x0 and fy0 < y0 and x1 < fx1 and y1 < fy1, (name, p)
+    for p, (x0, y0, x1, y1) in rects.items():
+        if "." in p:
+            ox0, oy0, ox1, oy1 = rects[p.rpartition(".")[0]]
+            assert ox0 < x0 and oy0 < y0 and x1 < ox1 and y1 < oy1, p
+    a, d = rects["a"], rects["d"]
+    assert a[2] <= d[0] or d[2] <= a[0] or a[3] <= d[1] or d[3] <= a[1]  # side by side
+    # only the frames of the open modules are drawn, and a closed module is a box in the
+    # middle of its variables
+    assert groups.open_paths(deep, []) == paths
+    assert groups.open_paths(deep, ["a.b"]) == ["a", "d"]
+    assert groups.open_paths(deep, ["a", "a.b.c"]) == ["d"]
+    assert [f["path"] for f in groups.frames(lay, deep, ["a", "d"])] == ["a", "d"]
+    boxes = groups.box_positions(placed, ["a.b", "d", "nowhere", "a"])
+    assert list(boxes) == ["a.b", "d", "a"]
+    for p, (x, y) in boxes.items():
+        inside = [xy for name, xy in placed.items() if name.startswith(p + ".")]
+        xs, ys = [i[0] for i in inside], [i[1] for i in inside]
+        assert (x, y) == (round((min(xs) + max(xs)) / 2, 1), round((min(ys) + max(ys)) / 2, 1))
+    for name, held in (("a.b.c.s", "a.b"), ("a.bc.s", "a"), ("ab.s", ""), ("s", ""), ("a", "")):
+        assert groups.owner(name, {"a", "a.b"}) == held, name
+
+
+def test_every_flow_of_a_diagram_goes_to_the_chain_of_its_stocks(monkeypatch):
+    """Each chain of stocks was given every flow of the diagram to look through, in 0.2.0
+    too: 2,000 stocks that each have an inflow looked at 4,000,000 flows, 0.4 s of the
+    1.0 s of their diagram."""
+    from moniac.viz.sketch import skeleton
+
+    given = []
+    chain = skeleton.Skeleton._chain
+
+    def counted(self, group, flows, s2s):
+        given.append((len(group), len(flows), len(s2s)))
+        return chain(self, group, flows, s2s)
+
+    monkeypatch.setattr(skeleton.Skeleton, "_chain", counted)
+    # 30 chains of two stocks, with a flow between them, one in and one out, and a stock
+    # alone that a flow leaves
+    text = "".join(
+        f"stock a{i} = 1\nstock b{i} = 0\nflow in{i}: -> a{i} = 1\n"
+        f"flow move{i}: a{i} -> b{i} = a{i} / 4\nflow out{i}: b{i} -> = b{i} / 8\n"
+        for i in range(30)
+    )
+    m = mn.parse(text + "stock alone = 1\nflow away: alone -> = alone / 2\n@sim stop=2\n")
+    svg = m.diagram().svg
+    # the stocks, the flows and the flows between two stocks that each chain was given:
+    # all 91 flows and all 30 between two stocks for every chain before
+    assert sorted(given) == [(1, 1, 0)] + [(2, 3, 1)] * 30
+    monkeypatch.undo()
+    assert m.diagram().svg == svg
+    assert svg.count('<g class="node ') == len(m.elements) == 152
+
+
+def test_a_simulator_sets_thousands_of_elements_in_time_that_grows_with_their_number():
+    """For every key that names a constant with dimensions, whole or by element,
+    ``Simulator.set`` read the model again and copied the values of all its constants.
+    4,000 elements took 20 s to set and take 0.06 s."""
+
+    def many(n: int):
+        text = "".join(f"dim q{i}: e{i}, f{i}\nconst x{i}[q{i}] = 1\n" for i in range(n))
+        m = mn.parse(text + "stock s = 0\nflow f: -> s = x0[e0] + 10 * x1[f1]\n@sim stop=4\n")
+        keys = {f"x{i}[{e}{i}]": 2 for i in range(n) for e in "ef"}
+        sim = m.simulator()
+        return lambda: sim.set(keys)
+
+    _four_times(many, 125, 1)  # 0.001 s and 0.005 s; 0.07 s and 1.2 s before
+    sim = many(3)()
+    assert sim.run_to_end()["s"].tolist() == [0, 22, 44, 66, 88]
+    assert sim.changes["name"].tolist() == [f"x{i}[{e}{i}]" for i in range(3) for e in "ef"]
+
+    # the keys of one call are read in their order, as the changes of a run are: a
+    # constant that is an equation starts from its value at the changes before it
+    m = mn.parse(
+        "dim r: x, y\nconst a = 2\nconst k[r] = 1, 2\nconst c[r] = a * k[r]\n"
+        "stock s[r] = 0\nflow f[r]: -> s = c[r]\n@sim stop=2 dt=1\n"
+    )
+    for changes, last in (
+        ({"a": 5, "c[y]": 1}, [10, 2]),
+        ({"c[y]": 1, "a": 5}, [4, 2]),
+        ({"k[x]": 3, "c[y]": 1, "a": 5}, [12, 2]),
+        ({"c": {"y": 1}, "k": 4}, [4, 2]),
+        ({"c[y]": 1, "c[x]": 7, "a": 9}, [14, 2]),
+        ({"k": [3, 4], "a": 1, "c[x]": 0}, [0, 8]),
+        ({"c": 6, "c[x]": 1}, [2, 12]),
+    ):
+        run = m.run(changes)
+        assert [run["s[x]"].iloc[-1], run["s[y]"].iloc[-1]] == last, changes
+        sim = m.simulator()
+        assert sim.set(changes) is sim
+        got = sim.run_to_end()
+        for column in ("s[x]", "s[y]"):
+            assert got[column].tolist() == run[column].tolist(), (changes, column)
+    # several calls are one call with their keys
+    sim = m.simulator()
+    sim.set({"c[y]": 1}).set({"c[x]": 7}).set(a=9)
+    got = sim.run_to_end()
+    assert [got["s[x]"].tolist(), got["s[y]"].tolist()] == [[0, 7, 14], [0, 1, 2]]
+    assert sim.changes["name"].tolist() == ["c[y]", "c[x]", "a"]
+
+
+def test_a_call_of_set_that_is_refused_leaves_the_simulator_as_it_was():
+    """A simulator kept the keys before the one that was refused, in 0.2.0 too. It said
+    that their constants had the new values and listed the changes, while the run went on
+    with the old values until the next call of ``set``, which then took them over."""
+    m = mn.parse("const a = 1\nconst b = 2\nstock s = 0\nflow f: -> s = a + b\n@sim stop=4 dt=1\n")
+
+    def fails(t):
+        raise ZeroDivisionError("no value at this time")
+
+    for refused, error in (
+        ({"a": 5, "nowhere": 1}, mn.MoniacError),
+        ({"a": 5, "s": 1}, mn.MoniacError),
+        ({"a": 5, "b": "much"}, ValueError),
+        ({"a": 5, "b": [1, 2]}, TypeError),
+        ({"a": 5, "b": fails}, ZeroDivisionError),
+    ):
+        sim = m.simulator()
+        sim.step()
+        with pytest.raises(error):
+            sim.set(refused)
+        assert (sim["a"], sim["b"]) == (1, 2), refused
+        assert sim.changes.empty, refused
+        sim.set(b=3)  # the next call sets what it names, and nothing of the call before it
+        assert sim.run_to_end()["s"].tolist() == [0, 3, 7, 11, 15], refused
+        assert sim.changes["name"].tolist() == ["b"], refused
+
+    # with dimensions: no element that the constant has not, no value for each of several
+    # runs, and nothing of the keys before them
+    m = mn.parse(
+        "dim r: x, y\nconst a = 2\nconst k[r] = 1, 2\nconst c[r] = a * k[r]\n"
+        "stock s[r] = 0\nflow f[r]: -> s = c[r]\n@sim stop=2 dt=1\n"
+    )
+    sim = m.simulator()
+    sim.set({"c[x]": 7})
+    for refused in (
+        {"k[x]": 50, "c[nowhere]": 3},
+        {"a": 50, "c[y]": [1, 2, 3]},
+        {"c[x]": 50, "c": np.ones((3, 2))},
+        {"c": {"y": 50}, "k": {"nowhere": 1}},
+    ):
+        with pytest.raises(mn.MoniacError):
+            sim.set(refused)
+        assert (sim["a"], sim["k"].tolist(), sim["c"].tolist()) == (2, [1, 2], [7, 4]), refused
+    sim.set(a=9)
+    got = sim.run_to_end()
+    assert [got["s[x]"].tolist(), got["s[y]"].tolist()] == [[0, 7, 14], [0, 4, 8]]
+    assert sim.changes["name"].tolist() == ["c[x]", "a"]
 
 
 def test_a_definition_without_exceptions_looks_at_no_element_of_its_range():

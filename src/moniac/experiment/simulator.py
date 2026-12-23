@@ -26,7 +26,7 @@ from ..core import functions as F
 from ..core.dims import shown_count
 from ..core.frames import output
 from ..core.integrator import ADAPTIVE, MAX_SAVED, Stepper
-from ..core.model import changed_constant, prepare_inputs, resolve_time, result_meta
+from ..core.model import ConstantChanges, prepare_inputs, resolve_time, result_meta
 from ..core.seeding import UNSET, Unset, resolve_rng
 from ..core.symbolic import as_name
 from ..core.timeutil import time_function
@@ -189,7 +189,8 @@ class Simulator:
         A value can also be a function of time or a pandas Series, as in :meth:`Model.run`,
         and the key one element of a constant with dimensions, ``"mortality[65+]"``. The
         order of a ``SMOOTHN`` or a ``DELAYN`` cannot change on the way: it is part of the
-        structure, so give it when the simulator is made (``params=``).
+        structure, so give it when the simulator is made (``params=``). A call sets all
+        that it names or, when one of them is refused, nothing.
         """
         params = {as_name(k): v for k, v in {**dict(params or {}), **kwargs}.items()}
         for use in self.comp.expanded.orders:
@@ -199,23 +200,36 @@ class Simulator:
                 ):
                     shown = shown_text(use.constant)
                     raise ModelError(msg("simulator_order", name=shown, function=use.function))
+        values, dynamic = dict(self._values), dict(self._dynamic)
+        changes = ConstantChanges(self.model, values)  # the model is read once
+        made = []
         for name, value in params.items():
-            changed = changed_constant(self.model, self._values, name, value)
+            changed = changes.change(name, value)
             e = self.model.elements.get(name)
             if changed is not None:
                 # a constant with dimensions: a number or values by element, as in run()
-                self._values[changed[0]] = changed[1]
+                values[changed[0]] = changed[1]
             elif e is None or e.kind != "const":
                 raise SimulationError(f"'{shown_text(name)}' is not a constant of this model")
             elif callable(value) or isinstance(value, (pd.Series, pd.DataFrame)):
-                self._dynamic[name] = time_function(value, name)
+                dynamic[name] = time_function(value, name)
             else:
-                self._values[name] = float(value)
-                self._dynamic.pop(name, None)
-            self._changes.append({"time": self.time, "name": name, "value": value})
-        init, ev = self._build()
-        self.stepper.ev = ev
-        self._record(replace=True)
+                values[name] = float(value)
+                changes.number(name, values[name])
+                dynamic.pop(name, None)
+            made.append({"time": self.time, "name": name, "value": value})
+        # All the keys of a call or none of them: a key that is refused, or a function that
+        # fails at this time, leaves the simulator as it was. The keys before it would say
+        # that they are set while the run goes on without them.
+        kept = self._values, self._dynamic, self.stepper.ev
+        self._values, self._dynamic = values, dynamic
+        try:
+            _, self.stepper.ev = self._build()
+            self._record(replace=True)
+        except BaseException:
+            self._values, self._dynamic, self.stepper.ev = kept
+            raise
+        self._changes.extend(made)
         return self
 
     def step(self, n: int = 1) -> Simulator:

@@ -487,6 +487,41 @@ calls that write, check, run and draw a model were then tried with nine shapes o
 equation, up to 1,500 terms and 190 levels, from the top of a script and from 300 frames
 deeper: each raises an error of moniac's or none.
 
+CI then failed in one of its 14 jobs, on macOS under Python 3.13: the time test of B10
+read a file four times as long in 7.7 times the time, where it allows 7. The fix of B10
+had left a scan inside a scan whose step is small. For every variable the reader went
+through all the ranges that have its elements, so 24,000 ranges of one element with a
+variable each took 6.5 s; they take 0.9 s. Looking for the same fault, the coordinator
+found it in `from_ir`, which copied the dimensions of the model for each dimension that
+it added: 32,000 dimensions took 1.8 s and take 0.06 s. Both are fixed on the working
+branch, with a test that compares a size with four times that size, since the scan hid
+behind the rest of the work at twice the size. The reader before and after the fix read
+24,000 random files in which several ranges have the same elements, with and without
+`strict=True`: the dimensions of every variable, the entries of the report, the numbers
+of a run, the saved text and every error are the same. Thirteen shapes of a model with
+thousands of ranges, dimensions and variables then took time in proportion to their
+number, to read from Vensim, XMILE, SD-Markdown and the IR, and five of them to compile
+and to run as well.
+
+Reading more shapes then found the fault a third time, where a key names one element of
+a constant (`capacity[provinces]`). The check of a thought experiment and the
+preparation of a run asked the model for its dimensions for each such key, and the model
+gives a copy each time. With 16,000 constants that each have a dimension of their own,
+32,000 keys took 2 s to check when the document was read and 2 s in each run; they take
+0.06 s and 0.2 s. A document with an experiment for each of 16,000 constants takes 3.9 s
+to read, a little more than twice the time of one with 8,000. The fix has a test of its
+own, and what an experiment, a run and a game give for right and wrong keys is the same
+as before. Nine shapes of a front matter that repeats one thing up to 8,000 times are
+read in time in proportion to their length: the constants of an experiment and of its
+baseline, the variables it watches, the experiments, the labels, the references, the
+domains, the data of a run and the variables that a game observes.
+
+One cost of this kind is left for later work, because no file reaches it. A variable
+built with the Python API without `dims=` lists every dimension and every lookup of the
+model to get the dimensions of its equation, so 4,000 such variables take 0.7 s with
+one dimension and 7 s when each has a dimension of its own. The task overview names it
+among the small follow-ups.
+
 What version 0.2.0 read and is an error now: a Vensim file that makes more than 20,000
 parts of one variable, or that writes out more than 50,000 names, numbers, signs and
 calls for single elements. A function that gets a text in quotes stopped the first run

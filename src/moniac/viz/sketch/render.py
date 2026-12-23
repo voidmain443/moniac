@@ -9,9 +9,24 @@ import numpy as np
 
 from ..style import INK, PALETTE
 from .geometry import direction as _dir
-from .parts import LINE, PORT_LINE, SLIDER_W, SPARK_H, SPARK_W, STOCK_SPARK, Link, Node, Pipe
+from .parts import (
+    LINE,
+    PORT_LINE,
+    ROW_H,
+    ROW_TRACK_W,
+    SLIDER_W,
+    SPARK_H,
+    SPARK_W,
+    STOCK_SPARK,
+    Link,
+    Node,
+    Pipe,
+    row_label_width,
+    row_width,
+)
 from .text import esc as _esc
 from .text import num as _f
+from .text import text_width
 
 if TYPE_CHECKING:
     from .layout import Layout
@@ -26,6 +41,8 @@ LEVEL = "#e3eefc"
 BASE = "#b8bfc8"
 LOOP_COLORS = {"R": "#d9480f", "B": "#1c6dd0", "U": "#868e96"}
 KIND_COLORS = {"data": "#0b7a53", "lookup": "#7048c6"}
+FRAME_LINE = "#c5cfdc"
+FRAME_FILL = "#2f6fd0"  # at a low opacity, so that a module inside a module is darker
 
 
 def _poly(points) -> str:
@@ -104,6 +121,11 @@ def render(
         out.append(
             f'<rect x="{_f(x0)}" y="{_f(y0)}" width="{_f(W)}" height="{_f(H)}" fill="#ffffff"/>'
         )
+    if lay.frames:
+        out.append('<g class="frames">')  # under everything else
+        for frame in lay.frames:
+            _frame(out, frame, interactive)
+        out.append("</g>")
     out.append('<g class="links">')  # under everything else
     for k in lay.links:
         _link(out, k)
@@ -114,9 +136,14 @@ def render(
     sparks = _Sparks(run, baseline, interactive)
     for name, n in lay.nodes.items():
         css = "module" if n.ports is not None else n.kind
+        if n.rows is not None:
+            css += " dims"
         out.append(f'<g class="node {css}" data-var="{_esc(name)}">')
         if n.ports is not None:
             _module(out, n)
+            if interactive:
+                bx0, by0, bx1, _ = n.block()
+                _toggle(out, name, bx1 - 1, by0 + 1, opened=False)
         elif n.kind == "stock":
             _stock(out, lay, name, n, sparks)
         elif n.kind == "flow":
@@ -228,6 +255,88 @@ class _Sparks:
         return "".join(parts)
 
 
+def _frame(out: list[str], frame: dict, interactive: bool) -> None:
+    """The frame of an open module around its variables, with the module's name in its
+    head; in the studio a button in the head closes it."""
+    x0, y0, x1, y1 = frame["rect"]
+    path = _esc(frame["path"])
+    out.append(
+        f'<g class="frame" data-module="{path}" data-depth="{frame["depth"]}">'
+        f'<rect class="fbox" x="{_f(x0)}" y="{_f(y0)}" width="{_f(x1 - x0)}" '
+        f'height="{_f(y1 - y0)}" rx="12" fill="{FRAME_FILL}" fill-opacity="0.035" '
+        f'stroke="{FRAME_LINE}" stroke-width="1.1"/>'
+        f'<g class="ftab" data-module="{path}">'
+        f'<rect class="fhit" x="{_f(x0)}" y="{_f(y0)}" width="{_f(x1 - x0)}" height="22" '
+        f'fill="transparent"/>'
+        f'<text class="fname" x="{_f(x0 + 12)}" y="{_f(y0 + 15)}" font-size="11.5" '
+        f'font-weight="700" fill="{MUTED}">{_esc(frame["label"])}</text></g>'
+    )
+    if interactive:
+        _toggle(out, frame["path"], x1 - 13, y0 + 11, opened=True)
+    out.append("</g>")
+
+
+def _toggle(out: list[str], path: str, x: float, y: float, opened: bool) -> None:
+    """The round button that closes an open module (−) or opens a closed one (+). The page
+    gives it its words."""
+    mark = f"M{_f(x - 4)},{_f(y)} L{_f(x + 4)},{_f(y)}"
+    if not opened:
+        mark += f" M{_f(x)},{_f(y - 4)} L{_f(x)},{_f(y + 4)}"
+    out.append(
+        f'<g class="mtoggle" data-toggle="{_esc(path)}" data-open="{int(opened)}" '
+        f'role="button" tabindex="0">'
+        f'<circle cx="{_f(x)}" cy="{_f(y)}" r="8.5" fill="#ffffff" stroke="{FRAME_LINE}" '
+        f'stroke-width="1.2"/><path d="{mark}" stroke="{MUTED}" stroke-width="1.6" '
+        f'stroke-linecap="round"/></g>'
+    )
+
+
+def _short(text: str, width: float, size: float) -> str:
+    """``text`` cut with an ellipsis to fit ``width``."""
+    if text_width(text, size) <= width:
+        return text
+    while text and text_width(text + "…", size) > width:
+        text = text[:-1]
+    return text + "…"
+
+
+def _rows(out: list[str], name: str, n: Node, below: float) -> None:
+    """The slider rows of a constant with dimensions: for each element its colour, its
+    name, the track and the value. The studio says which element each row stands for."""
+    rows = n.rows or []
+    if n.caption:
+        out.append(
+            f'<text class="at" x="{_f(n.x)}" y="{_f(below + 9)}" font-size="10" '
+            f'text-anchor="middle" fill="{FAINT}">{_esc(n.caption)}</text>'
+        )
+        below += 13
+    label_w = row_label_width(rows)
+    row_w = row_width(rows)
+    left = n.x - row_w / 2
+    tx0 = left + 12 + label_w + 4
+    tx1 = tx0 + ROW_TRACK_W
+    lab = _esc(name)
+    for k, element in enumerate(rows):
+        cy = below + ROW_H * k + ROW_H / 2 + 2
+        out.append(
+            f'<circle class="dot" data-row="{k}" cx="{_f(left + 3.5)}" cy="{_f(cy)}" r="3.2" '
+            f'fill="{PALETTE[k % len(PALETTE)]}"/>'
+            f'<text class="el" data-row="{k}" x="{_f(left + 10)}" y="{_f(cy + 3.6)}" '
+            f'font-size="10.5" fill="{INK}" data-w="{_f(label_w)}">'
+            f"{_esc(_short(element, label_w, 10.5))}<title>{_esc(element)}</title></text>"
+            f'<g class="slider" data-var="{lab}" data-row="{k}" data-x0="{_f(tx0)}" '
+            f'data-x1="{_f(tx1)}">'
+            f'<rect class="hit" x="{_f(tx0 - 6)}" y="{_f(cy - 8)}" width="{_f(ROW_TRACK_W + 12)}" '
+            f'height="16" fill="transparent"/>'
+            f'<line class="track" x1="{_f(tx0)}" y1="{_f(cy)}" x2="{_f(tx1)}" y2="{_f(cy)}"/>'
+            f'<line class="fill" x1="{_f(tx0)}" y1="{_f(cy)}" x2="{_f(tx0)}" y2="{_f(cy)}"/>'
+            f'<circle class="knob" cx="{_f(tx0)}" cy="{_f(cy)}" r="5.5" tabindex="0" '
+            f'role="slider" aria-label="{_esc(" ".join(n.lines))} {_esc(element)}"/></g>'
+            f'<text class="val" data-row="{k}" x="{_f(left + row_w)}" y="{_f(cy + 3.6)}" '
+            f'font-size="10.5" text-anchor="end" fill="{MUTED}"></text>'
+        )
+
+
 def _module(out: list[str], n: Node) -> None:
     """A module: a box with a second frame, its label, the input ports on the left edge
     and the output ports on the right edge."""
@@ -324,7 +433,9 @@ def _variable(out: list[str], lay: Layout, name: str, n: Node, sparks: _Sparks) 
         )
     below = by0 + LINE * len(n.lines)
     if n.kind == "const":
-        if n.slider:
+        if n.rows is not None:
+            _rows(out, name, n, below)
+        elif n.slider:
             tx0, tx1 = n.x - SLIDER_W / 2, n.x + SLIDER_W / 2
             ty = below + 8
             out.append(

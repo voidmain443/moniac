@@ -644,8 +644,9 @@ chain.aux("fast_view", ADJUST(chain["customer_demand"], 2))       # 따로 움�
 ```
 
 `m.save("chain.md")`는 모듈과 매크로를 모두 저장하고, 그 파일을 읽으면 같은 모형이 된다.
-SD-Markdown에서는 [블록](language.md#modules-and-macros)으로 쓴다. XMILE 쓰기는 아직 모듈과 매크로를
-지원하지 않는다.
+SD-Markdown에서는 [블록](language.md#modules-and-macros)으로 쓴다. `m.to_xmile()`은 모듈과 매크로를
+XMILE의 모형과 매크로로 쓰고, 쓰지 못하는 경우는 [가져오기 안내서](howto/import-vensim.md#to-xmile)에
+정리했다.
 
 여러 모형에 공통으로 나오는 구조는 moniac에 모듈로 들어 있다. [구조 카탈로그](patterns/index.md)에는
 목표 추구, 지연, 노화 사슬 같은 구조마다 함수가 하나씩 있다. `pt.stock_management`는 위의 공급망 한

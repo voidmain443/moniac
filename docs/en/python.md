@@ -666,8 +666,9 @@ chain.aux("fast_view", ADJUST(chain["customer_demand"], 2))       # a second, in
 ```
 
 `m.save("chain.md")` keeps every module and macro, and reading the file gives the same
-model. In SD-Markdown they are [blocks](language.md#modules-and-macros). The XMILE writer
-does not write them yet.
+model. In SD-Markdown they are [blocks](language.md#modules-and-macros). `m.to_xmile()`
+writes them as the models and macros of XMILE, and
+[the import guide](howto/import-vensim.md#to-xmile) says what it refuses.
 
 The structures that most models share are modules that come with moniac. The
 [structure catalog](patterns/index.md) has one function for each, from goal seeking and
