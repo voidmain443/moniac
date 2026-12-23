@@ -390,9 +390,9 @@ writes numbers; `1_0` and digits of other scripts are not numbers.
 | Stocks with their inflows and outflows, flows, auxiliaries | Graphical functions with dimensions, and subscripts that are expressions (`x[i + 1]`) |
 | [Arrays](#xmile-arrays): `<dimensions>`, arrayed variables, `<element>`, subscripts and the array functions | A variable with a dimension that the file does not define, or with several `<eqn>`; the second `<eqn>` of a variable without dimensions (the entry `twice`) |
 | Graphical functions (`<gf>`), on their own or inside a variable, with `<xpts>` or `<xscale>`; the types `continuous` and, on their own, `extrapolate` | Graphical functions of the type `discrete` |
-| One-way flows (`<non_negative/>`), as `MAX(equation, 0)`, and [non-negative stocks](#xmile-non-negative), whose outflows are limited | An inflow that can be negative into a non-negative stock, which XMILE does not limit: through it the stock can go below zero. An outflow with other dimensions than its non-negative stock is not limited |
+| One-way flows (`<non_negative/>`), as `MAX(equation, 0)`, and [non-negative stocks](#xmile-non-negative), whose outflows are limited | An inflow that can be negative into a non-negative stock, which XMILE does not limit: through it the stock can go below zero. A non-negative stock with an outflow of other dimensions, none of whose outflows is limited. A `<non_negative>` with another text than `true` or `false` |
 | Units, documentation, the simulation settings and the method. The root model's own `<sim_specs>` replace those of the file, setting by setting | The data section (`<data>`): moniac reads no other file for a model |
-| [Modules](#xmile-modules): `<module>`, `<connect>`, the named `<model>` of the same file, `access="input"` and `"output"`, qualified names (`.x`, `m.x`) | A module of another file (`resource=`) or whose model the file lacks; the own `<sim_specs>` of a module's model (the module is read and runs with the settings of the whole model); a connection to a graphical function, to a stock with flows or between other dimensions. A model of no module is ignored |
+| [Modules](#xmile-modules): `<module>`, `<connect>`, the named `<model>` of the same file, `access="input"` and `"output"`, qualified names (`.x`, `m.x`) | A module of another file (`resource=`) or whose model the file lacks; the own `<sim_specs>` of a module's model (the module is read and runs with the settings of the whole model); a connection to a graphical function, to a stock with flows or between other dimensions; a second model without a name. A named model of no module is ignored |
 | [Macros](#xmile-macros): `<macro>` with `<parm>`, `<eqn>`, `<doc>`, and stocks, flows and auxiliaries in `<variables>` | Option filters (`filter=`), a macro in a namespace or with its own `<sim_specs>`, a name with several definitions, a macro that calls itself, graphical functions, arrays and modules in a macro, and a call that needs the default value of a parameter |
 | XMILE's equation syntax: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, quoted names, comments in braces | The `<multiplier>` of a flow: the flow is read, with the same amount on both sides. Conveyors, queues and variables without an equation |
 
@@ -442,21 +442,32 @@ this limit into the equations of the outflows, `MIN(equation, stock / DT - earli
 outflows)`, with a `changed` entry for each, so that the model shows what it computes,
 and `m.to_xmile()` writes the limit as it is, without `<non_negative/>`. A
 `<non_negative>false</non_negative>` turns the default of `<behavior>` off for one stock or
-flow.
+flow. Another text than `true` or `false`, such as `0` or `no`, counts as the mark, with
+the `skipped` entry `non_negative_text`: the file may mean the opposite.
 
 - Inflows are not counted: what flows in during the same step does not raise the limit
   (Stella counts it). An inflow that can be negative is not limited at all, so the stock
   can go below zero through it; the entry is `skipped`, and `strict=True` refuses the
-  file.
+  file. The reader judges by the equation as the file writes it: every inflow counts as
+  one that can be negative unless it goes one way only or is a number of zero or more,
+  so `2 + TIME` and the name of a constant count.
+- In a stock that starts below zero, the limit as XMILE writes it makes each outflow in
+  both directions negative: it flows back in until the stock is at zero. A non-negative
+  stock that such a flow fills goes down, and gets the same `skipped` entry. The reader
+  takes every initial value for one that can be below zero unless it is a number of zero
+  or more. An outflow that goes one way only stays at zero.
 - An outflow that is non-negative itself is written `MAX(MIN(equation, limit), 0)`.
 - A flow out of two non-negative stocks is limited by both. A flow between two of them is
   limited by the one that it drains.
-- A stock with dimensions limits each element of its outflows. An outflow with other
-  dimensions than its stock is not limited, with a `skipped` entry.
+- A stock with dimensions limits each element of its outflows. If one of its outflows
+  has other dimensions than the stock, none of them is limited, with a `skipped` entry.
 - An outflow that the stock names and the file lacks is not counted among the earlier
   outflows.
-- The limit is the same with every method: Runge-Kutta applies it at every stage, with the
-  same `DT`.
+- Euler, RK2 and RK4 apply the limit at every stage, with the same `DT`. The methods that
+  take steps of their own (`rk45`, `rk23`, `dop853`, `radau`, `bdf`, `lsoda`) refuse to
+  run a model whose equations hold `DT`, and their error names the way out. A file that
+  names one of them gets the `changed` entry `non_negative_method`, and
+  `m.run(method="rk4")` runs it.
 - Where no flow can lower the stock, the mark changes nothing, and the report says so.
 
 PySD keeps such a stock at zero and leaves its flows as they are, so its results differ
@@ -470,16 +481,21 @@ A `<module>` names a `<model>` of the same file, which becomes a
 (sections 3.7.4 and 4.7). Its variables get the path of the module: `hares.births`. A
 `<connect to="area" from=".area"/>` gives an input of the module the value of a variable
 of the model that holds the module (`area`), of the root (`.area`) or of another module
-(`lynxes.lynxes`), and the input becomes an auxiliary with that name as its equation.
+(`lynxes.lynxes`), and the input becomes an auxiliary with that name as its equation. A
+flow that a connection gives its value stays a flow; one that goes one way only stays at
+zero or above, `MAX(area, 0)`, with the entry `non_negative_flow`.
 
-A variable with `access="input"` or a connection is an input of the module, and one with
-`access="output"` an output. An equation reads a variable of another model by a qualified
-name, `.x` for the root and `m.x` for the model `m`. An equation of nothing but comments,
-as Stella writes for an input that waits for a connection, is no equation.
+An auxiliary with `access="input"` or a connection is an input of the module, and a
+variable with `access="output"` an output; a flow with a connection is no input. An
+equation reads a variable of another model by a qualified name, `.x` for the root and
+`m.x` for the model `m`. An equation of nothing but comments, as Stella writes for an
+input that waits for a connection, is no equation.
 
 In a file with modules no name gets two underscores in a row, since moniac writes the path
-of a module with them: `a__b` would be the element `b` of the module `a`. A model that no
-module uses is not read, with an `ignored` entry.
+of a module with them: `a__b` would be the element `b` of the module `a`. A named model
+that no module uses is not read, with an `ignored` entry. A file has one root model: of
+several models without a name the first is read, and each other one is left out with the
+`skipped` entry `model_unnamed`.
 
 | Entry | What the file has |
 |---|---|
@@ -685,13 +701,14 @@ same variables, equations and values. XMILE holds less than a moniac model, and 
 | A character that no XML document may hold, such as a control character other than a tab or a line break | An error that names the character. JSON (`m.save("model.json")`) holds every character |
 | `ELMCOUNT` | `moniac.ELMCOUNT(region)` |
 | Two names that differ only in case, or in blanks and underscores (`a_b` and `a__b`) | An error: XMILE does not tell them apart |
-| A variable with a name that XMILE has itself, `pi`, `dt`, `starttime`, `time_` | Written, unless an equation uses that name of XMILE too: a reader would take one for the other, so this is an error that says to rename the variable. A name of a time setting, `time__step`, is always an error |
+| A variable with a name that XMILE has itself, `pi`, `dt`, `starttime`, `time_` | Written, unless an equation uses that name of XMILE too: a reader would take one for the other, so this is an error that says to rename the variable. A name of a time setting, `time__step`, is always an error. The root, the model of each module and each macro are checked apart, each with the names and the equations written in it; a name of the root is checked with every equation |
+| A macro with the name of a function or a word of XMILE, `MIN_`, `ABS_`, `THEN`, `MOD` | An error that says to rename the macro: a reader calls the macro of a document before a function of its name, and `MIN_` and `MIN` are one name in XMILE |
 | `MIN` and `MAX` of more than two values, two signs in a row, `not` beside an operator | `MIN(a, MIN(b, c))`, `-(-a)`, `(NOT (a > b)) * c`: every reader of XMILE groups these alike |
 | `SUM(x[r!] * SUM(m[r, k!]))`, where the inner function uses the dimension that the outer one removes | An error: XMILE cannot say which function it belongs to. Give the inner one a variable of its own |
 | An equation that is nested deeper in XMILE than the [readers](#limits) take | An error. Give a part of it a variable of its own |
-| [Modules](../language.md#modules-and-macros) | A `<model>` for each module, with a name that no other model of the file has, and a `<module>` of that name where the module's first element stands. `moniac:name` keeps the name of the module where its model needs another, and `moniac:inputs` and `moniac:outputs` the order of its ports. Inputs and outputs carry `access`; an input whose equation is one name of another model gets a `<connect>`, any other input keeps its equation. A variable of another model is written with a qualified name, `.x` or `m.x` |
+| [Modules](../language.md#modules-and-macros) | A `<model>` for each module, with a name that no other model of the file has, and a `<module>` of that name where the module's first element stands. `moniac:name` keeps the name of the module where its model needs another, and `moniac:inputs` and `moniac:outputs` the order of its ports. Inputs and outputs carry `access`; an input whose equation is one variable of another model gets a `<connect>`, any other input keeps its equation, also one that is the time or `PI`. A variable of another model is written with a qualified name, `.x` or `m.x` |
 | A flow between a stock of one module and another module | An error: a stock of XMILE has flows of its own model only |
-| [Macros](../language.md#modules-and-macros) | A `<macro>` with its `<parm>`s, the result as `<eqn>`, and its stocks, flows and auxiliaries in `<variables>`. A macro that looks a value up in a table, or whose parameter stands for a lookup, is an error: a macro of XMILE holds no graphical function that moniac reads back |
+| [Macros](../language.md#modules-and-macros) | A `<macro>` with its `<parm>`s, the result as `<eqn>`, and its stocks, flows and auxiliaries in `<variables>`. A macro with a table of its own (`WITH_LOOKUP`), or that calls a parameter as a lookup, `f(x)`, is an error: a macro of XMILE holds no graphical function that moniac reads back. A parameter that the macro hands on to a function, `LOOKUP_INVERT(f, x)`, is written |
 
 ## Give the model to PySD { #pysd }
 

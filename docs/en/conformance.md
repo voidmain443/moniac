@@ -19,7 +19,7 @@ model that passed before no longer passes.
 - Every `.mdl` file is read with `mn.read_vensim` and every XMILE file (`.xmile`, `.stmx`)
   with `mn.read_xmile(path, strict=True)`, run with its own time settings and saved at
   every time step. With `strict=True` a file with a part that moniac cannot represent
-  (an array, a module, a non-negative stock) counts as not supported instead of being
+  (a conveyor, a queue, a module of another file) counts as not supported instead of being
   read without that part. Folders without a model file get one row.
 - moniac is compared with the folder's `output.csv` or `output.tab` at every time the
   reference lists, in every column that names a variable. Other output files in the folder

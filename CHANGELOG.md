@@ -25,7 +25,10 @@ All notable changes are listed here. The format follows
   macro's own settings and a macro in a namespace are left out with entries.
 - `m.to_xmile()` writes modules, as a `<model>` for each with a `<module>` and
   `<connect>`s, and macros, as `<macro>`s. Every library model and every structure of
-  `moniac.patterns` reads back from its XMILE with the same results. `m.to_pysd()`
+  `moniac.patterns` reads back from its XMILE with the same results. A name that XMILE
+  has itself in the model of a module or in a macro, where an equation there uses that
+  name of XMILE, and a macro with the name of a function or a word of XMILE (`MIN_`,
+  `THEN`) are refused with a `ModelError`: a reader would take one for the other. `m.to_pysd()`
   still refuses a model with modules or macros, and says why: PySD's reader of XMILE
   puts every model of a file into one and reads no macro.
 - The importers read dimensions. `mn.read_vensim` turns subscript ranges into dimensions

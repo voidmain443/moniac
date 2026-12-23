@@ -55,9 +55,11 @@ Done on 23 December 2026, on the branch `p2-xmile-stocks-modules`.
   as `MIN`, which the reference outputs confirm. Inflows are not counted (Stella counts
   them); an inflow that can be negative is not limited, with a `skipped` entry. A flow out
   of two non-negative stocks is limited by both, a uniflow is `MAX(MIN(...), 0)`, an
-  outflow with other dimensions is not limited (`skipped`), and Runge-Kutta applies the
-  limit at every stage. `read_xmile` and `mn.load` have no argument to turn the limit off.
-  The limits are counted against `arrays.MAX_WRITTEN`.
+  outflow with other dimensions leaves every outflow of its stock unlimited (`skipped`),
+  and Euler, RK2 and RK4 apply the limit at every stage; the adaptive methods refuse a
+  model with `DT`, and a file that names one gets the entry `non_negative_method`.
+  `read_xmile` and `mn.load` have no argument to turn the limit off. The limits are
+  counted against `arrays.MAX_WRITTEN`.
 - **Modules** (3.7.4, 4.7). A `<module>` and the named `<model>` of the same file become a
   module of moniac in the place of the `<module>`; `<connect>`, `access` and qualified
   names are read. `resource=` is never opened. In a file with modules no name has two
@@ -88,3 +90,13 @@ Done on 23 December 2026, on the branch `p2-xmile-stocks-modules`.
 - **Found on the way.** The `<behavior>` of a model was looked up among all its children for
   every stock and flow, which made the old layout of Stella files quadratic; it is looked
   up once now.
+- **After the review of the branch.** `to_xmile()` wrote a name that XMILE has itself
+  (`pi`, `starttime`, `dt_`) into the model of a module or a macro, and a macro whose name
+  is a function's for XMILE (`MIN_`, `ABS_`); both read back, strict and without an entry,
+  as other numbers. The writer now checks each `<model>` and `<macro>` with its own names
+  and equations, and refuses such macros, also `THEN` and `MOD`. An input that is the time
+  or `PI` gets no `<connect>`. In the reader, a uniflow that a `<connect>` feeds is
+  `MAX(input, 0)`; a non-negative stock that an outflow of a stock that can start below
+  zero fills gets the `skipped` entry `non_negative_inflow` (the formula of 4.8.4 makes
+  that outflow negative); a second `<model>` without a name and a `<non_negative>` whose
+  text is neither `true` nor `false` get `skipped` entries.

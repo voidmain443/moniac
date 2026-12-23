@@ -1077,7 +1077,7 @@ model that passed before no longer passes.""",
 - Every `.mdl` file is read with `mn.read_vensim` and every XMILE file (`.xmile`, `.stmx`)
   with `mn.read_xmile(path, strict=True)`, run with its own time settings and saved at
   every time step. With `strict=True` a file with a part that moniac cannot represent
-  (an array, a module, a non-negative stock) counts as not supported instead of being
+  (a conveyor, a queue, a module of another file) counts as not supported instead of being
   read without that part. Folders without a model file get one row.
 - moniac is compared with the folder's `output.csv` or `output.tab` at every time the
   reference lists, in every column that names a variable. Other output files in the folder
@@ -1122,8 +1122,8 @@ moniac은 [SDXorg test-models]({repo})의 모형을 실행하고, 각 모형 옆
         "how_body": """\
 - `.mdl` 파일은 `mn.read_vensim`으로, XMILE 파일(`.xmile`, `.stmx`)은
   `mn.read_xmile(path, strict=True)`로 하나씩 읽고, 파일에 적힌 시간 설정으로 실행하며,
-  타임스텝마다 결과를 저장한다. `strict=True`이면 moniac이 나타낼 수 없는 부분(배열, 모듈,
-  음수가 될 수 없는 저량)이 있는 파일을 그 부분만 빼고 읽지 않고, 지원하지 않는 모형으로
+  타임스텝마다 결과를 저장한다. `strict=True`이면 moniac이 나타낼 수 없는 부분(컨베이어, 대기열,
+  다른 파일의 모듈)이 있는 파일을 그 부분만 빼고 읽지 않고, 지원하지 않는 모형으로
   센다. 모형 파일이 없는 폴더는 한 줄로 적는다.
 - 폴더의 `output.csv`나 `output.tab`에 있는 모든 시각에서, 변수 이름이 붙은 모든 열을
   비교한다. 기준 결과와 다르면 폴더의 다른 결과 파일(`output_stella.csv` 등)과도 비교한다.

@@ -16,8 +16,8 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 - `.mdl` 파일은 `mn.read_vensim`으로, XMILE 파일(`.xmile`, `.stmx`)은
   `mn.read_xmile(path, strict=True)`로 하나씩 읽고, 파일에 적힌 시간 설정으로 실행하며,
-  타임스텝마다 결과를 저장한다. `strict=True`이면 moniac이 나타낼 수 없는 부분(배열, 모듈,
-  음수가 될 수 없는 저량)이 있는 파일을 그 부분만 빼고 읽지 않고, 지원하지 않는 모형으로
+  타임스텝마다 결과를 저장한다. `strict=True`이면 moniac이 나타낼 수 없는 부분(컨베이어, 대기열,
+  다른 파일의 모듈)이 있는 파일을 그 부분만 빼고 읽지 않고, 지원하지 않는 모형으로
   센다. 모형 파일이 없는 폴더는 한 줄로 적는다.
 - 폴더의 `output.csv`나 `output.tab`에 있는 모든 시각에서, 변수 이름이 붙은 모든 열을
   비교한다. 기준 결과와 다르면 폴더의 다른 결과 파일(`output_stella.csv` 등)과도 비교한다.
