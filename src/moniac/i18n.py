@@ -1407,8 +1407,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "{where}: 이 파일을 읽으려면 32자를 넘는 이름을 여러 번 써야 하고, 그렇게 늘어나는 글자가 {limit}자를 넘습니다. 긴 이름을 짧게 바꿔 주십시오",
     },
     "import_too_much_written": {
-        "en": "{where}: the file asks moniac to write out more than {limit} terms and numbers for single elements; moniac reads no file that takes more",
-        "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 항과 숫자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
+        "en": "{where}: the file asks moniac to write out more than {limit} names, numbers and operators for single elements; moniac reads no file that takes more",
+        "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 이름·숫자·연산자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
     },
     "import_element_reserved": {
         "en": "'{name}' uses '{text}', which is an element of the file and a name with a meaning of its own in moniac; in the equation it keeps that meaning and is not the number of the element",
@@ -1829,6 +1829,35 @@ MESSAGES: dict[str, dict[str, str]] = {
     "vensim_duplicate": {
         "en": "line {line}: '{name}' is defined twice (Vensim names ignore case, blanks and underscores)",
         "ko": "{line}번째 줄: '{name}' 정의가 두 번 나옵니다(Vensim 이름은 대소문자, 빈칸, 밑줄을 구별하지 않습니다)",
+    },
+    # --- files in and out: what the review of phase 2 found ------------------
+    "import_too_many_file_numbers": {
+        "en": "{where}: the lists of numbers of this file give its variables more than {limit} numbers; moniac reads at most that many",
+        "ko": "{where}: 이 파일의 숫자 목록이 변수에 주는 숫자가 {limit}개를 넘습니다. moniac은 그만큼까지만 읽습니다",
+    },
+    "vensim_brace": {
+        "en": "line {line}: the comment that '{{' opens in this equation never closes: {text}",
+        "ko": "{line}번째 줄: 이 방정식에서 '{{'로 연 주석이 닫히지 않습니다: {text}",
+    },
+    "vensim_text_argument": {
+        "en": "the equation of '{name}' calls {func} with a text in quotes; moniac has no function that takes a text",
+        "ko": "'{name}'의 방정식이 따옴표로 묶은 글을 {func}에 넘깁니다. moniac에는 글을 받는 함수가 없습니다",
+    },
+    "import_comment_open": {
+        "en": "a comment that '{{' opens here never closes; it ends where its unit or description ends",
+        "ko": "여기서 '{{'로 연 주석이 닫히지 않습니다. 그 단위나 설명이 끝나는 곳에서 주석이 끝난 것으로 읽습니다",
+    },
+    "import_comment_long": {
+        "en": "a comment that '{{' opens here in a unit or a description closes behind the end of its equation; everything in it was left out",
+        "ko": "여기 단위나 설명에서 '{{'로 연 주석이 방정식이 끝난 뒤에야 닫힙니다. 주석 안의 내용은 모두 뺐습니다",
+    },
+    "import_control_twice": {
+        "en": "the time setting '{name}' is defined twice with two values, here and in line {text}; the last one is used",
+        "ko": "시간 설정 '{name}'을(를) 여기와 {text}번째 줄에서 서로 다른 값으로 두 번 정의합니다. 마지막 값을 씁니다",
+    },
+    "import_macro_order": {
+        "en": "'{name}' calls {text} in the macro '{macro}' with an order that a variable of the macro gives; moniac needs the order before the run, as a number or an input of the macro",
+        "ko": "매크로 '{macro}'의 '{name}'이(가) {text}의 차수를 매크로 안의 변수에서 가져옵니다. moniac은 실행 전에 차수를 알아야 하므로 숫자나 매크로의 입력으로 써야 합니다",
     },
     # --- browser kernels (Pyodide, JupyterLite) -----------------------------
     "browser_data": {

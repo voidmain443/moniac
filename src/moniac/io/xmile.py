@@ -42,7 +42,7 @@ from ..errors import ParseError
 from ..i18n import msg
 from .arrays import (
     MAX_CELLS,
-    MAX_PARTS,
+    MAX_LISTED,
     Budget,
     Sizes,
     check_count,
@@ -790,7 +790,7 @@ class _Reader:
         name = var.node.get("name")
         common = {**common, "dims": tuple(d.ident for d in var.dims)}
         parts = self.children(var.node, "element")
-        check_count(len(parts), MAX_PARTS, var.where, "parts")
+        check_count(len(parts), MAX_LISTED, var.where, "parts")
         non_negative = var.tag == "flow" and self.flag(var, "flow")
 
         def wrap(equation: ir.Expr) -> ir.Expr:
@@ -938,7 +938,7 @@ class _Reader:
             return None
         # as many pieces as the variable has elements: counted before the list is made,
         # with the limit that the Vensim reader has for the numbers of one variable
-        check_count(size, MAX_PARTS, var.where, "numbers")
+        check_count(size, MAX_LISTED, var.where, "numbers")
         cells = [c.strip() for c in re.split(r"[,;]", text)]
         if not all(_NUMBER.fullmatch(c) for c in cells):
             return None

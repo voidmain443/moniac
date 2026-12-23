@@ -513,7 +513,7 @@ def test_a_file_cannot_ask_for_more_elements_than_the_readers_build():
     for size in ("1e9", "-1", "0", "\uff13", "9" * 40, ""):
         with pytest.raises(mn.ParseError, match="dimension"):
             mn.read_xmile(XMILE_DIMS % f'<dim name="region" size="{size}"/>')
-    assert MAX_ELEMENTS == MAX_PARTS == 100_000 and MAX_CELLS == 1_000_000
+    assert (MAX_ELEMENTS, MAX_PARTS, MAX_CELLS) == (100_000, 25_000, 1_000_000)
     mn.set_lang("ko")
     with pytest.raises(mn.ParseError, match=f"원소가 {big}개인 차원.*{MAX_ELEMENTS}개까지"):
         mn.read_xmile(documents[0])
@@ -526,7 +526,7 @@ def test_a_dimension_at_the_limit_is_read_in_time():
     started = time.perf_counter()
     m = mn.read_vensim(
         f"region: (r1-r{n}) ~~|\nsub: (r1-r{n - 1}) ~~|\nx[region] = 1 ~~|\n"
-        f"y[sub] = x[sub] + region ~~|\ny[r{n}] = 3 ~~|\n" + VENSIM_END
+        f"y[sub] = 2 ~~|\ny[r{n}] = 3 ~~|\nz[region] = x[region] + y[region] ~~|\n" + VENSIM_END
     )
     assert len(m.dims["region"].elements) == n
     back = mn.read_xmile(XMILE_DIMS % f'<dim name="region" size="{n}"/>')
@@ -2404,16 +2404,20 @@ def test_the_limits_of_the_readers_are_the_numbers_of_the_guide():
     from moniac.core import dims, integrator
     from moniac.io import arrays, xmile, xmile_expr
 
-    assert (arrays.MAX_ELEMENTS, arrays.MAX_PARTS, arrays.MAX_CELLS) == (100_000, 100_000, 10**6)
-    assert (arrays.MAX_FILE_ELEMENTS, arrays.MAX_WRITTEN) == (200_000, 2_000_000)
+    assert (arrays.MAX_ELEMENTS, arrays.MAX_LISTED, arrays.MAX_CELLS) == (100_000, 100_000, 10**6)
+    assert (arrays.MAX_PARTS, arrays.MAX_WRITTEN) == (25_000, 125_000)
+    assert (arrays.MAX_FILE_ELEMENTS, arrays.MAX_NUMBERS) == (200_000, 2_000_000)
     assert (arrays.MAX_RANGE_DIGITS, arrays.MAX_RANGE_DEPTH) == (11, 100)
     assert (arrays.MAX_NESTED, arrays.MAX_ROW) == (80, 250)
     assert (xmile.MAX_WHOLE_PARTS, xmile_expr.MAX_NESTING) == (1000, 80)
     assert (dims.MAX_NUMBERS, integrator.MAX_SAVED) == (10_000_000, 100_000_000)
     for page in ("docs/en/howto/import-vensim.md", "docs/ko/howto/import-vensim.md"):
         text = (ROOT / page).read_text(encoding="utf-8")
-        for number in ("100,000", "200,000", "1,000,000", "2,000,000", "10,000,000", "250", "80"):
-            assert number in text, (page, number)
+        for number in (
+            *("25,000", "100,000", "125,000", "200,000", "1,000,000", "2,000,000"),
+            *("10,000,000", "250", "80"),
+        ):
+            assert re.search(rf"(?<![0-9,]){number}(?![0-9,])", text), (page, number)
 
 
 def test_parts_times_terms_of_one_variable_have_one_limit_asked_before_they_are_built():
@@ -2426,18 +2430,18 @@ def test_parts_times_terms_of_one_variable_have_one_limit_asked_before_they_are_
             f"x[region] = 1 ~~|\ny[sub] = VMAX(x[sub2!]) ~~|\ny[r{n + 1}] = 0 ~~|\n" + VENSIM_END
         )
 
-    message = _refuses(lambda: mn.read_vensim(text(800)), 2, 30, r"line 5.*at most 100000")
+    message = _refuses(lambda: mn.read_vensim(text(800)), 2, 30, r"line 5.*at most 25000")
     assert "parts of one variable" in message
-    m = _in_time(5, lambda: mn.read_vensim(text(200)))  # 200 parts and 40,000 terms
-    assert _last(m)["y[r1]"] == 1 and _last(m)["y[r201]"] == 0
+    m = _in_time(5, lambda: mn.read_vensim(text(150)))  # 150 parts and 22,500 terms
+    assert _last(m)["y[r1]"] == 1 and _last(m)["y[r151]"] == 0
 
 
 def test_the_parts_of_a_variable_are_counted_over_all_its_definitions():
     """Finding 1c: ten definitions of 89,999 parts each were built and kept (2.2 s,
-    283 MB); the limit of 100,000 was asked of one definition at a time."""
-    head = "a: (a1-a300) ~~|\nb: (b1-b300) ~~|\n"
+    283 MB); the limit, then 100,000, was asked of one definition at a time."""
+    head = "a: (a1-a150) ~~|\nb: (b1-b150) ~~|\n"
     line = "x[a, b] :EXCEPT: [a1, b1] = 1 ~~|\n"
-    _refuses(lambda: mn.read_vensim(head + line * 10 + VENSIM_END), 2, 60, "at most 100000")
+    _refuses(lambda: mn.read_vensim(head + line * 10 + VENSIM_END), 2, 60, "at most 25000")
     one = _in_time(5, lambda: mn.read_vensim(head + line + VENSIM_END))
     assert _entries(one) == [("skipped", "subscript_cover", "x")]  # x[a1, b1] has no value
 
@@ -2445,15 +2449,15 @@ def test_the_parts_of_a_variable_are_counted_over_all_its_definitions():
 def test_what_the_readers_write_out_for_a_file_has_a_limit():
     """Many variables, each under the limit of its parts: what they are written out as
     is counted for the file."""
-    head = "a: (a1-a300) ~~|\nb: (b1-b300) ~~|\nk[a, b] = 1 ~~|\n"
+    head = "a: (a1-a100) ~~|\nb: (b1-b100) ~~|\nk[a, b] = 1 ~~|\n"
     lines = "".join(f"x{i}[a, b] = k[a, b] + {i} ~~|\n" for i in range(12))
     text = head + lines + VENSIM_END
     assert len(_in_time(5, lambda: mn.read_vensim(text)).elements) == 13  # one equation each
     parts = "".join(f"y{i}[a, b] :EXCEPT: [a1, b1] = k[a, b] * 2 + {i} ~~|\n" for i in range(12))
-    message = _refuses(lambda: mn.read_vensim(head + parts + VENSIM_END), 10, None, "2000000")
+    message = _refuses(lambda: mn.read_vensim(head + parts + VENSIM_END), 10, None, "125000")
     assert "write out" in message
     mn.set_lang("ko")
-    _refuses(lambda: mn.read_vensim(head + parts + VENSIM_END), 5, None, "풀어 써야.*2000000개")
+    _refuses(lambda: mn.read_vensim(head + parts + VENSIM_END), 5, None, "풀어 써야.*125000개")
 
 
 def test_a_numbered_range_is_read_once_whatever_it_holds():
@@ -2518,7 +2522,7 @@ def test_ranges_used_as_numbers_are_read_in_time():
     """Finding 1g: a set of every range was built for each range: 400 ranges took 0.73 s
     and four times as long for each doubling (1,600 ranges: 12 s)."""
     k = 1600
-    text = "".join(f"r{i}: (e{i}x1-e{i}x100) ~~|\n" for i in range(k))
+    text = "".join(f"r{i}: (e{i}x1-e{i}x20) ~~|\n" for i in range(k))
     text += "".join(f"x{i}[r{i}] = r{i} ~~|\n" for i in range(k))
     m = _in_time(6, lambda: mn.read_vensim(text + VENSIM_END))
     assert len(m.elements) == k

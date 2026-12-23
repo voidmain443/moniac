@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 
 from .. import ir
-from ..core.dims import MAX_DIMS, REDUCERS, shown_count, shown_text
+from ..core.dims import MARKED, MAX_DIMS, REDUCERS, shown_count, shown_text
 from ..core.expr import is_number, number_value, reserved_kind
 from ..core.functions import ALONG
 from ..dsl.parser import split_top_level
@@ -46,9 +46,10 @@ from ..ir.nodes import is_label, label_text
 from .arrays import (
     MAX_CELLS,
     MAX_ELEMENTS,
-    MAX_PARTS,
+    MAX_LISTED,
     MAX_RANGE_DEPTH,
     MAX_RANGE_DIGITS,
+    PART_COST,
     Budget,
     check_count,
     check_depth,
@@ -69,6 +70,10 @@ _OPERATOR = re.compile(r":\s*[A-Za-z ]+\s*:")  # :EXCEPT:, :AND:, :NA: and the l
 _EXCEPT = re.compile(r":\s*EXCEPT\s*:", re.IGNORECASE)
 _SEPARATOR = re.compile(r"[,;]")
 _CODE = "s_"
+
+
+#: No range is written out.
+NOTHING: dict[str, str] = {}
 
 
 class Skip(Exception):
@@ -201,12 +206,17 @@ def _is_reducer(node: ir.Expr) -> bool:
     return isinstance(node, ir.Call) and node.func.upper() in REDUCERS and len(node.args) == 1
 
 
+def _removes(node: ir.Expr) -> bool:
+    """Whether a mark inside ``node`` belongs to it and to nothing around it."""
+    return isinstance(node, ir.Call) and node.func.upper() in MARKED
+
+
 def _own_subscripts(node: ir.Expr) -> Iterator[ir.Subscript]:
     """The subscripted variables of ``node`` that are not inside a function over
     dimensions of their own."""
     if isinstance(node, ir.Subscript):
         yield node
-    elif not _is_reducer(node):
+    elif not _removes(node):
         for child in node.children():
             yield from _own_subscripts(child)
 
@@ -281,8 +291,11 @@ class Arrays:
         self.numbers: dict[str, int] = {}  # element -> its number as a value
         self.sets: dict[str, frozenset[str]] = {}  # range -> its elements
         self.holders: dict[str, list[Range]] | None = None  # element -> ranges, largest first
+        self.equal: dict[frozenset[str], list[str]] | None = None  # elements -> their ranges
         self.reserved: set[str] = set()  # the reserved names reported as elements
         self.budget = Budget()
+        # what an equation costs each time it is written (the reader knows the macros)
+        self.weigh: Callable[[ir.Expr], int] = lambda tree: sum(1 for _ in ir.walk(tree))
         #: The dimensions that the part being written has as a whole (set by the reader).
         self.left: set[str] = set()
 
@@ -428,11 +441,7 @@ class Arrays:
             covered: set[str] = set()
             for key, (_, at) in zip(keys, lhs):
                 covered.update(self.members(key, at))
-            same = [
-                r.key
-                for r in self.ranges.values()
-                if len(r.elements or ()) == len(covered) and self.set_of(r) == covered
-            ]
+            same = self.with_elements(frozenset(covered))
             named = [k for k in same if k in keys]
             if not same:
                 self.family[ident] = None
@@ -464,8 +473,10 @@ class Arrays:
 
     def shown(self, text: str) -> str:
         """``text`` of an error with the subscripts as the file writes them."""
+        # the text of a subscript has its mark; the parser of equations writes it as ! after
+        # the code, or as * in front of it
         return re.sub(
-            rf"\b{_CODE}([0-9]+)\b",
+            rf"(?:(?<=\[)\*|(?<=, )\*)?\b{_CODE}([0-9]+)\b!?",
             lambda m: (
                 shown_text(self.table[int(m.group(1))][1])
                 if len(m.group(1)) < 10 and int(m.group(1)) < len(self.table)
@@ -551,6 +562,8 @@ class Arrays:
         for node in ir.walk(tree):
             if isinstance(node, ir.Call) and node.func.upper() == "ELMCOUNT":
                 counted.update(id(arg) for arg in node.args)
+            if _removes(node):
+                bound.update((key, key) for key in self._both(node, line, name) if key in subs)
             if isinstance(node, ir.Name) and node.id in self.by_ident and id(node) not in counted:
                 key = self.by_ident[node.id].key  # a range as a number: the place of the element
                 if key in subs:
@@ -571,11 +584,37 @@ class Arrays:
                     bound[key] = onto[0]
         return bound
 
+    def _both(self, call: ir.Expr, line: int, name: str) -> set[str]:
+        """The ranges that stand in ``call`` with its mark and without one, as ``r`` in
+        ``SUM(v[r!] * w[r])``: the function removes the first ``r``, and the second is
+        that of the left side. moniac has one name for both, so the second one has to be
+        an element."""
+        own = [sub for child in call.children() for sub in _own_subscripts(child)]
+        marked = {k for sub in own for k, _, mark, _ in self._items(sub, line, name) if mark}
+        if not marked:
+            return set()
+        inside = (node for node in ir.walk(call) if isinstance(node, ir.Subscript))
+        return {
+            k
+            for sub in inside
+            for k, _, mark, _ in self._items(sub, line, name)
+            if not mark and k in marked
+        }
+
     def set_of(self, r: Range) -> frozenset[str]:
         """The elements of ``r`` as a set, made once."""
         if r.key not in self.sets:
             self.sets[r.key] = frozenset(r.elements or ())
         return self.sets[r.key]
+
+    def with_elements(self, labels: frozenset[str]) -> list[str]:
+        """The ranges that have the elements ``labels`` and no others, in the order of the
+        file. The table is made once: a file may ask this for every variable."""
+        if self.equal is None:
+            self.equal = {}
+            for r in self.ranges.values():
+                self.equal.setdefault(self.set_of(r), []).append(r.key)
+        return self.equal.get(labels, [])
 
     def holds(self, r: Range, label: str) -> bool:
         """Whether ``label`` is an element of ``r`` (asked once for each part)."""
@@ -619,11 +658,23 @@ class Arrays:
             self.places[r.key] = places
         return places[label]
 
-    def write(self, node: ir.Expr, binding: dict[str, str], line: int, name: str) -> ir.Expr:
+    def write(
+        self,
+        node: ir.Expr,
+        binding: dict[str, str],
+        line: int,
+        name: str,
+        over: dict[str, str] = NOTHING,
+    ) -> ir.Expr:
         """``node`` with its subscripts written for moniac: ``binding`` gives the element
-        that each range written out stands for in this part."""
+        that each range written out stands for in this part.
+
+        A subscript with a mark is the dimension that the function around it removes, so
+        it never takes an element from ``binding``. ``over`` has the element of each
+        subrange that this function is written out over, and belongs to it alone: a
+        function inside it starts with none."""
         if isinstance(node, ir.Subscript):
-            return self._subscript(node, binding, line, name)
+            return self._subscript(node, binding, line, name, over=over)
         if isinstance(node, ir.Name) and node.id in self.by_ident:
             r = self.by_ident[node.id]
             if r.key not in binding:
@@ -655,30 +706,33 @@ class Arrays:
                 if not isinstance(first, ir.Subscript):
                     raise Skip("vector_along", text=node.func.upper().replace("_", " "))
                 along = self._subscript(first, binding, line, name, node.func)
-                others = tuple(self.write(arg, binding, line, name) for arg in rest)
+                others = tuple(self.write(arg, binding, line, name, over) for arg in rest)
                 return ir.Call(node.func, (along, *others), node.site)
         if _is_reducer(node):
             assert isinstance(node, ir.Call)
             loose: list[str] = []
             for sub in _own_subscripts(node.args[0]):
                 for key, _, marked, own in self._items(sub, line, name):
-                    if marked and key in self.ranges and key != own.key and key not in binding:
+                    if marked and key in self.ranges and key != own.key:
                         loose += [key] if key not in loose else []
             if not loose:
                 return ir.Call(node.func, (self.write(node.args[0], binding, line, name),))
             lists = [self.ranges[k].elements or () for k in loose]
             count = math.prod(len(x) for x in lists)
             self.budget.part(count, f"line {line}")
-            self.budget.write(count * sum(1 for _ in ir.walk(node.args[0])), f"line {line}")
+            size = self.weigh(node.args[0])
+            self.budget.write(count * (size + PART_COST), f"line {line}")
             self.budget.write_text(count * name_size(node.args[0]), f"line {line}")
             terms = [
-                self.write(node.args[0], {**binding, **dict(zip(loose, combo))}, line, name)
+                self.write(node.args[0], binding, line, name, dict(zip(loose, combo)))
                 for combo in itertools.product(*lists)
             ]
             joined = _combine(node.func, terms)
             marks = any(s.reduce for s in _own_subscripts(joined))
             return ir.Call(node.func, (joined,)) if marks else joined
-        return _children(node, lambda child: self.write(child, binding, line, name))
+        if _removes(node):
+            over = NOTHING
+        return _children(node, lambda child: self.write(child, binding, line, name, over))
 
     def written(self, node: ir.Expr, binding: dict[str, str], line: int, name: str) -> ir.Expr:
         """:meth:`write`, with the depth of what was written checked: a function over
@@ -694,10 +748,12 @@ class Arrays:
         line: int,
         name: str,
         along: str | None = None,
+        over: dict[str, str] = NOTHING,
     ) -> ir.Expr:
-        """``node`` for moniac. ``along`` names a function that works along one
-        dimension: Vensim takes the last subscript, which is then a whole range of the
-        variable that the left side has too, and gets the mark."""
+        """``node`` for moniac, with ``over`` as in :meth:`write`. ``along`` names a
+        function that works along one dimension: Vensim takes the last subscript, which
+        is then a whole range of the variable that the left side has too, and gets the
+        mark."""
         subs: list[str] = []
         marks: list[str] = []
         picked: list[tuple[str, Range]] = []
@@ -709,9 +765,10 @@ class Arrays:
                 raise Skip("vector_along", text=along.upper().replace("_", " "))
             items[-1] = (key, items[-1][1], True, own)
         for key, text, marked, own in items:
-            if key in binding:
-                subs.append(binding[key])
-                picked.append((binding[key], own))
+            given = over if marked else binding
+            if key in given:
+                subs.append(given[key])
+                picked.append((given[key], own))
             elif key == own.key:
                 if not marked and own.ident not in self.left:
                     raise Skip("subscript_use", text=text)  # a range the left side lacks
@@ -839,8 +896,8 @@ class Arrays:
         dimension fastest; None when an element has no number."""
         family = [self.ranges[k] for k in self.family[ident] or ()]
         shape = [len(r.elements or ()) for r in family]
-        check_count(math.prod(shape), MAX_PARTS, f"line {defs[0][2]}", "numbers")
-        self.budget.write(math.prod(shape), f"line {defs[0][2]}")
+        check_count(math.prod(shape), MAX_LISTED, f"line {defs[0][2]}", "numbers")
+        self.budget.number(math.prod(shape), f"line {defs[0][2]}")
         cells: dict[tuple[int, ...], float] = {}
         at = [{x: i for i, x in enumerate(own.elements or ())} for own in family]
         for subs, numbers, line in defs:

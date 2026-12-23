@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from dataclasses import dataclass, field
 
+from ..core import functions as F
 from ..core.dims import shown_text
 from ..core.expr import join_multiword
 from ..errors import ParseError
@@ -28,7 +29,12 @@ _CUT = re.compile(rf'{QUOTED}|[\[\]":,]', re.DOTALL)
 # A name that Vensim reads without quotes, in the form of canonical()
 PLAIN_NAME = re.compile(r"[^\W\d][\w$']*+(?: [\w$']++)*+")
 # Vensim writes these two with a blank before the N; moniac's names are DELAYN and SMOOTHN
-_ORDER_N = re.compile(r"(?<![\w\"])(DELAY|SMOOTH)[ \t]+N(?=[ \t]*\()", re.IGNORECASE)
+# (an underscore is the same as a blank in a name of Vensim)
+_ORDER_N = re.compile(r"(?<![\w\"])(DELAY|SMOOTH)[ \t_]+N(?=[ \t]*\()", re.IGNORECASE)
+# What separates the words of a name
+_BETWEEN = re.compile(r"[ \t_]+")
+# Words of Python's expressions that Vensim's do not have: no part of a function's name
+_PYTHON_WORDS = frozenset({"if", "else", "and", "or", "not"})
 
 
 #: The most parameters of one macro, those that the reader adds included.
@@ -136,6 +142,44 @@ def check_plain(name: str, line: int) -> None:
     """Refuse a name without quotes that no equation could write."""
     if not name.startswith('"') and not PLAIN_NAME.fullmatch(canonical(name)):
         raise ParseError(msg("vensim_name_quotes", line=line, name=shown_text(name)), line)
+
+
+def function_name(words: str, variables: Container[str] = ()) -> str:
+    """``words``, which a parenthesis follows and which name nothing of the file, as the
+    name of one function: ``VECTOR REORDER`` is ``VECTOR_REORDER``, a function that moniac
+    may lack and that the first run then names.
+
+    Text that lacks an operator between two names stays as it is, and is an equation with
+    a syntax error: a number or a variable of the file in front (``variables`` has their
+    names in the form of :func:`canonical`), a word that is an operator in Python.
+    """
+    parts = [p for p in _BETWEEN.split(words) if p]
+    if len(parts) < 2:
+        return words
+    joined = "_".join(parts)
+    if joined.upper() in F.PUBLIC_FUNCTIONS:
+        return joined
+    if (
+        " " not in words
+        and "\t" not in words
+        or not parts[0][0].isalpha()
+        or any(canonical(" ".join(parts[:n])) in variables for n in range(1, len(parts)))
+        or not _PYTHON_WORDS.isdisjoint(parts)
+        or not joined.isidentifier()
+    ):
+        return words
+    return joined
+
+
+# A function whose arguments, up to the first text in quotes, hold no other call
+_TEXT_ARGUMENT = re.compile(r"([^\W\d]\w*+)[ \t]*+\([^()']*+'")
+
+
+def text_argument(text: str) -> str | None:
+    """The function of ``text`` that gets a text in quotes (``GET DIRECT CONSTANTS('a.xls',
+    'tab', 'B2')``, ``MESSAGE('done', 1)``), or None. An equation of moniac holds no text."""
+    m = _TEXT_ARGUMENT.search(text) if "'" in text else None
+    return None if m is None else m.group(1).replace("_", " ").strip() or m.group(1)
 
 
 def called(text: str, end: int) -> bool:

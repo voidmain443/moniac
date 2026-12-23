@@ -62,6 +62,7 @@ from .vensim_text import (
     Directive,
     called,
     check_plain,
+    function_name,
     has_brackets,
     spelled,
     split_outside,
@@ -132,6 +133,7 @@ class Macro:
     extras: dict[str, ir.Name] = field(default_factory=dict)  # name in the model -> parameter
     elements: list[tuple[ir.Element, Definition]] = field(default_factory=list)
     random: bool = False
+    cost: int = 0  # of one copy, as MAX_WRITTEN counts
 
 
 def _bare(name: str) -> str:
@@ -491,6 +493,22 @@ class Macros:
                 self.left_out(macro)
             if macro.skip is None:
                 self.attempt(macro, self.connect)
+            if macro.skip is None:  # those that it calls have their cost already
+                own = [t for e, _ in macro.elements for t in e.equations()]
+                inside = sum(self.weigh(t, macro) + arrays.PART_COST for t in own)
+                macro.cost = min(inside, arrays.MAX_WRITTEN)
+
+    def cost(self, func: str) -> int | None:
+        """What one copy of the macro that the model calls ``func`` costs."""
+        macro = self.callees.get(func)
+        return None if macro is None else macro.cost
+
+    def weigh(self, tree: ir.Expr, macro: Macro) -> int:
+        def cost(func: str) -> int | None:
+            called = macro.callees.get(func)
+            return None if called is None else called.cost
+
+        return arrays.weight(tree, self.reader.order, cost)
 
     def attempt(self, macro: Macro, step: Callable[[Macro], None]) -> None:
         self.at = None
@@ -614,9 +632,24 @@ class Macros:
         for tree in element.equations():
             if any(c.func.upper() in _OVER_DIMENSIONS for c in ir.calls(tree)):
                 raise Skip("macro_subscript")
+            self.check_order(macro, tree)
         if (path := dotted(element)) is not None:
             raise Skip("dotted_name", text=path)
         return element
+
+    def check_order(self, macro: Macro, tree: ir.Expr) -> None:
+        """Leave out a macro whose ``DELAY N`` or ``SMOOTH N`` takes its order from a
+        variable of the macro. A copy computes the constants of a macro as auxiliaries
+        (SEM-MACRO-2), and the order has to be known before the run."""
+        own: set[str] | None = None
+        for call in ir.calls(tree):
+            func = call.func.upper()
+            if func in ("DELAYN", "SMOOTHN") and len(call.args) == 4:
+                if own is None:
+                    own = {macro.names[k] for k in macro.names if k not in macro.ins}
+                names = {n.id for n in ir.walk(call.args[3]) if isinstance(n, ir.Name)}
+                if names & own:
+                    raise Skip("macro_order", text=func.removesuffix("N") + " N", macro=macro.name)
 
     @staticmethod
     def error(macro: Macro, text: str, line: int) -> ParseError:
@@ -641,7 +674,7 @@ class Macros:
             return token
         key = canonical(token)
         if called:
-            function = spelled(token + "(")[:-1].replace(" ", "_").upper()
+            function = function_name(spelled(token + "(")[:-1]).replace(" ", "_").upper()
             known = function in F.PUBLIC_FUNCTIONS or function == "GAME"
             if key in macro.ins and key not in self.by_key:  # else target() refuses it
                 if known:  # the function, or a table that the call gives?
