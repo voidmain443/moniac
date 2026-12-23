@@ -4225,6 +4225,26 @@ def _twice(make, small: int, seconds: float) -> None:
     assert second < 3 * first + 0.05 * _pace(), f"{first:.2f} s, then {second:.2f} s"
 
 
+def _four_times(make, small: int, seconds: float) -> None:
+    """``make(n)()`` for ``small`` and for four times ``small``: the larger within
+    ``seconds`` at the pace of this machine, and in no more than seven times the time of
+    the smaller one, where a scan inside a scan takes sixteen times. The wider step shows
+    a scan whose step is small: at twice the size it hides behind the rest of the work."""
+
+    def best(n: int) -> float:
+        read = make(n)
+        times = []
+        for _ in range(3):
+            began = time.perf_counter()
+            read()
+            times.append(time.perf_counter() - began)
+        return min(times)
+
+    first, second = best(small), best(4 * small)
+    assert second < seconds * _pace(), f"{second:.2f} s"
+    assert second < 7 * first + 0.05 * _pace(), f"{first:.2f} s, then {second:.2f} s"
+
+
 def test_the_new_limits_are_the_numbers_of_the_guide():
     from moniac.io import arrays, xmile_expr
 
@@ -4505,6 +4525,54 @@ def test_a_file_twice_as_long_takes_about_twice_as_long():
         "x2[e3]": 2,
     }
     assert _last(lookups(1)())["a0"] == 50
+
+
+def test_thousands_of_ranges_and_of_dimensions_take_time_that_grows_with_their_number():
+    """Found when a time test of the review of phase 2 failed in CI: a scan inside a scan
+    in two more places, each with a step so small that it took a file of half a megabyte
+    to see it. For every variable the reader of Vensim went through all the ranges that
+    have its elements, so 24,000 ranges of one element and as many variables took 6.5 s.
+    And ``from_ir`` copied the dimensions of the model for each dimension that it added:
+    32,000 of them took 1.8 s."""
+
+    def equal(n: int):  # every range has the elements of all the others
+        text = "".join(f"q{i}: e0 ~~|\n" for i in range(n))
+        text += "".join(f"x{i}[e0] = {i} ~~|\n" for i in range(n)) + VENSIM_END
+        return lambda: mn.read_vensim(text)
+
+    def dimensions(n: int):  # a model in the IR with a dimension for each of n names
+        tree = replace(
+            mn.parse("aux x = 1\n").to_ir(),
+            dims=tuple(mn.ir.Dimension(f"q{i}", (f"e{i}",)) for i in range(n)),
+        )
+        return lambda: mn.from_ir(tree)
+
+    _four_times(equal, 4_000, 2)  # 0.14 s and 0.54 s; 0.28 s and 3.0 s before
+    _four_times(dimensions, 8_000, 1)  # 0.01 s and 0.06 s; 0.13 s and 1.8 s before
+    m = equal(3)()
+    assert [m.dims_of(f"x{i}") for i in range(3)] == [("q0",)] * 3  # the first of the file
+    assert _last(m) == {"x0[e0]": 0, "x1[e0]": 1, "x2[e0]": 2}
+    # of the ranges with the same elements, a variable has the first of the file that one
+    # of its definitions names, whatever the order of the definitions, and else the first
+    named = mn.read_vensim(
+        "a: e0, e1 ~~|\nb: e1, e0 ~~|\nc: e0, e1 ~~|\nd: e0, e1 ~~|\n"
+        "x[d] :EXCEPT: [e0] = 1 ~~|\nx[c] :EXCEPT: [e1] = 2 ~~|\n"
+        "y[e1] = 3 ~~|\ny[e0] = 4 ~~|\n"
+        "z[b] :EXCEPT: [e0] = 5 ~~|\nz[e0] = 6 ~~|\n" + VENSIM_END
+    )
+    assert [named.dims_of(v) for v in "xyz"] == [("c",), ("a",), ("b",)]
+    assert _last(named) == {
+        "x[e0]": 2,
+        "x[e1]": 1,
+        "y[e0]": 4,
+        "y[e1]": 3,
+        "z[e1]": 5,
+        "z[e0]": 6,
+    }
+    assert len(dimensions(5)().dims) == 5
+    twice = replace(dimensions(2)().to_ir(), dims=(mn.ir.Dimension("q", ("e",)),) * 2)
+    with pytest.raises(mn.ModelError, match="dimension 'q' twice"):
+        mn.from_ir(twice)
 
 
 def test_a_definition_without_exceptions_looks_at_no_element_of_its_range():

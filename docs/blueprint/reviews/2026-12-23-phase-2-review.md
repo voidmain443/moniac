@@ -487,6 +487,22 @@ calls that write, check, run and draw a model were then tried with nine shapes o
 equation, up to 1,500 terms and 190 levels, from the top of a script and from 300 frames
 deeper: each raises an error of moniac's or none.
 
+CI then failed in one of its 14 jobs, on macOS under Python 3.13: the time test of B10
+read a file four times as long in 7.7 times the time, where it allows 7. The fix of B10
+had left a scan inside a scan whose step is small. For every variable the reader went
+through all the ranges that have its elements, so 24,000 ranges of one element with a
+variable each took 6.5 s; they take 0.9 s. Looking for the same fault, the coordinator
+found it in `from_ir`, which copied the dimensions of the model for each dimension that
+it added: 32,000 dimensions took 1.8 s and take 0.06 s. Both are fixed on the working
+branch, with a test that compares a size with four times that size, since the scan hid
+behind the rest of the work at twice the size. The reader before and after the fix read
+24,000 random files in which several ranges have the same elements, with and without
+`strict=True`: the dimensions of every variable, the entries of the report, the numbers
+of a run, the saved text and every error are the same. Thirteen shapes of a model with
+thousands of ranges, dimensions and variables then took time in proportion to their
+number, to read from Vensim, XMILE, SD-Markdown and the IR, and five of them to compile
+and to run as well.
+
 What version 0.2.0 read and is an error now: a Vensim file that makes more than 20,000
 parts of one variable, or that writes out more than 50,000 names, numbers, signs and
 calls for single elements. A function that gets a text in quotes stopped the first run

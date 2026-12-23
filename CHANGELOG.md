@@ -511,7 +511,9 @@ All notable changes are listed here. The format follows
     (`ALLOCATE AVAILABLE`) passes the import, and the first run names it, as the guide
     says. Such a name has at most six words. The order of `SMOOTH N` from a variable of a
     macro is an entry in the report.
-  - Many subscript ranges with a variable each are read in time that grows with the file.
+  - Many subscript ranges with a variable each are read in time that grows with the
+    file, also where thousands of ranges have the same elements. `mn.from_ir()` builds a
+    model with thousands of dimensions in time that grows with their number.
   - The conformance page shows text of a model file as text, and the script downloads and
     unpacks at most a fixed number of bytes.
 - Numbers and runs, after the review of phase 2.

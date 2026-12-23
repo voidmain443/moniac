@@ -264,7 +264,8 @@ class Arrays:
         self.numbers: dict[str, int] = {}  # element -> its number as a value
         self.sets: dict[str, frozenset[str]] = {}  # range -> its elements
         self.holders: dict[str, list[Range]] | None = None  # element -> ranges, largest first
-        self.equal: dict[frozenset[str], list[str]] | None = None  # elements -> their ranges
+        # elements -> the ranges that have them, each with its place in the file
+        self.equal: dict[frozenset[str], dict[str, int]] | None = None
         self.reserved: set[str] = set()  # the reserved names reported as elements
         self.budget = Budget()
         # what an equation costs each time it is written (the reader knows the macros)
@@ -415,12 +416,15 @@ class Arrays:
             for key, (_, at) in zip(keys, lhs):
                 covered.update(self.members(key, at))
             same = self.with_elements(frozenset(covered))
-            named = [k for k in same if k in keys]
             if not same:
                 self.family[ident] = None
                 self.report.skipped("subscript_cover", f"line {line}", name)
                 return
-            family.append((named or same)[0])
+            # the first of them in the file that a definition names, or else the first;
+            # each key is looked up, because a file may give thousands of ranges the
+            # same elements and ask this for thousands of variables
+            named = [k for k in keys if k in same]
+            family.append(min(named, key=same.__getitem__) if named else next(iter(same)))
         if len(set(family)) != len(family):  # a variable has each dimension once
             self.family[ident] = None
             twice = next(k for i, k in enumerate(family) if k in family[:i])
@@ -580,14 +584,15 @@ class Arrays:
             self.sets[r.key] = frozenset(r.elements or ())
         return self.sets[r.key]
 
-    def with_elements(self, labels: frozenset[str]) -> list[str]:
+    def with_elements(self, labels: frozenset[str]) -> dict[str, int]:
         """The ranges that have the elements ``labels`` and no others, in the order of the
-        file. The table is made once: a file may ask this for every variable."""
+        file, each with its place in that order. The table is made once: a file may ask
+        this for every variable."""
         if self.equal is None:
             self.equal = {}
-            for r in self.ranges.values():
-                self.equal.setdefault(self.set_of(r), []).append(r.key)
-        return self.equal.get(labels, [])
+            for place, r in enumerate(self.ranges.values()):
+                self.equal.setdefault(self.set_of(r), {})[r.key] = place
+        return self.equal.get(labels, {})
 
     def holds(self, r: Range, label: str) -> bool:
         """Whether ``label`` is an element of ``r`` (asked once for each part)."""
