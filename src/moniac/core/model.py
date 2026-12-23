@@ -1401,40 +1401,52 @@ class _Inputs:
         self.values[name] = np.array(np.broadcast_to(got, shape), dtype=float)
 
 
-def changed_constant(
-    model: Model, values: Mapping[str, Any], key: str, value: Any
-) -> tuple[str, np.ndarray] | None:
-    """The constant with dimensions that ``key`` names, whole or one element of it, and
-    its values after ``value`` was given to it, as :func:`prepare_inputs` takes one.
+class ConstantChanges:
+    """The constants with dimensions of a model while keys change them one after the
+    other, as :func:`prepare_inputs` does with the ``params`` of a run.
 
-    ``values`` are the constants as they stand; what ``value`` leaves out keeps them.
-    None when ``key`` names no constant with dimensions.
+    ``values`` are the constants as they stand, those of a simulator. Without them the
+    changes start from the values of the model, and of its constants only those that a
+    change needs are read. Either way the model is read once for all the keys: thousands
+    of them take time that grows with their number.
     """
-    comp = model.compiled
-    if not comp.space:
-        return None
-    inputs = _Inputs(model, comp)
-    inputs.values.update({k: np.array(v) if np.ndim(v) else v for k, v in values.items()})
-    name = _change(inputs, key, value)
-    if name is None:
-        return None
-    if inputs.sizes:
-        raise SimulationError(msg("simulator_one_run"))
-    return name, inputs.values[name]
 
+    def __init__(self, model: Model, values: Mapping[str, Any] | None = None):
+        self.model = model
+        comp = model.compiled
+        self.inputs = _Inputs(model, comp, given=values is not None) if comp.space else None
+        if self.inputs is not None and values is not None:
+            self.inputs.values.update(
+                {k: np.array(v) if np.ndim(v) else v for k, v in values.items()}
+            )
 
-def _change(inputs: _Inputs, key: str, value: Any) -> str | None:
-    """Give ``value`` to the constant with dimensions that ``key`` names, whole or one
-    element of it. Its name, or None when ``key`` names no constant with dimensions."""
-    part = inputs.element_key(key)
-    if part is not None:
-        inputs.set_part(key, part[0], part[1], value)
-        return part[0]
-    e = inputs.model.elements.get(key)
-    if e is None or e.kind != "const" or not inputs.dims(key):
-        return None
-    inputs.set_all(key, value)
-    return key
+    def change(self, key: str, value: Any) -> tuple[str, np.ndarray] | None:
+        """Give ``value`` to the constant with dimensions that ``key`` names, whole or one
+        element of it: its name and its values after the change, or None when ``key``
+        names no constant with dimensions. What ``value`` leaves out keeps its value, and
+        a constant that is an equation of others starts from its value at this moment."""
+        inputs = self.inputs
+        if inputs is None:
+            return None
+        part = inputs.element_key(key)
+        if part is not None:
+            name = part[0]
+            inputs.set_part(key, name, part[1], value)
+        else:
+            e = self.model.elements.get(key)
+            if e is None or e.kind != "const" or not inputs.dims(key):
+                return None
+            name = key
+            inputs.set_all(name, value)
+        if inputs.sizes:
+            raise SimulationError(msg("simulator_one_run"))
+        return name, inputs.values[name]
+
+    def number(self, name: str, value: float) -> None:
+        """A constant without dimensions got the number ``value``: a constant that is an
+        equation and that a later key changes is made of it."""
+        if self.inputs is not None:
+            self.inputs.values[name] = np.float64(value)
 
 
 def changed_constants(
@@ -1446,27 +1458,21 @@ def changed_constants(
 
     The values are those of a run with ``changes`` as its ``params``
     (:func:`prepare_inputs`): a constant that is an equation of others starts from its
-    value at the changes before it. The model is read once for all the keys, and of its
-    constants only those that the changes need, so the time grows with the changes.
+    value at the changes before it.
     """
-    comp = model.compiled
-    if not comp.space:
-        return {}, dict(changes)
-    inputs = _Inputs(model, comp, given=False)
-    names: dict[str, None] = {}
+    made = ConstantChanges(model)
+    arrays: dict[str, np.ndarray] = {}
     rest: dict[str, Any] = {}
     for key, value in changes.items():
-        name = _change(inputs, key, value)
-        if name is not None:
-            names[name] = None
+        changed = made.change(key, value)
+        if changed is not None:
+            arrays[changed[0]] = changed[1]
             continue
         rest[key] = value
         e = model.elements.get(key)
         if e is not None and e.kind == "const" and np.ndim(value) == 0 and not callable(value):
-            inputs.values[key] = np.float64(value)  # an equation further on is made of it
-    if inputs.sizes:
-        raise SimulationError(msg("simulator_one_run"))
-    return {n: inputs.values[n] for n in names}, rest
+            made.number(key, value)
+    return arrays, rest
 
 
 def prepare_inputs(

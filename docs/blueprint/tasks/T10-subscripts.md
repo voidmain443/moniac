@@ -601,6 +601,11 @@ merge, each with a test that fails on the merged code.
   what a frame says about its columns (`attrs`) each time, in 0.2.0 too. A run of 4,000
   columns took 23 s to send and takes 0.05 s; a model of 6,400 variables without
   dimensions took 23 s to open for the same reason.
+- `Simulator.set` read the model again for each key that names a constant with
+  dimensions: 4,000 keys took 20 s and take 0.06 s (`ConstantChanges`). A call that was
+  refused at a later key kept the keys before it, in 0.2.0 too: the simulator said that
+  the constant had changed while the run went on with the old value. A call sets all
+  that it names or nothing now.
 
 For the maintainer to confirm: a constant that is an equation has no slider; a request
 names a column exactly as the run does; the server keeps one own baseline.

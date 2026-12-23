@@ -4669,6 +4669,102 @@ def test_the_studio_starts_and_sends_a_run_in_time_that_grows_with_the_model(tmp
     assert not nowhere.exists()
 
 
+def test_a_simulator_sets_thousands_of_elements_in_time_that_grows_with_their_number():
+    """For every key that names a constant with dimensions, whole or by element,
+    ``Simulator.set`` read the model again and copied the values of all its constants.
+    4,000 elements took 20 s to set and take 0.06 s."""
+
+    def many(n: int):
+        text = "".join(f"dim q{i}: e{i}, f{i}\nconst x{i}[q{i}] = 1\n" for i in range(n))
+        m = mn.parse(text + "stock s = 0\nflow f: -> s = x0[e0] + 10 * x1[f1]\n@sim stop=4\n")
+        keys = {f"x{i}[{e}{i}]": 2 for i in range(n) for e in "ef"}
+        sim = m.simulator()
+        return lambda: sim.set(keys)
+
+    _four_times(many, 125, 1)  # 0.001 s and 0.005 s; 0.07 s and 1.2 s before
+    sim = many(3)()
+    assert sim.run_to_end()["s"].tolist() == [0, 22, 44, 66, 88]
+    assert sim.changes["name"].tolist() == [f"x{i}[{e}{i}]" for i in range(3) for e in "ef"]
+
+    # the keys of one call are read in their order, as the changes of a run are: a
+    # constant that is an equation starts from its value at the changes before it
+    m = mn.parse(
+        "dim r: x, y\nconst a = 2\nconst k[r] = 1, 2\nconst c[r] = a * k[r]\n"
+        "stock s[r] = 0\nflow f[r]: -> s = c[r]\n@sim stop=2 dt=1\n"
+    )
+    for changes, last in (
+        ({"a": 5, "c[y]": 1}, [10, 2]),
+        ({"c[y]": 1, "a": 5}, [4, 2]),
+        ({"k[x]": 3, "c[y]": 1, "a": 5}, [12, 2]),
+        ({"c": {"y": 1}, "k": 4}, [4, 2]),
+        ({"c[y]": 1, "c[x]": 7, "a": 9}, [14, 2]),
+        ({"k": [3, 4], "a": 1, "c[x]": 0}, [0, 8]),
+        ({"c": 6, "c[x]": 1}, [2, 12]),
+    ):
+        run = m.run(changes)
+        assert [run["s[x]"].iloc[-1], run["s[y]"].iloc[-1]] == last, changes
+        sim = m.simulator()
+        assert sim.set(changes) is sim
+        got = sim.run_to_end()
+        for column in ("s[x]", "s[y]"):
+            assert got[column].tolist() == run[column].tolist(), (changes, column)
+    # several calls are one call with their keys
+    sim = m.simulator()
+    sim.set({"c[y]": 1}).set({"c[x]": 7}).set(a=9)
+    got = sim.run_to_end()
+    assert [got["s[x]"].tolist(), got["s[y]"].tolist()] == [[0, 7, 14], [0, 1, 2]]
+    assert sim.changes["name"].tolist() == ["c[y]", "c[x]", "a"]
+
+
+def test_a_call_of_set_that_is_refused_leaves_the_simulator_as_it_was():
+    """A simulator kept the keys before the one that was refused, in 0.2.0 too. It said
+    that their constants had the new values and listed the changes, while the run went on
+    with the old values until the next call of ``set``, which then took them over."""
+    m = mn.parse("const a = 1\nconst b = 2\nstock s = 0\nflow f: -> s = a + b\n@sim stop=4 dt=1\n")
+
+    def fails(t):
+        raise ZeroDivisionError("no value at this time")
+
+    for refused, error in (
+        ({"a": 5, "nowhere": 1}, mn.MoniacError),
+        ({"a": 5, "s": 1}, mn.MoniacError),
+        ({"a": 5, "b": "much"}, ValueError),
+        ({"a": 5, "b": [1, 2]}, TypeError),
+        ({"a": 5, "b": fails}, ZeroDivisionError),
+    ):
+        sim = m.simulator()
+        sim.step()
+        with pytest.raises(error):
+            sim.set(refused)
+        assert (sim["a"], sim["b"]) == (1, 2), refused
+        assert sim.changes.empty, refused
+        sim.set(b=3)  # the next call sets what it names, and nothing of the call before it
+        assert sim.run_to_end()["s"].tolist() == [0, 3, 7, 11, 15], refused
+        assert sim.changes["name"].tolist() == ["b"], refused
+
+    # with dimensions: no element that the constant has not, no value for each of several
+    # runs, and nothing of the keys before them
+    m = mn.parse(
+        "dim r: x, y\nconst a = 2\nconst k[r] = 1, 2\nconst c[r] = a * k[r]\n"
+        "stock s[r] = 0\nflow f[r]: -> s = c[r]\n@sim stop=2 dt=1\n"
+    )
+    sim = m.simulator()
+    sim.set({"c[x]": 7})
+    for refused in (
+        {"k[x]": 50, "c[nowhere]": 3},
+        {"a": 50, "c[y]": [1, 2, 3]},
+        {"c[x]": 50, "c": np.ones((3, 2))},
+        {"c": {"y": 50}, "k": {"nowhere": 1}},
+    ):
+        with pytest.raises(mn.MoniacError):
+            sim.set(refused)
+        assert (sim["a"], sim["k"].tolist(), sim["c"].tolist()) == (2, [1, 2], [7, 4]), refused
+    sim.set(a=9)
+    got = sim.run_to_end()
+    assert [got["s[x]"].tolist(), got["s[y]"].tolist()] == [[0, 7, 14], [0, 4, 8]]
+    assert sim.changes["name"].tolist() == ["c[x]", "a"]
+
+
 def test_a_definition_without_exceptions_looks_at_no_element_of_its_range():
     """Found when the fix of F10 was read: it made a set of every range on the left side
     of a definition for its exceptions, also where the definition has none. An equation

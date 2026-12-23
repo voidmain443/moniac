@@ -568,12 +568,17 @@ All notable changes are listed here. The format follows
     as in a single run (SEM-VAL-3); they gave `x`.
   - A constant named `x_DT` or `a_F_RANDOM` no longer keeps a model from the adaptive
     methods (SEM-INT-5).
-  - A thought experiment and a run that give thousands of elements of constants a value
-    by name (`"capacity[provinces]"`) take time that grows with their number.
+  - A thought experiment, a run and `Simulator.set` that give thousands of elements of
+    constants a value by name (`"capacity[provinces]"`) take time that grows with their
+    number.
   - The studio sends a run of thousands of columns in time that grows with their number.
     It asked the run for one column at a time, which took the square: 23 s for 4,000
     columns, and 0.05 s now. A request for a column that the run does not have, such as
     a name with a blank in it, is answered as a request the server refuses.
+  - A call of `Simulator.set` that is refused leaves the simulator as it was. It kept the
+    keys before the one that was refused: `sim["rate"]` and `sim.changes` said that the
+    constant had changed, while the run went on with the old value until the next call
+    of `set`.
 - Readers, units and messages, after a review of the whole engine:
   - A line of a model is read in time in proportion to its length. A run of blanks took up
     to the cube of its length in `mn.parse` and the fourth power in `mn.cld`: 5 s for a
