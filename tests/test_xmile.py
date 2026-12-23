@@ -386,8 +386,8 @@ SKIPS = {
     "module": '<module name="x"><connect to="a" from="b"/></module>',
     "module_reference": '<aux name="x"><eqn>hares.density * 2</eqn></aux>',
     "conveyor": '<stock name="x"><eqn>1</eqn><conveyor><len>3</len></conveyor></stock>',
-    "non_negative_stock": '<stock name="x"><eqn>1</eqn><outflow>f</outflow><non_negative/></stock>'
-    '<flow name="f"><eqn>1</eqn></flow>',
+    "non_negative_inflow": '<stock name="x"><eqn>1</eqn><inflow>f</inflow><non_negative/></stock>'
+    '<flow name="f"><eqn>1 - Time</eqn></flow>',
     "no_equation": '<aux name="x"><doc>nothing</doc></aux>',
     "gf_type": '<gf name="x" type="discrete"><xpts>0,1</xpts><ypts>1,1</ypts></gf>',
     "gf_type ": '<aux name="x"><eqn>Time</eqn><gf type="extrapolate"><xpts>0,1</xpts>'
@@ -406,7 +406,7 @@ def test_what_moniac_cannot_read_is_skipped_and_reported(what):
     assert entry["where"].startswith("/xmile/model/variables/") and "'x'" in entry["where"]
     assert set(entry["message"]) == {"en", "ko"} and "x" in entry["message"]["ko"]
     assert "kept" in m
-    if what.strip() not in ("non_negative_stock", "flow_missing"):
+    if what.strip() not in ("non_negative_inflow", "flow_missing"):
         assert "x" not in m  # the element was left out
     with pytest.raises(mn.ParseError, match=r"strict=True.*/xmile/model/variables/"):
         mn.read_xmile(text, strict=True)
@@ -442,6 +442,210 @@ def test_a_non_negative_stock_that_nothing_lowers_loses_nothing():
             '<flow name="f"><eqn>-1</eqn></flow>',
             strict=True,
         )
+
+
+# a stock of 5 with two outflows of 2 a step: "a" in both directions, "b" one way only
+DRAINED = """
+      <stock name="s"><eqn>5</eqn><outflow>{first}</outflow><outflow>{second}</outflow>
+        <non_negative/></stock>
+      <flow name="a"><eqn>2</eqn></flow>
+      <flow name="b"><eqn>2</eqn><non_negative/></flow>
+"""
+
+
+def test_a_non_negative_stock_limits_its_outflows_in_the_order_it_lists_them():
+    """XMILE 4.2 and 4.8.4: each outflow takes at most what the stock holds for one time
+    step, less what the outflows listed before it took."""
+    m = read(DRAINED.format(first="a", second="b"), strict=True)
+    df = m.run()
+    assert df["s"].tolist() == [5, 1, 0, 0, 0]
+    assert df["a"].tolist() == [2, 1, 0, 0, 0] and df["b"].tolist() == [2, 0, 0, 0, 0]
+    assert str(m.elements["a"].equation) == "MIN(2, s / dt)"
+    assert str(m.elements["b"].equation) == "MAX(MIN(2, s / dt - a), 0)"
+    changed = [(e["what"], e["name"]) for e in entries(m, "changed")]
+    assert changed == [
+        ("non_negative_flow", "b"),
+        ("non_negative_outflow", "a"),
+        ("non_negative_outflow", "b"),
+    ]
+    entry = entries(m, "changed")[-1]
+    assert "'s'" in entry["message"]["en"] and "'s'" in entry["message"]["ko"]
+    assert "MIN(" in entry["message"]["en"] and "타임스텝" in entry["message"]["ko"]
+    # the other order gives the other flow the first share
+    df = read(DRAINED.format(first="b", second="a")).run()
+    assert df["b"].tolist() == [2, 1, 0, 0, 0] and df["a"].tolist() == [2, 0, 0, 0, 0]
+
+
+def test_an_inflow_that_can_be_negative_is_not_limited_and_the_report_says_so():
+    """The limit is on the outflows only (4.8.4). Below zero, an outflow in both
+    directions flows back in, and one that goes one way only stays at zero."""
+    both = read(
+        '<stock name="s"><eqn>1</eqn><inflow>g</inflow><outflow>a</outflow><non_negative/></stock>'
+        '<flow name="g"><eqn>-3</eqn></flow><flow name="a"><eqn>1</eqn></flow>'
+    )
+    assert both.run()["s"].tolist() == [1, -3, -3, -3, -3]
+    assert both.run()["a"].tolist() == [1, -3, -3, -3, -3]
+    (entry,) = entries(both, "skipped")
+    assert (entry["what"], entry["name"]) == ("non_negative_inflow", "s")
+    assert "'g'" in entry["message"]["en"] and "'g'" in entry["message"]["ko"]
+    one_way = read(
+        '<stock name="s"><eqn>1</eqn><inflow>g</inflow><outflow>a</outflow><non_negative/></stock>'
+        '<flow name="g"><eqn>-3</eqn></flow><flow name="a"><eqn>1</eqn><non_negative/></flow>'
+    )
+    assert one_way.run()["a"].tolist() == [1, 0, 0, 0, 0]
+    assert one_way.run()["s"].tolist() == [1, -3, -6, -9, -12]
+    with pytest.raises(mn.ParseError, match="non-negative in the file"):
+        read(
+            '<stock name="s"><eqn>1</eqn><inflow>g</inflow><non_negative/></stock>'
+            '<flow name="g"><eqn>-3</eqn></flow>',
+            strict=True,
+        )
+    # an inflow that is a number that is not negative, or that goes one way only, is safe
+    for inflow in (
+        '<aux name="g"><eqn>3</eqn></aux>',
+        '<flow name="g"><eqn>-3</eqn><non_negative/></flow>',
+    ):
+        read(
+            '<stock name="s"><eqn>1</eqn><inflow>g</inflow><non_negative/></stock>' + inflow,
+            strict=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("file", "model", "own", "limited"),
+    [
+        ("<stock><non_negative/></stock>", "", "", True),
+        (
+            "<stock><non_negative/></stock>",
+            "<stock><non_negative>false</non_negative></stock>",
+            "",
+            False,
+        ),
+        ("", "<stock><non_negative/></stock>", "", True),
+        ("<stock><non_negative/></stock>", "<flow><non_negative/></flow>", "", True),
+        ("<stock><non_negative/></stock>", "", "<non_negative>false</non_negative>", False),
+        ("<non_negative/>", "", "", True),
+        ("<non_negative/><stock><non_negative>false</non_negative></stock>", "", "", False),
+        ("", "", "<non_negative/>", True),
+        ("<non_negative>false</non_negative>", "", "<non_negative/>", True),
+    ],
+)
+def test_behavior_makes_stocks_non_negative_and_a_stock_can_say_otherwise(
+    file, model, own, limited
+):
+    """XMILE 2.6: the stock's own setting, then the model's <behavior>, then the file's;
+    in a <behavior>, the section for stocks before the setting for every element."""
+    text = document(
+        f'<stock name="s"><eqn>1</eqn><outflow>f</outflow>{own}</stock>'
+        '<flow name="f"><eqn>2</eqn></flow>',
+        extra=f"<behavior>{file}</behavior>" if file else "",
+    )
+    if model:
+        text = text.replace("<model>", f"<model><behavior>{model}</behavior>")
+    df = mn.read_xmile(text, strict=True).run()
+    assert df["s"].tolist() == ([1, 0, 0, 0, 0] if limited else [1, -1, -3, -5, -7])
+
+
+def test_a_flow_between_non_negative_stocks_and_a_flow_out_of_two_of_them():
+    m = read(
+        """
+      <stock name="a"><eqn>5</eqn><outflow>f</outflow><non_negative/></stock>
+      <stock name="b"><eqn>0</eqn><inflow>f</inflow><non_negative/></stock>
+      <flow name="f"><eqn>2</eqn></flow>
+      <stock name="p"><eqn>3</eqn><outflow>d</outflow><non_negative/></stock>
+      <stock name="q"><eqn>10</eqn><outflow>d</outflow><non_negative/></stock>
+      <flow name="d"><eqn>2</eqn></flow>
+    """,
+        strict=True,
+    )
+    df = m.run()
+    assert df["a"].tolist() == [5, 3, 1, 0, 0] and df["b"].tolist() == [0, 2, 4, 5, 5]
+    assert df["f"].tolist() == [2, 2, 1, 0, 0]
+    # one value for the flow, which each stock loses: the smaller of the two limits
+    assert df["d"].tolist() == [2, 1, 0, 0, 0] and df["q"].tolist() == [10, 8, 7, 7, 7]
+    assert str(m.elements["d"].equation) == "MIN(MIN(2, p / dt), q / dt)"
+    entry = next(e for e in entries(m, "changed") if e["name"] == "d")
+    assert "'p', 'q'" in entry["message"]["en"]
+
+
+def test_non_negative_stocks_with_dimensions_limit_each_element():
+    m = mn.read_xmile(
+        document(
+            """
+      <stock name="s"><dimensions><dim name="r"/></dimensions>
+        <element subscript="a"><eqn>3</eqn></element><element subscript="b"><eqn>1</eqn></element>
+        <outflow>f</outflow><outflow>g</outflow><non_negative/></stock>
+      <flow name="f"><dimensions><dim name="r"/></dimensions><eqn>2</eqn></flow>
+      <flow name="g"><dimensions><dim name="r"/></dimensions>
+        <element subscript="a"><eqn>1</eqn></element><element subscript="b"><eqn>1</eqn></element>
+      </flow>
+    """,
+            extra='<dimensions><dim name="r"><elem name="a"/><elem name="b"/></dim></dimensions>',
+        ),
+        strict=True,
+    )
+    df = m.run()
+    assert df["s[a]"].tolist() == [3, 0, 0, 0, 0] and df["s[b]"].tolist() == [1, 0, 0, 0, 0]
+    assert df["f[a]"].tolist() == [2, 0, 0, 0, 0] and df["f[b]"].tolist() == [1, 0, 0, 0, 0]
+    assert df["g[a]"].tolist() == [1, 0, 0, 0, 0] and df["g[b]"].tolist() == [0, 0, 0, 0, 0]
+    # an outflow with other dimensions than the stock gets no limit, and the report says so
+    other = mn.read_xmile(
+        document(
+            '<stock name="s"><dimensions><dim name="r"/></dimensions><eqn>1</eqn>'
+            "<outflow>h</outflow><non_negative/></stock>"
+            '<flow name="h"><eqn>2</eqn></flow>',
+            extra='<dimensions><dim name="r"><elem name="a"/><elem name="b"/></dim></dimensions>',
+        )
+    )
+    (entry,) = entries(other, "skipped")
+    assert (entry["what"], entry["name"]) == ("non_negative_dims", "s")
+    assert str(other.elements["h"].equation) == "2"
+
+
+def test_an_outflow_that_the_file_lacks_takes_no_share():
+    m = read(
+        '<stock name="s"><eqn>3</eqn><outflow>nowhere</outflow><outflow>f</outflow>'
+        '<non_negative/></stock><flow name="f"><eqn>2</eqn></flow>'
+    )
+    assert [e["what"] for e in entries(m, "skipped")] == ["flow_missing"]
+    assert str(m.elements["f"].equation) == "MIN(2, s / dt)"
+    assert m.run()["s"].tolist() == [3, 1, 0, 0, 0]
+
+
+def test_the_limit_is_the_same_under_runge_kutta():
+    """XMILE gives no rule for other methods than Euler: the limit is written the same,
+    with DT, and every stage of the method computes it."""
+    text = document(
+        DRAINED.format(first="a", second="b").replace("<outflow>b</outflow>", ""),
+        '<sim_specs method="RK4"><start>0</start><stop>4</stop><dt>1</dt></sim_specs>',
+    )
+    df = mn.read_xmile(text, strict=True).run()
+    # from t=1 on a stage is limited: the last stage of that step takes 1, the others 2
+    np.testing.assert_allclose(df["s"].to_numpy(), [5, 3, 3 - 11 / 6, 0.4375, 0.1640625])
+
+
+def test_a_model_read_with_the_limit_is_written_with_it_and_not_as_non_negative():
+    m = read(DRAINED.format(first="a", second="b"), strict=True)
+    text = m.to_xmile()
+    assert "non_negative" not in text and "<eqn>MAX(MIN(2, s / DT - a), 0)</eqn>" in text
+    back = mn.read_xmile(text, strict=True)
+    assert not [e for e in entries(back) if "non_negative" in e["what"]]
+    assert back.run().equals(m.run())
+
+
+def test_the_limits_of_a_stock_with_many_outflows_are_counted_before_they_are_written():
+    def stock(count: int) -> str:
+        outflows = "".join(f"<outflow>f{i}</outflow>" for i in range(count))
+        flows = "".join(f'<flow name="f{i}"><eqn>1</eqn></flow>' for i in range(count))
+        return f'<stock name="s"><eqn>1000</eqn>{outflows}<non_negative/></stock>{flows}'
+
+    m = read(stock(200))
+    last = next(e.equation for e in m.to_ir() if e.name == "f199")
+    assert {n.id for n in mn.ir.walk(last) if isinstance(n, mn.ir.Name)} == {
+        "s", "dt", *(f"f{i}" for i in range(199))
+    }  # fmt: skip
+    with pytest.raises(mn.ParseError, match="50000"):
+        read(stock(300))  # 300 * 299 names of earlier outflows
 
 
 def test_the_diagram_is_ignored_and_the_report_is_plain_data():

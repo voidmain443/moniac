@@ -12,8 +12,14 @@ name with ``!`` after it mean every element, for ``SUM``, ``PROD``, ``MIN``, ``M
 ``MEAN`` and ``SIZE`` of an array. A dimension may have at most
 :data:`moniac.io.arrays.MAX_ELEMENTS` elements.
 
-Not read: arrayed graphical functions, subscripts that are expressions, modules and macros, conveyors and queues, non-negative stocks, discrete
-graphical functions and the diagram. Each of these becomes an entry of the import report
+A non-negative stock limits its outflows, as XMILE defines it (sections 3.6.2 and 4.8.4):
+the reader writes the limit into their equations (:meth:`_Reader.limit_outflows`), as it
+writes ``MAX(flow, 0)`` for a flow that goes one way only, and the report says so for
+each flow.
+
+Not read: arrayed graphical functions, subscripts that are expressions, modules and
+macros, conveyors and queues, discrete graphical functions and the diagram. Each of these
+becomes an entry of the import report
 in ``model.meta["import"]`` (:mod:`moniac.io.report`), and ``strict=True`` raises an error
 instead of leaving a part of the model out. A function that moniac lacks is always an
 error, which names the function.
@@ -45,6 +51,7 @@ from ..i18n import msg
 from .arrays import (
     MAX_CELLS,
     MAX_LISTED,
+    NAME_FREE,
     Budget,
     Sizes,
     check_count,
@@ -822,12 +829,7 @@ class _Reader:
         equation = self.equation(var, self.text(var.node, "eqn"))
         if equation is None:
             return None
-        if var.tag == "stock":
-            if self.flag(var, "stock"):
-                if self.can_fall(var):
-                    self.report.skipped("non_negative_stock", var.where, name)
-                else:
-                    self.report.changed("non_negative_stock_free", var.where, name)
+        if var.tag == "stock":  # a non-negative one limits its outflows (limit_outflows)
             return ir.Element(var.ident, "stock", equation=equation, **common)
         if var.points is not None:
             equation = ir.Call("WITH_LOOKUP", (equation, ir.Points(var.points)))
@@ -861,11 +863,6 @@ class _Reader:
 
         if non_negative:
             self.report.changed("non_negative_flow", var.where, name)
-        if var.tag == "stock" and self.flag(var, "stock"):
-            if self.can_fall(var):
-                self.report.skipped("non_negative_stock", var.where, name)
-            else:
-                self.report.changed("non_negative_stock_free", var.where, name)
         kind = var.tag
         marked = var.node.get(f"{{{MONIAC_NAMESPACE}}}kind") == "const"
         if not parts:
@@ -1031,16 +1028,95 @@ class _Reader:
             equation = ir.Number(element.value if element.value is not None else 0.0)
         return replace(element, kind="flow", equation=equation, value=None)
 
-    def can_fall(self, stock: _Variable) -> bool:
-        """Whether a flow can lower ``stock``: it has an outflow, or an inflow that may
-        be negative. A non-negative stock that nothing can lower needs no limit."""
-        if self.children(stock.node, "outflow"):
-            return True
+    def negative_inflow(self, stock: _Variable, elements: dict[str, ir.Element]) -> str | None:
+        """The name of the first inflow of ``stock`` that can be negative, as the file
+        writes it, or None: a flow in both directions or an auxiliary that the stock uses
+        as a flow, unless its value is a number that is not negative."""
         for node in self.children(stock.node, "inflow"):
             flow = self.variables.get(canonical(node.text or ""))
-            if flow is None or flow.tag != "flow" or not self.flag(flow, "flow"):
-                return True
-        return False
+            if flow is None or flow.ident not in elements:
+                continue  # the entry flow_missing says so
+            if flow.tag == "flow" and self.flag(flow, "flow"):
+                continue
+            e = elements[flow.ident]
+            values = list(e.values or ())
+            if not values and not e.cases:
+                number = e.value if e.equation is None else ir.literal_number(e.equation)
+                values = [] if number is None else [number]
+            if values and not e.cases and all(v >= 0 for v in values):
+                continue
+            return flow.node.get("name", "")
+        return None
+
+    def limit_outflows(self, taken: list[_Variable], elements: dict[str, ir.Element]) -> None:
+        """Write the limit of every non-negative stock into the equations of its outflows.
+
+        XMILE makes a stock non-negative through its outflows (sections 3.6.2, 4.8.4): in
+        the order in which the stock lists them, which is their priority (4.2), each one
+        takes at most what the stock holds for one time step, less what the outflows
+        before it took, ``MIN(flow, stock / DT - earlier)``. A flow that goes one way only
+        stays at zero or above, ``MAX(MIN(flow, ...), 0)``; a flow that drains two
+        non-negative stocks is limited by both. Inflows are not counted, and an inflow
+        that can be negative is limited by nothing: through it the stock can go below
+        zero, which the report says. What the limits write is counted for the file
+        before it is written (:data:`moniac.io.arrays.MAX_WRITTEN`).
+        """
+        idents = self.by_ident()
+        limits: dict[str, list[tuple[_Variable, list[str], int]]] = {}
+        for var in taken:
+            if var.tag != "stock" or var.ident not in elements or not self.flag(var, "stock"):
+                continue
+            name = var.node.get("name", "")
+            outs: list[str] = []
+            for node in self.children(var.node, "outflow"):
+                flow = self.variables.get(canonical(node.text or ""))
+                if flow is not None and flow.ident in elements and flow.ident not in outs:
+                    outs.append(flow.ident)
+            negative = self.negative_inflow(var, elements)
+            if negative is not None:
+                self.report.skipped("non_negative_inflow", var.where, name, flow=negative)
+            elif not outs:
+                self.report.changed("non_negative_stock_free", var.where, name)
+            dims = elements[var.ident].dims
+            other = next((f for f in outs if elements[f].dims != dims), None)
+            if other is not None:  # one flow for several elements, or the other way
+                flow_name = idents[other].node.get("name", "")
+                self.report.skipped("non_negative_dims", var.where, name, flow=flow_name)
+                continue
+            long = 0  # the characters of long names of the outflows before this one
+            for i, flow in enumerate(outs):
+                # the stock, DT, the outflows before this one and the operators between
+                self.budget.write(2 * i + 4, var.where)
+                self.budget.write_text(long + max(0, len(var.ident) - NAME_FREE), var.where)
+                long += max(0, len(flow) - NAME_FREE)
+                limits.setdefault(flow, []).append((var, outs, i))
+        for flow, stocks in limits.items():
+            var = idents[flow]
+            element = elements[flow]
+            uniflow = var.tag == "flow" and self.flag(var, "flow")
+            shares = [(stock.ident, outs, i) for stock, outs, i in stocks]
+
+            if element.cases:
+                cases = tuple(
+                    ir.Case(c.subs, _limited(c.equation, c.subs, shares, uniflow))
+                    for c in element.cases
+                )
+                element = replace(element, cases=cases)
+            else:
+                assert element.equation is not None
+                element = replace(
+                    element, equation=_limited(element.equation, None, shares, uniflow)
+                )
+            shown = shown_text(var.node.get("name", ""))
+            for tree in element.equations():
+                check_depth(tree, var.where, shown)
+            elements[flow] = element
+            names = [s.node.get("name", "") for s, _, _ in stocks]
+            listed = ", ".join(f"'{shown_text(n)}'" for n in names[:5])
+            listed += f" (+{len(names) - 5})" if len(names) > 5 else ""
+            self.report.changed(
+                "non_negative_outflow", var.where, var.node.get("name"), stocks=listed
+            )
 
     def flag(self, var: _Variable, kind: str) -> bool:
         own = _flag(self.child(var.node, "non_negative"))
@@ -1081,6 +1157,7 @@ class _Reader:
                         s = elements[stock]
                         elements[stock] = replace(s, **{attr: (*getattr(s, attr), flow)})
             elements[flow] = element
+        self.limit_outflows(taken, elements)
 
 
 def _bind(
@@ -1100,6 +1177,43 @@ def _bind(
         return ir.Subscript(node.value, subs, node.reduce)
 
     return map_references(expr, one)
+
+
+def _limited(
+    eq: ir.Expr,
+    subs: tuple[str, ...] | None,
+    shares: list[tuple[str, list[str], int]],
+    uniflow: bool,
+) -> ir.Expr:
+    """The equation ``eq`` of an outflow with the limit of each non-negative stock that it
+    drains: ``shares`` has the stock, its outflows and the place of this one among them.
+    ``subs`` are the subscripts of a part of an arrayed flow, None for one equation for
+    all its elements. A flow that goes one way only was read as ``MAX(flow, 0)``, which
+    goes around the limits."""
+
+    def ref(name: str) -> ir.Expr:
+        return ir.Name(name) if subs is None else ir.Subscript(ir.Name(name), subs, ())
+
+    if uniflow and isinstance(eq, ir.Call) and eq.func == "MAX":
+        eq = eq.args[0]
+    for stock, outs, i in shares:
+        room: ir.Expr = ir.Binary("/", ref(stock), ir.Name("dt"))
+        if i:
+            room = ir.Binary("-", room, _sum([ref(f) for f in outs[:i]]))
+        eq = ir.Call("MIN", (eq, room))
+    return ir.Call("MAX", (eq, ir.Number(0))) if uniflow else eq
+
+
+def _sum(terms: list[ir.Expr]) -> ir.Expr:
+    """The sum of terms: in a row for a few, as a balanced tree for many, so that it
+    is no deeper than a row of terms may be (:data:`moniac.io.arrays.MAX_ROW`)."""
+    if len(terms) <= 16:
+        return functools.reduce(lambda a, b: ir.Binary("+", a, b), terms)
+    while len(terms) > 1:
+        pairs = zip(terms[::2], terms[1::2])
+        joined: list[ir.Expr] = [ir.Binary("+", a, b) for a, b in pairs]
+        terms = joined + terms[len(joined) * 2 :]
+    return terms[0]
 
 
 def _infinity(expr: ir.Expr) -> float | None:
@@ -1145,8 +1259,10 @@ def read_xmile(
     What the reader skipped or changed is in ``model.meta["import"]``, a dictionary with
     ``format`` and ``entries``; each entry has ``action`` (``"skipped"``, ``"changed"``
     or ``"ignored"``), ``what``, ``where`` (an XML path), ``name`` and ``message``.
-    Modules, macros, conveyors, non-negative stocks and arrayed graphical functions are
-    skipped. With
+    Modules, macros, conveyors and arrayed graphical functions are skipped. A
+    non-negative stock limits its outflows: each takes at most what the stock holds for
+    one time step, less what the outflows that the stock lists before it take, and the
+    reader writes that limit into their equations. With
     ``strict=True`` a skipped part raises :class:`~moniac.ParseError` instead. A function
     that moniac lacks is always an error that names it.
     """

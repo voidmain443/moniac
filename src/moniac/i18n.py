@@ -1506,9 +1506,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the graphical function of '{name}' has the type '{type}', which moniac cannot represent here; the variable was left out",
         "ko": "'{name}'의 표 함수는 종류가 '{type}'인데, moniac은 이를 여기서 나타낼 수 없습니다. 이 변수를 뺐습니다",
     },
-    "import_non_negative_stock": {
-        "en": "the stock '{name}' is non-negative in the file; moniac does not limit stocks, so it can go below zero here",
-        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있습니다. moniac은 저량을 제한하지 않으므로 여기서는 0 아래로 내려갈 수 있습니다",
+    "import_non_negative_inflow": {
+        "en": "the stock '{name}' is non-negative in the file, and its inflow '{flow}' can be negative. XMILE keeps such a stock from going negative by limiting its outflows only, so here it can go below zero through that inflow",
+        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있는데 유입량 '{flow}'이(가) 음수일 수 있습니다. XMILE은 이런 저량의 유출량만 제한해 음수를 막으므로, 여기서는 이 유입량 때문에 저량이 0 아래로 내려갈 수 있습니다",
+    },
+    "import_non_negative_dims": {
+        "en": "the stock '{name}' is non-negative in the file, and its outflow '{flow}' has other dimensions than the stock. moniac writes the limit of a stock only into outflows with its dimensions, so its outflows were not limited and it can go below zero here",
+        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있는데 유출량 '{flow}'의 차원이 저량과 다릅니다. moniac은 저량과 차원이 같은 유출량에만 제한을 쓰므로, 이 저량의 유출량은 제한하지 않았고 여기서는 저량이 0 아래로 내려갈 수 있습니다",
+    },
+    "import_non_negative_outflow": {
+        "en": "the flow '{name}' is an outflow of the non-negative stock {stocks}. As XMILE defines it, it takes at most what the stock holds for one time step, less what the outflows listed before it take: its equation is written as MIN(equation, stock / DT - those outflows)",
+        "ko": "유량 '{name}'은(는) 음수가 될 수 없는 저량 {stocks}의 유출량입니다. XMILE의 정의대로, 저량이 한 타임스텝 동안 가진 양에서 앞에 적힌 유출량이 가져가는 양을 뺀 만큼까지만 가져갑니다. 식을 MIN(식, 저량 / DT - 앞의 유출량)으로 썼습니다",
     },
     "import_non_negative_stock_free": {
         "en": "the stock '{name}' is non-negative in the file; no flow can lower it, so nothing is lost",
