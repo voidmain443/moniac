@@ -533,7 +533,7 @@ CONSTRUCTS = [
         "그 밖의 첨자 용법",
     ),
     (
-        r"uses 'EXPRESSION', and the file has no variable",
+        r"MACRO\([^']*' uses '[^']+', and the file has no variable",
         "a call of a macro that the file does not define (the conversion from Vensim left "
         "the macro out)",
         "파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다)",

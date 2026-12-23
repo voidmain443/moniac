@@ -8,6 +8,26 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- `mn.read_xmile` keeps non-negative stocks at zero or above as XMILE defines it: in
+  the order in which the stock lists them, each outflow takes at most what the stock
+  holds for one time step, less what the outflows before it take. The limit is written
+  into the equations of the outflows, with an entry in the import report for each. The
+  `<behavior>` of a model or of the file, and `<non_negative>false</non_negative>` on a
+  stock or a flow, decide which are non-negative. An inflow that can be negative is not
+  limited, and the report says so. `m.to_xmile()` writes the limit as it is.
+- `mn.read_xmile` reads modules and macros. A `<module>` and the `<model>` that it names
+  in the same file become a module of moniac, with `<connect>`, `access="input"` and
+  `"output"`, and qualified names (`.x`, `m.x`); a module of another file is never
+  opened, and the report says how to bring the files together. A `<macro>` with
+  parameters, a result and stocks, flows and auxiliaries becomes a macro of moniac,
+  under the limits of the macros of Vensim files, which the two readers share
+  (`moniac.io.macros`). Option filters, recursion, default values of parameters, a
+  macro's own settings and a macro in a namespace are left out with entries.
+- `m.to_xmile()` writes modules, as a `<model>` for each with a `<module>` and
+  `<connect>`s, and macros, as `<macro>`s. Every library model and every structure of
+  `moniac.patterns` reads back from its XMILE with the same results. `m.to_pysd()`
+  still refuses a model with modules or macros, and says why: PySD's reader of XMILE
+  puts every model of a file into one and reads no macro.
 - The importers read dimensions. `mn.read_vensim` turns subscript ranges into dimensions
   and subscripted variables into variables with `dims`: numbered ranges, constants as
   lists, equations for single elements and subranges, `SUM`, `PROD`, `VMIN`, `VMAX` and
@@ -282,6 +302,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The XMILE reader looked for the `<behavior>` of the model among all its children for
+  every stock and flow. In the old layout of Stella files, where the variables are the
+  children of `<model>`, 2,000 stocks with a flow each took 4 s to read, and twice as
+  many 16 s; they take 0.1 and 0.2 s now.
 - Modules and macros, after a security review. The ways in which the review made a small
   file exhaust the process end in an error before the memory is taken: a module cannot
   hold a copy of itself, the `from` lines of a document add at most 100,000 elements and

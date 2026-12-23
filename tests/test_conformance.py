@@ -178,6 +178,12 @@ def test_missing_columns_and_tolerances(conf):
             "macro out)",
         ),
         (
+            "/xmile/model/variables/aux[@name='z']: the equation 'SECOND MACRO(a, b) + 1' uses "
+            "'SECOND', and the file has no variable of that name",
+            "a call of a macro that the file does not define (the conversion from Vensim left the "
+            "macro out)",
+        ),
+        (
             "the module 'm' takes its model from another file",
             "modules that moniac does not read (from another file, with settings of their own)",
         ),

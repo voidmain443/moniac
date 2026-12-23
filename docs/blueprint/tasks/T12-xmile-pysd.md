@@ -44,3 +44,47 @@ data equations; `mn.load("x.mdl")` and `mn.read_vensim()` call it.
 - Test files are written for this project; do not vendor third-party models whose licence
   is unclear.
 - PySD comparisons match within 1e-6 relative (skipped when PySD is absent).
+
+## State after the task on non-negative stocks, modules and macros
+
+Done on 23 December 2026, on the branch `p2-xmile-stocks-modules`.
+
+- **Non-negative stocks** (XMILE 2.6, 4.2, 4.8.4). The reader writes the limit into the
+  outflows, in the order in which the stock lists them: `MIN(equation, stock / DT - earlier
+  outflows)`, with a `changed` entry for each outflow. The `MAX` of section 4.8.4 is read
+  as `MIN`, which the reference outputs confirm. Inflows are not counted (Stella counts
+  them); an inflow that can be negative is not limited, with a `skipped` entry. A flow out
+  of two non-negative stocks is limited by both, a uniflow is `MAX(MIN(...), 0)`, an
+  outflow with other dimensions is not limited (`skipped`), and Runge-Kutta applies the
+  limit at every stage. `read_xmile` and `mn.load` have no argument to turn the limit off.
+  The limits are counted against `arrays.MAX_WRITTEN`.
+- **Modules** (3.7.4, 4.7). A `<module>` and the named `<model>` of the same file become a
+  module of moniac in the place of the `<module>`; `<connect>`, `access` and qualified
+  names are read. `resource=` is never opened. In a file with modules no name has two
+  underscores in a row.
+- **Macros** (3.6.1, 4.8). A `<macro>` becomes a macro of moniac under the limits of the
+  Vensim reader, which now live in `moniac.io.macros` with the order of the calls and the
+  check. Option filters, a namespace, own settings, several definitions of a name,
+  recursion, graphical functions, arrays and modules in a macro, and calls that need a
+  default value are left out with entries.
+- **Writer.** `to_xmile()` writes a `<model>` for each module, with a `<module>` and
+  `<connect>`s, and `<macro>`s; `moniac:name`, `moniac:inputs` and `moniac:outputs` keep
+  what XMILE has no place for. Every library model and catalog structure round-trips.
+  The document for PySD refuses modules and macros: PySD 3.15 flattens the models of a
+  file into one namespace, ignores `<module>` and `<connect>` and reads no `<macro>`.
+  Tried with PySD 3.15: modules joined only by `<connect>` ran with the inputs' own
+  equations (0 where moniac computes 3 and 6), a qualified name was a parse error of
+  PySD, and a macro call a `NotImplementedError`. No name of a module or macro reaches
+  PySD, so none becomes Python text.
+- **Conformance.** 187 passed, 17 differ, 71 not supported (181, 15 and 79 before). The
+  three hares-and-lynxes models with modules and the three teacups pass; the two
+  `non_negative_all` models differ, because their reference output comes from PySD, which
+  clips the stock where XMILE limits the outflows. The two `non_negative_stocks` models
+  have an inflow that can be negative into a non-negative stock, which `strict=True`
+  refuses; read without it they differ from their reference, which comes from PySD as
+  well. The two `non_negative_flows` files are not well-formed XML. The eight XMILE files
+  of the macro tests call `EXPRESSION MACRO(...)` or `SECOND MACRO(...)` and define no
+  `<macro>`: the conversion from Vensim left the macros out, and the `.mdl` versions pass.
+- **Found on the way.** The `<behavior>` of a model was looked up among all its children for
+  every stock and flow, which made the old layout of Stella files quadratic; it is looked
+  up once now.

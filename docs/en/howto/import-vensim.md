@@ -321,7 +321,7 @@ for entry in m.meta["import"]["entries"]:
 | Action | Meaning |
 |---|---|
 | `skipped` | A part of the model was left out, or a behaviour of the file is not reproduced. The results may differ from the other tool's |
-| `changed` | The reader wrote something another way with the same meaning: a new name, `MAX(…, 0)` for a one-way flow |
+| `changed` | The reader wrote something another way with the same meaning: a new name, `MAX(…, 0)` for a one-way flow, the limit of a non-negative stock in its outflows |
 | `ignored` | Something that does not affect the results was not kept: the diagram, a range of values |
 
 `strict=True` turns the `skipped` entries into a `ParseError`, so a model that loads with
@@ -390,8 +390,10 @@ writes numbers; `1_0` and digits of other scripts are not numbers.
 | Stocks with their inflows and outflows, flows, auxiliaries | Graphical functions with dimensions, and subscripts that are expressions (`x[i + 1]`) |
 | [Arrays](#xmile-arrays): `<dimensions>`, arrayed variables, `<element>`, subscripts and the array functions | A variable with a dimension that the file does not define, or with several `<eqn>`; the second `<eqn>` of a variable without dimensions (the entry `twice`) |
 | Graphical functions (`<gf>`), on their own or inside a variable, with `<xpts>` or `<xscale>`; the types `continuous` and, on their own, `extrapolate` | Graphical functions of the type `discrete` |
-| One-way flows (`<non_negative/>`), as `MAX(equation, 0)` | Non-negative stocks: the stock is read, but nothing stops it from falling below zero |
-| Units, documentation, the simulation settings and the method. A model's own `<sim_specs>` replace those of the file, setting by setting | Modules, other models in the file and macros; the data section (`<data>`): moniac reads no other file for a model |
+| One-way flows (`<non_negative/>`), as `MAX(equation, 0)`, and [non-negative stocks](#xmile-non-negative), whose outflows are limited | An inflow that can be negative into a non-negative stock, which XMILE does not limit: through it the stock can go below zero. An outflow with other dimensions than its non-negative stock is not limited |
+| Units, documentation, the simulation settings and the method. The root model's own `<sim_specs>` replace those of the file, setting by setting | The data section (`<data>`): moniac reads no other file for a model |
+| [Modules](#xmile-modules): `<module>`, `<connect>`, the named `<model>` of the same file, `access="input"` and `"output"`, qualified names (`.x`, `m.x`) | A module of another file (`resource=`) or whose model the file lacks; the own `<sim_specs>` of a module's model (the module is read and runs with the settings of the whole model); a connection to a graphical function, to a stock with flows or between other dimensions. A model of no module is ignored |
+| [Macros](#xmile-macros): `<macro>` with `<parm>`, `<eqn>`, `<doc>`, and stocks, flows and auxiliaries in `<variables>` | Option filters (`filter=`), a macro in a namespace or with its own `<sim_specs>`, a name with several definitions, a macro that calls itself, graphical functions, arrays and modules in a macro, and a call that needs the default value of a parameter |
 | XMILE's equation syntax: `IF … THEN … ELSE`, `=`, `<>`, `^`, `MOD`, `AND`, `OR`, `NOT`, quoted names, comments in braces | The `<multiplier>` of a flow: the flow is read, with the same amount on both sides. Conveyors, queues and variables without an equation |
 
 A comparison of a comparison is grouped as the standard says (section 3.3.1): operators
@@ -405,19 +407,10 @@ gets a lookup of its points, named `g_table`, which the calls name. The report h
 `changed` entry for it. The variable itself is read as before.
 
 A function that moniac does not have (`LOGNORMAL`, `PREVIOUS`, `SELF`, or a
-vendor's own) is an error that names the function and the variable, as is a call to a
-macro. A name that no variable of the file has is an error that shows the name as the
+vendor's own) is an error that names the function and the variable. A name that no variable of the file has is an error that shows the name as the
 equation writes it. A graphical function with the name of a function gets another name,
 `ABS_` for `ABS`, with an entry in the report: `ABS(x)` is the function and `"ABS"(x)`,
 in quotes, the graphical function. The diagram (`<views>`) is ignored.
-
-!!! warning "Non-negative stocks"
-
-    Stella marks stocks as non-negative by default, and limits their outflows so that the
-    stock stays at zero. moniac does not limit stocks. Where no flow can lower such a
-    stock the mark changes nothing, and the report says so. Otherwise the entry is
-    `skipped` and `strict=True` refuses the file. Clear the mark in Stella, or write the
-    limit into the outflow, for example `MIN(desired_outflow, stock / DT)`.
 
 XMILE's functions map to moniac's:
 
@@ -438,6 +431,99 @@ functions keep their names. Files that Vensim exported to XMILE often repeat the
 settings as variables (`TIME STEP`, `FINAL TIME`); the reader drops them and reads those
 names as the settings. A variable of such a name with another value than the setting's,
 `SAVEPER = FINAL_TIME`, is dropped as well, with the `skipped` entry `control_value`.
+
+### Non-negative stocks { #xmile-non-negative }
+
+A stock marked `<non_negative/>`, or made non-negative by the `<behavior>` of its model or
+of the file (section 2.6), stays at zero or above as XMILE defines it (sections 4.2 and
+4.8.4): in the order in which the stock lists them, each outflow takes at most what the
+stock holds for one time step, less what the outflows before it take. The reader writes
+this limit into the equations of the outflows, `MIN(equation, stock / DT - earlier
+outflows)`, with a `changed` entry for each, so that the model shows what it computes,
+and `m.to_xmile()` writes the limit as it is, without `<non_negative/>`. A
+`<non_negative>false</non_negative>` turns the default of `<behavior>` off for one stock or
+flow.
+
+- Inflows are not counted: what flows in during the same step does not raise the limit
+  (Stella counts it). An inflow that can be negative is not limited at all, so the stock
+  can go below zero through it; the entry is `skipped`, and `strict=True` refuses the
+  file.
+- An outflow that is non-negative itself is written `MAX(MIN(equation, limit), 0)`.
+- A flow out of two non-negative stocks is limited by both. A flow between two of them is
+  limited by the one that it drains.
+- A stock with dimensions limits each element of its outflows. An outflow with other
+  dimensions than its stock is not limited, with a `skipped` entry.
+- An outflow that the stock names and the file lacks is not counted among the earlier
+  outflows.
+- The limit is the same with every method: Runge-Kutta applies it at every stage, with the
+  same `DT`.
+- Where no flow can lower the stock, the mark changes nothing, and the report says so.
+
+PySD keeps such a stock at zero and leaves its flows as they are, so its results differ
+from moniac's where an outflow is limited; the [conformance page](../conformance.md) shows
+two such models.
+
+### Modules { #xmile-modules }
+
+A `<module>` names a `<model>` of the same file, which becomes a
+[module of moniac](../language.md#modules-and-macros) in the place of the `<module>`
+(sections 3.7.4 and 4.7). Its variables get the path of the module: `hares.births`. A
+`<connect to="area" from=".area"/>` gives an input of the module the value of a variable
+of the model that holds the module (`area`), of the root (`.area`) or of another module
+(`lynxes.lynxes`), and the input becomes an auxiliary with that name as its equation.
+
+A variable with `access="input"` or a connection is an input of the module, and one with
+`access="output"` an output. An equation reads a variable of another model by a qualified
+name, `.x` for the root and `m.x` for the model `m`. An equation of nothing but comments,
+as Stella writes for an input that waits for a connection, is no equation.
+
+In a file with modules no name gets two underscores in a row, since moniac writes the path
+of a module with them: `a__b` would be the element `b` of the module `a`. A model that no
+module uses is not read, with an `ignored` entry.
+
+| Entry | What the file has |
+|---|---|
+| `module_resource` | A module of another file, `resource="other.stmx"`, which moniac never opens. Copy the `<model>` of that file into this one, with the name of the module, and read the file again |
+| `module_missing` | A module whose model the file lacks |
+| `module_sim_specs` | A model of a module with simulation settings of its own. moniac runs every module with the settings of the whole model |
+| `connect_missing`, `connect_kind` | A connection with an end that the file lacks, or to a graphical function, to a stock with flows or between variables of other dimensions. The input keeps its own equation |
+| `input_stock` (`changed`) | A stock that stands for an input and takes the value of a connection: it is read as an auxiliary |
+| `module_reference` | A qualified name that names no variable of the file, or one of a module that was left out |
+
+A model that two modules use, a module inside its own model and a second connection of one
+input are a `ParseError` that names the place. Modules nest at most 20 deep, as in moniac.
+
+### Macros { #xmile-macros }
+
+A `<macro>` becomes a [macro of moniac](../language.md#modules-and-macros) (sections 3.6.1
+and 4.8): its `<parm>`s are the parameters, its `<eqn>` the result, its `<doc>` the
+description, and the stocks, flows and auxiliaries of its `<variables>` its elements,
+which every call copies. A call in an equation means the macro before a function of the
+same name.
+
+The names in a macro are its own: it reads its parameters and its variables
+only, and any other name in it is an error. No macro gets the name of a function or of a
+variable of the root, and no parameter or variable of a macro the name of a function, a
+dimension or a macro: the reader renames them, with an entry for each. A non-negative
+stock in a macro limits its outflows as in a model. The macros have the
+[limits](#limits) of Vensim's.
+
+What a macro of moniac cannot hold leaves the macro out, with an entry, and every variable
+and macro that calls it, with the entry `macro_call`:
+
+| Entry | What the file has |
+|---|---|
+| `macro_filter` | An option filter, `filter="stock"`, which would change every stock or flow of the model |
+| `macro_namespace` | A macro in a namespace of its own |
+| `macro_sim_specs` | A macro with simulation settings of its own |
+| `macro_overload` | A name with several definitions. XMILE allows one for each number of parameters; every definition is left out |
+| `macro_recursive` | A macro that calls itself, directly or through other macros |
+| `macro_graphical`, `macro_subscript`, `element` | A graphical function, an array or a module in a macro |
+| `macro_default` | A call that leaves out a parameter with a default value. A macro of moniac has no default values: a call that gives every parameter is read, and the macro has the `ignored` entry `macro_default_value` |
+| `macro_initial` | A call of a macro in the initial value of a stock, where moniac allows none. A constant that calls a macro becomes an auxiliary |
+
+A call with another number of arguments, and a call that could mean a graphical function
+of the same name, are a `ParseError`.
 
 ### Arrays { #xmile-arrays }
 
@@ -494,10 +580,10 @@ file that asks for more than one of them is refused before anything of that size
 | 5,000,000 | The characters that the reader writes beyond what the file holds, over the whole file. Of a name, the characters after its first 32 count, each time that the reader writes the name for one more element, a second time (the last row) or for a macro; a name of up to 32 characters costs nothing here. For macros the reader also counts the arguments of a call once more for each output, and, for each output of a macro, the units and descriptions in the macro and the digits of a number after the first 32. The description of the variable with the macro's name counts twice, since it is the macro's as well: with 99 outputs it may have 25,000 characters. Shorten the name, the unit or the description, or give the macro fewer outputs |
 | 11 | The digits of a number in a numbered range, `(a1-a99999999999)` |
 | 100 | Ranges inside one another. A range inside itself is an error as well |
-| 1000 | The macros of a Vensim file. Every output after a colon counts as one more macro |
-| 100 | The inputs and outputs in the header of a macro, and the parameters of a macro together with those that the reader adds |
+| 1000 | The macros of a file. In a Vensim file every output after a colon counts as one more macro |
+| 100 | The parameters of a macro: the `<parm>`s of an XMILE macro, and the inputs and outputs in the header of a Vensim macro together with the parameters that the reader adds |
 | 20 | Macros that call one another, one inside the other |
-| 300,000 | The variables, names, numbers and operators that the reader writes for macros beyond those of the file: in the macros that it makes for outputs, in the arguments of a call once more for each output, and the variables of the model that it adds to calls |
+| 300,000 | The variables, names, numbers and operators that the reader of Vensim writes for macros beyond those of the file: in the macros that it makes for outputs, in the arguments of a call once more for each output, and the variables of the model that it adds to calls. An XMILE macro has one result, so the reader of XMILE writes no such copies |
 | 80 and 250 | The levels that one equation is nested (calls, `IF` inside `IF`, operators inside operators, signs in front of a value; parentheses that change nothing do not count), and the terms that it joins in a row, `a + b + c + …`. The levels and the terms on the way from the whole equation to any one name or number are together no more than 250, where a level inside a function counts as two terms and one inside a function over a dimension (`SUM`, `VECTOR SELECT`) as five. Split a longer equation into several variables |
 | 20,000 | The terms that the reader writes a second time, over the whole file, for a function that moniac writes with an argument twice: `DELAY`, `DELAYN` and `SMTHN` of XMILE without an initial value (`DELAY(x, t)` is `DELAY_FIXED(x, t, INITIAL(x))`), and `VECTOR SELECT` of Vensim that weights its values. An argument of up to seven terms is not counted. Give a long argument a variable of its own |
 
@@ -603,6 +689,9 @@ same variables, equations and values. XMILE holds less than a moniac model, and 
 | `MIN` and `MAX` of more than two values, two signs in a row, `not` beside an operator | `MIN(a, MIN(b, c))`, `-(-a)`, `(NOT (a > b)) * c`: every reader of XMILE groups these alike |
 | `SUM(x[r!] * SUM(m[r, k!]))`, where the inner function uses the dimension that the outer one removes | An error: XMILE cannot say which function it belongs to. Give the inner one a variable of its own |
 | An equation that is nested deeper in XMILE than the [readers](#limits) take | An error. Give a part of it a variable of its own |
+| [Modules](../language.md#modules-and-macros) | A `<model>` for each module, with a name that no other model of the file has, and a `<module>` of that name where the module's first element stands. `moniac:name` keeps the name of the module where its model needs another, and `moniac:inputs` and `moniac:outputs` the order of its ports. Inputs and outputs carry `access`; an input whose equation is one name of another model gets a `<connect>`, any other input keeps its equation. A variable of another model is written with a qualified name, `.x` or `m.x` |
+| A flow between a stock of one module and another module | An error: a stock of XMILE has flows of its own model only |
+| [Macros](../language.md#modules-and-macros) | A `<macro>` with its `<parm>`s, the result as `<eqn>`, and its stocks, flows and auxiliaries in `<variables>`. A macro that looks a value up in a table, or whose parameter stands for a lookup, is an error: a macro of XMILE holds no graphical function that moniac reads back |
 
 ## Give the model to PySD { #pysd }
 
@@ -659,6 +748,13 @@ named `<stock>_initial`.
 An equation that is too deep or too long for a model in JSON
 ([IR-DOC-5](../spec/ir.md#IR-DOC-5)), more than 100 levels or 250 terms, is a `ModelError`
 before PySD gets the document.
+
+PySD gets no model with modules or macros. Its reader of XMILE (3.15) puts every
+`<model>` of a file into one, ignores `<module>` and `<connect>` and reads no `<macro>`:
+an input of a module keeps its own equation, so PySD runs another model without saying
+so, and a qualified name (`a.x`) or a call of a macro is an error of PySD.
+`m.to_pysd()` raises a `ModelError` that names the modules and macros; run such a model
+with moniac, or write it with `m.to_xmile()` for another tool.
 
 How long PySD takes to read a document is PySD's matter. With PySD 3.15 the time more than
 doubles with each `SMOOTH`, `SMOOTH3`, `DELAY1` or `DELAY3` that stands inside another one:

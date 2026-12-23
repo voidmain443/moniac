@@ -295,15 +295,12 @@ Merged on 23 December 2026:
 
 Open, each for a branch of its own before 0.3:
 
-- XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
-  save it. The XMILE reader skips conveyor and queue stocks.
+- The XMILE reader skips conveyor and queue stocks, the `<multiplier>` of a flow and
+  arrayed graphical functions.
 - The studio draws no chart and no slider for a variable with dimensions, and it draws
   the variables of a module one by one, without the module's box. Lookups and data
   variables cannot have dimensions. Subranges and mappings between dimensions have no
   form in the IR.
-- T12: non-negative stocks of XMILE are not implemented. Stella marks stocks this way by
-  default, so a typical `.stmx` file loads with entries marked "skipped" in its import
-  report and fails `strict=True`.
 - T50: nothing was run in Google Colab, and the `Lite` workflow runs for the first time
   when it is on `main`. The guides run in the JupyterLite site that `build_docs.py` writes
   (`tests/test_lite.py`, with a browser).

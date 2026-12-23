@@ -47,9 +47,9 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 
 | 상태 | 모형 수 |
 |---|---:|
-| 통과 | 181 |
-| 차이 | 15 |
-| 지원 안 함 | 79 |
+| 통과 | 187 |
+| 차이 | 17 |
+| 지원 안 함 | 71 |
 | 기준 결과 없음 | 6 |
 | 모형 파일 없음 | 2 |
 | 합계 | 283 |
@@ -60,10 +60,8 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 |---|---:|
 | 데이터 방정식과 `GET` 함수 | 16 |
 | 변환기가 비워 둔 방정식(`???`) | 14 |
-| 매크로(T11) | 8 |
-| 음수가 될 수 없는 저량 | 7 |
+| 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) | 8 |
 | XMILE 밖의 형식으로 쓴 배열(한 변수에 방정식 여러 개, 차원이 있는 표, 차원에 없는 원소) | 4 |
-| 모듈(T11) | 3 |
 | 첨자가 있는 표 함수 | 3 |
 | 한 변수의 두 차원에 함께 있는 원소 | 3 |
 | `COSH` 함수 | 2 |
@@ -71,6 +69,7 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | 상수가 아닌 `SMOOTHN`의 차수 | 2 |
 | 실행 중에 바뀌는 시간 설정 | 2 |
 | 올바른 XML이 아닌 파일 | 2 |
+| 음수가 될 수 있는 유입량이 있는, 음수가 될 수 없는 저량(XMILE은 유입량을 제한하지 않는다) | 2 |
 | 한 변수에 두 번 쓴 첨자 범위 | 2 |
 | 현실성 검사와 첨자가 있는 자료 변수 | 2 |
 | XMILE 문법이 아닌 방정식 | 1 |
@@ -120,6 +119,14 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 ### tests/lookups_with_expr/test_lookups_with_expr.mdl
 
 **도구 간 차이** (통과). 기준 결과는 단정밀도로 계산하는 Vensim PLE 7.1에서 나왔다. 가장 큰 차이인 3.7e-6은 단정밀도 반올림 오차 수준이다.
+
+### tests/non_negative_all/test_non_negative_all1.xmile
+
+**정의의 차이** (차이). 기준 결과는 PySD에서 나왔다. PySD는 음수가 될 수 없는 저량을 0에 묶어 두고 유량은 그대로 둔다. XMILE 1.0은 그 대신 이런 저량의 유출량을 제한하며(4.2절, 4.8.4절), moniac도 그렇게 한다. 유출량은 저량이 한 타임스텝 동안 가진 양까지만 가져간다. `TestStock2`가 비면 그 유출량 `if_else`는 아무것도 가져가지 않으므로, 같은 유출량을 쓰며 0 아래로 내려갈 수 있는 `TestStock3`도 잃는 것이 없다. PySD에서는 −1160까지 내려간다. `OutFlow`와 `if_else`에 이 제한이 보인다. `TestStock0`, `TestStock1`, `TestStock2`는 일치한다.
+
+### tests/non_negative_all/test_non_negative_all2.xmile
+
+**정의의 차이** (차이). 기준 결과는 PySD에서 나왔다. PySD는 음수가 될 수 없는 저량을 0에 묶어 두고 유량은 그대로 둔다. XMILE 1.0은 그 대신 이런 저량의 유출량을 제한하며(4.2절, 4.8.4절), moniac도 그렇게 한다. 유출량은 저량이 한 타임스텝 동안 가진 양까지만 가져간다. `TestStock2`가 비면 그 유출량 `if_else`는 아무것도 가져가지 않으므로, 같은 유출량을 쓰며 0 아래로 내려갈 수 있는 `TestStock3`도 잃는 것이 없다. PySD에서는 −1160까지 내려간다. `OutFlow`와 `if_else`에 이 제한이 보인다. `TestStock0`, `TestStock1`, `TestStock2`는 일치한다.
 
 ### tests/rounding/test_rounding.mdl
 
@@ -342,17 +349,17 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/lookups_without_range/test_lookups_without_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_without_range/test_lookups_without_range.mdl) | 통과 |  |
 | [tests/macro_cross_reference/test_macro_cross_reference.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_cross_reference/test_macro_cross_reference.mdl) | 통과 |  |
 | [tests/macro_expression/test_macro_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.mdl) | 통과 |  |
-| [tests/macro_expression/test_macro_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.stmx) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_expression/test_macro_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.xmile) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_expression/test_macro_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.stmx) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
+| [tests/macro_expression/test_macro_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.xmile) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
 | [tests/macro_multi_expression/test_macro_multi_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.mdl) | 통과 |  |
-| [tests/macro_multi_expression/test_macro_multi_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.stmx) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_multi_expression/test_macro_multi_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.xmile) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_multi_expression/test_macro_multi_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.stmx) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
+| [tests/macro_multi_expression/test_macro_multi_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.xmile) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
 | [tests/macro_multi_macros/test_macro_multi_macros.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.mdl) | 통과 |  |
-| [tests/macro_multi_macros/test_macro_multi_macros.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.stmx) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_multi_macros/test_macro_multi_macros.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.xmile) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_multi_macros/test_macro_multi_macros.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.stmx) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
+| [tests/macro_multi_macros/test_macro_multi_macros.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.xmile) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
 | [tests/macro_stock/test_macro_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.mdl) | 통과 |  |
-| [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | 지원 안 함 | 매크로(T11) |
-| [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | 지원 안 함 | 매크로(T11) |
+| [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
+| [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | 지원 안 함 | 파일에 정의가 없는 매크로의 호출(Vensim에서 옮기면서 매크로가 빠졌다) |
 | [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | 통과 |  |
 | [tests/min_max_1arg/test_min_max_1arg.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg/test_min_max_1arg.xmile) | 통과 |  |
 | [tests/model_doc/model_doc.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.mdl) | 통과 |  |
@@ -361,12 +368,12 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [tests/multiple_lines_def/test_multiple_lines_def.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/multiple_lines_def/test_multiple_lines_def.mdl) | 통과 |  |
 | [tests/na/test_na.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/na/test_na.mdl) | 지원 안 함 | 결측값 `:NA:` |
 | [tests/nested_functions/test_nested_functions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/nested_functions/test_nested_functions.mdl) | 통과 |  |
-| [tests/non_negative_all/test_non_negative_all1.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all1.xmile) | 지원 안 함 | 음수가 될 수 없는 저량 |
-| [tests/non_negative_all/test_non_negative_all2.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all2.xmile) | 지원 안 함 | 음수가 될 수 없는 저량 |
+| [tests/non_negative_all/test_non_negative_all1.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all1.xmile) | 차이 | `TestStock3` (t=50): 0, 기준 -1160(상대 오차 1.0e+00); 정의의 차이 |
+| [tests/non_negative_all/test_non_negative_all2.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all2.xmile) | 차이 | `TestStock3` (t=50): 0, 기준 -1160(상대 오차 1.0e+00); 정의의 차이 |
 | [tests/non_negative_flows/test_non_negative_flows.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_flows/test_non_negative_flows.xmile) | 지원 안 함 | 올바른 XML이 아닌 파일 |
 | [tests/non_negative_flows/test_non_negative_flows_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_flows/test_non_negative_flows_behavior.xmile) | 지원 안 함 | 올바른 XML이 아닌 파일 |
-| [tests/non_negative_stocks/test_non_negative_stocks.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks.xmile) | 지원 안 함 | 음수가 될 수 없는 저량 |
-| [tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile) | 지원 안 함 | 음수가 될 수 없는 저량 |
+| [tests/non_negative_stocks/test_non_negative_stocks.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks.xmile) | 지원 안 함 | 음수가 될 수 있는 유입량이 있는, 음수가 될 수 없는 저량(XMILE은 유입량을 제한하지 않는다) |
+| [tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile) | 지원 안 함 | 음수가 될 수 있는 유입량이 있는, 음수가 될 수 없는 저량(XMILE은 유입량을 제한하지 않는다) |
 | [tests/number_handling/test_number_handling.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.mdl) | 통과 |  |
 | [tests/number_handling/test_number_handling.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.stmx) | 통과 |  |
 | [tests/number_handling/test_number_handling.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.xmile) | 통과 |  |
@@ -488,19 +495,19 @@ moniac은 [SDXorg test-models](https://github.com/SDXorg/test-models)의 모형�
 | [samples/arrays/a2a/a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/a2a/a2a.stmx) | 기준 결과 없음 | 실행됨. 기준 결과 파일 없음 |
 | [samples/arrays/non-a2a/non-a2a-gf.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a-gf.stmx) | 지원 안 함 | XMILE 밖의 형식으로 쓴 배열(한 변수에 방정식 여러 개, 차원이 있는 표, 차원에 없는 원소) |
 | [samples/arrays/non-a2a/non-a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a.stmx) | 기준 결과 없음 | 실행됨. 기준 결과 파일 없음 |
-| [samples/bpowers-hares_and_lynxes_modules/model.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.stmx) | 지원 안 함 | 모듈(T11) |
-| [samples/bpowers-hares_and_lynxes_modules/model.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.xmile) | 지원 안 함 | 모듈(T11) |
-| [samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx) | 지원 안 함 | 모듈(T11) |
+| [samples/bpowers-hares_and_lynxes_modules/model.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.stmx) | 통과 |  |
+| [samples/bpowers-hares_and_lynxes_modules/model.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.xmile) | 통과 |  |
+| [samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx) | 통과 |  |
 | [samples/display/1style.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/display/1style.stmx) | 지원 안 함 | 방정식이 없는 변수 |
 | [samples/display/multipoint-connection.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/display/multipoint-connection.stmx) | 지원 안 함 | 방정식이 없는 변수 |
 | [samples/pendulum/Single_Pendulum.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/pendulum/Single_Pendulum.mdl) | 기준 결과 없음 | 실행됨. 기준 결과 파일 없음 |
 | [samples/simple_harmonic_oscillator/simple_harmonic_oscillator.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/simple_harmonic_oscillator/simple_harmonic_oscillator.mdl) | 통과 |  |
 | [samples/teacup/teacup.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.mdl) | 통과 |  |
-| [samples/teacup/teacup.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.stmx) | 지원 안 함 | 음수가 될 수 없는 저량 |
+| [samples/teacup/teacup.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.stmx) | 통과 |  |
 | [samples/teacup/teacup.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.xmile) | 통과 |  |
-| [samples/teacup/teacup_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_legacy.stmx) | 지원 안 함 | 음수가 될 수 없는 저량 |
+| [samples/teacup/teacup_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_legacy.stmx) | 통과 |  |
 | [samples/teacup/teacup_mdl.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_mdl.mdl) | 통과 |  |
-| [samples/teacup/teacup_w_diagram.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_w_diagram.xmile) | 지원 안 함 | 음수가 될 수 없는 저량 |
+| [samples/teacup/teacup_w_diagram.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_w_diagram.xmile) | 통과 |  |
 | [random/random_exponential/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_exponential) | 차이 | `mean of RANDOM EXPONENTIAL(3, 6.9, 5, 5, 0)`: 6.58036, 기준 5.88998(상대 오차 1.2e-01); 호출 6개 비교; 정의의 차이 |
 | [random/random_normal/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_normal) | 차이 | `variance of RANDOM NORMAL(3, 6.9, 5, 5, 0)`: 3.02413, 기준 1.24198(상대 오차 1.4e+00); 호출 10개 비교; 정의의 차이 |
 | [random/random_uniform/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_uniform) | 통과 | 호출 3개 비교. 지원하지 않음: `RANDOM 0 1()` |
