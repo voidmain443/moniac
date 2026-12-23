@@ -55,13 +55,13 @@ def IF_THEN_ELSE(cond, a, b):
 
 def AND(*args):
     if _isarr(*args):
-        return functools.reduce(np.logical_and, args)
+        return functools.reduce(np.logical_and, args, True)
     return all(bool(a) for a in args)
 
 
 def OR(*args):
     if _isarr(*args):
-        return functools.reduce(np.logical_or, args)
+        return functools.reduce(np.logical_or, args, False)
     return any(bool(a) for a in args)
 
 
@@ -76,7 +76,13 @@ def MIN(*args):
         return args[0]
     if _isarr(*args):
         return functools.reduce(np.minimum, args)
-    return min(args)
+    low = args[0]
+    for x in args[1:]:
+        if x < low or x != x:  # NaN, as np.minimum gives for arrays
+            low = x
+            if low != low:
+                break
+    return low
 
 
 def MAX(*args):
@@ -84,7 +90,13 @@ def MAX(*args):
         return args[0]
     if _isarr(*args):
         return functools.reduce(np.maximum, args)
-    return max(args)
+    high = args[0]
+    for x in args[1:]:
+        if x > high or x != x:  # NaN, as np.maximum gives for arrays
+            high = x
+            if high != high:
+                break
+    return high
 
 
 def XIDZ(a, b, x):
@@ -403,7 +415,7 @@ def RAMP(t, ctx, slope, start, end=np.inf):
     """0 before ``start``, then rises with ``slope`` until ``end``."""
     if _isarr(slope, start, end):
         return np.where(t > start, slope * (np.minimum(t, end) - start), 0.0)
-    return slope * (min(t, end) - start) if t > start else 0.0
+    return slope * (MIN(t, end) - start) if t > start else 0.0
 
 
 def PULSE_TRAIN(t, ctx, start, width, interval, end):
@@ -433,17 +445,35 @@ _TIME = {
 
 
 def RANDOM_UNIFORM(t, ctx, site, lo, hi, seed=0):
-    return ctx.draw(site, seed, lambda rng, size: rng.uniform(lo, hi, size))
+    """A draw from ``[lo, hi)``; NaN where the bounds are no such range (FN-RAND-8)."""
+
+    def sampler(rng, size):
+        ok = np.asarray(np.less_equal(lo, hi) & np.isfinite(np.subtract(hi, lo)))
+        if ok.all():
+            return rng.uniform(lo, hi, size)
+        # the stream gives every run and element its number, whatever its bounds
+        return np.where(ok, rng.uniform(np.where(ok, lo, 0.0), np.where(ok, hi, 1.0), size), np.nan)
+
+    return ctx.draw(site, seed, sampler)
 
 
 def RANDOM_NORMAL(t, ctx, site, lo, hi, mean, sd, seed=0):
-    """Normal draw clipped to [lo, hi] (Vensim argument order)."""
-    return ctx.draw(site, seed, lambda rng, size: np.clip(rng.normal(mean, sd, size), lo, hi))
+    """Normal draw clipped to [lo, hi] (Vensim argument order); NaN where ``sd`` is
+    below 0 or NaN (FN-RAND-8)."""
+
+    def sampler(rng, size):
+        ok = np.asarray(np.greater_equal(sd, 0))
+        if ok.all():  # abs: NumPy refuses a standard deviation of -0.0
+            return np.clip(rng.normal(mean, np.abs(sd), size), lo, hi)
+        x = rng.normal(mean, np.where(ok, np.abs(sd), 0.0), size)
+        return np.clip(np.where(ok, x, np.nan), lo, hi)
+
+    return ctx.draw(site, seed, sampler)
 
 
 def _PINK_WHITE(t, ctx, site, mean, sd, corr_time, seed=0):
     """White noise scaled so that first-order smoothing gives ``sd`` (Euler-exact)."""
-    a = ctx.dt / corr_time
+    a = np.float64(ctx.dt) / corr_time
     scale = sd * np.sqrt((2.0 - a) / a)
     return ctx.draw(site, seed, lambda rng, size: mean + scale * rng.standard_normal(size))
 
@@ -665,10 +695,15 @@ for _name, (_lo, _hi) in SPECIAL.items():
     BUILTINS[_name] = Builtin(_name, None, "special", _lo, _hi)
 
 
-def canonical(name: str) -> str | None:
-    """Canonical (upper-case) built-in name for ``name``, or None."""
+def canonical(name: str, hidden: bool = False) -> str | None:
+    """Canonical (upper-case) built-in name for ``name``, or None.
+
+    A name that starts with an underscore belongs to a function that the expansion of
+    another one writes (``_PINK_WHITE``). It is none that a model can call; ``hidden``
+    asks for these too, for a call that the expansion gave a site.
+    """
     up = name.upper()
-    return up if up in BUILTINS else None
+    return up if up in BUILTINS and (hidden or not up.startswith("_")) else None
 
 
 _DOUBLE = np.float64
@@ -880,6 +915,15 @@ class _Conveyor:
             self.first += extra
 
 
+def _place(pos, n: int):
+    """Where the positions ``pos`` lie among ``n`` stored inputs: the input before each,
+    and whether that is the last one. What NumPy makes of NaN or an infinity as a whole
+    number differs by processor, so neither is ever made one: NaN is before no input."""
+    at = np.floor(pos + 1e-9)
+    index = np.where(np.isfinite(at), np.clip(at, 0, n - 1), 0).astype(int)
+    return index, at >= n - 1
+
+
 class RunContext:
     """Clock, random streams, fixed-delay histories and held samples for one simulation run.
 
@@ -940,24 +984,25 @@ class RunContext:
         if isinstance(pos, _ARR):
             hist = np.asarray(vals, dtype=float)
             n = hist.shape[0]
-            i = np.floor(pos + 1e-9).astype(int)
+            i, newest = _place(pos, n)
             frac = np.clip(pos - i, 0.0, 1.0)
-            lo = np.clip(i, 0, n - 1)
-            hi = np.clip(i + 1, 0, n - 1)
+            lo, hi = i, np.minimum(i + 1, n - 1)
             cols = np.arange(pos.shape[0]) if hist.ndim > 1 else None
             if cols is not None:
                 a, b = hist[lo, cols], hist[hi, cols]
             else:
                 a, b = hist[lo], hist[hi]
             out = a * (1.0 - frac) + b * frac
-            out = np.where(i >= n - 1, hist[-1] if hist.ndim == 1 else hist[-1, cols], out)
+            out = np.where(newest, hist[-1] if hist.ndim == 1 else hist[-1, cols], out)
             return np.where(pos < -1e-9, init, out)
         if pos < -1e-9:
             return init
+        if pos != pos:  # a delay of NaN
+            return np.float64(np.nan)
+        if pos + 1e-9 >= len(vals) - 1:  # also infinity, for a delay of minus infinity
+            return vals[-1]
         i = int(math.floor(pos + 1e-9))
         frac = pos - i
-        if i >= len(vals) - 1:
-            return vals[-1]
         if frac < 1e-9:
             return vals[i]
         return vals[i] * (1.0 - frac) + vals[i + 1] * frac
@@ -971,11 +1016,11 @@ class RunContext:
         shape = np.broadcast_shapes(hist.shape[1:], pos.shape)
         hist = np.broadcast_to(hist, (n, *shape))
         pos = np.broadcast_to(pos, shape)
-        i = np.floor(pos + 1e-9).astype(int)
+        i, newest = _place(pos, n)
         frac = np.clip(pos - i, 0.0, 1.0)
-        a = np.take_along_axis(hist, np.clip(i, 0, n - 1)[None], axis=0)[0]
-        b = np.take_along_axis(hist, np.clip(i + 1, 0, n - 1)[None], axis=0)[0]
-        out = np.where(i >= n - 1, hist[-1], a * (1.0 - frac) + b * frac)
+        a = np.take_along_axis(hist, i[None], axis=0)[0]
+        b = np.take_along_axis(hist, np.minimum(i + 1, n - 1)[None], axis=0)[0]
+        out = np.where(newest, hist[-1], a * (1.0 - frac) + b * frac)
         return np.where(pos < -1e-9, init, out)
 
     def df_put(self, site: int, value) -> None:

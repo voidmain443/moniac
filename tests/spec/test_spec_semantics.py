@@ -540,11 +540,13 @@ def test_the_generated_code_computes_with_doubles():
         assert got.dtype == np.float64 and got.tolist() == array.tolist()
     # in the code of a model: a variable, a call and a comparison are doubles
     source = mn.parse("stock s = 1\nflow f: -> s = MAX(0, s) + (s > 0)\naux a = 0").source()
-    assert "v_f = _as_float(_F_MAX(0, v_s)) + _as_float(v_s > 0)" in source
+    assert "v_f = _as_float(_F_MAX(0.0, v_s)) + _as_float(v_s > 0)" in source
     assert "v_a = _np.float64(0)" in source
     # and a value that is only tested for being true is left as it is
     tested = mn.parse("stock s = 1\nflow f: -> s = 1 if s > 0 and not s > 5 else EXP(s)").source()
-    assert "_as_float(_F_IF_THEN_ELSE(_F_AND(v_s > 0, _F_NOT(v_s > 5)), 1, _F_EXP(v_s)))" in tested
+    assert (
+        "_as_float(_F_IF_THEN_ELSE(_F_AND(v_s > 0, _F_NOT(v_s > 5)), 1.0, _F_EXP(v_s)))" in tested
+    )
 
 
 @pytest.mark.spec("SEM-VAL-1")

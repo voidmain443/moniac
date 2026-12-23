@@ -444,8 +444,8 @@ def test_the_hidden_elements_of_one_model_have_a_limit(monkeypatch):
     with pytest.raises(mn.ModelError, match="'y'.*DELAYN.*at most 10 "):
         run(text, stop=1)
     monkeypatch.undo()
-    with pytest.raises(mn.ModelError, match="'y'.*SMOOTHN.*100000"):
-        run("aux x = 1\naux y = SMOOTHN(x, 2, 0, 100001)", stop=1)
+    with pytest.raises(mn.ModelError, match="'y'.*SMOOTHN.*20000"):
+        run("aux x = 1\naux y = SMOOTHN(x, 2, 0, 20001)", stop=1)
     with pytest.raises(mn.EquationError):
         run("aux x = 1\naux y = SMOOTHN(x, 2, 0, 1e999)", stop=1)
 

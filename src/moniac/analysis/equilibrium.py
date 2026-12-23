@@ -140,6 +140,7 @@ def equilibrium(
     values, dynamic, lookups, size, _ = prepare_inputs(model, params, None)
     if size is not None:
         raise SimulationError("equilibrium() needs scalar parameters")
+    comp = comp.with_orders(comp.run_orders(values, dynamic)[0][0])
     ctx = F.RunContext(model.start, model.stop, model.dt)
     init, ev = comp.factory(frozenset(dynamic))(values, lookups, dynamic, ctx)
     t_eval = model.start if t is None else float(t)

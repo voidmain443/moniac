@@ -22,15 +22,23 @@ from __future__ import annotations
 
 import ast
 import math
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from types import CodeType
+from typing import Any
 
 import numpy as np
 
 from .. import ir
-from ..errors import DimensionError, EquationError, ModelError, UndefinedNameError
+from ..errors import (
+    DimensionError,
+    EquationError,
+    ModelError,
+    UndefinedNameError,
+    shown_text,
+)
 from ..i18n import msg
 from ..ir.nodes import binary_op, chain, checked_name, code_name, compare_op, number_ast
 from . import functions as F
@@ -47,7 +55,13 @@ from .passes import (
     sort_equations,
     wiring,
 )
-from .stateful import STATEFUL_EXPANDERS, Expanded, expand_stateful
+from .stateful import (
+    STATEFUL_EXPANDERS,
+    Expanded,
+    expand_stateful,
+    order_error,
+    order_number,
+)
 
 __all__ = [
     "EVAL_KINDS",
@@ -67,6 +81,12 @@ _RESERVED_CODE = {
     "pi": "_PI",
     "inf": "_INF",
 }
+
+
+#: How many forms of a model with other orders :meth:`CompiledModel.with_orders` keeps,
+#: and the most hidden elements of one that it keeps: a form at the limit of FN-STATE-2
+#: takes hundreds of megabytes.
+KEPT_FORMS, KEPT_HIDDEN = 8, 1000
 
 
 @dataclass
@@ -134,8 +154,9 @@ class CompiledModel:
         The names of the values of the state: ``stock_names`` written out the same way.
     """
 
-    def __init__(self, model):
+    def __init__(self, model, orders: Mapping[str, int] | None = None):
         self.model = model
+        self._forms: OrderedDict[tuple, CompiledModel] = OrderedDict()
         # Python functions the equations call (moniac.vectorize), by name
         self.functions: dict = dict(getattr(model, "functions", None) or {})
         self.sources: dict[frozenset, str] = {}
@@ -143,7 +164,7 @@ class CompiledModel:
         self.ir: ir.Model = model_to_ir(model, full=False)
         resolve_names(self.ir, self.functions)
         self.space: Space = check_dims(self.ir)
-        self.expanded: Expanded = expand_stateful(self.ir, self.space)
+        self.expanded: Expanded = expand_stateful(self.ir, self.space, orders)
         if self.space:  # with the hidden elements, before a column of a variable is named
             self.space.check_values(self.expanded.model.elements)
         self.order: Order = sort_equations(self.expanded.model)
@@ -181,6 +202,77 @@ class CompiledModel:
         if self.space:
             self.columns = [c for n in self.record_names for c in self.space.columns(n)]
             self.state_names = [c for n in self.stock_names for c in self.space.columns(n)]
+
+    # ------------------------------------------------------------------
+    # the orders that a run gives
+    # ------------------------------------------------------------------
+    @cached_property
+    def orders(self) -> dict[str, int]:
+        """The constants that calls of ``SMOOTHN`` and ``DELAYN`` name as their order,
+        each with the order that this form was compiled for."""
+        return {use.constant: use.order for use in self.expanded.orders}
+
+    def with_orders(self, orders: Mapping[str, int]) -> CompiledModel:
+        """The form of the model for other orders (SEM-RUN-2): an order is a number of
+        hidden stocks, so each has code of its own. This one is unchanged."""
+        if all(self.orders[n] == order for n, order in orders.items()):
+            return self
+        key = tuple(sorted(orders.items()))
+        form = self._forms.get(key)
+        if form is None:
+            try:
+                form = CompiledModel(self.model, orders)
+            except RecursionError:
+                raise EquationError(msg("model_deep")) from None
+            if form.expanded.hidden <= KEPT_HIDDEN:
+                self._forms[key] = form
+                if len(self._forms) > KEPT_FORMS:
+                    self._forms.popitem(last=False)
+        else:
+            self._forms.move_to_end(key)
+        return form
+
+    def _order(self, name: str, value: Any) -> int:
+        """The order that ``value`` gives as the constant ``name``, or the error of it."""
+        n = order_number(value)
+        if n is None:
+            use = next(u for u in self.expanded.orders if u.constant == name)
+            raise order_error(name, use.function, use.owner, value)
+        return n
+
+    def run_orders(
+        self, values: Mapping[str, Any], dynamic: Mapping[str, Any], size: int | None = None
+    ) -> list[tuple[dict[str, int], np.ndarray | None]]:
+        """The orders of a run with the constants ``values`` (:meth:`with_orders`).
+
+        A single run has one entry. An ensemble has one for each combination of orders
+        among its ``size`` members, with the positions of the members that have it, or
+        None for all of them. The entry with the most stages comes first, so that a
+        number above the limit of FN-STATE-2 is an error before anything is computed.
+        A constant that is an order cannot vary in time.
+        """
+        for use in self.expanded.orders:
+            if use.constant in dynamic:
+                name = shown_text(use.constant)
+                raise ModelError(msg("order_time", name=name, function=use.function))
+        common: dict[str, int] = {}
+        varied: dict[str, list[int]] = {}
+        for name in self.orders:
+            value = values[name]
+            if size is not None and np.ndim(value) > len(self.nodes[name].dims):
+                varied[name] = [self._order(name, v) for v in value]
+            else:
+                common[name] = self._order(name, value)
+        if not varied:
+            return [(common, None)]
+        groups: dict[tuple[int, ...], list[int]] = {}
+        for i, combination in enumerate(zip(*varied.values())):
+            groups.setdefault(combination, []).append(i)
+        found = [({**common, **dict(zip(varied, c))}, np.array(at)) for c, at in groups.items()]
+        if len(found) == 1:
+            return [(found[0][0], None)]
+        uses = self.expanded.orders
+        return sorted(found, key=lambda x: -sum(x[0][u.constant] * u.each for u in uses))
 
     def families(self) -> dict[str, tuple[str, ...]]:
         """The recorded variables that have dimensions, each with its dimensions."""
@@ -249,6 +341,11 @@ class CompiledModel:
             return ast.unparse(_CodeGen(self).visit(tree))
         return ast.unparse(_DimCodeGen(self, dims).fitted(tree, fill))
 
+    def argument(self, tree: ir.Expr | None, dims: tuple[str, ...] = (), fill: bool = False) -> str:
+        """:meth:`code` for the argument of a function: a written number is a double
+        there (SEM-VAL-1)."""
+        return self.code(None if tree is None else _argument(tree), dims, fill)
+
     def value(self, tree: ir.Expr | None, dims: tuple[str, ...] = (), fill: bool = False) -> str:
         """Python source for the whole value of a variable, which is a double also when
         the equation is one number (SEM-VAL-1). A variable with ``dims`` has an array of
@@ -292,7 +389,7 @@ class CompiledModel:
 
     def _kept(self, node: Node, method: str, args: list[ir.Expr]) -> str:
         """The statement for a value that the run context keeps: ``_ctx.method(site, ...)``."""
-        codes = ", ".join(self.code(a, node.dims) for a in args)
+        codes = ", ".join(self.argument(a, node.dims) for a in args)
         value = f"_as_float(_ctx.{method}({node.site}, {codes}))"
         if node.dims:
             value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
@@ -321,15 +418,15 @@ class CompiledModel:
         if node.kind == "data":
             return f"{var} = _as_float(_dy_{code_name(name)}(t))"
         if node.kind == "dfixed":
-            delay = self.code(node.df_delay, node.dims)
-            before = self.code(node.df_init, node.dims)
+            delay = self.argument(node.df_delay, node.dims)
+            before = self.argument(node.df_init, node.dims)
             value = f"_as_float(_ctx.df_get({node.site}, t, {delay}, {before}))"
             if node.dims:
                 value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
             return f"{var} = {value}"
         if node.kind == "sample":
             assert isinstance(node.expr, ir.Call)
-            args = ", ".join(self.code(a, node.dims) for a in node.expr.args)
+            args = ", ".join(self.argument(a, node.dims) for a in node.expr.args)
             value = f"_as_float(_ctx.sample({node.site}, {args}))"
             if node.dims:
                 value = f"_F__FILL({value}, {self.space.shape(node.dims)})"
@@ -404,7 +501,7 @@ class CompiledModel:
         L.extend("        " + self._stmt(n) for n in self.eval_order)
         for n in self.dfixed:
             node = self.nodes[n]
-            put = self.code(node.df_input, node.dims, fill=bool(node.dims))
+            put = self.argument(node.df_input, node.dims, fill=bool(node.dims))
             L.append(f"        if _ctx.primary: _ctx.df_put({node.site}, {put})")
         for n in self.samples:
             L.append(f"        if _ctx.primary: _ctx.hold({self.nodes[n].site}, v_{code_name(n)})")
@@ -414,7 +511,7 @@ class CompiledModel:
             taken = [node.expr.args[0]]
             if node.kind == "conveyor":
                 taken.append(node.expr.args[3])
-            codes = ", ".join(self.code(a, node.dims) for a in taken)
+            codes = ", ".join(self.argument(a, node.dims) for a in taken)
             method = "conveyor_in" if node.kind == "conveyor" else "queue_in"
             L.append(
                 f"        if _ctx.primary: _ctx.{method}({node.site}, {codes}, v_{code_name(n)})"
@@ -434,15 +531,18 @@ class CompiledModel:
         L.append("    return __init, __eval")
         return "\n".join(L) + "\n"
 
-    def step_features(self, dynamic: frozenset = frozenset()) -> list[str]:
-        """Step-based features that rule out adaptive solvers (empty list = none)."""
-        body = self.source(frozenset(dynamic)).split("\n", 2)[2]
+    def step_features(self) -> list[str]:
+        """Step-based features that rule out adaptive solvers (empty list = none): what
+        the equations use, the hidden ones of modules, macros and functions included."""
+        trees = [t for e in self.expanded.model.elements for t in e.equations()]
+        called = {c.func for t in trees for c in ir.calls(t)} - set(self.lookups)
+        kinds = {F.BUILTINS[up].kind for f in called if (up := F.canonical(f, hidden=True))}
         found = []
-        if "_DT" in body:
+        if any(reserved_kind(name) == "dt" for t in trees for name in ir.names(t)):
             found.append("TIME_STEP")
         if self.samples:
             found.append("SAMPLE_IF_TRUE")
-        if "_F_RANDOM" in body or "_F__PINK_WHITE" in body:
+        if "random" in kinds:
             found.append("random functions")
         if self.dfixed:
             found.append("DELAY_FIXED")
@@ -519,8 +619,27 @@ def _double_value(value: int | float) -> int | float:
     try:
         float(value)
     except OverflowError:
-        return math.inf
+        return math.inf if value > 0 else -math.inf
     return value
+
+
+def _written(expr: ir.Expr) -> float | None:
+    """The double that a written number is, with the signs in front of it, or None for
+    any other expression. ``-0`` is the whole number 0, whose double has no sign."""
+    minus = False
+    while isinstance(expr, ir.Unary) and expr.op in ("-", "+"):
+        minus ^= expr.op == "-"
+        expr = expr.operand
+    if not isinstance(expr, ir.Number):
+        return None
+    value = float(_double_value(expr.value))
+    return -value if minus and (value != 0 or isinstance(expr.value, float)) else value
+
+
+def _argument(expr: ir.Expr) -> ir.Expr:
+    """``expr`` as the argument of a function: a written number is a double there."""
+    number = _written(expr)
+    return expr if number is None else ir.Number(number)
 
 
 def _double(code: ast.expr) -> ast.expr:
@@ -577,6 +696,11 @@ class _CodeGen:
         code = self.visit(expr)
         return _double(code) if ir.literal_number(expr) is not None else code
 
+    def argument(self, expr: ir.Expr) -> ast.expr:
+        """Code for the argument of a function: a written number reaches it as a double,
+        as every other value does (SEM-VAL-1)."""
+        return self.visit(_argument(expr))
+
     def truth(self, expr: ir.Expr) -> ast.expr:
         """Code for a value that is only tested for being true (the condition of
         ``IF_THEN_ELSE``, an operand of ``and``, ``or`` and ``not``)."""
@@ -623,7 +747,7 @@ class _CodeGen:
         if isinstance(expr, ir.Compare):
             return _as_double(self.compare(expr))
         if isinstance(expr, ir.Conditional):
-            args = [self.truth(expr.test), self.visit(expr.then), self.visit(expr.orelse)]
+            args = [self.truth(expr.test), self.argument(expr.then), self.argument(expr.orelse)]
             return _as_double(_call("_F_IF_THEN_ELSE", args))
         raise EquationError(msg("equation_unsupported", owner="?", what=type(expr).__name__))
 
@@ -639,10 +763,12 @@ class _CodeGen:
     def call(self, expr: ir.Call, tested: bool = False) -> ast.expr:
         """Code for a call; with ``tested`` its value is only tested for being true."""
         fname = expr.func
-        up = F.canonical(fname)
+        up = F.canonical(fname, hidden=expr.site is not None)
         if fname in self.comp.lookups or (fname in self.comp.functions and up is None):
             prefix = "_lk_" if fname in self.comp.lookups else "_U_"
-            return _as_double(_call(prefix + code_name(fname), [self.visit(a) for a in expr.args]))
+            return _as_double(
+                _call(prefix + code_name(fname), [self.argument(a) for a in expr.args])
+            )
         if up is None:  # resolve_names lets only known functions through to the model's code
             raise UndefinedNameError(msg("unknown_function", name=fname, owner="?", hint=""))
         # an argument is visited once: twice would double the work at every level of
@@ -650,9 +776,9 @@ class _CodeGen:
         if up in _LOGICAL:
             args = [self.truth(a) for a in expr.args]
         elif up == "IF_THEN_ELSE":
-            args = [self.truth(a) if i == 0 else self.visit(a) for i, a in enumerate(expr.args)]
+            args = [self.truth(a) if i == 0 else self.argument(a) for i, a in enumerate(expr.args)]
         else:
-            args = [self.visit(a) for a in expr.args]
+            args = [self.argument(a) for a in expr.args]
         b = F.BUILTINS[up]
         if b.kind == "time":
             args = [_name("t"), _name("_ctx"), *args]
@@ -752,6 +878,10 @@ class _DimCodeGen(_CodeGen):
         dims = union(*(d for _, d in done))
         return [self.align(c, d, dims, p) for (c, d), p in zip(done, parts)], dims
 
+    def argued(self, expr: ir.Expr, tested: bool = False) -> tuple[ast.expr, tuple[str, ...]]:
+        """:meth:`dimmed` for the argument of a function (:meth:`argument`)."""
+        return self.dimmed(expr if tested else _argument(expr), tested)
+
     def dimmed(self, expr: ir.Expr, tested: bool = False) -> tuple[ast.expr, tuple[str, ...]]:
         """The code of ``expr`` and its dimensions.
 
@@ -791,7 +921,7 @@ class _DimCodeGen(_CodeGen):
             code = parts[0] if len(parts) == 1 else _call("_F_AND", parts)
             return _truth(code, tested), dims
         if isinstance(expr, ir.Conditional):
-            parts3 = (expr.test, expr.then, expr.orelse)
+            parts3 = (expr.test, _argument(expr.then), _argument(expr.orelse))
             codes, dims = self.operands(parts3, tested=(True, False, False))
             return _as_double(_call("_F_IF_THEN_ELSE", codes)), dims
         raise EquationError(msg("equation_unsupported", owner="?", what=type(expr).__name__))
@@ -814,7 +944,7 @@ class _DimCodeGen(_CodeGen):
         outer, context = self.marks, self.context
         self.marks, self.context = set(), ()
         arg = expr.args[0]
-        code, dims = self.dimmed(arg)
+        code, dims = self.argued(arg)
         marks, self.marks, self.context = self.marks, outer, context
         if not self.full(arg, dims, dims):
             code = _call("_F__FILL", [code, _shape_ast(self.space.shape(dims))])
@@ -834,7 +964,7 @@ class _DimCodeGen(_CodeGen):
         marks, and the dimensions marked with ``!`` in them."""
         outer, context = self.marks, self.context
         self.marks, self.context = set(), ()
-        done = [self.dimmed(p) for p in parts]
+        done = [self.argued(p) for p in parts]
         marks, self.marks, self.context = self.marks, outer, context
         return done, marks
 
@@ -845,7 +975,7 @@ class _DimCodeGen(_CodeGen):
         sel, x = (self.filled(p, c, d, dims) for (c, d), p in zip(done, expr.args[:2]))
         axes = tuple(i - len(dims) for i, d in enumerate(dims) if d in marks)
         stay = tuple(d for d in dims if d not in marks)
-        missing, have = self.dimmed(expr.args[2])
+        missing, have = self.argued(expr.args[2])
         missing = self.align(missing, have, stay, expr.args[2])
         action = ast.Constant(int(ir.literal_number(expr.args[3]) or 0))
         code = _call("_F_VECTOR_SELECT", [sel, x, _shape_ast(axes), missing, action])
@@ -860,7 +990,7 @@ class _DimCodeGen(_CodeGen):
         else:
             first, rest = expr.args[:1], expr.args[1:]
         done, _ = self.marked(first)
-        others = [self.dimmed(p) for p in rest]
+        others = [self.argued(p) for p in rest]
         dims = union(*(d for _, d in done), *(d for _, d in others))
         args = [self.filled(p, c, d, dims) for (c, d), p in zip(done, first)]
         args += [self.align(c, d, dims, p) for (c, d), p in zip(others, rest)]
@@ -871,7 +1001,8 @@ class _DimCodeGen(_CodeGen):
         """The code of a call and its dimensions; with ``tested`` its value is only tested
         for being true."""
         fname = expr.func
-        up = None if fname in self.comp.lookups else F.canonical(fname)
+        hidden = expr.site is not None
+        up = None if fname in self.comp.lookups else F.canonical(fname, hidden=hidden)
         if up in REDUCERS:
             return self.reduction(up, expr)
         if up == "ELMCOUNT":
@@ -887,7 +1018,7 @@ class _DimCodeGen(_CodeGen):
             flags = [True] * len(expr.args)
         else:
             flags = [up == "IF_THEN_ELSE" and i == 0 for i in range(len(expr.args))]
-        done = [self.dimmed(p, t) for p, t in zip(expr.args, flags)]
+        done = [self.argued(p, t) for p, t in zip(expr.args, flags)]
         if named:  # the first argument names a lookup or a data variable: no value
             done[0] = (_table(expr), ())
         dims = union(*(d for _, d in done))

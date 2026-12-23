@@ -20,7 +20,7 @@ from typing import Any
 
 from ..core.frames import expand_families
 from ..core.symbolic import plain
-from ..errors import ModelError
+from ..errors import ModelError, MoniacError
 from ..i18n import label, msg, pick
 from ._common import dimensionless, display_name, pyplot, time_label, with_unit
 from .style import AXIS, INK, INK_SECONDARY, PALETTE, ensure_font, style_axes, sync_fonts
@@ -337,13 +337,21 @@ class Explorer:
             if self._syncing:
                 return
             self.values[name] = float(change["new"])
-            self._rerun()
+            self._answer(self._rerun)
 
         return callback
 
     def _menu_changed(self, change):
         if not self._syncing:
-            self.experiment(change["new"])
+            self._answer(lambda: self.experiment(change["new"]))
+
+    def _answer(self, change) -> None:
+        """Do what a control asks for. A value that the model cannot run with, such as
+        2.5 for the order of a delay, gives its message above the last chart."""
+        try:
+            change()
+        except MoniacError as exc:
+            self._show(str(exc))
 
     def _question_html(self) -> str:
         if not self.question:
@@ -363,13 +371,15 @@ class Explorer:
         finally:
             self._syncing = False
 
-    def _show(self) -> None:
+    def _show(self, message: str | None = None) -> None:
         if self._out is None or self.figure is None:
             return
         from IPython.display import display
 
         with self._out:
             self._out.clear_output(wait=True)
+            if message is not None:
+                print(message)
             display(self.figure)
 
     def _ipython_display_(self):
