@@ -191,10 +191,13 @@ def xmile_for_pysd(model: Model) -> str:
             raise ModelError(msg("pysd_time", name=e.name, built_in=_key(e.name)))
     taken = {_key(e.name) for e in tree.elements} | {_key(d.name) for d in tree.dims}
 
+    tried: dict[str, int] = {}  # the next number for a name: not from 2 for each part
+
     def unique(base: str) -> str:
-        name, n = base, 2
+        name, n = base, tried.get(base, 2)
         while _key(name) in taken:
             name, n = f"{base}_{n}", n + 1
+        tried[base] = n
         taken.add(_key(name))
         return name
 

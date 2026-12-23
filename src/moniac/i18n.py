@@ -1861,7 +1861,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     "import_multiplier": {
         "en": "the flow '{name}' has a <multiplier> ({text}): the stock that it fills gets that many times what the stock that it drains loses; moniac moves the same amount and leaves the multiplier out",
-        "ko": "유량 '{name}'에 <multiplier>({text})이(가) 있습니다. 유입되는 저량이 유출되는 저량이 잃는 양의 그 배수만큼 받는다는 뜻입니다. moniac은 양쪽에서 같은 양을 옮기므로 배수를 뺐습니다",
+        "ko": "유량 '{name}'에 <multiplier>({text})이(가) 있습니다. 유량이 들어가는 저량은 유량이 나오는 저량이 잃는 양에 이 값을 곱한 만큼 받습니다. moniac은 양쪽에서 같은 양을 옮기므로 이 값을 뺐습니다",
     },
     "not_utf8": {
         "en": "the file {path} is not in UTF-8, the encoding that moniac reads; save it as UTF-8",

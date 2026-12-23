@@ -78,3 +78,25 @@ of 20,000 parts. "Peak" is the memory of the whole process.
 
 The largest counts of the public models: 101 parts of a variable, 13,332 written out, 351
 numbers. For B10, 1,000 ranges with a variable each take 0.05 s and 2,000 take 0.10 s.
+
+## Follow-up before the merge: time in proportion to the length
+
+The first fixes brought two passes that took the square of a line (`text_argument` and
+`function_name` in `io/vensim_text.py`). Looking for the same fault in the rest of the
+branch found one more, in both writers: the name of a table or of an extreme that a writer
+takes out of an equation was looked for from the first number again for every part of the
+variable. The name of a function that moniac does not know has at most six words now; more
+words in front of a parenthesis are an equation without its operators.
+
+| Shape | Size | At `7f69fd4` | Now |
+|---|---|---|---|
+| A name of n letters, then a text in quotes | 64,000 | 2.84 s | 0.05 s |
+| A name of n letters, then `MESSAGE('q', 1)` | 64,000 | 2.84 s | 0.05 s |
+| n words, then `(1)` | 16,000 | 7.57 s | 0.04 s |
+| n words, then `IF THEN ELSE(1, 2, 3)` | 16,000 | 7.82 s | 0.04 s |
+| `to_xmile()`, n parts with a table each | 3,000 | 3.67 s | 0.67 s |
+| The document for PySD, n parts with a `VMAX` each | 3,000 | 3.28 s | 0.74 s |
+
+Tests: `test_a_line_is_read_in_time_in_proportion_to_its_length`,
+`test_the_name_of_a_function_has_at_most_six_words`,
+`test_names_that_a_writer_makes_for_the_parts_of_a_variable_take_time_with_them`.

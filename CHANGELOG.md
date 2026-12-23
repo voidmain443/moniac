@@ -205,9 +205,8 @@ All notable changes are listed here. The format follows
   `id` `baseline`, or an unknown key under `game`. Version 0.2.0 read such a document, and the error came when
   the experiment ran, or never.
 - Files in and out, after the review of phase 2. What a file or a model may no longer do:
-  - A Vensim file may make at most 20,000 parts of one variable (it was 100,000) and write
-    out at most 50,000 names, numbers, signs and calls for single elements (it was
-    2,000,000 terms), so that a file at a limit is read and runs in a few seconds and
+  - A Vensim file may make at most 20,000 parts of one variable and write
+    out at most 50,000 names, numbers, signs and calls for single elements, so that a file at a limit is read and runs in a few seconds and
     under 1 GB. Lists of numbers have limits of their own: 100,000 for a variable and
     2,000,000 for a file. The largest public test model writes out 13,332.
   - `m.to_xmile()` raises `ModelError` where the document would read back with other
@@ -301,9 +300,9 @@ All notable changes are listed here. The format follows
   reading it ends in a `ParseError` that names what is wrong or in a model that computes
   what the file says, in a time that grows with the file. The limits stand in one place of
   the guide and are the same in both readers: 100,000 elements in a dimension and 200,000
-  in all dimensions of a file, 100,000 parts of a variable over all its definitions,
-  2,000,000 terms and numbers written out for a file, 11 digits in a numbered range, ranges
-  100 deep, and equations nested 80 levels or with 250 terms in a row. A file of 205 bytes
+  in all dimensions of a file, 11 digits in a numbered range, ranges
+  100 deep, and equations nested 80 levels or with 250 terms in a row; what a Vensim file
+  may make the reader write out stands under "Changed". A file of 205 bytes
   took 3.5 s and 177 MB, and one of 1,182 bytes 4.9 s and 1,089 MB; both are refused at
   once. Passes that took time with the square of the file take time with the file: 400,000
   blanks in a unit, 32,000 names that ask for one identifier, 128,000 points of a table and
@@ -454,7 +453,7 @@ All notable changes are listed here. The format follows
     a `KeyError`: the variable is left out, with an entry in the report.
   - An unknown function of a Vensim file with several words in its name
     (`ALLOCATE AVAILABLE`) passes the import, and the first run names it, as the guide
-    says. The order of `SMOOTH N` from a variable of a macro is an entry in the report.
+    says. Such a name has at most six words. The order of `SMOOTH N` from a variable of a macro is an entry in the report.
   - Many subscript ranges with a variable each are read in time that grows with the file.
   - The conformance page shows text of a model file as text, and the script downloads and
     unpacks at most a fixed number of bytes.

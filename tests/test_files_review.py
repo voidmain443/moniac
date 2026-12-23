@@ -721,3 +721,72 @@ def test_a_file_that_is_not_utf_8_is_an_error_with_its_name(tmp_path, suffix):
     for encoding in ("utf-8", "utf-8-sig"):
         path.write_bytes(text.encode(encoding))
         assert last(mn.load(path), "x") == {"": 6}
+
+
+# --- long lines: time in proportion to the length ----------------------------------------
+#: A line with a run of n names or letters, and a size at which the readers took from 0.15 s
+#: to 1 s before they were given a bound.
+LONG_LINES = {
+    "a long name before a text": (lambda n: f"x = {'a' * n} 'q' ~~|", 16_000),
+    "a long name before a function with a text": (
+        lambda n: f"x = {'a' * n} + MESSAGE('q', 1) ~~|",
+        16_000,
+    ),
+    "digits and letters before a text": (lambda n: f"x = {'1a' * n} + MESSAGE('q', 1) ~~|", 12_000),
+    "words before a parenthesis": (lambda n: f"x = {'a ' * n}(1) ~~|", 3_000),
+    "words and underscores before a parenthesis": (lambda n: f"x = {'a _' * n}(1) ~~|", 3_000),
+    "words before a function": (lambda n: f"x = {'a ' * n}IF THEN ELSE(1, 2, 3) ~~|", 3_000),
+    "words before a parenthesis in a macro": (
+        lambda n: _macro("M(a)", f"M = {'a ' * n}(1)") + "x = M(1) ~~|",
+        3_000,
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", LONG_LINES)
+def test_a_line_is_read_in_time_in_proportion_to_its_length(shape):
+    """The size that the code before met is tried first, then eight times that size."""
+    from test_hardening import _in_time
+
+    line, size = LONG_LINES[shape]
+
+    def refused(n: int):
+        with pytest.raises(mn.ParseError, match="line"):
+            vensim(line(n))
+
+    _in_time(0.1, lambda: refused(size))
+    _in_time(0.4, lambda: refused(8 * size))
+
+
+def test_the_name_of_a_function_has_at_most_six_words():
+    m = vensim("x = ONE TWO THREE FOUR FIVE SIX(1) ~~|")
+    with pytest.raises(mn.MoniacError, match="ONE_TWO_THREE_FOUR_FIVE_SIX"):
+        m.run()
+    with pytest.raises(mn.ParseError, match="line 2"):
+        vensim("x = ONE TWO THREE FOUR FIVE SIX SEVEN(1) ~~|")
+
+
+@pytest.mark.parametrize("what", ["a table for XMILE", "an extreme for PySD"])
+def test_names_that_a_writer_makes_for_the_parts_of_a_variable_take_time_with_them(what):
+    from test_hardening import _in_time
+
+    from moniac.io.pysd import xmile_for_pysd
+
+    table = what == "a table for XMILE"
+    part = "1 + WITH_LOOKUP(time, ((0, 0), (1, 1)))" if table else "VMAX(v[r!]) + 1"
+
+    def model(n: int) -> mn.Model:
+        elements = [f"e{i}" for i in range(n)]
+        m = mn.parse(
+            f"{SIM}dim r: r1, r2\ndim q: {', '.join(elements)}\nconst v[r] = 1, 2\n"
+            + "".join(f"aux x[{e}] = {part}\n" for e in elements)
+        )
+        m.compiled  # noqa: B018 - the time of the writer alone
+        return m
+
+    for n in (1_000, 3_000):
+        m = model(n)
+        write = m.to_xmile if table else (lambda m=m: xmile_for_pysd(m))
+        text = _in_time(0.45 * n / 1_000, write)
+        name = "x_table" if table else "x_vmax"
+        assert f'name="{name}"' in text and f'name="{name}_{n}"' in text

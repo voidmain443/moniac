@@ -130,6 +130,7 @@ class _Document:
             check_dims(self.ir)
         self.names = {e.name for e in self.ir}
         self.taken = {key(n) for n in self.names}
+        self.tried: dict[str, int] = {}  # the next number that unique() tries for a name
         if len(self.taken) != len(self.names):
             seen: dict[str, str] = {}
             for n in sorted(self.names):
@@ -165,9 +166,10 @@ class _Document:
 
     def unique(self, base: str) -> str:
         """A name for a variable that the document has and the model does not."""
-        name, i = base, 2
+        name, i = base, self.tried.get(base, 2)
         while self.key(name) in self.taken:
             name, i = f"{base}_{i}", i + 1
+        self.tried[base] = i
         self.taken.add(self.key(name))
         return name
 

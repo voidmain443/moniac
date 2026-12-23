@@ -144,6 +144,11 @@ def check_plain(name: str, line: int) -> None:
         raise ParseError(msg("vensim_name_quotes", line=line, name=shown_text(name)), line)
 
 
+#: The most words that the name of a function in a Vensim file has. The longest names of
+#: Vensim have four (``GET DATA BETWEEN TIMES``); more words are text without operators.
+MAX_FUNCTION_WORDS = 6
+
+
 def function_name(words: str, variables: Container[str] = ()) -> str:
     """``words``, which a parenthesis follows and which name nothing of the file, as the
     name of one function: ``VECTOR REORDER`` is ``VECTOR_REORDER``, a function that moniac
@@ -151,7 +156,8 @@ def function_name(words: str, variables: Container[str] = ()) -> str:
 
     Text that lacks an operator between two names stays as it is, and is an equation with
     a syntax error: a number or a variable of the file in front (``variables`` has their
-    names in the form of :func:`canonical`), a word that is an operator in Python.
+    names in the form of :func:`canonical`), a word that is an operator in Python, more
+    than :data:`MAX_FUNCTION_WORDS` words.
     """
     parts = [p for p in _BETWEEN.split(words) if p]
     if len(parts) < 2:
@@ -163,6 +169,7 @@ def function_name(words: str, variables: Container[str] = ()) -> str:
         " " not in words
         and "\t" not in words
         or not parts[0][0].isalpha()
+        or len(parts) > MAX_FUNCTION_WORDS  # asked before the names in front are made
         or any(canonical(" ".join(parts[:n])) in variables for n in range(1, len(parts)))
         or not _PYTHON_WORDS.isdisjoint(parts)
         or not joined.isidentifier()
@@ -171,8 +178,9 @@ def function_name(words: str, variables: Container[str] = ()) -> str:
     return joined
 
 
-# A function whose arguments, up to the first text in quotes, hold no other call
-_TEXT_ARGUMENT = re.compile(r"([^\W\d]\w*+)[ \t]*+\([^()']*+'")
+# A function whose arguments, up to the first text in quotes, hold no other call. It is
+# looked for where a word begins: from each letter of a long name, the rest is read again
+_TEXT_ARGUMENT = re.compile(r"(?<!\w)([^\W\d]\w*+)[ \t]*+\([^()']*+'")
 
 
 def text_argument(text: str) -> str | None:

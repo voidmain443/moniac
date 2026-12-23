@@ -147,7 +147,8 @@ Data equations and time settings that are not constants stop the import with a
 `ParseError` that names the line, and so does a function that gets a text in quotes. An
 unknown function passes the import, also with a name of several words
 (`ALLOCATE AVAILABLE`), and stops the first run with an error that names the function and
-the variable. For a model that needs
+the variable. The name of a function has at most six words; more words in front of a
+parenthesis are an equation without its operators, a `ParseError`. For a model that needs
 these features, PySD, a separate package, runs the full Vensim language. Modules are
 planned.
 
