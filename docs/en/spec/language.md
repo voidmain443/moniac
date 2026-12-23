@@ -86,8 +86,9 @@ definition that consists of the signed number alone ([LANG-DEF-3](#LANG-DEF-3)).
 **LANG-LEX-7**{ #LANG-LEX-7 } `INF` is infinity and `-INF` minus infinity. A number too
 large for a double is infinity too (`1e309`), which is how lookup points and data values,
 where only a number may stand, write it. SD-Markdown writes an infinite constant as `INF`
-or `-INF`. NaN has no written form, so a constant whose value is NaN is an error where it
-is defined.
+or `-INF`. NaN has no written form, so it is an error, where the element is defined, in the
+value of a constant, in a list of values of a constant or a stock, in a point of a lookup
+and in the number of a data variable. The values that a run is given may be NaN.
 
 ## Definitions
 
@@ -536,14 +537,18 @@ required.
 - `decision`: the constant the player sets.
 - `switch`: a constant set to 1 while a person plays.
 - `observe`: a list of the variables the player sees.
-- `period`: the time between decisions, a number larger than 0.
+- `period`: the time between decisions, a number of at least one time step (`dt`) of the
+  model. A round lasts a whole number of steps: the number nearest to the period.
 - `horizon`: the time the game ends, a finite number.
 - `score`: a variable whose final value is the score.
 - `minimize`: whether a lower score is better, `true` or `false`; `true` by default.
 
 `observe` and `score` name one element of a variable with dimensions, as in
 `people[seoul]`. Anything else is an error that names the key, found when a document is
-read, and for a model that a program builds when the game is made.
+read, and for a model that a program builds when the game is made. A period shorter than
+one step, and a horizon at which the game would keep more values than a run saves
+([SEM-RUN-5](semantics.md#SEM-RUN-5)), are errors when the game is made: a game keeps every
+step.
 
 **LANG-FM-5**{ #LANG-FM-5 } A position is a list of two finite numbers, the place of the
 middle of a variable in a diagram: to the right and down, in units of the drawing. Each is
@@ -965,6 +970,9 @@ Python API can hold. The IR's JSON form keeps all of them.
   in the same way. Inside the brackets of a unit the language has no form for `[`, `]`
   and `#`, and the parentheses of a unit must close. A line break or a run of blanks in a
   unit is written as one blank, which is the same unit.
+- A method or a time unit that would read back as something else is refused, with an error
+  that names the setting: the text `euler stop=7` would set the stop time on the line of
+  `@sim`.
 - What is only shown is left out: an element's display label (the front matter's `labels`
   give labels by language instead) and an element's documentation in more than one
   language, of which one is written.
