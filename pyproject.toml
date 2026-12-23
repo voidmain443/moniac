@@ -164,7 +164,8 @@ layers = [
   "analysis | experiment",
   "core",
   "ir | terms",
-  "errors | i18n | _version | _runtime",
+  "i18n",
+  "errors | _version | _runtime",
 ]
 ignore_imports = [
   "moniac.core._facade -> moniac.analysis.**",

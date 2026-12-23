@@ -69,7 +69,7 @@ below it, never from a layer above:
 | 4 | `analysis`, `experiment` | Analyses of a model and experiments with it; neither imports the other |
 | 5 | `core` | The engine: elements, compiler, integrators, results |
 | 6 | `ir`, `terms` | The model IR, which `core` builds and runs and `dsl` and `io` read and write, and the glossary of SD terms (`mn.glossary`); neither imports the other |
-| 7 (bottom) | `errors`, `i18n`, `_version` | Shared by all; none imports another |
+| 7 (bottom) | `errors`, `i18n`, `_version` | Shared by all; `i18n` uses `errors` to shorten the text that a message quotes, and none imports another otherwise |
 
 The contract lives in `pyproject.toml` under `[tool.importlinter]`. CI runs
 `lint-imports`, and `tests/test_architecture.py` runs it too and checks that it fails when
@@ -182,7 +182,7 @@ on fonts, so a change to the layout means running `make_gallery.py` again.
 
 The studio comes from `viz/studio.py` with its page in `viz/studio_static/`: plain HTML,
 CSS and JavaScript modules, with no build step and no files from the network. The page
-loads `main.js`, which starts the others (`api.js`, `format.js`, `page.js`, `chart.js`,
+loads `main.js`, which starts the others (`format.js`, `api.js`, `page.js`, `chart.js`,
 `player.js`, `panel.js`, `run.js` and `canvas.js`); a module imports only modules that
 come before it in that list, and a new module goes into `SCRIPTS` in `viz/studio.py`. No
 module touches the document while it loads, so Node can import each of them:
@@ -353,7 +353,7 @@ moniac의 패키지는 일곱 계층으로 나뉜다. 모듈은 같은 계층과
 | 4 | `analysis`, `experiment` | 모형 분석과 실험. 둘은 서로 import하지 않는다 |
 | 5 | `core` | 모형 계산: 요소, 컴파일러, 적분기, 결과 |
 | 6 | `ir`, `terms` | 모형 IR과 SD 용어집(`mn.glossary`). `core`가 IR을 만들어 실행하고 `dsl`과 `io`가 읽고 쓴다. 둘은 서로 import하지 않는다 |
-| 7(맨 아래) | `errors`, `i18n`, `_version` | 모든 패키지가 쓴다. 서로 import하지 않는다 |
+| 7(맨 아래) | `errors`, `i18n`, `_version` | 모든 패키지가 쓴다. `i18n`이 메시지에 인용하는 텍스트를 줄이려고 `errors`를 쓰는 것 말고는 서로 import하지 않는다 |
 
 계층 규칙은 `pyproject.toml`의 `[tool.importlinter]`에 있다. CI가 `lint-imports`로 검사하고,
 `tests/test_architecture.py`도 같은 검사를 돌린 뒤 `core`가 `viz`를 import하면 검사가 실패하는지

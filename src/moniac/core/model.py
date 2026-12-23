@@ -24,6 +24,7 @@ from ..errors import (
     ModelError,
     SimulationError,
     SimulationWarning,
+    shown_text,
 )
 from ..i18n import get_lang, label, msg, pick
 from ..ir.model import subscript_text
@@ -1083,7 +1084,7 @@ class Model(ModelFacade):
         t0, t1, step, save = resolve_time(self, start, stop, dt, saveper)
         method = (method or self.method or "euler").lower()
         if method not in METHODS:
-            raise SimulationError(f"unknown method {method!r}; use one of {METHODS}")
+            raise SimulationError(f"unknown method '{shown_text(method)}'; use one of {METHODS}")
         if overrides:
             params = {**{as_name(k): v for k, v in (params or {}).items()}, **overrides}
         values, dynamic, lookups, size, varied = prepare_inputs(self, params, data)
@@ -1153,8 +1154,14 @@ class Model(ModelFacade):
 
     @property
     def experiments(self) -> list[dict]:
-        """Thought experiments shipped with the model (from its front matter)."""
-        return list(self.meta.get("experiments") or [])
+        """Thought experiments shipped with the model (from its front matter).
+
+        Raises a :class:`~moniac.ParseError` that names the experiment and the key when
+        ``meta["experiments"]`` holds something else, as a program may have put there.
+        """
+        from .frontmatter import read_experiments
+
+        return read_experiments(self)
 
 
 def resolve_time(

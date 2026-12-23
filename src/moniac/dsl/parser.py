@@ -50,6 +50,7 @@ from ..core.dims import Dim, check_dims, shown_text
 from ..core.elements import Element, normalize_name
 from ..core.expr import NUMBER, SIGN, is_number, is_signed_number, number_value, parse_expr
 from ..core.expr import read_points as _read_points
+from ..core.frontmatter import FrontMatterError, read_experiments, read_game
 from ..core.integrator import METHODS
 from ..core.model import Model
 from ..errors import DimensionError, EquationError, ModelError, ParseError
@@ -347,7 +348,7 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
     """The element of one logical line, or the part of one (LANG-DIM-5)."""
     m = (DEF_DIM_RE if dims else DEF_RE).match(text.strip())
     if not m:
-        raise ParseError(msg("parse_line", line=line, text=text), line=line)
+        raise ParseError(msg("parse_line", line=line, text=shown_text(text)), line=line)
     kind = KIND_WORDS.get(m.group("kind")) if m.group("kind") else None
     raw_name = m.group("name")
     rhs = m.group("rhs")
@@ -357,7 +358,9 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
         tail = UNIT_TAIL_RE.search(" " + rhs)
         if tail:
             if unit is not None:  # a unit before "=" and another at the end (LANG-DEF-10)
-                raise ParseError(msg("parse_unit_twice", line=line, text=text), line=line)
+                raise ParseError(
+                    msg("parse_unit_twice", line=line, text=shown_text(text)), line=line
+                )
             unit = tail.group("unit").strip()
             expr = (" " + rhs)[: tail.start()].strip()
         else:
@@ -379,7 +382,7 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
 
     def need_expr():
         if expr is None:
-            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+            raise ParseError(msg("parse_line", line=line, text=shown_text(text)), line=line)
         return expr
 
     def equation():
@@ -405,7 +408,7 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
 
     if m.group("arrow") is not None:
         if kind not in (None, "flow"):
-            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+            raise ParseError(msg("parse_line", line=line, text=shown_text(text)), line=line)
         src, dst = m.group("src"), m.group("dst")
         try:
             src = normalize_name(re.sub(r"\s+", "", src)) if src else None
@@ -417,7 +420,7 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
     values = read_values(expr) if expr is not None and sub is not None and sub.dims else None
     if kind is None:
         if expr is None:
-            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+            raise ParseError(msg("parse_line", line=line, text=shown_text(text)), line=line)
         if _integ(expr) is not None:
             kind = "stock"
         elif is_number(expr) or values is not None:
@@ -437,7 +440,7 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
                 net = _checked(parts[0], name, line)
                 return listed(initial, Element(name, "stock", net=net, **common))
             if len(parts) != 2:
-                raise ParseError(msg("parse_line", line=line, text=text), line=line)
+                raise ParseError(msg("parse_line", line=line, text=shown_text(text)), line=line)
             net, initial = (_checked(part, name, line) for part in parts)
             return Element(name, "stock", equation=initial, net=net, **common)
         if values is not None:
@@ -455,12 +458,13 @@ def _definition(text: str, line: int, doc: str | None, dims: Mapping[str, Dim]) 
     if kind == "lookup":
         points = _try_points(need_expr())
         if points is None:
-            raise ParseError(msg("parse_points", line=line, text=text), line=line)
+            raise ParseError(msg("parse_points", line=line, text=shown_text(text)), line=line)
         return Element(name, "lookup", points=tuple(points), **common)
     if kind == "data":
         if rhs is not None and (expr is None or not is_signed_number(expr)):
             raise ParseError(
-                msg("parse_data_value", line=line, name=name, text=expr or ""), line=line
+                msg("parse_data_value", line=line, name=name, text=shown_text(expr or "")),
+                line=line,
             )
         series = number_value(expr) if expr is not None else None
         return Element(name, "data", series=series, **common)
@@ -476,7 +480,8 @@ def _method(value: str, line: int) -> str:
     """An integration method by name, in any case (LANG-SET-4)."""
     if value.lower() not in METHODS:
         raise ParseError(
-            msg("parse_method", line=line, text=value, methods=", ".join(METHODS)), line=line
+            msg("parse_method", line=line, text=shown_text(value), methods=", ".join(METHODS)),
+            line=line,
         )
     return value.lower()
 
@@ -487,16 +492,21 @@ def _apply_settings(name: str, rest: str, settings: dict, line: int) -> None:
     while pos < len(rest):
         m = SETTING_KEY_RE.match(rest, pos)
         if not m:
-            raise ParseError(msg("parse_setting", line=line, text=rest[pos:].strip()), line=line)
+            raise ParseError(
+                msg("parse_setting", line=line, text=shown_text(rest[pos:].strip())), line=line
+            )
         key, pos = m.group(1).lower(), m.end()
         kind = SETTING_KEYS.get(key)
         if kind is None:
-            raise ParseError(msg("parse_directive", line=line, text=f"@{name} {key}"), line=line)
+            raise ParseError(
+                msg("parse_directive", line=line, text=shown_text(f"@{name} {key}")), line=line
+            )
         value = SETTING_VALUE_RE[kind].match(rest, pos)
         if not value:
             text = rest[pos:].split(maxsplit=1)[0] if rest[pos:].strip() else ""
             raise ParseError(
-                msg("parse_setting_value", line=line, setting=m.group(1), text=text), line=line
+                msg("parse_setting_value", line=line, setting=m.group(1), text=shown_text(text)),
+                line=line,
             )
         pos, v = value.end(), value.group()
         if kind == "number":
@@ -517,7 +527,44 @@ def _apply_directive(name: str, rest: str, settings: dict, meta: dict, line: int
     elif name == "title":
         meta["title"] = rest.strip()
     else:
-        raise ParseError(msg("parse_directive", line=line, text=f"@{name}"), line=line)
+        raise ParseError(msg("parse_directive", line=line, text=shown_text(f"@{name}")), line=line)
+
+
+def _front_line(text: str, path: tuple) -> int | None:
+    """The number of the line of the document ``text`` where the value of the front matter
+    stands to which ``path`` leads, or the last value on the way that there is."""
+    lines = text.splitlines()
+    first = next(i for i, ln in enumerate(lines) if ln.strip())
+    last = next(j for j in range(first + 1, len(lines)) if lines[j].rstrip(" \t") in ("---", "..."))
+    loader = _PlainYaml("\n".join(lines[first + 1 : last]))
+    try:
+        node, line = loader.get_single_node(), None
+        for step in path:
+            if isinstance(node, yaml.MappingNode):
+                pair = next((p for p in node.value if p[0].value == str(step)), None)
+                if pair is None:
+                    break
+                line, node = pair[0].start_mark.line, pair[1]
+            elif isinstance(node, yaml.SequenceNode) and isinstance(step, int):
+                node = node.value[step]
+                line = node.start_mark.line
+            else:
+                break
+        return None if line is None else first + line + 2
+    finally:
+        loader.dispose()
+
+
+def _check_front(model: Model, text: str) -> None:
+    """The thought experiments and the game of the document fit the model (LANG-FM-3,
+    LANG-FM-4)."""
+    try:
+        read_experiments(model)
+        read_game(model)
+    except FrontMatterError as exc:
+        line = _front_line(text, exc.path)
+        error = msg("line_error", line=line, error=exc) if line else str(exc)
+        raise ParseError(error, line=line) from None
 
 
 def _setting_number(key: str, value: object) -> float:
@@ -581,7 +628,9 @@ def parse(text: str, name: str | None = None) -> Model:
             try:
                 value = _setting_value(s.group("value"), settings)
             except ValueError:
-                raise ParseError(msg("parse_line", line=line, text=logical), line=line) from None
+                raise ParseError(
+                    msg("parse_line", line=line, text=shown_text(logical)), line=line
+                ) from None
             settings[
                 {
                     "INITIAL_TIME": "start",
@@ -623,6 +672,7 @@ def parse(text: str, name: str | None = None) -> Model:
         raise DimensionError(
             msg("line_error", line=where, error=exc), name=exc.name, line=where
         ) from None
+    _check_front(model, text)
     return model
 
 

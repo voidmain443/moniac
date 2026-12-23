@@ -714,8 +714,9 @@ CLI = {
         "show program's version number and exit": "버전을 보여 주고 끝낸다.",
         "open a model in the browser, with sliders and a time player": "모형을 브라우저에서 "
         "연다. 슬라이더와 시간 재생 막대가 함께 나온다.",
-        "model file (.md, .sd, .mdl, .json) or the name of a library model": "모형 파일(.md, "
-        ".sd, .mdl, .json)이나 라이브러리 모형의 이름",
+        "model file (.md, .markdown, .sd, .mdl, .json, .xmile, .stmx, .itmx) or the name of a "
+        "library model": "모형 파일(.md, .markdown, .sd, .mdl, .json, .xmile, .stmx, .itmx)이나 "
+        "라이브러리 모형의 이름",
         "port on 127.0.0.1 (default: 8765 or the next free one)": "127.0.0.1에서 쓸 포트. "
         "기본값은 8765이고, 이미 쓰고 있으면 다음 빈 포트를 쓴다.",
         "do not open a browser window": "브라우저 창을 열지 않는다.",

@@ -13,6 +13,11 @@ import os
 import sys
 import time
 
+MODEL_HELP = (
+    "model file (.md, .markdown, .sd, .mdl, .json, .xmile, .stmx, .itmx) "
+    "or the name of a library model"
+)
+
 
 def _load(spec: str):
     from . import load
@@ -73,9 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     p = sub.add_parser("studio", help="open a model in the browser, with sliders and a time player")
-    p.add_argument(
-        "model", help="model file (.md, .sd, .mdl, .json) or the name of a library model"
-    )
+    p.add_argument("model", help=MODEL_HELP)
     p.add_argument(
         "--port",
         type=int,
@@ -95,9 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_list)
 
     p = sub.add_parser("run", help="run a model and print the result as CSV")
-    p.add_argument(
-        "model", help="model file (.md, .sd, .mdl, .json) or the name of a library model"
-    )
+    p.add_argument("model", help=MODEL_HELP)
     p.set_defaults(func=_run)
     return parser
 
@@ -108,16 +109,18 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return 1
-    from .errors import MoniacError
+    from .errors import MoniacError, printable
 
     try:
         return args.func(args)
     except BrokenPipeError:  # `moniac run model | head`: stop quietly
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
-    except (MoniacError, OSError, KeyError, ValueError) as exc:
+    except (MoniacError, OSError, KeyError, ValueError, ArithmeticError) as exc:
+        # ArithmeticError: a number too large, a division by zero. A file name that no
+        # message quotes in part may hold a character that a terminal obeys too
         text = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
-        print(f"moniac: error: {text}", file=sys.stderr)
+        print(f"moniac: error: {printable(str(text))}", file=sys.stderr)
         return 1
 
 

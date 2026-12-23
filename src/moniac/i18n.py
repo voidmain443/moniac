@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 
+from .errors import printable, shown_text
+
 SUPPORTED = ("en", "ko")
 _lang: str | None = None
 
@@ -68,6 +70,78 @@ MESSAGES: dict[str, dict[str, str]] = {
     "front_matter_setting": {
         "en": "the time setting {setting} in the front matter is '{text}', which is not a number",
         "ko": "머리말의 시간 설정 {setting}에 적힌 '{text}'은(는) 숫자가 아닙니다",
+    },
+    "where_front_matter": {
+        "en": "front matter",
+        "ko": "머리말",
+    },
+    "where_experiment": {
+        "en": "thought experiment {name}",
+        "ko": "사고실험 {name}",
+    },
+    "where_game": {
+        "en": "game",
+        "ko": "게임",
+    },
+    "spec_experiment": {
+        "en": "{where}: a thought experiment is a mapping with 'id' and 'params', not '{text}'",
+        "ko": "{where}: 사고실험은 'id'와 'params'가 든 매핑이어야 하는데 '{text}'입니다",
+    },
+    "spec_mapping": {
+        "en": "{where}: '{key}' must be a mapping from names to values, not '{text}'",
+        "ko": "{where}: '{key}'에는 이름에서 값으로 가는 매핑을 써야 하는데 '{text}'입니다",
+    },
+    "spec_list": {
+        "en": "{where}: '{key}' must be a list, not '{text}'",
+        "ko": "{where}: '{key}'에는 목록을 써야 하는데 '{text}'입니다",
+    },
+    "spec_text": {
+        "en": "{where}: '{key}' must be text, not '{text}'",
+        "ko": "{where}: '{key}'에는 텍스트를 써야 하는데 '{text}'입니다",
+    },
+    "spec_number": {
+        "en": "{where}: '{key}' must be a finite number, not '{text}'",
+        "ko": "{where}: '{key}'에는 유한한 숫자를 써야 하는데 '{text}'입니다",
+    },
+    "spec_whole": {
+        "en": "{where}: '{key}' must be a whole number, not '{text}'",
+        "ko": "{where}: '{key}'에는 정수를 써야 하는데 '{text}'입니다",
+    },
+    "spec_positive": {
+        "en": "{where}: '{key}' must be larger than 0, not '{text}'",
+        "ko": "{where}: '{key}'에는 0보다 큰 수를 써야 하는데 '{text}'입니다",
+    },
+    "spec_bool": {
+        "en": "{where}: '{key}' must be true or false, not '{text}'",
+        "ko": "{where}: '{key}'에는 true나 false를 써야 하는데 '{text}'입니다",
+    },
+    "spec_missing": {
+        "en": "{where}: '{key}' is missing",
+        "ko": "{where}: '{key}'이(가) 없습니다",
+    },
+    "spec_key": {
+        "en": "{where}: '{key}' is not one of its settings: {names}",
+        "ko": "{where}: '{key}'은(는) 쓸 수 있는 설정이 아닙니다. 쓸 수 있는 설정: {names}",
+    },
+    "spec_constant": {
+        "en": "{where}: '{name}' is not a constant of the model.{hint}",
+        "ko": "{where}: '{name}'은(는) 모형의 상수가 아닙니다.{hint}",
+    },
+    "spec_variable": {
+        "en": "{where}: '{name}' is not a variable that a run records.{hint}",
+        "ko": "{where}: '{name}'은(는) 실행 결과에 나오는 변수가 아닙니다.{hint}",
+    },
+    "spec_column": {
+        "en": "{where}: '{name}' does not name one element of the variable; write it as {example}",
+        "ko": "{where}: '{name}'은(는) 변수의 한 원소를 가리키지 않습니다. {example}처럼 쓰십시오",
+    },
+    "spec_method": {
+        "en": "there is no integration method '{text}'; the methods are {methods}",
+        "ko": "'{text}'(이)라는 적분 방법은 없습니다. 쓸 수 있는 방법: {methods}",
+    },
+    "spec_element": {
+        "en": "{where}: {error}",
+        "ko": "{where}: {error}",
     },
     "vensim_comparison_row": {
         "en": "line {line}: the equation of '{name}' has comparisons in a row, as in a > b > c, and Vensim's documentation does not say how they are grouped: write the parentheses, (a > b) > c",
@@ -1072,6 +1146,22 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the layout was not saved: {path} is a link or not an ordinary file. Remove it and save again",
         "ko": "배치를 저장하지 않았습니다. 배치 파일({path})이 링크이거나 일반 파일이 아닙니다. 그 파일을 지우고 다시 저장하십시오",
     },
+    "lines_shown": {
+        "en": "the first {shown} of {total}",
+        "ko": "{total}개 중 앞의 {shown}개",
+    },
+    "explore_no_range": {
+        "en": "no slider for {names}: the value or its range is infinite or too large or small. Give a range: ranges={{'{name}': (0, 1)}}",
+        "ko": "슬라이더를 만들 수 없습니다: {names}. 값이나 범위가 무한대이거나 너무 크거나 작습니다. 범위를 직접 주십시오. 예: ranges={{'{name}': (0, 1)}}",
+    },
+    "position_bad": {
+        "en": "the position of '{name}' must be two numbers from -{limit} to {limit}, such as (120, 80), not {text}",
+        "ko": "'{name}'의 위치는 (120, 80)처럼 -{limit}부터 {limit}까지의 수 두 개로 쓰십시오. 받은 값: {text}",
+    },
+    "positions_type": {
+        "en": "positions must map the names of variables to pairs of numbers, such as {{'debt': (120, 80)}}, not {text}",
+        "ko": "positions는 변수 이름마다 수 두 개를 주는 사전으로 쓰십시오. 예: {{'debt': (120, 80)}}. 받은 값: {text}",
+    },
     "studio_title": {"en": "moniac studio", "ko": "moniac 스튜디오"},
     "studio_pin": {"en": "Keep this run", "ko": "이 실행 고정"},
     "studio_clear_pins": {"en": "Clear kept runs", "ko": "고정 지우기"},
@@ -1724,13 +1814,32 @@ MESSAGES: dict[str, dict[str, str]] = {
 }
 
 
-def msg(key: str, *, language: str | None = None, **kwargs) -> str:
+def msg(key: str, /, *, language: str | None = None, **kwargs) -> str:
     """Return the message ``key`` in the current language (or ``language``), formatted."""
     entry = MESSAGES.get(key)
     if entry is None:
         return key
     template = entry.get(language or get_lang()) or entry["en"]
-    return template.format(**kwargs)
+    return template.format(**{k: _shown(k, v) for k, v in kwargs.items()})
+
+
+#: The most characters of one value in a message. The text of a model is shorter where a
+#: message quotes it (:func:`moniac.errors.shown_text`); this bounds a name, and a list of
+#: names.
+LONGEST_VALUE = 400
+
+
+def _shown(key: str, value: object) -> object:
+    """A value as a message shows it. An error inside a message was made by a message, and
+    the path of a file or an address is of use only in full."""
+    if isinstance(value, str) and key not in _WHOLE:
+        return shown_text(value, LONGEST_VALUE)
+    if isinstance(value, (str, Exception)):
+        return printable(str(value))
+    return value
+
+
+_WHOLE = ("error", "path", "url", "details", "usage")
 
 
 def label(key: str, language: str | None = None) -> str:
