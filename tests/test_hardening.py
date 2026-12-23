@@ -5719,14 +5719,14 @@ _LONG_LINES = {
     "a flow without a target": (mn.parse, lambda n: "flow f: ->" + " " * n + "%\n", 600),
     "an input": (mn.parse, lambda n: "module m:\n  input a" + " " * n + "b\nend\n", 6000),
     "a name beside a mark": (mn.parse, lambda n: _IN_R + "aux x = SUM(a1[r!]) + " + "q" * n + "\n", 6000),
-    "blanks in a subscript": (mn.parse, lambda n: _IN_R + "aux x = a1[a" + " " * n + "+ 1]\n", 500),
+    "blanks in a subscript": (mn.parse, lambda n: _IN_R + "aux x = a1[a" + " " * n + "+ 1]\n", 700),
     "a table in a table": (
         mn.parse,
         lambda n: "aux x = " + "WITH LOOKUP(" * n + "1" + ", ((0, 0), (1, 1)))" * n + "\n",
         600,
     ),
     "blanks in a target": (mn.cld, lambda n: "a -> b" + " " * n + "c\n", 230),
-    "blanks in a source": (mn.cld, lambda n: "a" + " " * n + "b -> c\n", 6000),
+    "blanks in a source": (mn.cld, lambda n: "a" + " " * n + "b -> c\n", 12000),
     "open brackets": (mn.cld, lambda n: "a -> b" + "(" * n + "\n", 12000),
     "hyphens": (mn.cld, lambda n: "a " + "-" * n + "\n", 6000),
 }  # fmt: skip
@@ -6114,12 +6114,17 @@ def test_a_line_break_in_an_equation_leaves_the_places_right():
 
 
 def test_the_places_of_many_names_are_found_in_one_pass():
-    """Each path, subscript and table of an equation read the whole equation again."""
+    """Each path, subscript and table of an equation split the whole equation into its
+    lines again: 1.4 s for each of these."""
     from moniac.core.expr import parse_expr
 
-    for piece in ("m.a", "x[a]", "WITH_LOOKUP(1, ((0,0),(1,1)))"):
-        text = "MAX(" + ", ".join([piece] * 3000) + ", 인구)"
-        _in_time(1.0, lambda text=text: parse_expr(text))
+    for piece, count, limit in (
+        ("m.a", 8000, 0.5),
+        ("x[a]", 8000, 0.5),
+        ("WITH_LOOKUP(1, ((0,0),(1,1)))", 4000, 0.9),
+    ):
+        text = "MAX(" + ",\n".join([piece] * count) + ", 인구)"
+        _in_time(limit, lambda text=text: parse_expr(text))
 
 
 def test_a_function_over_a_dimension_names_its_variable_in_a_model_without_any():

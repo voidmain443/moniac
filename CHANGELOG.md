@@ -444,8 +444,8 @@ All notable changes are listed here. The format follows
     name `inf`.
   - Errors and the issues of `check()` hold at most some hundred characters, whatever the
     length of a name, a unit or a label.
-  - A form feed and seven more characters at which Python's `str.splitlines` ends a line
-    hid a part of a subscript from the check of an equation.
+  - A form feed in an equation given as text by a program hid a part of a subscript from
+    the check of the equation; the check of the model's tree refused it later.
   - The method and the time unit of a model in JSON cannot write other settings into
     `to_text()`: the method `euler stop=7` set the stop time.
   - The error of `SUM(3)` in a model without dimensions names the variable.
