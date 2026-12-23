@@ -119,6 +119,18 @@ class Experiment:
         return ExperimentResult(results, model=self.model)
 
 
+def experiment_settings(spec: dict, run_kwargs: dict) -> dict:
+    """The keywords of the runs of the thought experiment ``spec`` (as
+    :attr:`Model.experiments` gives it): its settings under ``run``, with ``seed`` as
+    ``rng``, and ``run_kwargs`` over them. The studio runs an experiment with them too."""
+    settings = dict(spec.get("run") or {})
+    if "seed" in settings:
+        settings["rng"] = settings.pop("seed")
+    if "seed" in run_kwargs:  # the deprecated argument of a run wins as "rng" does
+        settings.pop("rng", None)
+    return {**settings, **run_kwargs}
+
+
 def run_thought_experiment(model: Model, id: str | None = None, **run_kwargs) -> ExperimentResult:
     """Run a thought experiment declared in the model's front matter.
 
@@ -142,13 +154,7 @@ def run_thought_experiment(model: Model, id: str | None = None, **run_kwargs) ->
         if spec is None:
             names = shown_text(", ".join(e["id"] for e in exps), 200)
             raise ModelError(f"no experiment '{shown_text(id)}'; available: {names}")
-    settings = dict(spec.get("run") or {})
-    if "seed" in settings:
-        settings["rng"] = settings.pop("seed")
-    if "seed" in run_kwargs:  # the deprecated argument of a run wins as "rng" does
-        settings.pop("rng", None)
-    kwargs = {**settings, **run_kwargs}
-    exp = Experiment(model, **kwargs)
+    exp = Experiment(model, **experiment_settings(spec, run_kwargs))
     exp.add("baseline", spec.get("baseline") or {})
     exp.add(str(spec.get("id", "scenario")), spec.get("params") or {})
     res = exp.run()
