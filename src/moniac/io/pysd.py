@@ -184,6 +184,11 @@ def xmile_for_pysd(model: Model) -> str:
 
 def _xmile_for_pysd(model: Model) -> str:
     model.compiled  # noqa: B018 - what PySD gets is a model that compiles, as to_xmile asks
+    if model.module_records or model.macro_records:
+        # PySD 3.15 reads the models of an XMILE file into one namespace, ignores <module>
+        # and reads no <macro>: it would run another model
+        names = shown_names([*model.module_records, *model.macro_records])
+        raise ModelError(msg("xmile_modules", names=names))
     tree = model.to_ir()
     # what from_ir asks at the end, asked here before the passes below: they call
     # themselves for each level of an equation, and a sum of 340 terms ended them in
@@ -263,7 +268,7 @@ def _xmile_for_pysd(model: Model) -> str:
         elements.append(e)
     settings = replace(tree.settings, time_unit=_unit(tree.settings.time_unit))
     plain = replace(tree, name="model", settings=settings, elements=tuple(elements), meta={})
-    return document(from_ir(plain), mark="{dim}!", reserved=PYSD_NAMES, key=_key)
+    return document(from_ir(plain), mark="{dim}!", reserved=PYSD_NAMES, key=_key, parts=False)
 
 
 def _keeps_dimension(call: ir.Call, shape: dict[str, tuple[str, ...]]) -> bool:

@@ -17,7 +17,7 @@ The report is plain data (it is saved with the model): ``format`` (``"xmile"`` o
     non-negative flow written with ``MAX``). ``"ignored"``: presentation that is not part
     of the model, such as the diagram layout.
 ``what``
-    A short code for the construct (``"array"``, ``"module"``, ``"non_negative_stock"``).
+    A short code for the construct (``"array"``, ``"module"``, ``"non_negative_outflow"``).
 ``where``
     The place in the file: ``"line 12"`` for Vensim, an XML path for XMILE.
 ``name``

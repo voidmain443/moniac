@@ -1005,7 +1005,10 @@ def test_a_name_from_an_xmile_file_is_never_the_path_of_a_module(dot):
         assert not back.modules and _paths(back) == []
 
 
-def test_xmile_and_pysd_get_no_model_with_modules_with_or_without_dimensions():
+def test_xmile_holds_a_model_with_modules_with_or_without_dimensions_and_pysd_gets_none():
+    """A model with modules never becomes a document that computes something else. XMILE
+    holds its modules, which read back with the same numbers; PySD, whose reader puts
+    every model of a document into one, gets none."""
     from moniac.io.pysd import xmile_for_pysd
 
     plain = mn.load("solow_population")
@@ -1019,12 +1022,76 @@ def test_xmile_and_pysd_get_no_model_with_modules_with_or_without_dimensions():
     assert arrayed.dims and arrayed.modules and arrayed.run()["total"].iloc[-1] > 2
     with_pysd = importlib.util.find_spec("pysd") is not None  # an optional package
     for m in (plain, arrayed):
-        writers = [m.to_xmile, lambda m=m: xmile_for_pysd(m), *([m.to_pysd] if with_pysd else [])]
+        back = mn.read_xmile(m.to_xmile())
+        assert back.to_ir().modules == m.to_ir().modules
+        ours, theirs = m.run(include_constants=True), back.run(include_constants=True)
+        assert list(theirs.columns) == list(ours.columns)
+        np.testing.assert_array_equal(theirs.to_numpy(), ours.to_numpy())
+        writers = [lambda m=m: xmile_for_pysd(m), *([m.to_pysd] if with_pysd else [])]
         for write in writers:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")  # of PySD's own imports
-                with pytest.raises(mn.ModelError, match="modules and macros to XMILE yet"):
+                with pytest.raises(
+                    mn.ModelError, match="PySD gets no model with modules or macros"
+                ):
                     write()
+    # the review of the branch: names that XMILE has itself in the model of a module or
+    # in a macro, and macros with the name of a function, read back as other numbers.
+    # Each such model is refused by the writer, or reads back with the same numbers.
+    file = (
+        '<?xml version="1.0"?><xmile version="1.0" '
+        'xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+        "<sim_specs><start>0</start><stop>3</stop><dt>1</dt></sim_specs>{macro}"
+        "<model><variables>{root}</variables></model>{models}</xmile>"
+    )
+    stock = (
+        '<stock name="s"><eqn>5</eqn><outflow>a</outflow><non_negative/></stock>'
+        '<flow name="a"><eqn>8</eqn></flow>'
+    )
+    models = [
+        mn.parse(text + "@sim start=5 stop=7\n")
+        for text in (
+            "module m:\n  const pi = 3\n  aux real = PI * 2\n  output real\nend\naux y = m.real\n",
+            "module m:\n  const starttime = 100\n  aux real = initial_time + 1\n  output real\n"
+            "end\naux y = m.real\n",
+            "macro CIRCLE(pi):\n  return PI * pi\nend\naux y = CIRCLE(2)\n",
+            "macro MIN_(a, b):\n  return a + b\nend\naux z = MIN(4, 9)\naux w = MIN_(4, 9)\n",
+            "macro ABS_(a):\n  return a * 10\nend\naux z = ABS(-3)\n",
+            "module m:\n  const pi = 3\n  aux real = pi * 2\n  output real\nend\naux y = PI * m.real\n",
+        )
+    ]
+    models += [
+        mn.read_xmile(
+            file.format(
+                macro="",
+                root='<module name="m"/>',
+                models=f'<model name="m"><variables>{stock}<aux name="dt"><eqn>100</eqn></aux>'
+                "</variables></model>",
+            ),
+            strict=True,
+        ),
+        mn.read_xmile(
+            file.format(
+                macro='<macro name="MIN"><parm>a</parm><parm>b</parm><eqn>a + b</eqn></macro>',
+                root=stock + '<aux name="y"><eqn>MIN(1, 2)</eqn></aux>',
+                models="",
+            ),
+            strict=True,
+        ),
+    ]
+    written = 0
+    for m in models:
+        try:
+            document = m.to_xmile()
+        except mn.ModelError as exc:
+            assert "XMILE" in str(exc)
+            continue
+        written += 1
+        back = mn.read_xmile(document, strict=True)
+        ours, theirs = m.run(include_constants=True), back.run(include_constants=True)
+        assert list(theirs.columns) == list(ours.columns)
+        np.testing.assert_array_equal(theirs.to_numpy(), ours.to_numpy())
+    assert written >= 1  # the last model of moniac, whose module reads its own pi
 
 
 # --------------------------------------------------------------------------
@@ -5719,8 +5786,12 @@ def test_a_syntax_error_shows_the_text_around_it():
 
 
 @pytest.mark.parametrize("source", ["Vensim", "SD-Markdown"])
-def test_the_error_of_the_writer_of_xmile_names_a_few_macros(source):
-    """M17: 200 macros made a message of 31,000 characters."""
+def test_the_error_for_pysd_names_a_few_macros_and_xmile_holds_them(source):
+    """M17: 200 macros made a message of 31,000 characters. The writer of XMILE writes
+    macros now, and the 200 read back; the document for PySD refuses them, with the
+    message that names a few."""
+    from moniac.io.pysd import xmile_for_pysd
+
     names = [f"m{'v' * 149}{i}" for i in range(200)]
     if source == "Vensim":
         blocks = "".join(_vensim_macro(f"{name}(a)", f"{name} = a") for name in names)
@@ -5732,14 +5803,17 @@ def test_the_error_of_the_writer_of_xmile_names_a_few_macros(source):
         mn.set_lang(language)
         try:
             with pytest.raises(mn.ModelError, match=rest) as caught:
-                m.to_xmile()
+                xmile_for_pysd(m)
         finally:
             mn.set_lang("en")
         assert len(str(caught.value)) < 900
     few = mn.parse("macro A(a):\n  aux r = a\n  return r\nend\naux y = 1\n")
     with pytest.raises(mn.ModelError) as caught:
-        few.to_xmile()
+        xmile_for_pysd(few)
     assert "A" in str(caught.value) and "more" not in str(caught.value)
+    text = _in_time(2, m.to_xmile)
+    back = _in_time(2, lambda: mn.read_xmile(text=text, strict=True))
+    assert back.to_ir().macros == m.to_ir().macros and len(back.to_ir().macros) == 200
 
 
 @pytest.mark.spec("LANG-LIMIT-1")
@@ -6744,3 +6818,79 @@ def test_the_text_of_a_setting_is_written_as_itself_or_not_at_all(tmp_path):
                     assert got == text.lower() if key == "method" else same_unit(got, text), text
                     assert (back.start, back.stop, back.dt, list(back.elements)) == (0, 2, 1, ["c"])
         assert written > 40
+
+
+def test_the_modules_of_an_xmile_file_are_read_in_time_proportional_to_their_number():
+    """Each module of a file is a module of moniac, each with the names of its model
+    and beside the dimensions of the file, which every module sees: as many modules as
+    dimensions take twice the time for twice as many of both."""
+
+    def make(n: int):
+        modules = "".join(
+            f'<module name="m{i}"><connect to="x" from=".k"/></module>' for i in range(n)
+        )
+        models = "".join(
+            f'<model name="m{i}"><variables><aux name="x" access="input"><eqn>0</eqn></aux>'
+            f'<aux name="y"><eqn>x + m{(i + 1) % n}.x</eqn></aux></variables></model>'
+            for i in range(n)
+        )
+        dims = "".join(f'<dim name="d{i}" size="1"/>' for i in range(n))
+        text = _xmile(modules + '<aux name="k"><eqn>1</eqn></aux>', dims)
+        text = text.replace("</xmile>", models + "</xmile>")
+        return lambda: mn.read_xmile(text=text)
+
+    m = make(3)()
+    assert [mod.name for mod in m.to_ir().modules] == ["m0", "m1", "m2"]
+    assert m.run(include_constants=True)["m2.y"].iloc[-1] == 2
+    _twice(make, 1000, 2)
+
+
+def test_the_macros_of_an_xmile_file_have_the_limits_of_those_of_vensim_files():
+    """The XMILE reader shares the limits of macros with the Vensim reader, counts the
+    macros and their parameters before it reads any, and reads macros, also those with
+    stocks that call other macros, in time proportional to their number.
+
+    The <behavior> of a model and of the file, which every stock and flow asks for, was
+    looked for among all the children of the model and of the file each time: among the
+    macros, and in the old layout, where the variables are the children of <model>,
+    among the variables. 2,000 stocks with a flow each took 4 s, twice as many 16 s."""
+    from moniac.io import macros, vensim_macros, xmile
+
+    assert xmile.MAX_MACROS is macros.MAX_MACROS == vensim_macros.MAX_MACROS == 1000
+    assert xmile.MAX_MACRO_PARAMS is vensim_macros.MAX_MACRO_PARAMS == 100
+
+    def with_macros(variables: str, macros: str) -> str:
+        return _xmile(variables).replace("<model>", macros + "<model>")
+
+    def make(n: int):
+        # each macro calls the one at half its number: about log2(n) levels deep
+        text = with_macros(
+            "".join(f'<aux name="y{i}"><eqn>m{i}(1)</eqn></aux>' for i in range(1, n + 1, 7)),
+            "".join(
+                f'<macro name="m{i}"><parm>x</parm><eqn>{f"m{i // 2}(x)" if i > 1 else "x"} + s</eqn>'
+                '<variables><stock name="s"><eqn>0</eqn><inflow>f</inflow></stock>'
+                '<flow name="f"><eqn>x</eqn></flow></variables></macro>'
+                for i in range(1, n + 1)
+            ),
+        )
+        return lambda: mn.read_xmile(text=text)
+
+    assert [x.name for x in make(3)().to_ir().macros] == ["m1", "m2", "m3"]
+    _twice(make, 400, 2)
+
+    def old_layout(n: int):
+        variables = "".join(
+            f'<stock name="s{i}"><eqn>1</eqn><outflow>f{i}</outflow><non_negative/></stock>'
+            f'<flow name="f{i}"><eqn>1</eqn></flow>'
+            for i in range(n)
+        )
+        text = _xmile("").replace("<variables></variables>", variables)
+        return lambda: mn.read_xmile(text=text)
+
+    assert old_layout(2)().run()["s1"].tolist() == [1, 0, 0]
+    _twice(old_layout, 1000, 2)
+    one = '<macro name="m"><parm>x</parm><eqn>x</eqn></macro>'
+    text = with_macros("", one * 1001)
+    _refuses(lambda: mn.read_xmile(text=text), 1, None, "more than 1000 macros")
+    text = with_macros("", one.replace("<parm>x</parm>", "<parm>x</parm>" * 101))
+    _refuses(lambda: mn.read_xmile(text=text), 1, None, "more than 100 parameters")

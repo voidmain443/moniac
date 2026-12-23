@@ -1455,9 +1455,33 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the stock '{name}' is defined part by part; its rates are the flow '{flow}'",
         "ko": "저량 '{name}'은(는) 부분별로 정의되어 있습니다. 변화율은 유량 '{flow}'(으)로 옮겼습니다",
     },
-    "import_module": {
-        "en": "the module '{name}' was left out; modules are not read yet",
-        "ko": "모듈 '{name}'을(를) 뺐습니다. 모듈은 아직 읽지 못합니다",
+    "import_module_resource": {
+        "en": "the module '{name}' takes its model from another file, '{resource}', which moniac does not open, so the module was left out. Copy the <model> of that file into this one, with the name of the module, and read the file again",
+        "ko": "모듈 '{name}'은(는) 다른 파일 '{resource}'에서 모형을 가져오는데, moniac은 그 파일을 열지 않으므로 이 모듈을 뺐습니다. 그 파일의 <model>을 모듈 이름으로 이 파일에 옮겨 넣은 뒤 다시 읽으십시오",
+    },
+    "import_module_missing": {
+        "en": "the module '{name}' names a model that the file does not have, so it was left out",
+        "ko": "모듈 '{name}'이(가) 가리키는 모형이 파일에 없어 이 모듈을 뺐습니다",
+    },
+    "import_model_unused": {
+        "en": "the model '{name}' is the model of no module, so it has no part in the simulation and was not read",
+        "ko": "모형 '{name}'은(는) 어느 모듈의 모형도 아니어서 시뮬레이션에 쓰이지 않으므로 읽지 않았습니다",
+    },
+    "import_module_sim_specs": {
+        "en": "the model of the module '{name}' has simulation settings of its own. moniac runs every module with the settings of the whole model, so the module may compute something else here",
+        "ko": "모듈 '{name}'의 모형에 자체 시뮬레이션 설정이 있습니다. moniac은 모든 모듈을 전체 모형의 설정으로 실행하므로, 여기서는 이 모듈이 다른 값을 계산할 수 있습니다",
+    },
+    "import_connect_missing": {
+        "en": "the module '{name}' connects '{source}' to '{to}', and the file has no such variable there, or it belongs to a module that was left out; the input keeps its own equation",
+        "ko": "모듈 '{name}'이(가) '{source}'을(를) '{to}'에 연결하는데, 그 자리에 그런 변수가 없거나 빠진 모듈의 변수입니다. 입력은 자기 식을 그대로 씁니다",
+    },
+    "import_connect_kind": {
+        "en": "the module '{name}' connects '{source}' to '{to}': a graphical function, a stock with flows, or two variables with other dimensions, which moniac does not connect; the input keeps its own equation",
+        "ko": "모듈 '{name}'이(가) '{source}'을(를) '{to}'에 연결하는데, 표 함수나 유량이 달린 저량, 또는 차원이 서로 다른 두 변수여서 moniac은 연결하지 않습니다. 입력은 자기 식을 그대로 씁니다",
+    },
+    "import_input_stock": {
+        "en": "the stock '{name}' is an input of its module and takes the value of '{source}'; it was read as an auxiliary",
+        "ko": "저량 '{name}'은(는) 모듈의 입력이고 '{source}'의 값을 받습니다. 보조변수로 읽었습니다",
     },
     "import_function_other": {
         "en": "'{name}' calls {text}. Vensim's function of this name belongs to its conveyor and queue variables and takes other arguments than moniac's, so the variable was left out",
@@ -1516,16 +1540,44 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "{line}번째 줄: '{name}'의 예외 [{text}]이(가) 첨자와 맞지 않습니다. 예외에는 좌변의 첨자마다 하나씩, 그 첨자 안에 드는 첨자를 씁니다",
     },
     "import_dotted_name": {
-        "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and a file of another tool has none, so the variable was left out",
-        "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 다른 도구의 파일에는 모듈이 없으므로 이 변수를 뺐습니다",
+        "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and this name is none of the file, so the variable was left out",
+        "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 이 이름은 파일의 어떤 변수도 아니므로 이 변수를 뺐습니다",
     },
     "import_module_reference": {
-        "en": "'{name}' uses '{ref}', a variable of a module; the variable was left out",
-        "ko": "'{name}'이(가) 모듈의 변수 '{ref}'을(를) 씁니다. 이 변수를 뺐습니다",
+        "en": "'{name}' uses '{ref}', a variable of a module that the file does not have or that was left out; the variable was left out",
+        "ko": "'{name}'이(가) 파일에 없거나 빠진 모듈의 변수 '{ref}'을(를) 씁니다. 이 변수를 뺐습니다",
     },
-    "import_macro": {
-        "en": "the macro '{name}' was left out; macros are not read yet",
-        "ko": "매크로 '{name}'을(를) 뺐습니다. 매크로는 아직 읽지 못합니다",
+    "import_macro_filter": {
+        "en": "the macro '{name}' is an option filter (filter=\"{filter}\"), which would change every such variable of the model; moniac has no option filters, so it was left out",
+        "ko": "매크로 '{name}'은(는) 옵션 필터(filter=\"{filter}\")라서 모형의 해당 변수를 모두 바꿉니다. moniac에는 옵션 필터가 없으므로 이 매크로를 뺐습니다",
+    },
+    "import_macro_namespace": {
+        "en": "the macro '{name}' belongs to the namespace {namespace}; moniac reads the macros of the file's own names only, so it was left out",
+        "ko": "매크로 '{name}'은(는) 네임스페이스 {namespace}에 속합니다. moniac은 파일 자체 이름의 매크로만 읽으므로 이 매크로를 뺐습니다",
+    },
+    "import_macro_sim_specs": {
+        "en": "the macro '{name}' has simulation settings of its own, which a macro of moniac cannot hold; it was left out",
+        "ko": "매크로 '{name}'에 자체 시뮬레이션 설정이 있습니다. moniac의 매크로는 이를 담지 못하므로 뺐습니다",
+    },
+    "import_macro_overload": {
+        "en": "the file defines the macro '{name}' more than once (XMILE allows one definition for each number of parameters); a macro of moniac has one definition, so every definition of this name was left out",
+        "ko": "파일에 매크로 '{name}'의 정의가 둘 이상 있습니다(XMILE은 매개변수 개수마다 정의를 하나씩 둘 수 있습니다). moniac의 매크로는 정의가 하나뿐이므로 이 이름의 정의를 모두 뺐습니다",
+    },
+    "import_macro_recursive": {
+        "en": "the macro '{name}' calls itself, directly or through other macros, which a macro of moniac cannot; it was left out",
+        "ko": "매크로 '{name}'이(가) 직접 또는 다른 매크로를 거쳐 자기 자신을 호출합니다. moniac의 매크로는 그럴 수 없으므로 뺐습니다",
+    },
+    "import_macro_default": {
+        "en": "'{name}' calls the macro '{text}' without the parameters that have default values; a macro of moniac has no default values, so it was left out",
+        "ko": "'{name}'이(가) 매크로 '{text}'을(를) 기본값이 있는 매개변수 없이 호출합니다. moniac의 매크로에는 기본값이 없으므로 뺐습니다",
+    },
+    "import_macro_default_value": {
+        "en": "parameters of the macro '{name}' have default values, which a macro of moniac cannot hold. A call that gives every parameter computes the same; one that leaves a parameter out is left out",
+        "ko": "매크로 '{name}'의 매개변수에 기본값이 있는데, moniac의 매크로는 기본값을 담지 못합니다. 매개변수를 모두 주는 호출은 같은 값을 계산하고, 매개변수를 빠뜨린 호출은 뺍니다",
+    },
+    "import_macro_graphical": {
+        "en": "'{name}' is or calls a graphical function, which a macro of moniac cannot hold; it was left out",
+        "ko": "'{name}'은(는) 표 함수이거나 표 함수를 호출합니다. moniac의 매크로는 표 함수를 담지 못하므로 뺐습니다",
     },
     "import_element": {
         "en": "'{name}' is a <{tag}>, which moniac does not read; it was left out",
@@ -1543,9 +1595,29 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the graphical function of '{name}' has the type '{type}', which moniac cannot represent here; the variable was left out",
         "ko": "'{name}'의 표 함수는 종류가 '{type}'인데, moniac은 이를 여기서 나타낼 수 없습니다. 이 변수를 뺐습니다",
     },
-    "import_non_negative_stock": {
-        "en": "the stock '{name}' is non-negative in the file; moniac does not limit stocks, so it can go below zero here",
-        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있습니다. moniac은 저량을 제한하지 않으므로 여기서는 0 아래로 내려갈 수 있습니다",
+    "import_non_negative_inflow": {
+        "en": "the stock '{name}' is non-negative in the file, and its inflow '{flow}' can be negative. XMILE keeps such a stock from going negative by limiting its outflows only, so here it can go below zero through that inflow",
+        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있는데 유입량 '{flow}'이(가) 음수일 수 있습니다. XMILE은 이런 저량의 유출량만 제한해 음수를 막으므로, 여기서는 이 유입량 때문에 저량이 0 아래로 내려갈 수 있습니다",
+    },
+    "import_non_negative_dims": {
+        "en": "the stock '{name}' is non-negative in the file, and its outflow '{flow}' has other dimensions than the stock. moniac writes the limit of a stock only into outflows with its dimensions, so its outflows were not limited and it can go below zero here",
+        "ko": "저량 '{name}'은(는) 파일에서 음수가 될 수 없게 되어 있는데 유출량 '{flow}'의 차원이 저량과 다릅니다. moniac은 저량과 차원이 같은 유출량에만 제한을 쓰므로, 이 저량의 유출량은 제한하지 않았고 여기서는 저량이 0 아래로 내려갈 수 있습니다",
+    },
+    "import_non_negative_outflow": {
+        "en": "the flow '{name}' is an outflow of the non-negative stock {stocks}. As XMILE defines it, it takes at most what the stock holds for one time step, less what the outflows listed before it take: its equation is written as MIN(equation, stock / DT - those outflows)",
+        "ko": "유량 '{name}'은(는) 음수가 될 수 없는 저량 {stocks}의 유출량입니다. XMILE의 정의대로, 저량이 한 타임스텝 동안 가진 양에서 앞에 적힌 유출량이 가져가는 양을 뺀 만큼까지만 가져갑니다. 식을 MIN(식, 저량 / DT - 앞의 유출량)으로 썼습니다",
+    },
+    "import_non_negative_method": {
+        "en": "the file runs with the method '{method}', which takes steps of its own and so cannot run the limit of a non-negative stock, which holds DT; run the model with euler, rk2 or rk4: m.run(method=\"rk4\")",
+        "ko": "파일의 적분 방법 '{method}'은(는) 스스로 스텝을 정하므로, DT를 쓰는 음수가 될 수 없는 저량의 제한을 실행할 수 없습니다. euler, rk2, rk4로 실행하십시오: m.run(method=\"rk4\")",
+    },
+    "import_non_negative_text": {
+        "en": "<non_negative> holds '{text}', which is neither true nor false; it counts as <non_negative/>, which may not be what the file means",
+        "ko": "<non_negative>에 true도 false도 아닌 '{text}'이(가) 있습니다. <non_negative/>로 읽었는데, 파일의 뜻과 다를 수 있습니다",
+    },
+    "import_model_unnamed": {
+        "en": "the file has another model without a name; a file has one root model, so moniac read the first one and left this one out",
+        "ko": "파일에 이름 없는 모형이 하나 더 있습니다. 파일의 루트 모형은 하나이므로 moniac은 첫 번째 모형을 읽고 이 모형은 뺐습니다",
     },
     "import_non_negative_stock_free": {
         "en": "the stock '{name}' is non-negative in the file; no flow can lower it, so nothing is lost",
@@ -1715,9 +1787,41 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "{where}: moniac has no function '{name}' (in: {text})",
         "ko": "{where}: moniac에 '{name}' 함수가 없습니다(방정식: {text})",
     },
-    "xmile_macro_call": {
-        "en": "{where}: the equation calls the macro '{name}'; macros are not read yet",
-        "ko": "{where}: 방정식이 매크로 '{name}'을(를) 호출합니다. 매크로는 아직 읽지 못합니다",
+    "xmile_connect_twice": {
+        "en": "{where}: the input '{name}' is connected a second time",
+        "ko": "{where}: 입력 '{name}'이(가) 두 번 연결되어 있습니다",
+    },
+    "xmile_module_twice": {
+        "en": "{where}: the model '{name}' is the model of a second module; in one file each model belongs to one module, whose name it has",
+        "ko": "{where}: 모형 '{name}'이(가) 두 번째 모듈의 모형으로 쓰였습니다. 한 파일에서 모형 하나는 이름이 같은 모듈 하나에만 속합니다",
+    },
+    "xmile_module_cycle": {
+        "en": "{where}: the module '{name}' stands inside its own model",
+        "ko": "{where}: 모듈 '{name}'이(가) 자기 모형 안에 들어 있습니다",
+    },
+    "xmile_module_path": {
+        "en": "{where}: {error}",
+        "ko": "{where}: {error}",
+    },
+    "xmile_macro_count": {
+        "en": "{where}: the file has more than {limit} macros",
+        "ko": "{where}: 파일의 매크로가 {limit}개를 넘습니다",
+    },
+    "xmile_macro_params": {
+        "en": "{where}: the macro '{name}' has more than {limit} parameters",
+        "ko": "{where}: 매크로 '{name}'의 매개변수가 {limit}개를 넘습니다",
+    },
+    "xmile_macro_arity": {
+        "en": "{where}: the macro '{name}' takes {expected} parameters and is called with {got}",
+        "ko": "{where}: 매크로 '{name}'의 매개변수는 {expected}개인데 {got}개로 호출했습니다",
+    },
+    "xmile_macro_depth": {
+        "en": "{where}: the macro '{name}' calls macros more than {limit} levels deep",
+        "ko": "{where}: 매크로 '{name}'에서 매크로 호출이 {limit}단계보다 깊게 이어집니다",
+    },
+    "xmile_macro_check": {
+        "en": "{where}: {error}",
+        "ko": "{where}: {error}",
     },
     "xmile_equation": {
         "en": "{where}: cannot read the equation '{text}' ({error})",
@@ -1732,8 +1836,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "{where}: 차원이나 첨자를 읽을 수 없습니다({detail})",
     },
     "xmile_modules": {
-        "en": 'moniac does not write modules and macros to XMILE yet, and this model has {names}. Save it as SD-Markdown or JSON, which keep them: m.save("model.md")',
-        "ko": '모듈이나 매크로가 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형에는 {names}이(가) 있습니다. 모듈과 매크로를 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
+        "en": 'PySD gets no model with modules or macros: its reader of XMILE puts every model of a file into one and reads no macro, so it would run another model. This model has {names}. Run it with moniac, or save it with m.to_xmile() or as SD-Markdown: m.save("model.md")',
+        "ko": 'PySD에는 모듈이나 매크로가 있는 모형을 넘기지 않습니다. PySD의 XMILE 리더는 파일의 모형을 모두 하나로 합치고 매크로를 읽지 않아서 다른 모형을 실행하게 됩니다. 이 모형에는 {names}이(가) 있습니다. moniac으로 실행하거나, m.to_xmile() 또는 SD-Markdown으로 저장하십시오: m.save("model.md")',
+    },
+    "xmile_module_flow": {
+        "en": "the flow '{flow}' joins the stock '{stock}' of another module, and a stock of XMILE has flows of its own model only. Save the model as SD-Markdown or JSON, which keep it: m.save(\"model.md\")",
+        "ko": "유량 '{flow}'이(가) 다른 모듈의 저량 '{stock}'에 이어져 있는데, XMILE의 저량에는 같은 모형의 유량만 이을 수 있습니다. 이 모형을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save(\"model.md\")",
+    },
+    "xmile_macro_table": {
+        "en": "the macro or element '{name}' looks a value up in a table inside a macro, or in a parameter that stands for a lookup; a macro of XMILE holds no graphical function that moniac reads back. Save the model as SD-Markdown or JSON, which keep it: m.save(\"model.md\")",
+        "ko": "매크로 또는 요소 '{name}'이(가) 매크로 안에서 표 함수로 값을 찾거나, 표 함수를 대신하는 매개변수를 씁니다. XMILE의 매크로에는 moniac이 다시 읽을 수 있는 표 함수를 담을 수 없습니다. 이 모형을 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save(\"model.md\")",
     },
     "xmile_case": {
         "en": "'{first}' and '{second}' differ only in case, blanks or underscores, which make no difference in a name of XMILE; rename one before writing XMILE",
@@ -1923,6 +2035,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_built_in": {
         "en": "the variable '{name}' has a name that XMILE uses itself ({built_in}), and a reader of the file would take one for the other; rename the variable before writing XMILE",
         "ko": "변수 '{name}'의 이름을 XMILE도 스스로 씁니다({built_in}). 파일을 읽는 프로그램이 둘을 혼동하므로 XMILE로 쓰기 전에 변수 이름을 바꾸십시오",
+    },
+    "xmile_built_in_macro": {
+        "en": "the parameter or variable '{name}' of the macro '{macro}' has a name that XMILE uses itself ({built_in}), and a reader of the file would take one for the other; rename it before writing XMILE",
+        "ko": "매크로 '{macro}'의 매개변수 또는 변수 '{name}'의 이름을 XMILE도 스스로 씁니다({built_in}). 파일을 읽는 프로그램이 둘을 혼동하므로 XMILE로 쓰기 전에 이름을 바꾸십시오",
+    },
+    "xmile_macro_name": {
+        "en": "the macro '{name}' has, for XMILE, the name {word}, which an equation of XMILE has itself: a reader would call the macro where the document means {word}, or not read the call. Rename the macro before writing XMILE",
+        "ko": "매크로 '{name}'의 이름은 XMILE에서 {word}와(과) 같은데, {word}은(는) XMILE 방정식에 원래 있는 이름입니다. 파일을 읽는 프로그램이 문서가 {word}을(를) 뜻하는 곳에서 매크로를 부르거나 호출을 읽지 못하므로, XMILE로 쓰기 전에 매크로 이름을 바꾸십시오",
     },
     "xmile_inner": {
         "en": "in the equation of '{name}', a function over a dimension stands inside another one that removes '{dim}', and uses '{dim}' itself; XMILE cannot say which one is meant, so give the inner function a variable of its own",

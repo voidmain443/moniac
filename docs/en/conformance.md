@@ -19,7 +19,7 @@ model that passed before no longer passes.
 - Every `.mdl` file is read with `mn.read_vensim` and every XMILE file (`.xmile`, `.stmx`)
   with `mn.read_xmile(path, strict=True)`, run with its own time settings and saved at
   every time step. With `strict=True` a file with a part that moniac cannot represent
-  (an array, a module, a non-negative stock) counts as not supported instead of being
+  (a conveyor, a queue, a module of another file) counts as not supported instead of being
   read without that part. Folders without a model file get one row.
 - moniac is compared with the folder's `output.csv` or `output.tab` at every time the
   reference lists, in every column that names a variable. Other output files in the folder
@@ -52,9 +52,9 @@ Wider tolerances, each explained under Differences:
 
 | Status | Models |
 |---|---:|
-| passed | 181 |
-| differs | 15 |
-| not supported | 79 |
+| passed | 187 |
+| differs | 17 |
+| not supported | 71 |
 | no reference output | 6 |
 | no model file | 2 |
 | total | 283 |
@@ -65,13 +65,12 @@ Not supported, by construct:
 |---|---:|
 | data equations and `GET` functions | 16 |
 | an equation that the converter left empty (`???`) | 14 |
-| macros (T11) | 8 |
-| non-negative stocks | 7 |
+| a call of a macro that the file does not define (the conversion from Vensim left the macro out) | 8 |
 | an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) | 4 |
 | an element that two dimensions of one variable share | 3 |
 | lookups with subscripts | 3 |
-| modules (T11) | 3 |
 | a file that is not well-formed XML | 2 |
+| a non-negative stock with an inflow that can be negative, which XMILE does not limit | 2 |
 | a subscript range twice on one variable | 2 |
 | an order of `SMOOTHN` that is not a constant | 2 |
 | reality checks and data variables with subscripts | 2 |
@@ -125,6 +124,14 @@ Every model that differs or needs a wider tolerance, with what was checked.
 ### tests/lookups_with_expr/test_lookups_with_expr.mdl
 
 **difference between tools** (passed). The reference comes from Vensim PLE 7.1, which computes in single precision. The largest difference, 3.7e-6, is the size of single-precision rounding.
+
+### tests/non_negative_all/test_non_negative_all1.xmile
+
+**semantic choice** (differs). The canonical output comes from PySD, which keeps a non-negative stock at zero and leaves its flows as they are. XMILE 1.0 limits the outflows of such a stock instead (sections 4.2 and 4.8.4), and moniac does so: an outflow takes at most what the stock holds for one time step. When `TestStock2` is empty, its outflow `if_else` takes nothing, so `TestStock3`, which shares that outflow and may go below zero, loses nothing either, where PySD lets it fall to −1160; `OutFlow` and `if_else` show the limit. `TestStock0`, `TestStock1` and `TestStock2` agree.
+
+### tests/non_negative_all/test_non_negative_all2.xmile
+
+**semantic choice** (differs). The canonical output comes from PySD, which keeps a non-negative stock at zero and leaves its flows as they are. XMILE 1.0 limits the outflows of such a stock instead (sections 4.2 and 4.8.4), and moniac does so: an outflow takes at most what the stock holds for one time step. When `TestStock2` is empty, its outflow `if_else` takes nothing, so `TestStock3`, which shares that outflow and may go below zero, loses nothing either, where PySD lets it fall to −1160; `OutFlow` and `if_else` show the limit. `TestStock0`, `TestStock1` and `TestStock2` agree.
 
 ### tests/rounding/test_rounding.mdl
 
@@ -347,17 +354,17 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/lookups_without_range/test_lookups_without_range.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/lookups_without_range/test_lookups_without_range.mdl) | passed |  |
 | [tests/macro_cross_reference/test_macro_cross_reference.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_cross_reference/test_macro_cross_reference.mdl) | passed |  |
 | [tests/macro_expression/test_macro_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.mdl) | passed |  |
-| [tests/macro_expression/test_macro_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.stmx) | not supported | macros (T11) |
-| [tests/macro_expression/test_macro_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.xmile) | not supported | macros (T11) |
+| [tests/macro_expression/test_macro_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.stmx) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
+| [tests/macro_expression/test_macro_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_expression/test_macro_expression.xmile) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
 | [tests/macro_multi_expression/test_macro_multi_expression.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.mdl) | passed |  |
-| [tests/macro_multi_expression/test_macro_multi_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.stmx) | not supported | macros (T11) |
-| [tests/macro_multi_expression/test_macro_multi_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.xmile) | not supported | macros (T11) |
+| [tests/macro_multi_expression/test_macro_multi_expression.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.stmx) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
+| [tests/macro_multi_expression/test_macro_multi_expression.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_expression/test_macro_multi_expression.xmile) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
 | [tests/macro_multi_macros/test_macro_multi_macros.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.mdl) | passed |  |
-| [tests/macro_multi_macros/test_macro_multi_macros.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.stmx) | not supported | macros (T11) |
-| [tests/macro_multi_macros/test_macro_multi_macros.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.xmile) | not supported | macros (T11) |
+| [tests/macro_multi_macros/test_macro_multi_macros.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.stmx) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
+| [tests/macro_multi_macros/test_macro_multi_macros.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_multi_macros/test_macro_multi_macros.xmile) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
 | [tests/macro_stock/test_macro_stock.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.mdl) | passed |  |
-| [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | not supported | macros (T11) |
-| [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | not supported | macros (T11) |
+| [tests/macro_stock/test_macro_stock.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.stmx) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
+| [tests/macro_stock/test_macro_stock.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_stock/test_macro_stock.xmile) | not supported | a call of a macro that the file does not define (the conversion from Vensim left the macro out) |
 | [tests/macro_trailing_definition/test_macro_trailing_definition.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/macro_trailing_definition/test_macro_trailing_definition.mdl) | passed |  |
 | [tests/min_max_1arg/test_min_max_1arg.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/min_max_1arg/test_min_max_1arg.xmile) | passed |  |
 | [tests/model_doc/model_doc.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/model_doc/model_doc.mdl) | passed |  |
@@ -366,12 +373,12 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [tests/multiple_lines_def/test_multiple_lines_def.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/multiple_lines_def/test_multiple_lines_def.mdl) | passed |  |
 | [tests/na/test_na.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/na/test_na.mdl) | not supported | the missing value `:NA:` |
 | [tests/nested_functions/test_nested_functions.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/nested_functions/test_nested_functions.mdl) | passed |  |
-| [tests/non_negative_all/test_non_negative_all1.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all1.xmile) | not supported | non-negative stocks |
-| [tests/non_negative_all/test_non_negative_all2.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all2.xmile) | not supported | non-negative stocks |
+| [tests/non_negative_all/test_non_negative_all1.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all1.xmile) | differs | `TestStock3` at t=50: 0 against -1160 (relative error 1.0e+00); semantic choice |
+| [tests/non_negative_all/test_non_negative_all2.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_all/test_non_negative_all2.xmile) | differs | `TestStock3` at t=50: 0 against -1160 (relative error 1.0e+00); semantic choice |
 | [tests/non_negative_flows/test_non_negative_flows.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_flows/test_non_negative_flows.xmile) | not supported | a file that is not well-formed XML |
 | [tests/non_negative_flows/test_non_negative_flows_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_flows/test_non_negative_flows_behavior.xmile) | not supported | a file that is not well-formed XML |
-| [tests/non_negative_stocks/test_non_negative_stocks.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks.xmile) | not supported | non-negative stocks |
-| [tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile) | not supported | non-negative stocks |
+| [tests/non_negative_stocks/test_non_negative_stocks.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks.xmile) | not supported | a non-negative stock with an inflow that can be negative, which XMILE does not limit |
+| [tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/non_negative_stocks/test_non_negative_stocks_behavior.xmile) | not supported | a non-negative stock with an inflow that can be negative, which XMILE does not limit |
 | [tests/number_handling/test_number_handling.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.mdl) | passed |  |
 | [tests/number_handling/test_number_handling.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.stmx) | passed |  |
 | [tests/number_handling/test_number_handling.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/tests/number_handling/test_number_handling.xmile) | passed |  |
@@ -493,19 +500,19 @@ above, the others from writing the unit tests in `tests/functions/`.
 | [samples/arrays/a2a/a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/a2a/a2a.stmx) | no reference output | runs; the folder has no output file |
 | [samples/arrays/non-a2a/non-a2a-gf.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a-gf.stmx) | not supported | an array in a form outside XMILE (several equations for one variable, a table with dimensions, an element that the dimension lacks) |
 | [samples/arrays/non-a2a/non-a2a.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/arrays/non-a2a/non-a2a.stmx) | no reference output | runs; the folder has no output file |
-| [samples/bpowers-hares_and_lynxes_modules/model.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.stmx) | not supported | modules (T11) |
-| [samples/bpowers-hares_and_lynxes_modules/model.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.xmile) | not supported | modules (T11) |
-| [samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx) | not supported | modules (T11) |
+| [samples/bpowers-hares_and_lynxes_modules/model.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.stmx) | passed |  |
+| [samples/bpowers-hares_and_lynxes_modules/model.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model.xmile) | passed |  |
+| [samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/bpowers-hares_and_lynxes_modules/model_legacy.stmx) | passed |  |
 | [samples/display/1style.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/display/1style.stmx) | not supported | variables without an equation |
 | [samples/display/multipoint-connection.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/display/multipoint-connection.stmx) | not supported | variables without an equation |
 | [samples/pendulum/Single_Pendulum.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/pendulum/Single_Pendulum.mdl) | no reference output | runs; the folder has no output file |
 | [samples/simple_harmonic_oscillator/simple_harmonic_oscillator.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/simple_harmonic_oscillator/simple_harmonic_oscillator.mdl) | passed |  |
 | [samples/teacup/teacup.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.mdl) | passed |  |
-| [samples/teacup/teacup.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.stmx) | not supported | non-negative stocks |
+| [samples/teacup/teacup.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.stmx) | passed |  |
 | [samples/teacup/teacup.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup.xmile) | passed |  |
-| [samples/teacup/teacup_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_legacy.stmx) | not supported | non-negative stocks |
+| [samples/teacup/teacup_legacy.stmx](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_legacy.stmx) | passed |  |
 | [samples/teacup/teacup_mdl.mdl](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_mdl.mdl) | passed |  |
-| [samples/teacup/teacup_w_diagram.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_w_diagram.xmile) | not supported | non-negative stocks |
+| [samples/teacup/teacup_w_diagram.xmile](https://github.com/SDXorg/test-models/blob/21aab02739dc5187bc9564e4d3de14e575905d2f/samples/teacup/teacup_w_diagram.xmile) | passed |  |
 | [random/random_exponential/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_exponential) | differs | `mean of RANDOM EXPONENTIAL(3, 6.9, 5, 5, 0)`: 6.58036 against 5.88998 (relative error 1.2e-01); semantic choice |
 | [random/random_normal/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_normal) | differs | `variance of RANDOM NORMAL(3, 6.9, 5, 5, 0)`: 3.02413 against 1.24198 (relative error 1.4e+00); semantic choice |
 | [random/random_uniform/](https://github.com/SDXorg/test-models/tree/21aab02739dc5187bc9564e4d3de14e575905d2f/random/random_uniform) | passed | 3 calls compared; not supported: `RANDOM 0 1()` |
