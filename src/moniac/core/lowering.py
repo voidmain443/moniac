@@ -278,15 +278,18 @@ def element_from_ir(e: ir.Element, sizes: Mapping[str, int] | None = None) -> El
 def check_depth(model_ir: ir.Model) -> None:
     """Raise :class:`ModelError` for an equation that is nested deeper, or has a longer row
     of terms, than a model can run and write from any usual caller (IR-DOC-5)."""
-    trees = [(e.name, t) for e in model_ir.elements for t in e.equations()]
+    trees = [("", e.name, t) for e in model_ir.elements for t in e.equations()]
     for macro in model_ir.macros:
-        trees += [(f"{macro.name}.{e.name}", t) for e in macro.elements for t in e.equations()]
+        # the name of the macro is joined to that of its element for the error only: one
+        # long name joined to many elements would hold it as many times
+        trees += [(macro.name, e.name, t) for e in macro.elements for t in e.equations()]
         if macro.result is not None:
-            trees.append((macro.name, macro.result))
-    for name, tree in trees:
+            trees.append(("", macro.name, macro.result))
+    for macro_name, name, tree in trees:
         levels, terms = _depth(tree)
         if levels > MAX_LEVELS or terms > MAX_TERMS:
-            text = msg("ir_equation_deep", owner=name, nested=MAX_LEVELS, row=MAX_TERMS)
+            owner = f"{macro_name}.{name}" if macro_name else name
+            text = msg("ir_equation_deep", owner=owner, nested=MAX_LEVELS, row=MAX_TERMS)
             raise ModelError(text)
 
 

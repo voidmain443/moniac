@@ -314,7 +314,9 @@ for entry in m.meta["import"]["entries"]:
 m = mn.read_vensim("population.mdl", strict=True)
 ```
 
-보고서의 항목에는 이름이 아무리 길어도 파일에 있는 그대로 들어가고, 오류 메시지에서만 줄여 쓴다.
+보고서의 항목에는 이름이 400자까지 파일에 있는 그대로 들어간다. 400자는 메시지가 이름을 보여 주는 최대
+길이다. 이보다 긴 이름은 항목과 XML 경로에서 줄여 쓰므로, 파일이 긴 이름 하나를 보고서에 여러 번 담게 할 수
+없다.
 보고서는 모형을 JSON으로 저장할 때(`m.save("population.json")`) 함께 저장되고, SD-Markdown에는 들어가지
 않는다.
 

@@ -69,7 +69,7 @@ from .arrays import (
 )
 from .macros import MAX_MACRO_PARAMS, MAX_MACROS, call_order, check
 from .naming import Local, Used, canonical, identifier, is_function, plain_identifier
-from .report import ImportReport
+from .report import ImportReport, kept
 from .source import NOT_GIVEN, read_source
 from .xmile_expr import ArrayError, ModuleError, XmileSyntaxError, map_references, parse
 from .xmile_functions import (
@@ -345,7 +345,7 @@ class _Reader:
         # with the node, whose id is then its own as long as the equation is read
         self.by_name: dict[int, tuple[ir.Name, tuple[str, ...]]] = {}
         self.sizes = Sizes(self.budget)
-        self.chains: set[str] = set()  # the equations that compare a comparison
+        self.chains: set[tuple[str, str | None]] = set()  # the equations that compare a comparison
         self.owner: str | None = None
         self.macros: dict[str, _Macro] = {}  # the first macro of each name
         self.macro_list: list[_Macro] = []  # every macro of the file
@@ -592,7 +592,7 @@ class _Reader:
         entry of the report."""
         tag = _local(node.tag)
         name = node.get("name", "")
-        where = f"{scope.base}/{tag}[@name='{name}']"
+        where = f"{scope.base}/{tag}[@name='{kept(name)}']"
         if tag not in ("stock", "flow", "aux", "gf"):
             self.report.skipped("element", where, name, tag=tag)
         elif (dims := self.variable_dims(node)) is None or (
@@ -643,7 +643,7 @@ class _Reader:
         moniac; None when the module is left out (XMILE 4.7). The model is one of the
         same file: a module that names another file is never opened."""
         name = node.get("name", "")
-        where = f"{parent.base}/module[@name='{name}']"
+        where = f"{parent.base}/module[@name='{kept(name)}']"
         resource = node.get("resource", "").strip()
         if resource:  # the end of a long path names the file
             shown = (
@@ -673,7 +673,7 @@ class _Reader:
             raise ParseError(msg("xmile_module_path", where=where, error=str(exc))) from None
         if local != name.strip():
             self.report.changed("name", where, name, ident=local)
-        head = f"/xmile/model[@name='{name}']"
+        head = f"/xmile/model[@name='{kept(name)}']"
         base = f"{head}/variables" if self.child(model, "variables") is not None else head
         # the dimensions stand in every module: no element there has the name of one
         scope = _Scope(model, parent.full(local), base, Local(self.dim_keys), module=node)
@@ -725,11 +725,12 @@ class _Reader:
         """The ``<connect>`` of every module (XMILE 4.7.1): the input that ``to`` names,
         in the model of the module, takes the value of the variable that ``from`` names
         as a qualified name, and its own equation is not used."""
+        flowing: dict[int, bool] = {}  # whether a stock lists flows, looked up once
         for scope in self.scopes[1:]:
             assert scope.module is not None and scope.parent is not None
             for node in self.children(scope.module, "connect"):
                 to, source = node.get("to", ""), node.get("from", "")
-                where = f"{scope.where}/connect[@to='{to}']"
+                where = f"{scope.where}/connect[@to='{kept(to)}']"
                 shown = {"to": shown_text(to), "source": shown_text(source)}
                 target, given = self.find(to, scope), self.find(source, scope.parent)
                 if target is None or given is None:
@@ -737,9 +738,13 @@ class _Reader:
                     continue
                 if target.connected is not None:
                     raise ParseError(msg("xmile_connect_twice", where=where, name=shown_text(to)))
-                flows = self.children(target.node, "inflow") + self.children(target.node, "outflow")
+                if target.tag == "stock" and id(target) not in flowing:
+                    flowing[id(target)] = any(
+                        self.children(target.node, tag) for tag in ("inflow", "outflow")
+                    )
                 tables = "gf" in (target.tag, given.tag)
-                if tables or (target.tag == "stock" and flows) or target.dims != given.dims:
+                flows = target.tag == "stock" and flowing[id(target)]
+                if tables or flows or target.dims != given.dims:
                     self.report.skipped("connect_kind", where, scope.name, **shown)
                     continue
                 target.connected = given
@@ -751,7 +756,7 @@ class _Reader:
         for model in self.models.values():
             if id(model) not in held:
                 name = model.get("name", "")
-                self.report.ignored("model_unused", f"/xmile/model[@name='{name}']", name)
+                self.report.ignored("model_unused", f"/xmile/model[@name='{kept(name)}']", name)
         # a file has one root model (XMILE 4.7): of several without a name the first is
         # read, and no module can name the others
         for i, model in enumerate(self.children(self.root, "model"), start=1):
@@ -1025,8 +1030,9 @@ class _Reader:
 
     def compared_in_a_row(self) -> None:
         """The equation being read compares a comparison, ``a > b > c``."""
-        if self.where not in self.chains:
-            self.chains.add(self.where)
+        # by the whole name too: a path keeps a long name shortened (:func:`kept`)
+        if (self.where, self.owner) not in self.chains:
+            self.chains.add((self.where, self.owner))
             self.report.changed("comparison_row", self.where, self.owner)
 
     def equation(self, var: _Variable, text: str | None) -> ir.Expr | None:
@@ -1167,7 +1173,7 @@ class _Reader:
             raise ParseError(msg("xmile_macro_count", where="/xmile", limit=MAX_MACROS))
         for node in nodes:
             name = node.get("name", "")
-            where = f"/xmile/macro[@name='{name}']"
+            where = f"/xmile/macro[@name='{kept(name)}']"
             parms = self.children(node, "parm")
             if len(parms) > MAX_MACRO_PARAMS:
                 shown = shown_text(name)
@@ -1255,7 +1261,7 @@ class _Reader:
         box = self.child(node, "variables")
         for child in self.children(box) if box is not None else []:
             tag, name = _local(child.tag), child.get("name", "")
-            where = f"{scope.base}/{tag}[@name='{name}']"
+            where = f"{scope.base}/{tag}[@name='{kept(name)}']"
             cause: tuple[str, dict[str, str]] | None = None
             if tag not in ("stock", "flow", "aux"):
                 cause = ("element", {"tag": tag})
@@ -1632,7 +1638,8 @@ class _Reader:
         zero, which the report says. So does a stock that starts below zero, whose
         outflows in both directions the limit makes negative; another stock that one of
         them fills goes down. What the limits write is counted for the file before it
-        is written (:data:`moniac.io.arrays.MAX_WRITTEN`).
+        is written, once for each element of a flow that has an equation of its own
+        (:data:`moniac.io.arrays.MAX_WRITTEN`).
         """
         idents = {var.ident: var for var in taken}  # of the models, or of one macro
         limits: dict[str, list[tuple[_Variable, list[str], int]]] = {}
@@ -1670,9 +1677,12 @@ class _Reader:
                 continue
             long = 0  # the characters of long names of the outflows before this one
             for i, flow in enumerate(outs):
-                # the stock, DT, the outflows before this one and the operators between
-                self.budget.write(2 * i + 4, var.where)
-                self.budget.write_text(long + max(0, len(var.ident) - NAME_FREE), var.where)
+                # the stock, DT, the outflows before this one and the operators between,
+                # in every equation of the flow: one for each element that has its own
+                parts = max(1, len(elements[flow].cases))
+                self.budget.write((2 * i + 4) * parts, var.where)
+                text = long + max(0, len(var.ident) - NAME_FREE)
+                self.budget.write_text(text * parts, var.where)
                 long += max(0, len(flow) - NAME_FREE)
                 limits.setdefault(flow, []).append((var, outs, i))
         for flow, stocks in limits.items():

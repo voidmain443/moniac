@@ -210,9 +210,14 @@ class _Document:
             names[path] = name
         self.taken |= {self.key(path) for path in self.modules}
         lookups = {self.key(n.rpartition(".")[2]): n for n in self.lookups}
+        macros: dict[str, str] = {}
         for macro in self.macros:  # a call could mean the macro or the table
             if self.key(macro) in lookups:
                 raise ModelError(msg("xmile_case", first=lookups[self.key(macro)], second=macro))
+            # nor can a reader tell two macros apart that differ in case only (``f``, ``F``)
+            if self.key(macro) in macros:
+                raise ModelError(msg("xmile_case", first=macros[self.key(macro)], second=macro))
+            macros[self.key(macro)] = macro
             # a reader calls the macro of the document before a function of its name
             # (``MIN_`` and ``MIN`` are one name), and reads a word such as THEN as a word
             if canonical(macro) in _CALLED:

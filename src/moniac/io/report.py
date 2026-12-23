@@ -21,7 +21,8 @@ The report is plain data (it is saved with the model): ``format`` (``"xmile"`` o
 ``where``
     The place in the file: ``"line 12"`` for Vensim, an XML path for XMILE.
 ``name``
-    The element concerned, as the file names it, or None.
+    The element concerned, as the file names it, or None. A name of more than 400
+    characters, the most that a message shows of a name, is shortened (:func:`kept`).
 ``message``
     One sentence, in English and Korean.
 
@@ -35,10 +36,18 @@ from typing import Any
 
 from ..core.dims import shown_text
 from ..errors import ParseError
-from ..i18n import MESSAGES, msg, pick
+from ..i18n import LONGEST_VALUE, MESSAGES, msg, pick
 
 #: The actions of a report entry.
 ACTIONS = ("skipped", "changed", "ignored")
+
+
+def kept(name: str) -> str:
+    """``name`` as an entry of the report and a path of the XMILE reader keep it: whole up
+    to :data:`~moniac.i18n.LONGEST_VALUE` characters, the most that a message shows of a
+    name, and shortened beyond. A file can repeat one long name in many entries and
+    paths, which would otherwise hold the whole name as many times."""
+    return name if len(name) <= LONGEST_VALUE else shown_text(name, LONGEST_VALUE)
 
 
 class ImportReport:
@@ -54,8 +63,9 @@ class ImportReport:
         key = f"import_{what}"
         shown = "" if name is None else name
         message = {lang: msg(key, language=lang, name=shown, **params) for lang in MESSAGES[key]}
+        kept_name = None if name is None else kept(name)
         self.entries.append(
-            {"action": action, "what": what, "where": where, "name": name, "message": message}
+            {"action": action, "what": what, "where": where, "name": kept_name, "message": message}
         )
 
     def skipped(self, what: str, where: str, name: str | None = None, **params) -> None:
