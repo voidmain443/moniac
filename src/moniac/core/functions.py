@@ -907,7 +907,7 @@ class _Waiting:
     def __init__(self, amount):
         self.step = 0
         self.now = amount
-        self.after = None
+        self.after: np.ndarray | float | None = None
 
     def at(self, step: int):
         """The amount at the start of ``step``."""
