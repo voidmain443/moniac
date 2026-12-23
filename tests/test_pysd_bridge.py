@@ -546,3 +546,30 @@ def test_whatever_pysd_raises_is_a_short_error_of_moniac(monkeypatch):
     with pytest.raises(mn.ModelError, match="ValueError: first line") as caught:
         mn.load("bathtub").to_pysd()
     assert len(str(caught.value)) < 500 and isinstance(caught.value.__cause__, ValueError)
+
+
+def test_an_equation_too_long_for_a_document_is_refused_before_pysd_gets_it():
+    """A sum of 330 terms and more ended in RecursionError: the passes that prepare the
+    document called themselves for each term before the terms were counted. So did the
+    longest sum of a document, for a caller that was 250 frames deep."""
+    import importlib.util
+
+    def model(terms):
+        return mn.parse("const a = 1\naux x = " + " + ".join(["a"] * terms) + "\n")
+
+    def deep(frames, call):
+        return call() if frames <= 0 else deep(frames - 1, call)
+
+    with_pysd = importlib.util.find_spec("pysd") is not None  # an optional package
+    for terms in (251, 330, 340, 500, 700):
+        m = model(terms)
+        for write in (lambda m=m: xmile_for_pysd(m), *([m.to_pysd] if with_pysd else [])):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # of PySD's own imports
+                with pytest.raises(mn.ModelError, match="'x'.*250 terms"):
+                    write()
+    m = model(250)  # the longest sum that a document holds
+    assert deep(100, lambda: xmile_for_pysd(m)).count("<eqn>") == 2
+    for write in (lambda: xmile_for_pysd(m), m.to_xmile):  # a deep caller hears the same
+        with pytest.raises(mn.ModelError, match="the program that called moniac"):
+            deep(500, write)

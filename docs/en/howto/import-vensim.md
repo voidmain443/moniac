@@ -656,6 +656,15 @@ cause (`__cause__`). PySD reads the equation of an arrayed stock
 from the stock itself, so the initial values of such a stock go to PySD in a variable
 named `<stock>_initial`.
 
+An equation that is too deep or too long for a model in JSON
+([IR-DOC-5](../spec/ir.md#IR-DOC-5)), more than 100 levels or 250 terms, is a `ModelError`
+before PySD gets the document.
+
+How long PySD takes to read a document is PySD's matter. With PySD 3.15 the time more than
+doubles with each `SMOOTH`, `SMOOTH3`, `DELAY1` or `DELAY3` that stands inside another one:
+twelve levels took 5.5 s and 0.4 GB, and fifteen took more than 2 GB. moniac runs such an
+equation at once. With a variable for each level, PySD reads 60 levels in 0.1 s.
+
 PySD translates the document into a Python program. A model is text that people share,
 so moniac gives PySD the variables, the equations and the units only, and leaves out the
 descriptions, the labels and the title: text that people wrote stays out of the program.

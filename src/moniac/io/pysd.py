@@ -51,8 +51,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import ir
-from ..core.dims import REDUCERS, shown_names, shown_text
-from ..core.lowering import from_ir
+from ..core.dims import REDUCERS, not_too_deep, shown_names, shown_text
+from ..core.lowering import check_depth, from_ir
 from ..core.model import Model
 from ..errors import ModelError, MoniacError
 from ..i18n import msg
@@ -175,10 +175,20 @@ def xmile_for_pysd(model: Model) -> str:
     front matter are left out, and a unit with a character outside those of units is too.
     A dimension or an element with a name that is not ASCII letters, digits and
     underscores raises :class:`~moniac.ModelError`: PySD writes these names into Python
-    code, the names of dimensions without escaping them.
+    code, the names of dimensions without escaping them. An equation that is too deep or
+    too long for a model in JSON raises it as well (IR-DOC-5).
     """
+    with not_too_deep(ModelError):  # the caller's own stack was deep already
+        return _xmile_for_pysd(model)
+
+
+def _xmile_for_pysd(model: Model) -> str:
     model.compiled  # noqa: B018 - what PySD gets is a model that compiles, as to_xmile asks
     tree = model.to_ir()
+    # what from_ir asks at the end, asked here before the passes below: they call
+    # themselves for each level of an equation, and a sum of 340 terms ended them in
+    # RecursionError
+    check_depth(tree)
     names = [n for d in tree.dims for n in (d.name, *d.elements)]
     unsafe = sorted({shown_text(n) for n in names if not _SAFE_NAME.fullmatch(n)})
     if unsafe:

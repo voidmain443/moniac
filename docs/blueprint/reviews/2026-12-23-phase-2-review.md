@@ -476,6 +476,17 @@ The coordinator changed one test after the merge. The test of the names that a w
 makes asked for 3,000 parts, where the code before the fix was 4 to 7 % over the bound
 of the test; it asks for 5,000, where that code takes 1.7 times the bound.
 
+Checking sentences for the wiki against the merged code found one fault that the merge
+brought, fixed on the working branch. The document for PySD asked for the limit of
+IR-DOC-5 at its end, after the pass that the branch added for the truth values of PySD,
+which calls itself for each level of an equation. A sum of 330 terms and more ended
+`to_pysd()` in `RecursionError`, where the code before the merge raised a `ModelError`,
+and so did the longest sum of a document for a caller 250 frames deep. The limit is
+asked first now, and a deep caller gets the `ModelError` that `to_xmile()` gives it. The
+calls that write, check, run and draw a model were then tried with nine shapes of an
+equation, up to 1,500 terms and 190 levels, from the top of a script and from 300 frames
+deeper: each raises an error of moniac's or none.
+
 What version 0.2.0 read and is an error now: a Vensim file that makes more than 20,000
 parts of one variable, or that writes out more than 50,000 names, numbers, signs and
 calls for single elements. A function that gets a text in quotes stopped the first run
@@ -495,3 +506,9 @@ Left as it is, for later work:
   the words of the limit of JSON.
 - `INTEGER` of an infinity comes back from XMILE as NaN, and PySD stops with
   `ZeroDivisionError` where moniac has an infinity.
+- The time that PySD 3.15 takes to read a document more than doubles with each `SMOOTH`,
+  `SMOOTH3`, `DELAY1` or `DELAY3` inside another one: twelve levels take 5.5 s and
+  0.4 GB, and fifteen more than 2 GB. The guide says so. `to_pysd()` could give each
+  such call a variable of its own, as it does for `VMIN` and `VMAX`.
+- `m.save()` writes SD-Markdown for every suffix but `.json`, so `m.save("m.xmile")`
+  is a Markdown file with that name. XMILE comes from `m.to_xmile()`.

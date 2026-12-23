@@ -218,8 +218,9 @@ All notable changes are listed here. The format follows
     takes, and a function over a dimension inside another one that uses the dimension of
     the outer one.
   - `m.to_pysd()` raises `ModelError` for a `VMIN` or `VMAX` that leaves a dimension, for
-    a variable that PySD would take for a time setting, and for every error that PySD
-    raises while it reads the document, with PySD's error as the cause.
+    a variable that PySD would take for a time setting, for an equation that is too deep
+    or too long for a model in JSON (IR-DOC-5), and for every error that PySD raises
+    while it reads the document, with PySD's error as the cause.
   - A function of a Vensim file that gets a text in quotes, `MESSAGE('done', 1)`, stops
     the import with its name. Version 0.2.0 stopped at the first run.
   - An equation may be nested 80 levels in both readers. Parentheses that change nothing
