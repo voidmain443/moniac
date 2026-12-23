@@ -195,7 +195,7 @@ All notable changes are listed here. The format follows
   is its subscripts, so a unit after the name needs a blank in front of it. Models without
   dimensions read as before.
 - The diagram code is the package `moniac.viz.sketch` instead of one module of 1,590
-  lines, and the studio page is nine JavaScript modules instead of one script, still
+  lines, and the studio page is JavaScript modules instead of one script, still
   without a build step. The diagrams and the studio are unchanged: the SVG output is the
   same byte for byte, and `moniac.viz.sketch` exports the same names. The page's pure
   functions are tested with `node --test`, and a test opens the page in headless Chrome;
