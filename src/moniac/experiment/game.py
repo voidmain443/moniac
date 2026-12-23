@@ -26,7 +26,8 @@ import pandas as pd
 from ..core.frames import output
 from ..core.frontmatter import read_game
 from ..core.seeding import UNSET, Unset, resolve_rng
-from ..errors import SimulationError, shown_text
+from ..errors import ModelError, SimulationError, shown_text
+from ..i18n import msg
 from ._facade import DecisionGameFacade
 from .simulator import Simulator
 
@@ -46,7 +47,9 @@ class DecisionGame(DecisionGameFacade):
     observe:
         Variables shown to the player (default: the stocks).
     period, horizon:
-        Time between decisions, and the stop time (default: the model's).
+        Time between decisions, and the stop time (default: the model's). A period is
+        at least one time step of the model, and one that is no whole number of steps
+        is rounded to the nearest one.
     switch:
         A constant set to 1 for the game, to turn the model's own rule off.
     score:
@@ -88,6 +91,12 @@ class DecisionGame(DecisionGameFacade):
         self.score_fn = score
         self.title = title or model.title
         self.sim = Simulator(model, params=params, stop=horizon, rng=resolve_rng(rng, seed))
+        dt = self.sim.ctx.dt
+        # a round of less than one step would leave the time where it is, for ever; the
+        # comparison allows for the last digits of a period that a program computed
+        if not self.period * (1 + 1e-9) >= dt:
+            raise ModelError(msg("game_period", period=self.period, dt=dt))
+        self.sim.check_size()  # every step is kept: a horizon can ask for any number
         self.minimize = True
         self._log: list[dict] = []
 
@@ -135,7 +144,9 @@ class DecisionGame(DecisionGameFacade):
         self._log.append(
             {"round": len(self._log) + 1, "time": self.time, **obs, self.decision: float(value)}
         )
-        self.sim.advance(duration=self.period)
+        # whole steps, at least one: every round brings the end of the game nearer
+        steps = min(self.period / self.sim.ctx.dt, 2.0**62)
+        self.sim.step(max(int(round(steps)), 1))
         return self.observation()
 
     def play(

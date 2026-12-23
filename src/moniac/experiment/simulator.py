@@ -23,13 +23,14 @@ import numpy as np
 import pandas as pd
 
 from ..core import functions as F
+from ..core.dims import shown_count
 from ..core.frames import output
-from ..core.integrator import ADAPTIVE, Stepper
+from ..core.integrator import ADAPTIVE, MAX_SAVED, Stepper
 from ..core.model import prepare_inputs, resolve_time, result_meta
 from ..core.seeding import UNSET, Unset, resolve_rng
 from ..core.symbolic import as_name
 from ..core.timeutil import time_function
-from ..errors import SimulationError, SimulationWarning
+from ..errors import SimulationError, SimulationWarning, shown_text
 from ..i18n import msg
 
 if TYPE_CHECKING:
@@ -190,7 +191,7 @@ class Simulator:
         for name, value in params.items():
             e = self.model.elements.get(name)
             if e is None or e.kind != "const":
-                raise SimulationError(f"'{name}' is not a constant of this model")
+                raise SimulationError(f"'{shown_text(name)}' is not a constant of this model")
             if self.comp.space and self.comp.nodes[name].dims:
                 # a constant with dimensions: a number or values by element, as in run()
                 merged = {**self._values, name: value}
@@ -224,8 +225,27 @@ class Simulator:
         n = int(round((min(until, self.ctx.t1) - self.time) / self.ctx.dt))
         return self.step(max(n, 0))
 
+    def check_size(self) -> None:
+        """Refuse a run to the stop time that would keep more values than a run saves
+        (SEM-RUN-5): the simulator keeps every step."""
+        rows = int(round((self.ctx.t1 - self.ctx.t0) / self.ctx.dt)) + 1
+        count = rows * max(len(self.comp.columns), 1)
+        if count > MAX_SAVED:
+            raise SimulationError(
+                msg(
+                    "steps_too_many",
+                    stop=f"{self.ctx.t1:g}",
+                    count=shown_count(count),
+                    rows=shown_count(rows),
+                    columns=len(self.comp.columns),
+                    limit=MAX_SAVED,
+                    dt=f"{self.ctx.dt:g}",
+                )
+            )
+
     def run_to_end(self) -> pd.DataFrame:
         """Advance to the stop time and return :attr:`history`."""
+        self.check_size()
         while not self.done:
             self.step(1000)
         return output(self.history)
