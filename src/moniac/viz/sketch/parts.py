@@ -30,6 +30,7 @@ class Node:
     orient: str = "h"  # flows: direction of the pipe at the valve
     placed: bool = False
     value: str | None = None  # constants: the value shown in a static diagram
+    slider: bool = False  # constants: a slider in the place of the value
     changed: bool = False  # constants: the value differs from the model's own
     #: a module drawn as one box: its input and its output ports (None for a variable)
     ports: tuple[tuple[str, ...], tuple[str, ...]] | None = None

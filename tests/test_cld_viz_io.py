@@ -310,6 +310,31 @@ def test_llm_agent_plays_a_game():
     assert len(agent.log) == 3 and set(agent.log["manual_orders"]) == {8.0}
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '{"decision": 1' + "0" * 400 + "}",
+        "[" * 100_000,
+        '{"decision": NaN}',
+        '{"decision": Infinity}',
+        '{"decision": "-inf"}',
+        '{"decision": null}',
+        "[8]",
+        "8",
+        "none",
+    ],
+)
+def test_a_reply_without_a_decision_is_an_llm_error(reply):
+    """C10: a decision of 401 digits, or many brackets, ended the game with an error of
+    Python, and NaN became the decision."""
+    from moniac import llm
+
+    agent = llm.LLMAgent("Play.", client=_FakeClient([reply]))
+    with pytest.raises(llm.LLMError, match="could not read a decision"):
+        agent({"stock": 1.0}, 0.0)
+    assert agent.history == []
+
+
 def test_unit_words_follow_the_language():
     from moniac.i18n import unit_text
 

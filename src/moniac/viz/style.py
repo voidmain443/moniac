@@ -1,8 +1,9 @@
 """Colours, fonts and axis styling shared by all moniac charts.
 
 The categorical palette is a colour-vision-deficiency-checked order of eight
-hues; series take slots in order and are never cycled (past eight series the
-plot switches to small multiples). Text uses neutral inks, never series
+hues; series take slots in order. Past eight lines a colour comes back with another
+line style, so that no two lines of a chart look the same (:func:`line_look`), and
+past :data:`MAX_LINES` a chart shows the first ones and says so. Text uses neutral inks, never series
 colours.
 """
 
@@ -12,12 +13,25 @@ import warnings
 from pathlib import Path
 
 PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+#: Solid, dashed and dotted: the line styles that tell lines of one colour apart.
+LINE_STYLES = ["-", (0, (5, 2.2)), (0, (1.2, 1.6))]
+#: The most lines that one axis shows: every colour in every line style.
+MAX_LINES = len(PALETTE) * len(LINE_STYLES)
 INK = "#191919"
 INK_SECONDARY = "#666666"
 GRID = "#e7e7e7"
 AXIS = "#c2c2c2"
 SURFACE = "#ffffff"
 STATUS_CRITICAL = "#dc3c3d"
+
+
+def line_look(i: int) -> dict:
+    """The colour and the line style of the ``i``-th line of a chart, counted from 0 and
+    below :data:`MAX_LINES`: the eight colours as solid lines, then dashed, then dotted."""
+    style = LINE_STYLES[i // len(PALETTE)]
+    cap = {"solid_capstyle": "round"} if style == "-" else {"dash_capstyle": "butt"}
+    return {"color": PALETTE[i % len(PALETTE)], "linestyle": style, **cap}
+
 
 KOREAN_FONTS = [
     "AppleGothic",

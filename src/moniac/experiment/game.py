@@ -24,8 +24,9 @@ import numpy as np
 import pandas as pd
 
 from ..core.frames import output
+from ..core.frontmatter import read_game
 from ..core.seeding import UNSET, Unset, resolve_rng
-from ..errors import SimulationError
+from ..errors import SimulationError, shown_text
 from ._facade import DecisionGameFacade
 from .simulator import Simulator
 
@@ -74,7 +75,9 @@ class DecisionGame(DecisionGameFacade):
     ):
         e = model.elements.get(decision)
         if e is None or e.kind != "const":
-            raise SimulationError(f"decision '{decision}' must be a constant of the model")
+            raise SimulationError(
+                f"decision '{shown_text(decision)}' must be a constant of the model"
+            )
         params = dict(params or {})
         if switch:
             params[switch] = 1.0
@@ -95,9 +98,11 @@ class DecisionGame(DecisionGameFacade):
         ``game: {decision, switch, observe, period, horizon, score, minimize}``;
         ``score`` names a variable whose final value is the score.
         """
-        spec = dict(model.meta.get("game") or {})
+        spec = read_game(model)
         if not spec and "decision" not in overrides:
-            raise SimulationError(f"model '{model.name}' has no 'game' section in its front matter")
+            raise SimulationError(
+                f"model '{shown_text(model.name)}' has no 'game' section in its front matter"
+            )
         score_var = spec.pop("score", None)
         minimize = bool(spec.pop("minimize", True))
         if score_var and "score" not in overrides:

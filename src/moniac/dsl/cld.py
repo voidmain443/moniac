@@ -23,7 +23,7 @@ import re
 
 import pandas as pd
 
-from ..errors import ParseError
+from ..errors import ParseError, shown_text
 from ..i18n import msg
 from ._facade import CLDFacade
 
@@ -73,7 +73,9 @@ class CLD(CLDFacade):
                 continue
             parts = _ARROW_RE.split(line, maxsplit=1)
             if len(parts) != 2:
-                raise ParseError(msg("parse_line", line=line_no, text=raw), line=line_no)
+                raise ParseError(
+                    msg("parse_line", line=line_no, text=shown_text(raw)), line=line_no
+                )
             src = parts[0].strip()
             m = _TAIL_RE.match(parts[1])
             dst = (m.group("dst") if m else parts[1]).strip()
@@ -84,7 +86,9 @@ class CLD(CLDFacade):
                 delay = bool(m.group("delay"))
             pol, d2 = _polarity(ann)
             if not src or not dst:
-                raise ParseError(msg("parse_line", line=line_no, text=raw), line=line_no)
+                raise ParseError(
+                    msg("parse_line", line=line_no, text=shown_text(raw)), line=line_no
+                )
             links.append({"source": src, "target": dst, "polarity": pol, "delayed": delay or d2})
         return cls(links, title=title or (front.get("title") if isinstance(front, dict) else None))
 
@@ -112,12 +116,8 @@ class CLD(CLDFacade):
     @property
     def variables(self) -> list[str]:
         """Variable names in the order they first appear."""
-        out = []
-        for link in self.links:
-            for n in (link["source"], link["target"]):
-                if n not in out:
-                    out.append(n)
-        return out
+        ends = (n for link in self.links for n in (link["source"], link["target"]))
+        return list(dict.fromkeys(ends))
 
     def table(self) -> pd.DataFrame:
         """The links: source, target, polarity and whether they are delayed."""

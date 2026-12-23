@@ -78,6 +78,25 @@ def test_constants_used_by_experiments_always_get_a_slider():
     assert ex.ranges["supply_line_weight"][0] == 0.0  # the experiment sets it to 0
 
 
+def test_an_experiment_with_a_table_makes_no_slider_of_it():
+    from moniac.viz.studio import Studio
+
+    m = mn.parse(
+        "---\nexperiments:\n  - {id: e, params: {rate: 9, table: [[0, 0], [1, 3]]},"
+        " baseline: {table: [[0, 2]]}}\n---\n"
+        "stock water = 10\nconst rate = 5\nlookup table = (0, 0), (1, 1)\n"
+        "flow drain: water -> = water / rate * table(water / 10)\n@sim stop=4\n"
+    )
+    ex = m.explore()
+    assert list(ex.ranges) == ["rate"] and ex.ranges["rate"][1] >= 9
+    ex.experiment("e")  # the run has the table of the experiment
+    assert ex.result.equals(m.run({"rate": 9, "table": [(0, 0), (1, 3)]}))
+    assert ex.experiment(None).result.equals(m.run())
+    state = Studio(m).state()
+    assert list(state["constants"]) == ["rate"] and state["constants"]["rate"]["max"] >= 9
+    assert state["experiments"][0]["params"] == {"rate": 9.0}
+
+
 def test_widget_sliders_and_menu_drive_the_runs():
     pytest.importorskip("ipywidgets")
     ex = mn.load("solow_growth").explore(["saving_rate", "depreciation"])

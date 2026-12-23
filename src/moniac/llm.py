@@ -52,10 +52,7 @@ __all__ = [
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-_FENCE_RE = re.compile(
-    r"^```[ \t]*(?:sd|moniac|stockflow)\b[^\n]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL
-)
-_FRONT_RE = re.compile(r"^---[ \t]*\n(.*?)\n---[ \t]*$", re.MULTILINE | re.DOTALL)
+_OPEN_RE = re.compile(r"```[ \t]*(?:sd|moniac|stockflow)\b")
 
 
 class LLMError(MoniacError, RuntimeError):
@@ -214,15 +211,33 @@ def extract(text: str) -> str:
 
     Text without ``sd`` fences is returned unchanged (it may be bare model code).
     """
-    blocks = _FENCE_RE.findall(text)
+    # one pass over the lines, so that the time grows with the text and not with its square
+    blocks: list[str] = []
+    block: list[str] | None = None  # the lines of the block that is open
+    front: list[str] | None = None  # the lines between the first pair of "---"
+    closed = fenced = False
+    for line in text.split("\n"):
+        mark = line.rstrip(" \t")
+        if block is not None:
+            if mark == "```":
+                blocks.append("".join(f"{x}\n" for x in block))
+                block = None
+            else:
+                block.append(line)
+        elif _OPEN_RE.match(line):
+            block = []
+        if front is not None and not closed:
+            if mark == "---" and front:
+                closed = True
+            else:
+                front.append(line)
+        elif front is None and not fenced and mark == "---":
+            front = []
+        fenced = fenced or "```" in line
     if not blocks:
         return text.strip()
-    first_fence = text.find("```")
-    front = ""
-    m = _FRONT_RE.search(text)
-    if m and m.start() < first_fence:
-        front = f"---\n{m.group(1)}\n---\n\n"
-    return front + "\n\n".join(f"```sd\n{b}```" for b in blocks) + "\n"
+    head = "---\n" + "\n".join(front) + "\n---\n\n" if front and closed else ""
+    return head + "\n\n".join(f"```sd\n{b}```" for b in blocks) + "\n"
 
 
 def validate(text: str, run: bool = True, units: bool = True) -> list[str]:
@@ -483,7 +498,9 @@ class LLMAgent:
         try:
             answer = json.loads(_text(response))
             value = float(answer["decision"])
-        except (ValueError, KeyError, TypeError) as exc:
+            if not math.isfinite(value):
+                raise ValueError("not a finite number")
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as exc:
             raise LLMError(
                 f"could not read a decision from the reply: {_text(response)[:200]!r}"
             ) from exc

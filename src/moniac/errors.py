@@ -2,20 +2,43 @@
 
 from __future__ import annotations
 
+import unicodedata
+
 #: The most characters of a model's text that a message shows in one place.
 SHOWN = 60
 
 
-def shown_text(text: object) -> str:
-    """``text`` as a message shows it: on one line, at most :data:`SHOWN` characters."""
-    text = str(text)[: SHOWN + 1]
+def shown_text(text: object, most: int = SHOWN) -> str:
+    """``text`` as a message shows it: on one line, at most ``most`` characters."""
+    text = str(text)[: most + 1]
     if not text.isprintable():
         text = "".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in text)
-    return text if len(text) <= SHOWN else text[: SHOWN - 3] + "..."
+    return text if len(text) <= most else text[: most - 3] + "..."
+
+
+def printable(text: str) -> str:
+    """``text`` without the characters that a terminal obeys instead of showing them:
+    control and formatting characters, the line break excepted."""
+    if text.isprintable():
+        return text
+    return "".join(
+        c if c == "\n" or unicodedata.category(c) not in _UNSEEN else "\N{REPLACEMENT CHARACTER}"
+        for c in text
+    )
+
+
+_UNSEEN = ("Cc", "Cf", "Cs", "Zl", "Zp")
 
 
 class MoniacError(Exception):
-    """Base class for all moniac errors."""
+    """Base class for all moniac errors.
+
+    A message may quote the text of a model, so characters that do not print are replaced
+    in every one of them.
+    """
+
+    def __init__(self, *args: object):
+        super().__init__(*(printable(a) if isinstance(a, str) else a for a in args))
 
 
 class ParseError(MoniacError):

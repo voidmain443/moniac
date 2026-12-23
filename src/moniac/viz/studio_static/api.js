@@ -1,4 +1,5 @@
 /* moniac studio · the local moniac server that served the page. */
+import { tables } from './format.js';
 
 // The server writes its token and the page language into <meta> tags: the page runs no
 // inline script, so its Content-Security-Policy can allow the studio's own files alone.
@@ -14,7 +15,7 @@ export async function api(path, body) {
   const res = await fetch(path, opt);
   let data;
   try {
-    data = await res.json();
+    data = tables(await res.json()); // looked up by the names of a model
   } catch (e) {
     data = { error: res.statusText };
   }

@@ -7,7 +7,7 @@ from .graph import model_links, model_loops
 from .layout import Layout
 from .render import render
 from .result import Sketch
-from .store import saved_positions
+from .store import given_positions, saved_positions
 
 
 def sketch(
@@ -31,8 +31,7 @@ def sketch(
     A module is one box with its ports; ``expand`` names the modules to show the inside
     of (a path, several, or True for all).
     """
-    if positions is None:
-        positions = saved_positions(model)
+    positions = saved_positions(model) if positions is None else given_positions(positions)
     links = model_links(model, polarity=polarity)
     loop_rows = model_loops(model, links) if loops else []
     values = dict(run.attrs.get("params") or {}) if run is not None else {}

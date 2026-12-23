@@ -487,6 +487,7 @@ as metadata of the model and changes nothing.
 |---|---|---|
 | `id`, `name` | text | The model's name ([LANG-DOC-6](#LANG-DOC-6)) |
 | `title`, `description` | text, or a mapping from language code to text | Shown to readers |
+| `summary` | as `description` | Shown to readers when there is no `description` |
 | `time` | mapping with `start`, `stop`, `dt`, `saveper`, `unit` (or `time_unit`), `method` | Simulation settings |
 | `start`, `stop`, `dt`, `saveper`, `time_unit`, `method` | as in `time` | The same settings; `time` wins when both are given |
 | `labels` | mapping from language code to a mapping from name to label | Display names of elements |
@@ -494,21 +495,63 @@ as metadata of the model and changes nothing.
 | `experiments` | list of thought experiments ([LANG-FM-3](#LANG-FM-3)) | |
 | `game` | mapping ([LANG-FM-4](#LANG-FM-4)) | A decision game |
 | `domain`, `pattern` | text or list | Keywords for the library |
+| `layout` | mapping from name to position ([LANG-FM-5](#LANG-FM-5)) | Where a diagram draws a variable; it changes no number of a run |
 
 **LANG-FM-2**{ #LANG-FM-2 } `time`, when given, must be a mapping; anything else is an
 error.
 
-**LANG-FM-3**{ #LANG-FM-3 } A thought experiment is a mapping with `id`, `question` (text or
-a mapping from language code to text), `params` (constants and their values in the
-scenario), and optionally `baseline` (changes to the baseline run), `run` (settings for
-both runs) and `watch` (the variables to compare). Running it runs the baseline and the
-scenario with the same settings.
+**LANG-FM-3**{ #LANG-FM-3 } `experiments` is a list, and each thought experiment in it a
+mapping with these keys. `id` is required, and any other key is kept and changes nothing.
+Running an experiment runs the baseline and the scenario with the same settings.
 
-**LANG-FM-4**{ #LANG-FM-4 } A decision game is a mapping with `decision` (the constant the
-player sets), and optionally `switch` (a constant set to 1 while a person plays), `observe`
-(the variables the player sees), `period` (the time between decisions), `horizon` (the time
-the game ends), `score` (a variable whose final value is the score) and `minimize`
-(whether a lower score is better, true by default).
+- `id`: text. A whole number or a date that YAML reads becomes its text (`2030`,
+  `2030-01-01`); any other value is an error, and so are two experiments with
+  the same `id` and the `id` `baseline`, the name of the baseline run.
+- `question`: text, or a mapping from language code to text.
+- `params`: the constants, lookups and data variables of the model that the scenario
+  changes, and their values. A constant with dimensions may be named with the elements to
+  change in brackets, as in `capacity[provinces]`. The value of a constant or a data
+  variable is a finite number, or text that is a number of the language
+  ([LANG-LEX-6](#LANG-LEX-6)). The value of a lookup is the list of its points, at least
+  one pair of such numbers, as in `[[0, 0], [1, 3]]`, and replaces all its points.
+- `baseline`: what the baseline run changes, written as `params`.
+- `run`: the settings of both runs: `start`, `stop`, `dt`, `saveper` and `method` as in
+  `time` ([LANG-FM-1](#LANG-FM-1)); `seed`, the whole number from which the random
+  numbers come, or `rng`, another name for it (both with different values is an error);
+  and `data`, a mapping from data variables to finite numbers, over which `params` and
+  `baseline` win. The unit of time and the constants belong to the model and are no
+  settings of a run: a constant to change in both runs stands under `baseline` and under
+  `params`.
+- `watch`: a list of the variables to compare: stocks, flows, auxiliaries and data. The
+  name of a variable with dimensions stands for all its elements, and `people[seoul]` for
+  one of them.
+
+Anything else, a constant or a variable that the model does not have included, is an error
+that names the experiment and the key. A document is checked when it is read, and a model
+that a program builds when its experiments are asked for.
+
+**LANG-FM-4**{ #LANG-FM-4 } `game` is a mapping with these keys and no others. `decision` is
+required.
+
+- `decision`: the constant the player sets.
+- `switch`: a constant set to 1 while a person plays.
+- `observe`: a list of the variables the player sees.
+- `period`: the time between decisions, a number larger than 0.
+- `horizon`: the time the game ends, a finite number.
+- `score`: a variable whose final value is the score.
+- `minimize`: whether a lower score is better, `true` or `false`; `true` by default.
+
+`observe` and `score` name one element of a variable with dimensions, as in
+`people[seoul]`. Anything else is an error that names the key, found when a document is
+read, and for a model that a program builds when the game is made.
+
+**LANG-FM-5**{ #LANG-FM-5 } A position is a list of two finite numbers, the place of the
+middle of a variable in a diagram: to the right and down, in units of the drawing. Each is
+from -500,000 to 500,000, which holds the diagram of ten thousand variables that the
+library lays out itself. Positions come from `layout` in the front matter and, with
+precedence, from `positions` in the file `<model>.layout.json` beside the model. A value
+that is no position is ignored, and the diagram places that variable itself; a `layout`
+that is no mapping, and a file that cannot be read as such a table, give no positions.
 
 ## Causal loop diagrams
 

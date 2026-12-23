@@ -198,6 +198,26 @@ class _Evaluator:
         return env
 
 
+def _names_read(code) -> set[str]:
+    """The names that compiled code reads, those of the code inside it too."""
+    names = set(code.co_names)
+    for const in code.co_consts:
+        if hasattr(const, "co_names"):
+            names |= _names_read(const)
+    return names
+
+
+def _distinct(states: list[dict], parts: list) -> list[dict]:
+    """The states in which the code of ``parts`` reads different values. At two moments
+    with the same values it gives the same signs, so one of them is enough."""
+    names = sorted(set().union(*(_names_read(code) for code in parts)))
+    out = {}
+    for env in states:
+        values = [env[n] for n in names if isinstance(env.get(n), (np.floating, np.ndarray))]
+        out.setdefault(tuple(v.tobytes() for v in values), env)
+    return list(out.values())
+
+
 def _static_tree(model, tree):
     tr = _Static(model.compiled.lookups, model.macro_records)
     return tr.visit(copy.deepcopy(tree)), tr.delayed
@@ -246,6 +266,28 @@ def links(
     ev = _Evaluator(model)
     dtv = df.attrs.get("dt", model.dt)
     ctx = F.RunContext(model.start, model.stop, dtv)
+    # what the equations read at each of the moments, once for all links
+    states = []
+    for i in picks:
+        # doubles, as in a run: an equation that divides by zero at this
+        # point gives an infinity and no error (SEM-VAL-1)
+        reserved = {
+            "t": df.index[i],
+            "_DT": dtv,
+            "_T0": model.start,
+            "_T1": model.stop,
+            "_PI": np.pi,
+            "_INF": np.inf,
+            "_SAVEPER": dtv,
+        }
+        states.append(
+            {
+                **ev.ns_base,
+                **ev.values_at(df, i, values),
+                **{k: np.float64(v) for k, v in reserved.items()},
+                "_ctx": ctx,
+            }
+        )
     rows = []
     for target, tree in comp.user_trees.items():
         parts = []
@@ -260,24 +302,10 @@ def links(
             if x in elements and elements[x].kind != "lookup"
         ]
         kind = "rate" if elements[target].kind == "stock" else "info"
+        moments = _distinct(states, parts) if inputs else []
         for src in inputs:
             signs: list[int] = []
-            for i in picks:
-                # doubles, as in a run: an equation that divides by zero at this
-                # point gives an infinity and no error (SEM-VAL-1)
-                env = dict(ev.ns_base)
-                env.update(ev.values_at(df, i, values))
-                reserved = {
-                    "t": df.index[i],
-                    "_DT": dtv,
-                    "_T0": model.start,
-                    "_T1": model.stop,
-                    "_PI": np.pi,
-                    "_INF": np.inf,
-                    "_SAVEPER": dtv,
-                }
-                env.update({k: np.float64(v) for k, v in reserved.items()})
-                env["_ctx"] = ctx
+            for env in moments:
                 x0 = env.get("v_" + code_name(src))
                 if x0 is None:
                     continue

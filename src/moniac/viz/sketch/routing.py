@@ -6,25 +6,36 @@ import math
 
 import numpy as np
 
-from .geometry import crossings as _crossings
+from .geometry import Segments
+from .geometry import crossings_near as _crossings
 from .geometry import direction as _dir
 from .geometry import exit_point as _exit
 from .geometry import overlaps as _overlaps
+from .geometry import touching as _touching
 from .parts import Link, Node
 from .text import num as _f
+
+#: The most points at which a curve is compared with what is drawn already. A curve has
+#: one for every eight units, so a longer link than 2,400 units has them further apart.
+MAX_SAMPLES = 300
+
+#: The most comparisons of a piece of a curve with a drawn piece that one diagram makes.
+#: The links after that keep clear of boxes, and may cross more of the links before them.
+MAX_COMPARISONS = 3_000_000_000
 
 
 class Routing:
     """The part of :class:`~moniac.viz.sketch.layout.Layout` that draws links and markers.
 
-    It reads ``nodes``, ``pipes``, ``link_table``, ``loop_table`` and ``center`` and fills
-    ``links``, ``sign_boxes`` and ``markers``.
+    It reads ``nodes``, ``pipes``, ``link_table``, ``loop_table``, ``center`` and
+    ``search`` and fills ``links``, ``sign_boxes`` and ``markers``. Without ``search``
+    (a large diagram) every link takes the first curve and every sign the first place.
     """
 
     # -- links ------------------------------------------------------------------------
     def _draw_links(self) -> None:
         boxes = {name: n.target() for name, n in self.nodes.items()}
-        full = {name: n.bbox() for name, n in self.nodes.items()}
+        full = {name: i for i, name in enumerate(self.nodes)}
         pairs = {(r["source"], r["target"]) for r in self.link_table}
         self.sign_boxes: list[tuple[float, float, float, float]] = []
         pipe_rects = []
@@ -33,8 +44,11 @@ class Routing:
                 pipe_rects.append(
                     (min(ax, bx) - 5, min(ay, by) - 5, max(ax, bx) + 5, max(ay, by) + 5)
                 )
-        drawn_segs: list[tuple[float, float, float, float]] = []
+        # every box and every pipe once: a link looks at those near it, without its ends
+        rects = np.array([n.bbox() for n in self.nodes.values()] + pipe_rects or np.zeros((0, 4)))
+        drawn = Segments()
         self._n_segs: list[int] = []
+        self._comparisons = 0
         for row in self.link_table:
             s, t = row["source"], row["target"]
             if s not in self.nodes or t not in self.nodes or s == t:
@@ -42,21 +56,19 @@ class Routing:
             link = Link(
                 s, t, row.get("polarity"), bool(row.get("delayed")), row.get("kind", "info")
             )
-            others = np.array(
-                [b for k, b in full.items() if k not in (s, t)] + pipe_rects or np.zeros((0, 4))
-            )
-            drawn = np.array(drawn_segs) if drawn_segs else np.zeros((0, 4))
-            best = self._best_curve(s, t, boxes[s], boxes[t], (t, s) in pairs, others, drawn)
+            ends = (full[s], full[t])
+            best = self._best_curve(s, t, boxes[s], boxes[t], (t, s) in pairs, rects, ends, drawn)
             if best is None:
                 continue
             _, p0, c, p2, sign, xs, ys = best
-            drawn_segs.extend(zip(xs[:-1], ys[:-1], xs[1:], ys[1:]))
+            if self.search:
+                drawn.add(xs, ys)
             self._n_segs.append(len(xs) - 1)
             self._set_curve(link, p0, c, p2)
             self.links.append(link)
-        self._place_signs(drawn_segs, full, pipe_rects)
+        self._place_signs(drawn.boxes, rects)
 
-    def _best_curve(self, s, t, A, B, reciprocal, others, drawn):
+    def _best_curve(self, s, t, A, B, reciprocal, rects, ends, drawn):
         """The curve from ``s`` to ``t`` that cuts through the fewest boxes and drawn links:
         ``(score, start, control, end, sign, xs, ys)``, or None when the two coincide."""
         ac = ((A[0] + A[2]) / 2, (A[1] + A[3]) / 2)
@@ -67,14 +79,30 @@ class Routing:
             return None
         nx, ny = -dy / L, dx / L
         best = None
-        fracs = (0.14, 0.22, 0.4, 0.62, 0.85)
+        fracs = (0.14, 0.22, 0.4, 0.62, 0.85) if self.search else (0.14,)
         options = [(sg, f) for f in fracs for sg in ((1.0,) if reciprocal else (1.0, -1.0))]
-        n_samples = max(13, int(L / 8))
+        n_samples = max(13, min(int(L / 8), MAX_SAMPLES))
         tt = np.linspace(0.08, 0.92, n_samples)
+        curves = []
         for sign, frac in options:
             p0, c, p2 = self._bend(s, t, A, B, ac, bc, (nx, ny), L, sign, frac)
             xs = (1 - tt) ** 2 * p0[0] + 2 * (1 - tt) * tt * c[0] + tt**2 * p2[0]
             ys = (1 - tt) ** 2 * p0[1] + 2 * (1 - tt) * tt * c[1] + tt**2 * p2[1]
+            curves.append((sign, frac, p0, c, p2, xs, ys))
+        others = near = np.zeros((0, 4))
+        if self.search:  # the boxes and the drawn links around the curves, a little wider
+            x0, x1 = min(k[5].min() for k in curves), max(k[5].max() for k in curves)
+            y0, y1 = min(k[6].min() for k in curves), max(k[6].max() for k in curves)
+            area = (x0 - 4, y0 - 4, x1 + 4, y1 + 4)
+            keep = _touching(rects, area)
+            keep[list(ends)] = False
+            others = rects[keep]
+            if self._comparisons < MAX_COMPARISONS:
+                near = drawn.near(area)
+                self._comparisons += len(near) * (n_samples - 1) * len(curves)
+                if self._comparisons > MAX_COMPARISONS:  # not this link, and none after it
+                    self._comparisons, near = MAX_COMPARISONS, near[:0]
+        for sign, frac, p0, c, p2, xs, ys in curves:
             if len(others):
                 inside = (
                     (others[:, 0][None, :] < xs[:, None] + 2)
@@ -85,7 +113,7 @@ class Routing:
                 hits = float(inside.any(axis=1).sum()) * 13.0 / n_samples
             else:
                 hits = 0.0
-            crossings = _crossings(xs, ys, drawn)
+            crossings = _crossings(xs, ys, near)
             hits += 0.35 * crossings
             hits += (
                 0.15 * (frac > 0.2) + 0.45 * (frac > 0.3) + 0.6 * (frac > 0.5) + 0.8 * (frac > 0.7)
@@ -140,30 +168,30 @@ class Routing:
         tx, ty = _dir(p0, p2)
         link.mid = (mx, my, tx, ty)
 
-    def _place_signs(self, drawn_segs, full, pipe_rects) -> None:
+    def _place_signs(self, line_boxes, rects) -> None:
         """Put each sign beside its line near the arrowhead, clear of boxes, pipes, other
         signs and, where it can, other links."""
-        segs = np.array(drawn_segs) if drawn_segs else np.zeros((0, 4))
-        line_boxes = (
-            np.stack(
-                [
-                    np.minimum(segs[:, 0], segs[:, 2]) - 1.5,
-                    np.minimum(segs[:, 1], segs[:, 3]) - 1.5,
-                    np.maximum(segs[:, 0], segs[:, 2]) + 1.5,
-                    np.maximum(segs[:, 1], segs[:, 3]) + 1.5,
-                ],
-                1,
-            )
-            if len(segs)
-            else np.zeros((0, 4))
-        )
         ends = np.cumsum([0, *self._n_segs])
+        signs = np.zeros((len(self.links), 4))
         for i, link in enumerate(self.links):
-            a, b = ends[i], ends[i + 1]
-            other_lines = (
-                np.concatenate([line_boxes[:a], line_boxes[b:]]) if len(line_boxes) else line_boxes
-            )
-            link.sign_at = self._sign_spot(*link.curve, full, pipe_rects, other_lines)
+            spots = self._sign_spots(*link.curve)
+            if self.search:
+                # what lies around the places for the sign, a little wider than the margins
+                x0, x1 = min(x for x, _ in spots), max(x for x, _ in spots)
+                y0, y1 = min(y for _, y in spots), max(y for _, y in spots)
+                area = (x0 - 10, y0 - 10, x1 + 10, y1 + 10)
+                keep = _touching(line_boxes, area)
+                keep[ends[i] : ends[i + 1]] = False  # its own line
+                lines = line_boxes[keep] + (-1.5, -1.5, 1.5, 1.5)
+                hard = np.concatenate(
+                    [rects[_touching(rects, area)], signs[:i][_touching(signs[:i], area)]]
+                )
+                sx, sy = self._sign_spot(spots, hard, lines)
+            else:
+                sx, sy = spots[0]
+            signs[i] = (sx - 5, sy - 6, sx + 5, sy + 6)
+            link.sign_at = (sx, sy)
+        self.sign_boxes = [tuple(row) for row in signs.tolist()]
 
     def _end_rect(self, name: str, toward, default):
         """The rectangle a link to or from ``name`` attaches to. A flow's link attaches to
@@ -178,10 +206,9 @@ class Routing:
             return n.bbox()
         return default
 
-    def _sign_spot(self, p0, c, p2, full, pipe_rects, lines=None):
-        blockers = list(full.values()) + pipe_rects + self.sign_boxes
-        arr = np.array(blockers, dtype=float) if blockers else np.zeros((0, 4))
-        soft = np.concatenate([arr, lines]) if lines is not None and len(lines) else arr
+    @staticmethod
+    def _sign_spots(p0, c, p2) -> list[tuple[float, float]]:
+        """The places for the sign of a link beside its curve, the best one first."""
         spots = []
         for tt in (0.8, 0.72, 0.87, 0.64, 0.56, 0.48, 0.4):
             bx = (1 - tt) ** 2 * p0[0] + 2 * (1 - tt) * tt * c[0] + tt**2 * p2[0]
@@ -193,17 +220,20 @@ class Routing:
             inner = -1.0 if (c[0] - bx) * nx + (c[1] - by) * ny > 0 else 1.0
             for side in (inner, -inner):
                 spots.append((bx + nx * 8 * side, by + ny * 8 * side))
-        # clear of everything with a margin, then clear of boxes and signs, then anywhere
+        return spots
+
+    @staticmethod
+    def _sign_spot(spots, arr, lines) -> tuple[float, float]:
+        """The first of ``spots`` that is free: clear of everything with a margin, then
+        clear of boxes and signs (``arr``), then anywhere."""
+        soft = np.concatenate([arr, lines])
         for blockers_, pad in ((soft, 2.0), (arr, 2.0), (arr, 0.0)):
             for sx, sy in spots:
                 if not _overlaps(
                     blockers_, (sx - 5 - pad, sy - 6 - pad, sx + 5 + pad, sy + 6 + pad)
                 ):
-                    self.sign_boxes.append((sx - 5, sy - 6, sx + 5, sy + 6))
                     return sx, sy
-        sx, sy = spots[0]
-        self.sign_boxes.append((sx - 5, sy - 6, sx + 5, sy + 6))
-        return sx, sy
+        return spots[0]
 
     def _place_markers(self) -> None:
         rects = [n.bbox() for n in self.nodes.values()] + list(getattr(self, "sign_boxes", []))
@@ -215,15 +245,15 @@ class Routing:
         curves = {(k.source, k.target): k.curve for k in self.links if k.curve}
         # the links themselves: a marker should not sit on a curve or a delay mark
         soft = []
-        for p0, c, p2 in curves.values():
+        for p0, c, p2 in curves.values() if self.search else ():
             length = math.dist(p0, c) + math.dist(c, p2)
-            for t in np.linspace(0.0, 1.0, max(8, int(length / 10)) + 1):
-                x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p2[0]
-                y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p2[1]
-                soft.append((x - 2, y - 2, x + 2, y + 2))
+            t = np.linspace(0.0, 1.0, max(8, min(int(length / 10), MAX_SAMPLES)) + 1)
+            x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p2[0]
+            y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p2[1]
+            soft.append(np.stack([x - 2, y - 2, x + 2, y + 2], 1))
         for k in self.links:
             if k.delayed and k.mid:
-                soft.append((k.mid[0] - 9, k.mid[1] - 9, k.mid[0] + 9, k.mid[1] + 9))
+                soft.append(np.array([[k.mid[0] - 9, k.mid[1] - 9, k.mid[0] + 9, k.mid[1] + 9]]))
         for lp in shown[:8]:
             names = [v for v in lp["variables"] if v in self.nodes]
             if len(names) < 2:
@@ -254,9 +284,10 @@ class Routing:
                 for i in range(len(pts))
             )
             probe = Node("_", "aux", [""], w=32.0, h=32.0)
-            x, y = self._free_spot(probe, cx, cy, rects + soft, step=6.0, rmax=96.0)
+            every = np.concatenate([np.array(rects, dtype=float), *soft])
+            x, y = self._free_spot(probe, cx, cy, every, step=6.0, rmax=96.0)
             if (x - cx) ** 2 + (y - cy) ** 2 > 96.0**2 or _overlaps(
-                np.array(rects + soft), (x - 16, y - 16, x + 16, y + 16)
+                every, (x - 16, y - 16, x + 16, y + 16)
             ):
                 probe = Node("_", "aux", [""], w=34.0, h=34.0)
                 x, y = self._free_spot(probe, cx, cy, rects, step=8.0, rmax=140.0)
@@ -277,7 +308,7 @@ class Routing:
         rmax: float = 1400.0,
         rmin: float = 0.0,
     ):
-        arr = np.array(rects, dtype=float) if rects else np.zeros((0, 4))
+        arr = np.array(rects, dtype=float) if len(rects) else np.zeros((0, 4))
         hw, hh = n.w / 2, n.h / 2
         r = step * math.floor(rmin / step)
         while r <= rmax:

@@ -324,7 +324,7 @@ def _variable(out: list[str], lay: Layout, name: str, n: Node, sparks: _Sparks) 
         )
     below = by0 + LINE * len(n.lines)
     if n.kind == "const":
-        if lay.sliders and n.value is not None:
+        if n.slider:
             tx0, tx1 = n.x - SLIDER_W / 2, n.x + SLIDER_W / 2
             ty = below + 8
             out.append(

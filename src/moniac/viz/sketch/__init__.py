@@ -21,20 +21,31 @@ from .parts import Link, Node, Pipe
 from .render import render
 from .result import Sketch
 from .sfd import sketch
-from .store import layout_file, saved_positions
+from .store import (
+    MAX_POSITION,
+    bad_position,
+    given_positions,
+    layout_file,
+    position,
+    saved_positions,
+)
 from .text import display_label, text_width, wrap
 
 __all__ = [
+    "MAX_POSITION",
     "Layout",
     "Link",
     "Node",
     "Pipe",
     "Sketch",
+    "bad_position",
     "cld_sketch",
     "display_label",
+    "given_positions",
     "layout_file",
     "model_links",
     "model_loops",
+    "position",
     "render",
     "saved_positions",
     "sketch",

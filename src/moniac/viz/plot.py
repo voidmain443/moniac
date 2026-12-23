@@ -25,7 +25,17 @@ from ..core.symbolic import plain
 from ..core.timeutil import time_values
 from ..i18n import label, msg, unit_text
 from ._common import dimensionless, display_name, pyplot, time_label, with_unit
-from .style import INK, INK_SECONDARY, PALETTE, SURFACE, ensure_font, style_axes, sync_fonts
+from .style import (
+    INK,
+    INK_SECONDARY,
+    MAX_LINES,
+    PALETTE,
+    SURFACE,
+    ensure_font,
+    line_look,
+    style_axes,
+    sync_fonts,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -73,6 +83,43 @@ def _end_labels(ax, xs, series: list[tuple[str, np.ndarray]]) -> None:
         )
 
 
+def _draw_lines(ax, df, names: list[str], shown: list[str]) -> list[tuple[str, np.ndarray]]:
+    """One line for each of ``names``, the first :data:`MAX_LINES` of them, each with a look
+    of its own. Returns the label and the values of every line."""
+    xs = df.index.to_numpy(dtype=float)
+    series = []
+    for i, (n, shown_name) in enumerate(zip(names[:MAX_LINES], shown)):
+        y = df[n].to_numpy(dtype=float)
+        ax.plot(xs, y, linewidth=2, label=shown_name, **line_look(i))
+        series.append((shown_name, y))
+    return series
+
+
+def _line_legend(ax, total: int, beside: bool) -> None:
+    """The legend of ``total`` lines. More lines than colours get a legend in columns,
+    ``beside`` the chart where there is room for it, and its title says how many of the
+    lines are drawn when not all of them are."""
+    options: dict = {}
+    if total > len(PALETTE):
+        options = {"fontsize": 8, "ncols": 1 if total <= 12 else 2, "handlelength": 2.8}
+        if beside:
+            options.update(loc="center left", bbox_to_anchor=(1.0, 0.5))
+    if total > MAX_LINES:
+        options.update(title=msg("lines_shown", shown=MAX_LINES, total=total), title_fontsize=9)
+    ax.legend(frameon=False, labelcolor=INK, **options)
+
+
+def _panels(names: list[str]) -> list[list[str]]:
+    """What the small charts show: one name each, or one variable with all its elements
+    each when that would be more than :data:`MAX_LINES` charts."""
+    if len(names) <= MAX_LINES:
+        return [[n] for n in names]
+    groups: dict[str, list[str]] = {}
+    for n in names:
+        groups.setdefault(n.split("[", 1)[0], []).append(n)
+    return list(groups.values())
+
+
 def _units_of(df, names):
     units = df.attrs.get("units") or {}
     return {n: units.get(n) for n in names}
@@ -95,7 +142,9 @@ def plot(
     Variables with different units are drawn as small multiples instead of
     sharing one axis (no dual axes). ``reference`` adds dashed reference lines,
     e.g. ``{"equilibrium": 100}``. ``df`` may be pandas, polars or pyarrow. The name of
-    a variable with named dimensions draws a line for each of its elements.
+    a variable with named dimensions draws a line for each of its elements: up to 24 lines
+    share an axis, told apart by colour and line style, and of more elements the first 24
+    are drawn and the legend says how many there are.
     """
     df = cast(pd.DataFrame, to_pandas(df))
     columns = plain(columns)
@@ -112,44 +161,49 @@ def plot(
         subplots = len(distinct_units) > 1 or (len(names) > 8 and not one_family)
     xs = df.index.to_numpy(dtype=float)
     if subplots and len(names) > 1:
-        ncols = 2 if len(names) > 1 else 1
-        nrows = math.ceil(len(names) / ncols)
+        panels = _panels(names)
+        label_of = dict(zip(names, shown))
+        found = len(panels)
+        panels = panels[:MAX_LINES]
+        # a panel with a legend takes a whole row, so that the legend stands beside its lines
+        wide = any(len(group) > 1 for group in panels)
+        ncols = 2 if len(panels) > 1 and not wide else 1
+        nrows = math.ceil(len(panels) / ncols)
         fig, axes = plt.subplots(
             nrows,
             ncols,
-            figsize=figsize or (10, 2.8 * nrows),
+            figsize=figsize or (10.5 if wide else 10, (4.0 if wide else 2.8) * nrows),
             sharex=True,
             squeeze=False,
             layout="constrained",
         )
         flat = axes.ravel()
-        for i, (n, shown_name) in enumerate(zip(names, shown)):
-            a = flat[i]
-            a.plot(
-                xs,
-                df[n].to_numpy(dtype=float),
-                color=PALETTE[0],
-                linewidth=2,
-                solid_capstyle="round",
-            )
-            unit = units.get(n)
-            a.set_title(with_unit(shown_name, unit), fontsize=10, loc="left", color=INK)
+        for a, group in zip(flat, panels):
+            _draw_lines(a, df, group, [label_of[n] for n in group])
+            head = label_of[group[0]]
+            if len(group) > 1:
+                base = group[0].split("[", 1)[0]
+                head = display_name(df, base, labels)
+                _line_legend(a, len(group), beside=True)
+            a.set_title(with_unit(head, units.get(group[0])), fontsize=10, loc="left", color=INK)
             style_axes(a)
-        for a in flat[len(names) :]:
+        for a in flat[len(panels) :]:
             a.set_visible(False)
         for a in axes[-1]:
             a.set_xlabel(time_label(df))
+        if found > len(panels):
+            fig.supxlabel(
+                msg("lines_shown", shown=len(panels), total=found), fontsize=9, color=INK_SECONDARY
+            )
         if title:
             fig.suptitle(title, x=0.01, ha="left", color=INK)
         sync_fonts(axes.flat[0].figure)
         return axes
+    own = ax is None
     if ax is None:
-        fig, ax = plt.subplots(layout="constrained", figsize=figsize or (8, 4.2))
-    series = []
-    for i, (n, shown_name) in enumerate(zip(names, shown)):
-        y = df[n].to_numpy(dtype=float)
-        ax.plot(xs, y, color=PALETTE[i], linewidth=2, label=shown_name, solid_capstyle="round")
-        series.append((shown_name, y))
+        size = (8, 4.2) if len(names) <= len(PALETTE) else (10.5, 4.8)
+        fig, ax = plt.subplots(layout="constrained", figsize=figsize or size)
+    series = _draw_lines(ax, df, names, shown)
     for ref_name, value in (reference or {}).items():
         ax.axhline(value, color=INK_SECONDARY, linewidth=1.5, linestyle=(0, (6, 4)), zorder=1)
         ax.annotate(
@@ -174,7 +228,7 @@ def plot(
     if title:
         ax.set_title(title, loc="left", color=INK)
     if len(names) >= 2:
-        ax.legend(frameon=False, labelcolor=INK)
+        _line_legend(ax, len(names), beside=own)
         _end_labels(ax, xs, series)
     sync_fonts(ax.figure)
     return ax
@@ -262,7 +316,7 @@ def plot_compare(
         first = first if first is not None else df
         xs = df.index.to_numpy(dtype=float)
         y = df[column].to_numpy(dtype=float)
-        ax.plot(xs, y, color=PALETTE[i], linewidth=2, label=str(n), solid_capstyle="round")
+        ax.plot(xs, y, linewidth=2, label=str(n), **line_look(i))
         series.append((str(n), y))
     style_axes(ax)
     ax.set_xlabel(time_label(first))
@@ -289,7 +343,12 @@ def plot_ensemble(
     figsize: tuple[float, float] | None = None,
     color_slot: int = 0,
 ) -> Axes:
-    """Fan chart: median line with central bands across runs (e.g. 50% and 90%)."""
+    """Fan chart: median line with central bands across runs (e.g. 50% and 90%).
+
+    ``color_slot`` picks one of the eight colours of the palette, from 0 to 7.
+    """
+    if color_slot not in range(len(PALETTE)):
+        raise ValueError(f"color_slot must be a whole number from 0 to {len(PALETTE) - 1}")
     name = plain(name)
     plt = pyplot()
     shown = (ens.meta.get("labels") or {}).get(name, name)

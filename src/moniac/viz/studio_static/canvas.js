@@ -20,14 +20,6 @@ export function mount(svgText, fit) {
   S.home = { x: vb.x, y: vb.y, w: vb.width, h: vb.height };
   if (fit || !S.view) fitView();
   else setView(S.view);
-  for (const g of $$('g.slider', svg)) {
-    if (!S.st.constants[g.dataset.var]) {
-      const node = g.closest('.node');
-      g.remove();
-      const val = $('text.val', node);
-      if (val) val.textContent = '= ' + (S.st.elements[node.dataset.var] || {}).equation;
-    }
-  }
   afterRun();
   select(S.sel, true);
   showLoop(S.stickyLoop);

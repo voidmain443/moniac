@@ -11,7 +11,7 @@ import warnings
 
 import numpy as np
 
-from ..errors import SimulationError, SimulationWarning
+from ..errors import SimulationError, SimulationWarning, shown_text
 from ..i18n import msg
 
 FIXED_STEP = ("euler", "rk2", "rk4")
@@ -83,7 +83,9 @@ class Stepper:
     def __init__(self, init, ev, ctx, n_stocks: int, method: str = "euler"):
         method = method.lower()
         if method not in FIXED_STEP:
-            raise SimulationError(f"step-by-step simulation supports {FIXED_STEP}, not {method!r}")
+            raise SimulationError(
+                f"step-by-step simulation supports {FIXED_STEP}, not '{shown_text(method)}'"
+            )
         self.ev = ev
         self.ctx = ctx
         self.method = method

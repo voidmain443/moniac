@@ -19,7 +19,7 @@ import pandas as pd
 
 from ..core.frames import expand_families, output
 from ..core.symbolic import plain
-from ..errors import ModelError
+from ..errors import ModelError, shown_text
 from ..i18n import pick
 from ._facade import ExperimentResultFacade
 
@@ -134,16 +134,20 @@ def run_thought_experiment(model: Model, id: str | None = None, **run_kwargs) ->
     """
     exps = model.experiments
     if not exps:
-        raise ModelError(f"model '{model.name}' has no experiments in its front matter")
+        raise ModelError(f"model '{shown_text(model.name)}' has no experiments in its front matter")
     if id is None:
         spec = exps[0]
     else:
         spec = next((e for e in exps if e.get("id") == id), None)
         if spec is None:
-            raise ModelError(
-                f"no experiment '{id}'; available: {', '.join(str(e.get('id')) for e in exps)}"
-            )
-    kwargs = {**(spec.get("run") or {}), **run_kwargs}
+            names = shown_text(", ".join(e["id"] for e in exps), 200)
+            raise ModelError(f"no experiment '{shown_text(id)}'; available: {names}")
+    settings = dict(spec.get("run") or {})
+    if "seed" in settings:
+        settings["rng"] = settings.pop("seed")
+    if "seed" in run_kwargs:  # the deprecated argument of a run wins as "rng" does
+        settings.pop("rng", None)
+    kwargs = {**settings, **run_kwargs}
     exp = Experiment(model, **kwargs)
     exp.add("baseline", spec.get("baseline") or {})
     exp.add(str(spec.get("id", "scenario")), spec.get("params") or {})

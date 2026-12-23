@@ -7,6 +7,7 @@ import math
 from .layout import Layout
 from .render import render
 from .result import Sketch
+from .store import given_positions
 
 
 class _CLDModel:
@@ -34,19 +35,17 @@ def cld_sketch(cld, *, positions=None, lang: str | None = None) -> Sketch:
     """
     names = cld.variables
     loops = cld.loops()
-    order: list[str] = []
+    found: dict[str, None] = {}
     for _, r in loops.sort_values("length", ascending=False).iterrows():
-        for v in r["variables"]:
-            if v not in order:
-                order.append(v)
-    order += [v for v in names if v not in order]
+        found.update(dict.fromkeys(r["variables"]))
+    order = list(dict.fromkeys([*found, *names]))
     n = len(order)
     radius = max(120.0, 34.0 * n)
     auto = {}
     for i, v in enumerate(order):
         a = -math.pi / 2 + 2 * math.pi * i / max(n, 1)
         auto[v] = (radius * math.cos(a), radius * math.sin(a))
-    auto.update({k: v for k, v in (positions or {}).items() if k in auto})
+    auto.update({k: v for k, v in given_positions(positions).items() if k in auto})
     links = [
         {
             "source": lk["source"],

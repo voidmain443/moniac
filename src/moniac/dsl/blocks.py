@@ -48,7 +48,7 @@ from ..core.modules import (
     resolve,
     scopes,
 )
-from ..errors import DimensionError, EquationError, ModelError, ParseError
+from ..errors import DimensionError, EquationError, ModelError, ParseError, shown_text
 from ..i18n import msg
 from ..ir.nodes import code_name
 from .subscripts import Parts
@@ -107,7 +107,7 @@ def split_arguments(text: str, line: int) -> dict[str, str]:
     for part in parts:
         m = re.match(rf"^(?P<name>{_IDENT}(?:\s*\.\s*{_IDENT})*+)\s*=(?!=)\s*(?P<expr>\S.*)$", part)
         if not m:
-            raise ParseError(msg("parse_line", line=line, text=part), line=line)
+            raise ParseError(msg("parse_line", line=line, text=shown_text(part)), line=line)
         try:
             name = normalize_name(re.sub(r"\s+", "", m.group("name")))
         except ModelError as exc:
@@ -196,7 +196,8 @@ class Reader:
             if self.stack:
                 where = msg("where_in_module")
                 raise ParseError(
-                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                    msg("parse_block_line", line=line, where=where, text=shown_text(text)),
+                    line=line,
                 )
             return self._open_macro(m, line, doc)
         if m := MODULE_OPEN_RE.match(text):
@@ -207,14 +208,16 @@ class Reader:
             if not self.stack:
                 where = msg("where_outside_module")
                 raise ParseError(
-                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                    msg("parse_block_line", line=line, where=where, text=shown_text(text)),
+                    line=line,
                 )
             return self._define("aux " + m.group("rest"), line, doc, input_=True)
         if m := OUTPUT_RE.match(text):
             if not self.stack:
                 where = msg("where_outside_module")
                 raise ParseError(
-                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                    msg("parse_block_line", line=line, where=where, text=shown_text(text)),
+                    line=line,
                 )
             ports = self.modules[self.module]["outputs"]
             for raw in re.split(r"\s*,\s*", m.group("names")):
@@ -226,9 +229,10 @@ class Reader:
             where = msg("where_outside_macro") if RETURN_RE.match(text) else ""
             if where:
                 raise ParseError(
-                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                    msg("parse_block_line", line=line, where=where, text=shown_text(text)),
+                    line=line,
                 )
-            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+            raise ParseError(msg("parse_line", line=line, text=shown_text(text)), line=line)
         return self._define(text, line, doc)
 
     def _open_module(self, name: str, line: int, doc: str | None) -> None:
@@ -278,7 +282,7 @@ class Reader:
             add_part(known.item, part, full, self.lines_of[full], line)
             return
         if input_ and (isinstance(part, Parts) or element.kind != "aux"):
-            raise ParseError(msg("parse_line", line=line, text=text), line=line)
+            raise ParseError(msg("parse_line", line=line, text=shown_text(text)), line=line)
         self._claim(full, line)
         self.lines_of[full] = line
         member = _Member(full, self.module, part, input_)
@@ -312,13 +316,16 @@ class Reader:
             if macro.result is not None:
                 where = msg("where_in_macro")
                 raise ParseError(
-                    msg("parse_block_line", line=line, where=where, text=text), line=line
+                    msg("parse_block_line", line=line, where=where, text=shown_text(text)),
+                    line=line,
                 )
             macro.result = _checked(m.group("expr"), macro.name, line)
             return
         if _BLOCK_WORD_RE.match(text) or macro.result is not None:
             where = msg("where_in_macro")
-            raise ParseError(msg("parse_block_line", line=line, where=where, text=text), line=line)
+            raise ParseError(
+                msg("parse_block_line", line=line, where=where, text=shown_text(text)), line=line
+            )
         part = self.definition(text, line, doc, self.dims)
         if isinstance(part, Parts) or part.dims:
             name = part.element.name if isinstance(part, Parts) else part.name
@@ -742,7 +749,7 @@ def read_library(name: str) -> Model:
 
     chain = _including.get()
     if name in chain:
-        raise ModelError(msg("module_cycle", path=" → ".join([*chain, name])))
+        raise ModelError(msg("module_cycle", path=" → ".join([*chain, shown_text(name)])))
     token = _including.set((*chain, name))
     try:
         return parse(library.read(name), name=name)

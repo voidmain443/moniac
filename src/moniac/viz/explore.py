@@ -16,16 +16,22 @@ from __future__ import annotations
 
 import html
 import math
+from typing import Any
 
 from ..core.frames import expand_families
 from ..core.symbolic import plain
 from ..errors import ModelError
 from ..i18n import label, msg, pick
 from ._common import dimensionless, display_name, pyplot, time_label, with_unit
-from .style import AXIS, INK, PALETTE, ensure_font, style_axes, sync_fonts
+from .style import AXIS, INK, INK_SECONDARY, PALETTE, ensure_font, style_axes, sync_fonts
 
 MAX_SLIDERS = 12
 MAX_PANELS = 4
+#: The most small charts that a figure shows; it says so when there are more.
+MAX_CHARTS = 24
+#: The sizes of number that a slider reaches: beyond them its range or its step would
+#: leave the numbers that a double holds in full.
+SLIDER_SMALLEST, SLIDER_LARGEST = 1e-300, 1e300
 
 
 def _nice_step(span: float, steps: int) -> float:
@@ -43,14 +49,21 @@ def _clean(x: float) -> float:
     return float(f"{x:.12g}")
 
 
-def slider_range(value, unit=None, also=(), steps: int = 100) -> tuple[float, float, float]:
-    """``(min, max, step)`` for a constant's slider.
+def slider_range(value, unit=None, also=(), steps: int = 100) -> tuple[float, float, float] | None:
+    """``(min, max, step)`` for a constant's slider, or None for a constant without one.
 
     The range runs from a tenth of the value to three times it. Shares
     (dimensionless values between 0 and 1) stop at 1, a value of zero gets 0 to 1,
     and the range widens to include ``also``, the values that thought experiments
     use. The step is a round number, about a hundredth of the range.
+
+    A constant gets no slider when an end of its range is not finite, is larger than
+    1e300 or, unless it is 0, is closer to 0 than 1e-300.
     """
+    if not all(math.isfinite(x) for x in (value, *also) if isinstance(x, float)):
+        return None
+    if any(abs(x) > SLIDER_LARGEST for x in (value, *also)):
+        return None  # asked before a whole number becomes a double
     v = float(value)
     if v == 0:
         lo, hi = 0.0, 1.0
@@ -60,6 +73,8 @@ def slider_range(value, unit=None, also=(), steps: int = 100) -> tuple[float, fl
             hi = min(hi, 1.0)
     for x in also:
         lo, hi = min(lo, float(x)), max(hi, float(x))
+    if any(0 < abs(x) < SLIDER_SMALLEST or abs(x) > SLIDER_LARGEST for x in (lo, hi)):
+        return None
     step = _nice_step(hi - lo, steps)
     lo = math.floor(lo / step + 1e-9) * step
     hi = math.ceil(hi / step - 1e-9) * step
@@ -85,20 +100,29 @@ class Explorer:
         tried: dict[str, list[float]] = {}
         for spec in model.experiments:
             for k, v in (spec.get("params") or {}).items():
-                if isinstance(v, (int, float)):
-                    tried.setdefault(k, []).append(float(v))
+                if k in numbers and isinstance(v, (int, float)):  # no points of a lookup
+                    tried.setdefault(k, []).append(v)
+        units = model.units
+        given = dict(ranges or {})
+        made = {
+            n: slider_range(numbers[n], units.get(n), tried.get(n, ()), steps)
+            for n in numbers
+            if n not in given
+        }
         if params is None:
             # constants that thought experiments change always get a slider
-            must = [n for n in numbers if n in tried]
-            rest = [n for n in numbers if n not in tried][: max(0, MAX_SLIDERS - len(must))]
-            names = [n for n in numbers if n in must or n in rest]
+            able = [n for n in numbers if n in given or made[n] is not None]
+            must = {n for n in able if n in tried}
+            rest = {*[n for n in able if n not in must][: max(0, MAX_SLIDERS - len(must))]}
+            names = [n for n in able if n in must or n in rest]
         else:
             names = [params] if isinstance(params, str) else list(params)
             bad = [n for n in names if n not in numbers]
             if bad:
                 raise ModelError(msg("explore_not_constant", names=", ".join(bad)))
-        units = model.units
-        given = dict(ranges or {})
+            bad = [n for n in names if n not in given and made[n] is None]
+            if bad:
+                raise ModelError(msg("explore_no_range", names=", ".join(bad), name=bad[0]))
         self.defaults = {n: float(numbers[n]) for n in names}
         self.ranges: dict[str, tuple[float, float, float]] = {}
         for n in names:
@@ -107,14 +131,13 @@ class Explorer:
                 step = rest[0] if rest else _clean(_nice_step(hi - lo, steps))
                 self.ranges[n] = (lo, hi, step)
             else:
-                self.ranges[n] = slider_range(
-                    self.defaults[n], units.get(n), tried.get(n, ()), steps
-                )
+                self.ranges[n] = made[n]
         self.run_kwargs = run_kwargs
         self.baseline = model.run(**run_kwargs)
         self.watch = self._check_watch(watch)
         self._default_watch = list(self.watch)
-        self.values: dict[str, float] = dict(self.defaults)
+        #: what the next run changes; an experiment may add the points of a lookup
+        self.values: dict[str, Any] = dict(self.defaults)
         self.result = self.baseline
         self.experiment_id: str | None = None
         self.question: str | None = None
@@ -162,8 +185,7 @@ class Explorer:
             raise ModelError(msg("explore_no_experiment", id=id, names=names))
         self.values = dict(self.defaults)
         for k, v in (spec.get("params") or {}).items():
-            if isinstance(v, (int, float)):
-                self.values[k] = float(v)
+            self.values[k] = float(v) if isinstance(v, (int, float)) else v
         watch = expand_families(self.baseline, spec.get("watch") or [])
         watch = [w for w in watch if w in self.baseline.columns]
         self.watch = watch or list(self._default_watch)
@@ -195,7 +217,7 @@ class Explorer:
     def draw(self):
         """Draw the current run over the default run; returns the figure."""
         plt = pyplot()
-        names = list(self.watch)
+        names = list(self.watch)[:MAX_CHARTS]
         shown = [display_name(self.result, n, None) for n in names]
         default_label, current_label = label("explore_default"), label("explore_current")
         ensure_font(*shown, default_label, current_label)
@@ -242,6 +264,9 @@ class Explorer:
                 column[-1].tick_params(labelbottom=True)
                 column[-1].set_xlabel(time_label(self.result))
         flat[0].legend(frameon=False, labelcolor=INK)
+        if len(self.watch) > n:
+            text = msg("lines_shown", shown=n, total=len(self.watch))
+            fig.supxlabel(text, fontsize=9, color=INK_SECONDARY)
         sync_fonts(fig)
         plt.close(fig)
         self.figure = fig

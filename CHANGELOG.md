@@ -198,6 +198,12 @@ All notable changes are listed here. The format follows
   A line break or a run of blanks in a unit is still written as one blank, and the line
   of one element (`definition_line`, the `repr` of a variable) is written as before
   (LANG-LIMIT-1).
+- A document may now be refused when it is read for what stands under `experiments` or
+  `game` (LANG-FM-3, LANG-FM-4): a name under `params`, `baseline` or `watch` that the
+  model does not have, a value that is no number (or, for a lookup, no list of points), a
+  constant or an unknown key under `run`, a second experiment with the same `id`, the
+  `id` `baseline`, or an unknown key under `game`. Version 0.2.0 read such a document, and the error came when
+  the experiment ran, or never.
 
 ### Fixed
 
@@ -374,6 +380,34 @@ All notable changes are listed here. The format follows
     a character that looks like a letter or a digit and is none for Python, such as the
     Tamil number `௰`, gets an identifier, where the file ended in an error that showed
     a name it does not have.
+
+- Diagrams, charts, sliders and front matter, after the review of phase 2:
+  - A position of a variable is two finite numbers from -500,000 to 500,000 (LANG-FM-5).
+    Another value in `layout:` or in a layout file is ignored, `positions=` raises a
+    `ValueError` for it, and the studio refuses it before it keeps it. The cost of
+    drawing a link no longer grows with its length: a position of 1.6e6 took 485 MB.
+  - A diagram of 400 constants that one auxiliary adds takes 2.6 s and 114 MB, where it
+    took 24 s and 500 MB. With more than 1,000 variables and links together the
+    variables stand in rows and links take plain curves. A diagram with a link longer
+    than 2,400 units may bend one of them another way than before. A dense causal loop
+    diagram, 950 links between 45 variables, takes 5 s: after 3 billion comparisons
+    the remaining links keep clear of names and no longer of the links before them.
+  - `mn.plot` and `sd.plot` draw a variable with more than eight elements, which ended in
+    an `IndexError`: up to 24 lines differ in colour and line style, and of more elements
+    the first 24 are drawn and the legend says how many there are.
+  - The thought experiments and the game of a model are checked when a document is read
+    (LANG-FM-3, LANG-FM-4). A name that the model does not have, a value that is no finite
+    number or an unknown setting is a `ParseError` that names the experiment, the key and
+    the line. `run` of an experiment takes `seed`.
+  - A constant whose slider would leave the range of the doubles, such as `1e308`, has no
+    slider; `m.explore()` and the studio ended in an `OverflowError`.
+  - A message shows at most 60 characters of a line of a model and none that does not
+    print, so that a model file cannot send commands to a terminal. The `moniac` command
+    ends in a message and not in a traceback when a number is too large.
+  - `llm.extract` reads an answer in one pass, and `LLMAgent` raises an `LLMError` for
+    every reply without a finite decision; NaN passed its bounds.
+  - In the studio a constant may be called `valueOf` or `constructor`, and a request whose
+    body is no JSON object is answered with 400.
 
 ## [0.2.0] - 2026-12-22
 

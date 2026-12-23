@@ -576,6 +576,10 @@ result.sd.plot("by_region")                  # one line for each region
 result.sd.to_xarray()["population"].dims     # ('time', 'region', 'age')
 ```
 
+One axis shows up to 24 lines, the eight colours solid, then dashed, then dotted. Of more
+elements `sd.plot` draws the first 24, and the legend says how many there are; name the
+columns you want to see others.
+
 A run changes a constant for every element, for some of them or for one, and an array for
 one element runs an ensemble:
 
@@ -741,6 +745,14 @@ solow.diagram()            # stock-and-flow diagram in system dynamics notation 
 solow.diagram(run=True)    # with a small graph of the run in every variable
 solow.diagram("cld")       # causal loop diagram of the same model
 ```
+
+A diagram looks for a free place for every variable and for curves that cross little. With
+more than 1,000 variables and links together it does not search: the variables stand in
+rows in the order of the model, and links may run over names. Every variable and link is
+still drawn. Below that size, a diagram compares each link with the links before it at most
+3 billion times. A causal loop diagram of closely connected variables reaches this at about
+300 links; the links after that still keep clear of names, but may cross more of the
+others. For a large model, `expand=` and modules, or `positions=`, give a better view.
 
 A causal loop diagram can also be written on its own, without equations:
 

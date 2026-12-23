@@ -21,10 +21,78 @@ def overlaps(rects: np.ndarray, r) -> bool:
     )
 
 
+class Segments:
+    """The segments drawn so far, with the box of each: rows x0, y0, x1, y1 in arrays that
+    grow, so that a link looks only at the segments near it."""
+
+    def __init__(self) -> None:
+        self._rows = np.zeros((256, 4))
+        self._boxes = np.zeros((256, 4))
+        self._n = 0
+
+    @property
+    def boxes(self) -> np.ndarray:
+        """The box (x0, y0, x1, y1) around each segment."""
+        return self._boxes[: self._n]
+
+    def add(self, xs: np.ndarray, ys: np.ndarray) -> None:
+        """Add the segments of the polyline ``xs, ys``."""
+        end = self._n + len(xs) - 1
+        while end > len(self._rows):
+            self._rows = np.concatenate([self._rows, np.zeros_like(self._rows)])
+            self._boxes = np.concatenate([self._boxes, np.zeros_like(self._boxes)])
+        new = np.stack([xs[:-1], ys[:-1], xs[1:], ys[1:]], 1)
+        self._rows[self._n : end] = new
+        self._boxes[self._n : end, :2] = np.minimum(new[:, :2], new[:, 2:])
+        self._boxes[self._n : end, 2:] = np.maximum(new[:, :2], new[:, 2:])
+        self._n = end
+
+    def near(self, area) -> np.ndarray:
+        """The segments whose box touches the rectangle ``area``."""
+        return self._rows[: self._n][touching(self.boxes, area)]
+
+
+def touching(rects: np.ndarray, area) -> np.ndarray:
+    """Which rows (x0, y0, x1, y1) of ``rects`` touch the rectangle ``area``."""
+    return (
+        (rects[:, 0] <= area[2])
+        & (rects[:, 2] >= area[0])
+        & (rects[:, 1] <= area[3])
+        & (rects[:, 3] >= area[1])
+    )
+
+
+def crossings_near(xs: np.ndarray, ys: np.ndarray, segs: np.ndarray, piece: int = 8) -> int:
+    """:func:`crossings`, computed only where a piece of the polyline comes near a segment."""
+    if not len(segs):
+        return 0
+    lo = np.minimum(segs[:, :2], segs[:, 2:]) - 1.0
+    hi = np.maximum(segs[:, :2], segs[:, 2:]) + 1.0
+    hit = np.zeros(len(segs), dtype=bool)
+    for i in range(0, len(xs) - 1, piece):
+        px, py = xs[i : i + piece + 1], ys[i : i + piece + 1]
+        near = (
+            (lo[:, 0] <= px.max())
+            & (hi[:, 0] >= px.min())
+            & (lo[:, 1] <= py.max())
+            & (hi[:, 1] >= py.min())
+            & ~hit
+        )
+        rows = np.flatnonzero(near)
+        if len(rows):
+            hit[rows] = _crossed(px, py, segs[rows])
+    return int(hit.sum())
+
+
 def crossings(xs: np.ndarray, ys: np.ndarray, segs: np.ndarray) -> int:
     """How many of the segments ``segs`` (rows x0, y0, x1, y1) the polyline ``xs, ys`` crosses."""
     if not len(segs) or len(xs) < 2:
         return 0
+    return int(_crossed(xs, ys, segs).sum())
+
+
+def _crossed(xs: np.ndarray, ys: np.ndarray, segs: np.ndarray) -> np.ndarray:
+    """Which of the segments ``segs`` the polyline ``xs, ys`` crosses."""
     ax, ay, bx, by = xs[:-1, None], ys[:-1, None], xs[1:, None], ys[1:, None]
     cx, cy, dx, dy = segs[None, :, 0], segs[None, :, 1], segs[None, :, 2], segs[None, :, 3]
 
@@ -36,7 +104,7 @@ def crossings(xs: np.ndarray, ys: np.ndarray, segs: np.ndarray) -> int:
     o3 = orient(cx, cy, dx, dy, ax, ay)
     o4 = orient(cx, cy, dx, dy, bx, by)
     hit = (o1 * o2 < 0) & (o3 * o4 < 0)
-    return int(hit.any(axis=0).sum())
+    return hit.any(axis=0)
 
 
 def exit_point(rect, toward, pad: float = 3.0) -> tuple[float, float]:

@@ -22,7 +22,7 @@ moniac studio [--port PORT] [--no-browser] [--lang {en,ko}] model
 
 | Argument | Description |
 |---|---|
-| `model` | Model file (.md, .sd, .mdl, .json) or the name of a library model. |
+| `model` | Model file (.md, .markdown, .sd, .mdl, .json, .xmile, .stmx, .itmx) or the name of a library model. |
 | `--port PORT` | Port on 127.0.0.1 (default: 8765 or the next free one). |
 | `--no-browser` | Do not open a browser window. |
 | `--lang {en,ko}` | Language of the page (default: $MONIAC_LANG or en). |
@@ -49,4 +49,4 @@ moniac run model
 
 | Argument | Description |
 |---|---|
-| `model` | Model file (.md, .sd, .mdl, .json) or the name of a library model. |
+| `model` | Model file (.md, .markdown, .sd, .mdl, .json, .xmile, .stmx, .itmx) or the name of a library model. |
