@@ -5382,3 +5382,285 @@ def test_a_large_dimension_is_checked_in_time_that_grows_with_it():
         return m.to_text
 
     _twice(make, 10_000, 3)
+
+
+# --------------------------------------------------------------------------
+# the review of phase 2, area C: messages, diagrams, charts, sliders, llm
+# --------------------------------------------------------------------------
+
+HOSTILE_LINE = "\x1b]0;owned\x07\x9b31m\u202eevil\t\u2028" + "x" * 50_000
+
+
+def _hostile_reads(tmp_path):
+    word = "v" + "x" * 50_000
+    ir = json.loads(mn.parse("aux y = 1").to_ir().to_json())
+
+    def from_ir(change):
+        broken = json.loads(json.dumps(ir))
+        change(broken)
+        path = tmp_path / "m.json"
+        path.write_text(json.dumps(broken), encoding="utf-8")
+        return lambda: mn.load(path).compiled
+
+    xmile = (
+        '<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+        "<sim_specs><start>0</start><stop>1</stop></sim_specs><model><variables>"
+        '<aux name="y"><eqn>{}</eqn></aux></variables></model></xmile>'
+    )
+    printing = "".join(c for c in HOSTILE_LINE if c.isprintable())
+    plain = [HOSTILE_LINE, f"aux y = 1 + {HOSTILE_LINE}", f"aux y = 1 + + {word}", f"y = {word} + 1",
+             f"aux y = 1 [{HOSTILE_LINE}] [{HOSTILE_LINE}]", f"dim {HOSTILE_LINE}: a", f"dim r: a, {HOSTILE_LINE}, a",
+             f"dim r: a\naux y[{HOSTILE_LINE}] = 1", f"@{word} 5", f"@sim {word}=1", f"@sim stop={HOSTILE_LINE}",
+             f"@sim method={HOSTILE_LINE}", f"@method {HOSTILE_LINE}", f"lookup t = {HOSTILE_LINE}", f"data d = {HOSTILE_LINE}",
+             f"aux {word} = 1\naux {word} = 2", f"aux {word} = {word}2", f"FINAL TIME = {HOSTILE_LINE}",
+             f"module m:\n  aux y = 1 {HOSTILE_LINE}\nend", f"module {word}:\n  {HOSTILE_LINE}\nend",
+             f"module m from \"{HOSTILE_LINE}\"", f"module m from \"bathtub\" ({HOSTILE_LINE})",
+             f"macro f(a):\n  {HOSTILE_LINE}\n  return a\nend", f"macro f(a):\n  return {HOSTILE_LINE}\nend",
+             f"macro {word}(a):\nend", f"output {word}", f"return {HOSTILE_LINE}", f"input {word} = {HOSTILE_LINE}",
+             f"aux y = NOSUCH{word}(1)", f"stock s = 1\nflow f: {word} -> s = 1"]  # fmt: skip
+    fronts = [f"title: {HOSTILE_LINE}", f"time: {{stop: '{HOSTILE_LINE}'}}", f"experiments: '{printing}'",
+              f"experiments: [{{id: a, params: {{{word}: 1}}}}]", f"game: {{{word}: 1}}",
+              f"experiments: [{{id: {word}, run: {{{word}: 1}}}}]", f"time: {{method: {word}}}"]  # fmt: skip
+    yield from ((f"sd {t[:20]!r}", lambda t=t: mn.parse(t).run()) for t in plain)
+    for t in fronts:
+        text = f"---\n{t}\n---\n```sd\naux y = 1\n```\n"
+        yield f"front {t[:20]!r}", lambda text=text: mn.parse(text).run()
+    yield "cld", lambda: mn.cld(HOSTILE_LINE)
+    yield "cld without an end", lambda: mn.cld(f"-> {HOSTILE_LINE}")
+    for t in (
+        HOSTILE_LINE,
+        f"y = {HOSTILE_LINE} ~~|",
+        f"y = {word} + ~~|",
+        f"r: {HOSTILE_LINE} ~~|",
+    ):
+        yield f"vensim {t[:12]!r}", lambda t=t: mn.read_vensim(text=t, strict=True).run()
+    for t in (printing, f"1 + + {word}"):
+        yield "xmile", lambda t=t: mn.read_xmile(text=xmile.format(t), strict=True).run()
+    yield "ir name", from_ir(lambda d: d["elements"][0].update(name=HOSTILE_LINE))
+    yield "ir kind", from_ir(lambda d: d["elements"][0].update(kind=HOSTILE_LINE))
+    yield "ir key", from_ir(lambda d: d.update({HOSTILE_LINE: 1}))
+
+
+@pytest.mark.parametrize("language", ["en", "ko"])
+def test_no_message_passes_on_a_hostile_line(tmp_path, language):
+    """C02, C08: a title sequence of a model file reached the terminal, and one line made a
+    message of its whole length."""
+    mn.set_lang(language)
+    failed, quoted = [], 0
+    try:
+        for name, read in _hostile_reads(tmp_path):
+            try:
+                read()
+            except (mn.MoniacError, ValueError) as exc:
+                text = str(exc)
+                quoted += "x" * 30 in text
+                bad = {c for c in text if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")}
+                if bad - {"\n"} or len(text) > 900:
+                    failed.append((name, len(text), bad, text[:120]))
+    finally:
+        mn.set_lang("en")
+    assert not failed
+    assert quoted > 15  # the lines are read to the place where a message quotes them
+
+
+def test_the_command_writes_no_control_character_and_no_traceback(tmp_path, capsys, monkeypatch):
+    from moniac import cli
+
+    path = tmp_path / "m.md"
+    path.write_text("stock s = 1\n\x1b]0;owned\x07 = 5\n", encoding="utf-8")
+    assert cli.main(["run", str(path)]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("moniac: error: ") and err[:-1].isprintable()
+    assert cli.main(["run", str(tmp_path / "no\x1b[31m.md")]) == 1
+    assert "\x1b" not in capsys.readouterr().err
+    for error in (OverflowError("too large"), ZeroDivisionError("by zero"), KeyError("name")):
+
+        def fails(*args, error=error, **kwargs):
+            raise error
+
+        monkeypatch.setattr("moniac.viz.studio.studio", fails)
+        assert cli.main(["studio", "bathtub", "--no-browser"]) == 1
+        assert capsys.readouterr().err == f"moniac: error: {error.args[0]}\n"
+
+
+def test_the_command_names_every_kind_of_file_that_load_reads():
+    from moniac.cli import MODEL_HELP
+
+    for page in ("docs/en/cli.md", "docs/ko/cli.md"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        for kind in (".md", ".markdown", ".sd", ".mdl", ".json", ".xmile", ".stmx", ".itmx"):
+            assert text.count(kind) >= 2 and kind in MODEL_HELP
+
+
+def test_the_answer_of_a_model_is_read_in_one_pass():
+    """C09: 16,000 opening fences took 6.2 s, and twice as many four times as long."""
+    from moniac import llm
+
+    many = "```sd\n" * 16_000
+    assert _in_time(0.5, lambda: llm.extract(many)) == many.strip()
+    assert _in_time(0.5, lambda: llm.extract("---\n" + "a\n" * 100_000)).startswith("---")
+    answer = "Sure.\n---\ntitle: x\n---\ntext\n```sd\nstock s = 1\n```\nand\n```python\nx\n```\n``` moniac\nconst a = 1\n```  "
+    assert llm.extract(answer) == (
+        "---\ntitle: x\n---\n\n```sd\nstock s = 1\n```\n\n```sd\nconst a = 1\n```\n"
+    )
+
+
+def _drawn(text: str, seconds: float, megabytes: float) -> str:
+    """The diagram of ``text``, within the bounds; the memory is traced in a second call."""
+    import tracemalloc
+
+    m = mn.parse(text)
+    svg = _in_time(seconds, lambda: m.diagram().svg)
+    tracemalloc.start()
+    try:
+        m.diagram()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < megabytes * 2**20, f"{peak / 2**20:.0f} MB"
+    return svg
+
+
+def test_a_diagram_of_many_variables_takes_seconds():
+    """C04: 400 constants that one auxiliary adds took 24 s and 500 MB. 220 of them took
+    4.4 s and 20 MB of traced memory, and take 0.9 s and 3 MB."""
+    hub = "".join(f"const c{i} = 1\n" for i in range(220))
+    svg = _drawn(hub + "aux y = " + " + ".join(f"c{i}" for i in range(220)), 2, 10)
+    assert svg.count(' data-src="') == 220
+
+
+def test_a_diagram_above_the_size_of_the_search_draws_everything_in_rows(monkeypatch):
+    from moniac.viz.sketch import Layout, layout
+
+    def text(n: int) -> str:
+        parts = [" + ".join(f"c{i}" for i in range(k, n, 5)) for k in range(5)]
+        sums = "".join(f"aux y{k} = {part}\n" for k, part in enumerate(parts))
+        return "".join(f"const c{i} = 1\n" for i in range(n)) + sums
+
+    # 5 sums, n constants and n links
+    assert layout.SEARCH_SIZE == 1000
+    monkeypatch.setattr(layout, "SEARCH_SIZE", 45)
+    assert Layout(mn.parse(text(20)), links=[]).search
+    below, above = mn.parse(text(20)), mn.parse(text(21))
+    for m, search in ((below, True), (above, False)):
+        links = mn.viz.sketch.model_links(m)
+        assert Layout(m, links=links).search is search
+        svg = m.diagram().svg
+        assert svg.count(' data-src="') == len(links)
+        assert svg.count('<g class="node ') == len(m.elements)
+        boxes = [n.bbox() for n in Layout(m, links=links).nodes.values()]
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1 :]:
+                assert not (a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1])
+    monkeypatch.undo()
+    _drawn(text(1000), 4, 120)
+    for page in ("docs/en/python.md", "docs/ko/python.md"):
+        assert "1,000" in (ROOT / page).read_text(encoding="utf-8")
+
+
+def test_the_cost_of_a_link_does_not_grow_with_its_length(monkeypatch):
+    """C01: a link was compared with the rest at a point for every eight units, so one
+    position of 1e9 took 1.1 GB. The points are counted, and the lengths are small."""
+    from moniac.viz.sketch import routing
+
+    counts = []
+    linspace = np.linspace
+
+    def counted(a, b, n, *args, **kwargs):
+        counts.append(n)
+        return linspace(a, b, n, *args, **kwargs)
+
+    monkeypatch.setattr(routing.np, "linspace", counted)
+    m = mn.load("bathtub")
+    name = m.constants[0]
+    for x in (3_000, 30_000):
+        m.diagram(positions={name: [x, 0]})
+    assert max(counts) <= routing.MAX_SAMPLES + 1
+
+
+@pytest.mark.parametrize("n", [8, 9, 24, 33, 500])
+def test_a_chart_of_many_elements_tells_its_lines_apart(n):
+    """C03: nine elements ended in an IndexError."""
+    import matplotlib.pyplot as plt
+
+    from moniac.viz.style import MAX_LINES, PALETTE
+
+    names = ", ".join(f"e{i}" for i in range(n))
+    df = mn.parse(f"dim r: {names}\nstock s[r] = 1\naux a[r] = 2\n@sim stop=2").run()
+    ax = _in_time(3, lambda: mn.plot(df, "s"))
+    lines = ax.get_lines()
+    assert len(lines) == min(n, MAX_LINES) == min(n, 24)
+    looks = {(ln.get_color(), str(ln.get_linestyle()), ln._unscaled_dash_pattern) for ln in lines}
+    assert len(looks) == len(lines) and {k[0] for k in looks} <= set(PALETTE)
+    # the first eight keep the colours they had, and every line has its name in the legend
+    assert [ln.get_color() for ln in lines[:8]] == PALETTE[:8]
+    legend = ax.get_legend()
+    assert [t.get_text() for t in legend.get_texts()] == [f"s[e{i}]" for i in range(len(lines))]
+    said = legend.get_title().get_text()
+    assert said == (f"the first 24 of {n}" if n > 24 else "")
+    # two variables: a chart each, and never more charts than lines
+    axes = _in_time(12, lambda: mn.plot(df, ["s", "a"]))
+    assert len(axes.flat) <= 24
+    assert len(_two_variables(names).explore(watch=["s"]).figure.axes) <= 24
+    plt.close("all")
+
+
+def _two_variables(names: str):
+    return mn.parse(f"dim r: {names}\nstock s[r] = 1\naux a[r] = 2\n@sim stop=2")
+
+
+def test_an_ensemble_takes_one_of_the_colours_of_the_palette():
+    from moniac.viz.plot import plot_ensemble
+
+    ens = mn.parse("stock s = 1\nconst a = 1\nflow f: -> s = a").run(a=[1, 2, 3])
+    plot_ensemble(ens, "s", color_slot=7)
+    for slot in (8, -1):
+        with pytest.raises(ValueError, match="0 to 7"):
+            plot_ensemble(ens, "s", color_slot=slot)
+
+
+@pytest.mark.parametrize(
+    ("value", "also", "slider"),
+    [
+        (0, (), True),
+        (-5, (), True),
+        (1e299, (), True),
+        (1e300, (), False),
+        (1e308, (), False),
+        (-1e308, (), False),
+        (1e-298, (), True),
+        (3e-322, (), False),
+        (float("inf"), (), False),
+        (float("nan"), (), False),
+        (1, (10**400,), False),
+        (1, (float("inf"),), False),
+        (10**400, (), False),
+    ],
+)
+def test_a_slider_has_a_range_of_finite_numbers_or_there_is_none(value, also, slider):
+    """C05: these ended in OverflowError, ZeroDivisionError and ValueError."""
+    from moniac.viz.explore import slider_range
+
+    got = slider_range(value, None, also)
+    assert (got is not None) == slider
+    if got is not None:
+        lo, hi, step = got
+        assert all(np.isfinite(got)) and lo <= value <= hi and 0 < step < hi - lo
+
+
+def test_sliders_and_studio_live_with_a_constant_without_a_slider(tmp_path):
+    from moniac.viz.studio import Studio
+
+    for value in ("1e308", "3e-322", "1e999", "-1e308"):
+        m = mn.parse(
+            f"stock s = 1\nflow f: -> s = 0 * MIN(rate, 1) + b\nconst rate = {value}\nconst b = 1\n@sim stop=2"
+        )
+        ex = m.explore()
+        assert list(ex.ranges) == ["b"]
+        with pytest.raises(mn.ModelError, match="rate"):
+            m.explore(params=["rate"])
+        assert m.explore(params=["rate"], ranges={"rate": (0, 1)}).ranges["rate"][:2] == (0, 1)
+        st = Studio(m, layout_file=tmp_path / "none.json")
+        state = json.loads(json.dumps(st.state(), allow_nan=False))
+        assert state["constants"]["rate"]["step"] is None and state["constants"]["b"]["step"] > 0
+        assert state["svg"].count('<g class="slider"') == 1

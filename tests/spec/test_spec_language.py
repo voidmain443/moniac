@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
+from pathlib import Path
 
 import pandas as pd
 import pytest
+import yaml
 
 import moniac as mn
 from moniac import ir
@@ -840,3 +843,192 @@ def test_what_changes_the_numbers_is_never_left_out(tmp_path):
         assert not (tmp_path / "model.md").exists()
         m.save(tmp_path / "model.json")  # the IR's JSON keeps everything
         assert mn.load(tmp_path / "model.json").run().equals(m.run())
+
+
+# --------------------------------------------------------------------------
+# front matter: experiments, the game and positions
+# --------------------------------------------------------------------------
+
+_WORLD = """dim r: north, south
+stock people[r] = 100
+flow births[r]: -> people = people * rate * MAX(0, limit) / limit
+const rate = 0.02
+const limit[r] = 10, 20
+aux total = SUM(people[r!])
+@sim stop=5
+"""
+
+
+def _with(front: str) -> str:
+    return f"---\n{front}\n---\n```sd\n{_WORLD}```\n"
+
+
+@pytest.mark.spec("LANG-FM-3")
+def test_what_a_thought_experiment_may_hold():
+    m = mn.parse(
+        _with(
+            "experiments:\n"
+            "  - id: 2030\n    params: {'limit[south]': 40, rate: 1e-1}\n"
+            "    run: {stop: 3, method: RK4, seed: 7}\n    watch: [people, 'births[north]', total]\n"
+            "    owner: someone\n"
+            '  - id: 2030-01-01\n    question: {en: "Why?", ko: "왜?"}\n'
+        )
+    )
+    first, second = m.experiments
+    assert (first["id"], second["id"]) == ("2030", "2030-01-01")
+    assert first["params"] == {"limit[south]": 40, "rate": 0.1}  # YAML reads 1e-1 as text
+    assert first["run"] == {"stop": 3, "method": "rk4", "seed": 7} and first["owner"] == "someone"
+    res = m.experiment("2030")
+    assert res["2030"].index[-1] == 3 and res["2030"].attrs["rng"] == 7
+    assert list(res.table().columns) == [
+        "people[north]",
+        "people[south]",
+        "births[north]",
+        "total",
+    ]
+    assert mn.parse(m.to_markdown()).experiments == m.experiments
+    assert mn.parse(_with("experiments: []")).experiments == []
+
+
+@pytest.mark.spec("LANG-FM-3")
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("5", "line 2: front matter: 'experiments' must be a list, not '5'"),
+        ("abc", "line 2: front matter: 'experiments' must be a list, not 'abc'"),
+        ("[5]", "line 2: thought experiment 1: a thought experiment is a mapping"),
+        ("[{params: {rate: 1}}]", "thought experiment 1: 'id' must be text"),
+        ("[{id: true}]", "'id' must be text, not 'True'"),
+        ("[{id: a, question: 5}]", "'a': 'question' must be text, not '5'"),
+        ("[{id: a, params: {rate: abc}}]", "'a': 'rate' must be a finite number, not 'abc'"),
+        ("[{id: a, params: {rate: .inf}}]", "'rate' must be a finite number"),
+        ("[{id: a, params: {rate: true}}]", "'rate' must be a finite number"),
+        ("[{id: a, params: {rate: 1" + "0" * 400 + "}}]", "'rate' must be a finite number"),
+        ("[{id: a, params: [rate]}]", "'params' must be a mapping"),
+        ("[{id: a, params: {rat: 1}}]", "'rat' is not a constant of the model. Did you mean"),
+        ("[{id: a, baseline: {people: 1}}]", "'people' is not a constant of the model"),
+        ("[{id: a, params: {'limit[east]': 1}}]", "east"),
+        ("[{id: a, params: {'rate[north]': 1}}]", "is not a constant of the model"),
+        ("[{id: a, watch: [nope]}]", "'nope' is not a variable that a run records"),
+        ("[{id: a, watch: [rate]}]", "'rate' is not a variable that a run records"),
+        ("[{id: a, watch: people}]", "'watch' must be a list"),
+        ("[{id: a, watch: ['people[east]']}]", "write it as people[north]"),
+        ("[{id: a, run: {replicates: 3}}]", "'replicates' is not one of its settings: start"),
+        ("[{id: a, run: {method: guess}}]", "there is no integration method 'guess'"),
+        ("[{id: a, run: {seed: 1.5}}]", "'seed' must be a whole number"),
+    ],
+)
+def test_another_thought_experiment_is_an_error_that_names_it(value, message):
+    with pytest.raises(mn.ParseError) as caught:
+        mn.parse(_with(f"experiments: {value}"))
+    assert message in str(caught.value) and len(str(caught.value)) < 400
+    assert caught.value.line == 2
+    # a model that a program builds is checked when its experiments are asked for
+    m = mn.parse(_with("owner: someone"))
+    m.meta["experiments"] = {"rate": 1}
+    for use in (lambda: m.experiments, m.explore, m.experiment, lambda: m.studio(port=0)):
+        with pytest.raises(mn.ParseError, match="must be a list"):
+            use()
+
+
+@pytest.mark.spec("LANG-FM-3")
+def test_the_error_of_an_experiment_has_the_line_of_its_key():
+    front = (
+        "title: x\nexperiments:\n  - id: a\n  - id: b\n    params:\n      limit: 1\n      rat: 2"
+    )
+    with pytest.raises(mn.ParseError, match="line 8: thought experiment 'b': 'rat'") as caught:
+        mn.parse(_with(front))
+    assert caught.value.line == 8
+
+
+@pytest.mark.spec("LANG-FM-4")
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("5", "'game' must be a mapping"),
+        ("{period: 1}", "game: 'decision' is missing"),
+        ("{decision: people}", "'people' is not a constant of the model"),
+        ("{decision: rate, switch: nope}", "'nope' is not a constant of the model"),
+        ("{decision: rate, observe: total}", "'observe' must be a list"),
+        ("{decision: rate, observe: [people]}", "write it as people[north]"),
+        ("{decision: rate, score: rate}", "'rate' is not a variable that a run records"),
+        ("{decision: rate, period: 0}", "'period' must be larger than 0"),
+        ("{decision: rate, horizon: .nan}", "'horizon' must be a finite number"),
+        ("{decision: rate, minimize: 3}", "'minimize' must be true or false"),
+        ("{decision: rate, cheat: 1}", "'cheat' is not one of its settings: decision"),
+    ],
+)
+def test_another_decision_game_is_an_error_that_names_its_key(value, message):
+    with pytest.raises(mn.ParseError) as caught:
+        mn.parse(_with(f"game: {value}"))
+    assert message in str(caught.value) and caught.value.line == 2
+    m = mn.parse(_with("game: {decision: rate, observe: ['people[north]'], score: total}"))
+    game = mn.DecisionGame.from_model(m, horizon=2)
+    game.play(lambda seen, t: 0.0)
+    assert game.score == 200 and list(game.log["people[north]"]) == [100, 100]
+    m.meta["game"] = 5
+    with pytest.raises(mn.ParseError, match="must be a mapping"):
+        mn.DecisionGame.from_model(m)
+
+
+@pytest.mark.spec("LANG-FM-5")
+def test_what_a_position_is():
+    from moniac.viz.sketch import MAX_POSITION, Layout, saved_positions
+
+    assert MAX_POSITION == 500_000
+    text = "---\nlayout: {{a: {}, b: [10, 20]}}\n---\n```sd\nstock a = 1\nconst b = 2\n```\n"
+    for good in ("[500000, -500000]", "[1.5, 2]"):
+        m = mn.parse(text.format(good))
+        assert set(saved_positions(m)) == {"a", "b"}
+    for bad in ("{x: 1}", "[1]", "[1, 2, 3]", "'12'", "[a, b]", "[500001, 0]", "[.inf, 0]",
+                "[0, .nan]", "[true, 1]", "[1" + "0" * 400 + ", 0]", "5", "null"):  # fmt: skip
+        m = mn.parse(text.format(bad))
+        assert saved_positions(m) == {"b": (10.0, 20.0)}, bad
+        assert Layout(m, positions=saved_positions(m)).positions()["b"] == pytest.approx([10, 20])
+        assert "<svg" in m.diagram().svg
+        for kind in ("sfd", "cld"):  # a program is told
+            with pytest.raises(ValueError, match="'a'"):
+                m.diagram(kind, positions={"a": yaml.safe_load(bad)})
+    with pytest.raises(ValueError):
+        m.diagram(positions=[1, 2])
+
+
+@pytest.mark.spec("LANG-FM-1", "LANG-FM-5")
+def test_a_layout_moves_the_diagram_and_no_number():
+    plain = mn.parse(FRONT)
+    moved = mn.parse(FRONT.replace("owner: someone", "layout: {debt: [300, 200]}"))
+    assert moved.diagram().svg != plain.diagram().svg
+    assert moved.run().equals(plain.run())
+
+
+@pytest.mark.spec("LANG-FM-1")
+def test_the_table_of_front_matter_keys_has_every_key_that_the_code_reads():
+    """The keys that reading, running, drawing and listing a model ask its front matter
+    for stand in the table of LANG-FM-1, in both languages."""
+    from moniac.dsl import parser
+    from moniac.viz.studio import Studio
+
+    asked = set()
+
+    class Asked(dict):
+        def get(self, key, default=None):
+            asked.add(key)
+            return super().get(key, default)
+
+    front = parser.split_document(FRONT)[0]
+    parser._front_settings(Asked(front))
+    m = mn.parse(FRONT)
+    m.meta = Asked()
+    m.diagram()
+    m.diagram("cld")
+    m.diagram(style="mermaid")
+    Studio(m).state()
+    assert m.title and m.description is None and m.label("debt") == "debt"
+    assert {"title", "summary", "layout", "experiments", "stop", "labels"} <= asked
+    root = Path(__file__).resolve().parents[2]
+    for lang in ("en", "ko"):
+        page = (root / "docs" / lang / "spec" / "language.md").read_text(encoding="utf-8")
+        rule = page[page.index("**LANG-FM-1**") : page.index("**LANG-FM-2**")]
+        rows = [ln.split("|")[1] for ln in rule.splitlines() if ln.startswith("| `")]
+        listed = set(re.findall(r"`(\w+)`", " ".join(rows)))
+        assert asked <= listed, (lang, asked - listed)

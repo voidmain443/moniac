@@ -123,6 +123,70 @@ def test_bad_requests_are_refused(studio):
     assert call(studio, "api/nothing")[0] == 404
 
 
+def test_a_request_that_writes_needs_the_token_and_this_computer(studio, tmp_path):
+    """C11: a studio that served every POST passed these tests."""
+    runs = []
+    model_run = studio.model.run
+    studio.model.run = lambda *args, **kwargs: runs.append(args) or model_run(*args, **kwargs)
+    refused = (
+        {"token": False},
+        {"token": "guess"},
+        {"token": studio.token[:-1]},
+        {"host": "evil.example:8765"},
+        {"token": False, "host": "evil.example"},
+    )
+    before = dict(studio.positions)
+    for how in refused:
+        assert call(studio, "api/run", {"params": {"maturity": 5}}, **how)[0] == 403, how
+        body = {"positions": {"debt": [1, 2]}, "save": True}
+        assert call(studio, "api/layout", body, **how)[0] == 403, how
+    assert runs == [] and studio.positions == before
+    assert list(tmp_path.iterdir()) == []
+    assert call(studio, "api/run", {"params": {"maturity": 5}})[0] == 200 and len(runs) == 1
+
+
+def test_a_body_that_is_no_object_is_a_bad_request(studio):
+    for path in ("api/run", "api/layout"):
+        for body in ([], None, [1], "text", 5):
+            port = studio.server.server_address[1]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            headers = {"X-Moniac-Token": studio.token, "Host": f"127.0.0.1:{port}"}
+            conn.request("POST", f"/{path}", json.dumps(body), headers)
+            got = conn.getresponse()
+            assert got.status == 400
+            assert json.loads(got.read()) == {"error": "the body must be a JSON object"}
+            conn.close()
+        for key in ("params", "positions"):
+            code = call(studio, path, {key: [1]})[0]
+            assert code == (400 if (path, key) in _PARTS else 200)
+
+
+_PARTS = {("api/run", "params"), ("api/layout", "positions")}
+
+
+def test_the_studio_keeps_only_positions(studio, tmp_path):
+    """C01, C07: a position was kept before it was used, so every later request failed."""
+    for bad in (5, "12", {"a": 1}, [1], [1, 2, 3], ["a", 1], None, [None, 1], [True, 1],
+                [500_001, 0], [1e308, 0], [float("inf"), 0], [10**400, 0]):  # fmt: skip
+        code, error = call(studio, "api/layout", {"positions": {"debt": bad}, "save": True})
+        assert code == 400 and b"debt" in error and len(error) < 400, bad
+        assert studio.positions == {} and list(tmp_path.iterdir()) == []
+    assert call(studio, "api/state")[0] == 200
+    code, _ = call(studio, "api/layout", {"positions": {"debt": [500_000, -500_000]}, "save": True})
+    assert code == 200
+    from moniac.viz.sketch import MAX_POSITION, saved_positions
+
+    saved = json.loads((tmp_path / "debt.layout.json").read_text(encoding="utf-8"))["positions"]
+    assert saved["debt"] == [500_000, -500_000]
+    assert all(abs(v) <= MAX_POSITION for xy in saved.values() for v in xy)
+    assert set(saved_positions(studio.model, tmp_path / "debt.layout.json")) == set(saved)
+    # a place that the diagram gave a variable outside the range is not written
+    studio.layout = lambda lang=None: ("<svg/>", {"debt": [600_000.0, 0.0], "maturity": [1.0, 2.0]})
+    studio.move({}, save=True)
+    saved = json.loads((tmp_path / "debt.layout.json").read_text(encoding="utf-8"))
+    assert saved == {"positions": {"maturity": [1.0, 2.0]}}
+
+
 def test_moving_a_variable_keeps_the_rest_and_saves(studio, tmp_path):
     _, state = call(studio, "api/state")
     before = state["positions"]
@@ -192,9 +256,15 @@ def test_a_layout_that_is_no_table_of_positions_is_ignored(tmp_path):
     m = mn.parse("---\nlayout: [1, 2]\n---\n" + DEBT.split("---")[2])
     assert saved_positions(m, tmp_path / "none.json") == {}
     assert "<svg" in m.diagram()._repr_svg_()
-    for content in ('{"positions": [1, 2]}', "[1, 2]", '"text"', "not json"):
+    deep = "[" * 100_000  # json raises a RecursionError
+    odd = '{"positions": {"debt": {"a": 1}, "maturity": [1e999, 0], "interest": [1, "2"]}}'
+    for content in ('{"positions": [1, 2]}', "[1, 2]", '"text"', "not json", deep, odd):
         (tmp_path / "odd.json").write_text(content, encoding="utf-8")
         assert saved_positions(m, tmp_path / "odd.json") == {}
+    # what is no position in the file does not hide the one of the front matter
+    m.meta["layout"] = {"debt": [3, 4], "interest": [5, 6]}
+    (tmp_path / "odd.json").write_text('{"positions": {"debt": 5, "interest": [7, 8]}}')
+    assert saved_positions(m, tmp_path / "odd.json") == {"debt": (3, 4), "interest": (7, 8)}
 
 
 def test_stop_closes_the_server(studio):
@@ -238,7 +308,7 @@ def test_page_functions_pass_their_node_tests():
         [node, "--test", str(JS_TESTS)], capture_output=True, encoding="utf-8", timeout=120
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "pass 6" in done.stdout and "fail 0" in done.stdout
+    assert "pass 8" in done.stdout and "fail 0" in done.stdout
 
 
 def test_chrome_draws_the_diagram(studio, tmp_path):

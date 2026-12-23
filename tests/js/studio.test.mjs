@@ -5,7 +5,8 @@ import { test } from 'node:test';
 
 import { snap } from '../../src/moniac/viz/studio_static/canvas.js';
 import { niceTicks, pathOf } from '../../src/moniac/viz/studio_static/chart.js';
-import { esc, fmt, pct } from '../../src/moniac/viz/studio_static/format.js';
+import { esc, fmt, pct, table, tables } from '../../src/moniac/viz/studio_static/format.js';
+import { S, changedParams, paramLabel } from '../../src/moniac/viz/studio_static/page.js';
 
 test('fmt shows four significant digits, thousands separators and a dash for no value', () => {
   assert.equal(fmt(0), '0');
@@ -71,4 +72,34 @@ test('pathOf draws a series, lifts the pen over a gap and keeps the last point w
     d.match(/[ML][\d.]+/g).map((p) => parseFloat(p.slice(1))),
     [0, 30, 60, 90, 100],
   );
+});
+
+
+const ODD = ['valueOf', 'toString', 'constructor', '__proto__', 'hasOwnProperty'];
+
+test('a map of the page has only the names that were put into it', () => {
+  const empty = table();
+  const data = tables(JSON.parse('{"v": {"a": [1]}, "list": [{"b": {}}], "none": null}'));
+  for (const name of ODD) {
+    for (const map of [empty, data, data.v, data.list[0], data.list[0].b]) assert.equal(map[name], undefined);
+    empty[name] = 3;
+    assert.equal(empty[name], 3);
+  }
+  assert.deepEqual(Object.keys(empty), ODD);
+  assert.deepEqual(data.v.a, [1]);
+});
+
+test('constants called valueOf or __proto__ are constants like any other', () => {
+  const entries = ODD.map((n) => `"${n}": {"value": 1, "label": "the ${n}"}`).join(',');
+  const map = `{${entries}}`;
+  S.st = tables(JSON.parse(`{"ui": {}, "constants": ${map}, "elements": ${map}}`));
+  S.params = table();
+  for (const [n, c] of Object.entries(S.st.constants)) S.params[n] = c.value;
+  assert.deepEqual(Object.keys(changedParams()), []);
+  S.params.__proto__ = 2;
+  S.params.valueOf = 5;
+  const changed = changedParams();
+  assert.deepEqual(Object.keys(changed), ['valueOf', '__proto__']);
+  assert.equal(JSON.stringify(changed), '{"valueOf":5,"__proto__":2}');
+  assert.equal(paramLabel(changed), 'the valueOf 5 · the __proto__ 2');
 });
