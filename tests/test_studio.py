@@ -263,7 +263,9 @@ def test_a_layout_that_is_no_table_of_positions_is_ignored(tmp_path):
         assert saved_positions(m, tmp_path / "odd.json") == {}
     # what is no position in the file does not hide the one of the front matter
     m.meta["layout"] = {"debt": [3, 4], "interest": [5, 6]}
-    (tmp_path / "odd.json").write_text('{"positions": {"debt": 5, "interest": [7, 8]}}')
+    (tmp_path / "odd.json").write_text(
+        '{"positions": {"debt": 5, "interest": [7, 8]}}', encoding="utf-8"
+    )
     assert saved_positions(m, tmp_path / "odd.json") == {"debt": (3, 4), "interest": (7, 8)}
 
 
