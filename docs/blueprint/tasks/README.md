@@ -297,10 +297,10 @@ Open, each for a branch of its own before 0.3:
 
 - XMILE has no modules and macros: `to_xmile()` refuses such a model and says how to
   save it. The XMILE reader skips conveyor and queue stocks.
-- The studio draws no chart and no slider for a variable with dimensions, and it draws
-  the variables of a module one by one, without the module's box. Lookups and data
-  variables cannot have dimensions. Subranges and mappings between dimensions have no
-  form in the IR.
+- Lookups and data variables cannot have dimensions. Subranges and mappings between
+  dimensions have no form in the IR. (The studio draws variables with dimensions and
+  modules since the branch `p2-studio-dims-modules`: see the sections on the state after
+  it in [T10](T10-subscripts.md) and [T11](T11-modules-macros.md).)
 - T12: non-negative stocks of XMILE are not implemented. Stella marks stocks this way by
   default, so a typical `.stmx` file loads with entries marked "skipped" in its import
   report and fails `strict=True`.
@@ -338,9 +338,6 @@ Too small for a specification of their own; take one beside a related task.
   `CHANGELOG.md` instead.
 - The weekly conformance workflow (`conformance.yml`) runs once it is on `main`; check its
   first run.
-- Two faults of the studio that were there before T05 split its page: a double click on
-  a slider does not restore the default value, and the server answers `/favicon.ico` with
-  404.
 - `DecisionGame.widget()` draws an empty axes above its chart (seen in T50).
 - matplotlib reads a pair of `$` in a label or a unit as mathematics, and text that is no
   valid mathematics (`$x^$`) ends a chart in matplotlib's `ValueError`.

@@ -3,7 +3,7 @@
 The studio shows a model as a stock-and-flow diagram in your browser, with a slider under
 every constant and a small graph of every variable. Moving a slider runs the model again at
 once. This guide covers opening the studio, trying values and thought experiments, keeping
-runs to compare, saving the layout and stopping it.
+runs to compare, variables with dimensions, modules, saving the layout and stopping it.
 
 ## Open it
 
@@ -56,14 +56,28 @@ Click a slider's knob to use the keyboard: the arrow keys move it one step, Page
 Down ten steps, Home and End to the ends, and Escape puts it back to the default.
 Double-clicking a slider also puts it back, and the Reset button resets every constant.
 
+A constant with dimensions has a slider for each element. In the diagram it shows a row for
+each element whose line the charts draw (see below), with the element's colour and name; the
+panel lists a slider for every element, 40 at a time, with a box to find an element when there
+are many. Moving the slider of `capacity[provinces]` runs the model as
+`m.run({"capacity[provinces]": 60})` does. A constant of more than 10,000 elements has no
+sliders: change it from Python.
+
 ## Run a thought experiment
 
 The menu at the top lists the thought experiments in the model file. Choosing one sets its
 constants, shows its question above the diagram and selects the first variable it watches.
 For `stock_management`, `full_pipeline` asks what happens when the supply line counts as
-much as inventory. Reset returns to the default run. The studio changes whole constants
-only. An experiment that changes a lookup, a data variable, one element of a constant, the
-baseline or the settings of the run is shown in full by `m.experiment(id)`.
+much as inventory. Reset returns to the default run.
+
+The studio runs everything an experiment changes, as `m.experiment(id)` does: constants and
+their elements, lookups, data variables, the settings of the run (`start`, `stop`, `dt`,
+`saveper`, `method`, `seed` and `data`) and its own baseline. The bar under the question
+lists the changes. What the page has no slider for is marked "no slider": a lookup, a data
+variable, a setting of the run or a change of the baseline holds as long as the experiment is
+chosen. An experiment with a baseline or settings of its own is compared with its own
+baseline, and the chip of that run says "baseline of the experiment" instead of "default
+run".
 
 ## Keep runs to compare
 
@@ -72,6 +86,36 @@ keeping a fifth drops the oldest. Each kept run appears as a chip that names the
 it changed, with × to remove it, and "Clear kept runs" removes them all. The kept runs stay
 in the small graphs and in the panel's chart while you move the sliders on, so three or four
 policies can be compared side by side.
+
+## Variables with dimensions
+
+A variable with dimensions, such as `population[region]` in `regional_migration`, has one
+chart with a line for each element. Each element has a colour of its own, in the order of its
+dimension, and keeps it in every chart, small graph and slider of the page. A legend names the
+elements under the chart, and a label at the end of each line names it where there is room.
+The current run is a solid line, the run it is compared with a dashed line in the same colour,
+and kept runs are dotted. The panel lists the value of each element at the time of the player
+and how far it is from the baseline.
+
+A chart draws at most eight lines, one for each colour. Below the chart, the chips of the
+elements choose which ones the page shows: click a chip to hide an element, or to show one in
+the colour that is free. With more than 24 elements a box finds them by name. When the
+variable has several dimensions, its lines run along one of them, chosen in the panel, and the
+other dimensions stand at the element chosen for each. The page draws only what the model
+computes: it adds no sums or averages of the elements.
+
+For a large model, one whose run has more than 200 columns, the server sends the page only the
+columns it draws, and sends the others when you choose them.
+
+## Modules
+
+The diagram draws a frame around the variables of each module, with the module's name on it,
+at every depth of nesting. The − button on a frame closes the module to one box with its
+input ports on the left and its output ports on the right, as `m.diagram(expand=...)` draws
+it on paper; the + button on the box opens it again. Enter or the space bar works the button
+from the keyboard. Drag the name of an open module, or a closed box, to move the module with
+all its variables. Click the name or the box to see, in the panel, the module's ports and the
+number of its variables.
 
 ## Look at one variable and the loops
 
@@ -93,7 +137,10 @@ Drag variables to move them. The + and − buttons, or Ctrl (Cmd on a Mac) with 
 wheel, zoom, and the wheel alone moves the view; Fit, or the F key, shows the whole diagram.
 "Save layout" writes the positions to `<model>.layout.json`: next to the model file, or in
 the working folder for a library model. The next studio and `m.diagram()` read it. The model file itself does not change, so
-moving boxes never shows up as a change of the model.
+moving boxes never shows up as a change of the model. The file holds the positions of
+variables only: a closed module stands in the middle of its variables, and a layout saved
+before modules could close still loads. A model with modules whose layout was never saved
+starts with each module laid out as one block.
 
 ## Link to a state
 
@@ -103,8 +150,10 @@ The address can open the page in a given state, which helps when you prepare a c
 http://127.0.0.1:8765/?exp=full_pipeline&sel=net_inventory&t=0.5&loop=B1&lang=ko
 ```
 
-`exp` chooses a thought experiment, `sel` a variable, `t` a point in the run from 0 (start)
-to 1 (end), `loop` a loop to highlight and `lang` the language.
+`exp` chooses a thought experiment, `sel` a variable or an element of one
+(`sel=population[capital]`), `t` a point in the run from 0 (start) to 1 (end), `loop` a
+loop to highlight, `closed` the modules to show closed (`closed=labour`, once for each) and
+`lang` the language.
 
 ## Stop it
 

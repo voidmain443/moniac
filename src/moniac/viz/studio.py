@@ -15,6 +15,13 @@ The server listens on 127.0.0.1 only and answers requests that carry the token i
 put into its own page, so other web pages cannot drive it. Its pages run only the
 studio's own scripts (a Content-Security-Policy says so), and it saves layouts only to
 the place :func:`moniac.viz.sketch.layout_file` names.
+
+What a request may set is a closed list that the server checks: the constants that have
+a number (a constant with dimensions by its elements, ``capacity[provinces]``), the id of
+one of the model's thought experiments, which the server then runs from the model's own
+text, the columns of a run that the page shows, and the modules that the diagram shows
+closed. A variable with dimensions sends at most :data:`MAX_LINES` columns of a run to the
+page, unless the whole run has at most :data:`ALL_SERIES`.
 """
 
 from __future__ import annotations
@@ -36,9 +43,12 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from .._runtime import in_browser
+from ..core.model import changed_constant
 from ..errors import MoniacError, shown_text
+from ..experiment.scenarios import experiment_settings
 from ..i18n import MESSAGES, SUPPORTED, get_lang, msg, pick, unit_text
 from .explore import slider_range
+from .modules import collapse, crossing_flows
 from .sketch import (
     Layout,
     bad_position,
@@ -51,9 +61,21 @@ from .sketch import (
     saved_positions,
 )
 from .sketch import layout_file as default_layout_file
+from .sketch.groups import box_positions, frames, grouped_positions, open_paths
+from .style import PALETTE
 
 MAX_POINTS = 600
 MAX_BODY = 1_000_000  # bytes in one request
+#: The lines of one chart, which is the number of colours of the page: the elements of a
+#: variable with dimensions that a chart and the small graphs draw, and the slider rows of
+#: a constant with dimensions in the diagram.
+MAX_LINES = len(PALETTE)
+#: The elements of a dimension that the page lists, and the elements of the largest
+#: constant with dimensions that has sliders.
+MAX_ELEMENTS = 10_000
+#: A run of at most this many columns goes to the page whole; of a larger one the page
+#: gets the variables without dimensions and the columns it asks for.
+ALL_SERIES = 200
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -65,17 +87,19 @@ SCRIPTS = (
     "format.js",
     "api.js",
     "page.js",
+    "dims.js",
     "chart.js",
     "player.js",
     "panel.js",
     "run.js",
     "canvas.js",
 )  # ES modules: the page loads main.js, which imports the rest
-STATIC = ("index.html", "studio.css", *SCRIPTS)
+STATIC = ("index.html", "studio.css", "favicon.svg", *SCRIPTS)
 TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
 }
 
 
@@ -129,6 +153,22 @@ def _mapping(value, key: str) -> dict:
     return value
 
 
+def _names(value, key: str) -> list[str]:
+    """The part ``key`` of a request, which lists names."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise StudioError(f"{key} must be a list of names")
+    return value
+
+
+def _text(v) -> str:
+    """A value of a thought experiment as the page shows it."""
+    if isinstance(v, str):
+        return v
+    return f"{float(v):.6g}"
+
+
 class StudioError(MoniacError, ValueError):
     """A request the studio cannot serve (answered with HTTP 400)."""
 
@@ -154,34 +194,176 @@ class Studio:
         self.positions.update(
             {k: v for k, v in given_positions(positions).items() if k in model.elements}
         )
+        self._grouped: dict[str, dict] = {}  # the first layout of a model with modules
+        comp = model.compiled
+        self.families = comp.families()  # the variables of a run that have dimensions
         self.defaults = {
             n: float(e.value)
             for n, e in model.elements.items()
             if e.kind == "const"
             and isinstance(e.value, (int, float))
             and not isinstance(e.value, bool)
+            and not self.dims(n)
         }
+        # the constants with dimensions that have a slider for each element, by key
+        self.element_defaults: dict[str, float] = {}
+        self.element_of: dict[str, str] = {}
+        self.sliders_of: dict[str, list[str]] = {}
+        for n, e in model.elements.items():
+            dims = self.dims(n)
+            if e.kind != "const" or not dims or comp.space.size(dims) > MAX_ELEMENTS:
+                continue
+            values = model.element_values(n).to_numpy(dtype=float)
+            if not np.isfinite(values).all():
+                continue
+            keys = comp.space.columns(n)
+            self.sliders_of[n] = keys
+            for k, v in zip(keys, values.tolist()):
+                self.element_defaults[k], self.element_of[k] = v, n
+        self.experiments = model.experiments  # checked (LANG-FM-3)
         tried: dict[str, list[float]] = {}
-        for spec in model.experiments:
+        for spec in self.experiments:
             for key in ("params", "baseline"):
-                for n, v in (spec.get(key) or {}).items():
-                    if n in self.defaults and isinstance(v, (int, float)):
-                        tried.setdefault(n, []).append(v)
+                for n, v in self._on_sliders(spec.get(key) or {})[0].items():
+                    tried.setdefault(n, []).append(v)
         # None: a constant without a slider
         self.ranges = {
             n: slider_range(v, model.elements[n].unit, also=tried.get(n, ()))
             for n, v in self.defaults.items()
         }
-        self.baseline = self.run({})
+        self.element_ranges = {
+            k: slider_range(v, model.elements[self.element_of[k]].unit, also=tried.get(k, ()))
+            for k, v in self.element_defaults.items()
+        }
+        for n in [
+            n for n, keys in self.sliders_of.items() if None in map(self.element_ranges.get, keys)
+        ]:
+            for k in self.sliders_of.pop(n):  # an element without a range: no sliders
+                del self.element_defaults[k], self.element_of[k], self.element_ranges[k]
+        self.rows = {n: self._first_lines(n, labels=True) for n in self.sliders_of}
+        self._fixed = {
+            s["id"]: self._on_sliders(s.get("params") or {})[1] for s in self.experiments
+        }
+        self._references: dict[str, object] = {}  # the baselines of thought experiments
+        with self.lock:
+            self.baseline_df = model.run(None, **run_kwargs)
+        self.columns = [str(c) for c in self.baseline_df.columns]
+        self.all_series = len(self.columns) <= ALL_SERIES
+        self.plain_columns = [c for c in self.columns if "[" not in c]
+        self.default_columns = [
+            *self.plain_columns,
+            *(c for n in self.families for c in self._first_lines(n)),
+        ]
+        self.baseline = self._send(
+            self.baseline_df, None if self.all_series else self.default_columns
+        )
+        self.baseline["ms"] = 0
         self.server: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
         self.url: str | None = None
 
     # -- model ------------------------------------------------------------------------
-    def run(self, params: dict) -> dict:
+    def dims(self, name: str) -> tuple[str, ...]:
+        """The dimensions of the variable ``name`` (none for a single value)."""
+        comp = self.model.compiled
+        node = comp.nodes.get(name) if comp.space else None
+        return tuple(node.dims) if node is not None else ()
+
+    def _first_lines(self, name: str, labels: bool = False):
+        """What the page shows of a variable with dimensions until the reader chooses: a
+        line for each of the first elements of its first dimension, at the first element
+        of every other one. Their columns, or with ``labels`` the elements and the text
+        that says where the other dimensions stand."""
+        dims = [self.model.dims[d] for d in self.dims(name)]
+        first = list(dims[0].elements[:MAX_LINES])
+        rest = [d.elements[0] for d in dims[1:]]
+        if labels:
+            return first, ", ".join(rest) or None
+        return [f"{name}[{','.join([e, *rest])}]" for e in first]
+
+    def _on_sliders(self, changes: dict) -> tuple[dict[str, float], dict]:
+        """The changes of a thought experiment that the page makes with its sliders, as
+        numbers by key (a constant, or an element of one), and the others as they are."""
+        page: dict[str, float] = {}
+        rest: dict = {}
+        arrays: dict = {}  # the constants with dimensions that the changes set, so far
+        for key, value in changes.items():
+            name = key.partition("[")[0]
+            if key in self.defaults:
+                page[key] = float(value)
+            elif name in self.sliders_of and not isinstance(value, list):
+                got = changed_constant(self.model, arrays, key, value)
+                if got is not None:
+                    arrays[got[0]] = got[1]
+                    continue
+                rest[key] = value
+            else:
+                rest[key] = value
+        for name, values in arrays.items():
+            for k, v in zip(self.sliders_of[name], np.reshape(values, -1).tolist()):
+                if v != self.element_defaults[k]:
+                    page[k] = v
+        return page, rest
+
+    def _spec(self, exp) -> dict | None:
+        """The thought experiment with the id ``exp`` (None for none)."""
+        if exp is None or exp == "":
+            return None
+        spec = next((s for s in self.experiments if s["id"] == exp), None)
+        if spec is None:
+            raise StudioError(f"no thought experiment {shown_text(exp)}")
+        return spec
+
+    def _column(self, text) -> str:
+        """The variable of the column ``text`` of a variable with dimensions: the name and
+        one element of each of its dimensions, ``population[capital]``."""
+        name, bracket, inside = text.partition("[") if isinstance(text, str) else ("", "", "")
+        dims = self.families.get(name)
+        labels = inside[:-1].split(",")
+        if (
+            not bracket
+            or not dims
+            or not inside.endswith("]")
+            or len(labels) != len(dims)
+            or not all(x in self.model.dims[d] for x, d in zip(labels, dims))
+        ):
+            raise StudioError(f"no column of a variable with dimensions: {shown_text(text)}")
+        return name
+
+    def _columns(self, series) -> list[str] | None:
+        """The columns of a run that go to the page (None for all of them): the variables
+        without dimensions, and those of ``series``, at most :data:`MAX_LINES` for each
+        variable."""
+        if series is None:
+            return None if self.all_series else self.default_columns
+        count: dict[str, int] = {}
+        for text in _names(series, "series"):
+            name = self._column(text)
+            count[name] = count.get(name, 0) + 1
+            if count[name] > MAX_LINES:
+                raise StudioError(f"more than {MAX_LINES} columns of {shown_text(name)}")
+        return None if self.all_series else [*self.plain_columns, *dict.fromkeys(series)]
+
+    @staticmethod
+    def _send(df, columns) -> dict:
+        return _series(df if columns is None else df[columns])
+
+    def _reference(self, spec, kwargs):
+        """The run that a thought experiment is compared with: its own baseline when it
+        changes the baseline or the settings of the run, else the default run."""
+        if spec is None or not (spec.get("baseline") or spec.get("run")):
+            return self.baseline_df
+        if spec["id"] not in self._references:
+            self._references[spec["id"]] = self.model.run(spec.get("baseline") or None, **kwargs)
+        return self._references[spec["id"]]
+
+    def run(self, params: dict, exp=None, series=None, base: bool = False) -> dict:
+        """A run with the constants of ``params`` changed, of the thought experiment
+        ``exp`` when it is given: its settings, and what it changes that the page has no
+        slider for. ``base`` adds the run it is compared with, as ``b``."""
         clean = {}
         for name, value in _mapping(params, "params").items():
-            if name not in self.defaults:
+            if name not in self.defaults and name not in self.element_defaults:
                 raise StudioError(f"not a constant with a number value: {shown_text(name)}")
             try:
                 v = float(value)
@@ -190,34 +372,83 @@ class Studio:
             if not math.isfinite(v):
                 raise StudioError(f"not a finite number: {name}={shown_text(repr(value))}")
             clean[name] = v
+        spec = self._spec(exp)
+        columns = self._columns(series)
+        kwargs, changes = self.run_kwargs, clean
+        if spec is not None:
+            kwargs = experiment_settings(spec, self.run_kwargs)
+            changes = {**self._fixed[spec["id"]], **clean}
         started = time.perf_counter()
         with self.lock:
-            df = self.model.run(clean or None, **self.run_kwargs)
-        out = _series(df)
+            df = self.model.run(changes or None, **kwargs)
+            reference = self._reference(spec, kwargs) if base else None
+        out = self._send(df, columns)
         out["ms"] = round((time.perf_counter() - started) * 1000, 1)
+        if reference is not None:
+            out["b"] = self._send(reference, columns)
         return out
 
-    def layout(self, lang: str | None = None) -> tuple[str, dict]:
+    # -- layout -----------------------------------------------------------------------
+    def _closed(self, closed) -> tuple[str, ...]:
+        """The modules of a request that the diagram shows closed."""
+        names = _names(closed, "closed")
+        for p in names:
+            if p not in self.model.module_records:
+                raise StudioError(f"no module {shown_text(p)}")
+        return tuple(dict.fromkeys(names))
+
+    def _boxes(self, closed) -> set[str]:
+        """The closed modules that the diagram draws as boxes: those in no closed module."""
+        opened = set(open_paths(self.model, closed))
+        return {
+            p
+            for p in self.model.module_records
+            if p not in opened and (p.rpartition(".")[0] in opened or "." not in p)
+        }
+
+    def layout(self, lang: str | None = None, closed=()) -> tuple[str, dict]:
+        """The diagram as SVG and the place of every variable, and of every module of
+        ``closed`` that is a box. A model with modules whose layout was never saved starts
+        with each module laid out as one block."""
+        lang = lang or self.lang
+        m = self.model
         with self.layout_lock:
             positions = dict(self.positions)
-        lay = Layout(
-            self.model,
-            positions=positions,
-            sparks=True,
-            sliders={n for n, r in self.ranges.items() if r is not None},
-            links=self.links,
-            loops=self.loops,
-            lang=lang or self.lang,
-        )
-        svg = render(
-            lay, interactive=True, title=pick(self.model.meta.get("title"), lang) or self.model.name
-        )
-        return svg, lay.positions()
+        drawn = {
+            "sparks": True,
+            "sliders": {n for n, r in self.ranges.items() if r is not None},
+            "rows": self.rows,
+            "lang": lang,
+        }
+        if m.module_records and not positions:
+            if lang not in self._grouped:
+                self._grouped[lang] = grouped_positions(m, self.links, **drawn)
+            positions = dict(self._grouped[lang])
+        title = pick(m.meta.get("title"), lang) or m.name
+        lay = Layout(m, positions=positions, links=self.links, loops=self.loops, **drawn)
+        placed = lay.positions()
+        opened = open_paths(m, closed)
+        if closed:
+            view = collapse(m, opened)
+            assert view is not None  # a module is closed
+            boxes = box_positions(placed, view.boxes)
+            shown = {n: xy for n, xy in placed.items() if n in view.model.elements}
+            lay = Layout(
+                view.model,
+                positions={**shown, **boxes},
+                links=view.links(self.links, crossing_flows(m, view)),
+                loops=view.loops(self.loops),
+                boxes=view.boxes,
+                **drawn,
+            )
+            placed = {**placed, **{p: xy for p, xy in lay.positions().items() if p in boxes}}
+        lay.frames = frames(lay, m, opened, lang)
+        return render(lay, interactive=True, title=title), placed
 
-    def state(self, lang: str | None = None) -> dict:
+    def state(self, lang: str | None = None, closed=None) -> dict:
         lang = lang if lang in ("en", "ko") else self.lang
         m = self.model
-        svg, positions = self.layout(lang)
+        svg, positions = self.layout(lang, self._closed(closed))
         elements = {}
         comp = m.compiled
         for name, e in m.elements.items():
@@ -235,28 +466,39 @@ class Studio:
                 "equation": equation,
                 "doc": pick(e.doc, lang) if e.doc else "",
             }
+            if self.dims(name):
+                elements[name]["dims"] = list(self.dims(name))
+            if e.kind == "const" and self.dims(name):
+                elements[name]["sliders"] = name in self.sliders_of
+                elements[name]["size"] = comp.space.size(self.dims(name))
             if e.kind == "lookup" and e.points:
                 elements[name]["points"] = [[float(x), float(y)] for x, y in e.points]
-        constants = {
+        constants: dict[str, dict] = {
             n: {
                 "value": v if math.isfinite(v) else None,  # JSON has no infinity
                 **dict(zip(("min", "max", "step"), self.ranges[n] or (None, None, None))),
             }
             for n, v in self.defaults.items()
         }
-        experiments = []
-        for spec in m.experiments:
-            params = {
-                k: float(v)
-                for k, v in (spec.get("params") or {}).items()
-                if k in self.defaults and isinstance(v, (int, float))
+        for k, v in self.element_defaults.items():  # an element of a constant: its key
+            lo, hi, step = self.element_ranges[k] or (None, None, None)
+            constants[k] = {
+                "value": v,
+                "min": lo,
+                "max": hi,
+                "step": step,
+                "var": self.element_of[k],
             }
+        experiments = []
+        for spec in self.experiments:
             experiments.append(
                 {
-                    "id": spec.get("id"),
+                    "id": spec["id"],
                     "question": pick(spec.get("question"), lang) or "",
-                    "params": params,
-                    "watch": [w for w in (spec.get("watch") or []) if w in m.elements],
+                    "params": self._on_sliders(spec.get("params") or {})[0],
+                    "watch": list(spec.get("watch") or []),
+                    "changes": self._changes(spec, lang),
+                    "own_baseline": bool(spec.get("baseline") or spec.get("run")),
                 }
             )
         loops = [
@@ -314,6 +556,20 @@ class Studio:
                 {k: r[k] for k in ("source", "target", "polarity", "delayed", "kind")}
                 for r in self.links
             ],
+            "dims": {
+                d: {"elements": list(dim.elements[:MAX_ELEMENTS]), "size": len(dim.elements)}
+                for d, dim in m.dims.items()
+            },
+            "modules": {
+                p: {
+                    "label": display_label(m, p, lang),
+                    "inputs": list(r.inputs),
+                    "outputs": list(r.outputs),
+                }
+                for p, r in m.module_records.items()
+            },
+            "limits": {"lines": MAX_LINES, "elements": MAX_ELEMENTS},
+            "series": "all" if self.all_series else "some",
             "time": {
                 "start": m.start,
                 "stop": m.stop,
@@ -324,13 +580,47 @@ class Studio:
             "layout_file": str(self.layout_file),
         }
 
+    def _changes(self, spec: dict, lang: str) -> list[dict]:
+        """What a thought experiment changes, as the page lists it: for each change the
+        part of the experiment, the name, the value as text and whether a slider shows it."""
+        m = self.model
+        rows = []
+        for part in ("params", "baseline"):
+            for key, value in (spec.get(part) or {}).items():
+                name, bracket, rest = key.partition("[")
+                label = display_label(m, name, lang) + bracket + rest
+                # a lookup has points; a constant without a range, or with too many
+                # elements, has no slider, and the server sets it
+                on_slider = part == "params" and (
+                    self.ranges.get(key) is not None or name in self.sliders_of
+                )
+                if isinstance(value, list):
+                    value = msg("studio_points", language=lang, n=len(value))
+                    on_slider = False
+                rows.append(
+                    {"part": part, "label": label, "value": _text(value), "slider": on_slider}
+                )
+        for key, value in (spec.get("run") or {}).items():
+            if key == "data":
+                for name, v in value.items():
+                    label = display_label(m, name, lang)
+                    rows.append({"part": "run", "label": label, "value": _text(v), "slider": False})
+            else:
+                rows.append({"part": "run", "label": key, "value": _text(value), "slider": False})
+        return rows
+
     # -- layout -----------------------------------------------------------------------
-    def move(self, positions: dict, save: bool = False, lang: str | None = None) -> dict:
+    def move(
+        self, positions: dict, save: bool = False, lang: str | None = None, closed=None
+    ) -> dict:
         """Move variables to new places. The first move fixes every variable where it is,
-        so the rest of the diagram stays put while one variable moves."""
+        so the rest of the diagram stays put while one variable moves. A closed module
+        moves with all of its variables."""
+        closed = self._closed(closed)
+        boxes = self._boxes(closed)
         moved = {}
         for name, value in _mapping(positions, "positions").items():
-            if name not in self.model.elements:
+            if name not in self.model.elements and name not in boxes:
                 raise StudioError(f"no variable named {shown_text(name)}")
             xy = position(value)
             if xy is None:
@@ -338,16 +628,31 @@ class Studio:
             moved[name] = xy
         with self.layout_lock:
             if moved:
-                _, placed = self.layout(lang)
-                self.positions = {k: tuple(v) for k, v in placed.items()}
-                self.positions.update(moved)
-            svg, placed = self.layout(lang)
+                _, placed = self.layout(lang, closed)
+                new = {k: tuple(v) for k, v in placed.items() if k in self.model.elements}
+                for name, (x, y) in moved.items():
+                    if name in boxes:  # its variables by as much as the box
+                        dx, dy = x - placed[name][0], y - placed[name][1]
+                        for k, (kx, ky) in list(new.items()):
+                            if k.startswith(name + "."):
+                                xy = position((kx + dx, ky + dy))
+                                if xy is None:
+                                    raise StudioError(bad_position(k, (kx + dx, ky + dy), lang))
+                                new[k] = xy
+                    else:
+                        new[name] = (x, y)
+                self.positions = new
+            svg, placed = self.layout(lang, closed)
             out = {"svg": svg, "positions": placed}
             if save:
                 # positions of the model's own variables as numbers, and nothing else; one
                 # that no reader would take (LANG-FM-5) is left out
                 payload = {
-                    "positions": {k: list(v) for k, v in placed.items() if position(v) is not None}
+                    "positions": {
+                        k: list(v)
+                        for k, v in placed.items()
+                        if k in self.model.elements and position(v) is not None
+                    }
                 }
                 text = json.dumps(payload, ensure_ascii=False, indent=1)
                 write_layout(Path(self.layout_file), text, lang or self.lang)
@@ -456,12 +761,17 @@ def _handler(studio: Studio):
                 if path == "index.html":
                     text = text.replace("{{TOKEN}}", studio.token).replace("{{LANG}}", studio.lang)
                 return self._send(200, text.encode("utf-8"), TYPES[Path(path).suffix])
+            if path == "favicon.ico":  # the page names its icon; a browser may still ask
+                return self._send(204, b"", "text/plain")
             if path == "api/state":
                 if not self._authorised():
                     return self._send(403, b"forbidden", "text/plain")
-                lang = (parse_qs(url.query).get("lang") or [None])[0]
+                query = parse_qs(url.query)
+                lang = (query.get("lang") or [None])[0]
                 try:
-                    return self._json(200, studio.state(lang))
+                    return self._json(200, studio.state(lang, query.get("closed")))
+                except StudioError as exc:
+                    return self._json(400, {"error": str(exc)})
                 except Exception as exc:  # noqa: BLE001 - report model errors to the page
                     return self._json(500, {"error": str(exc)})
             return self._send(404, b"not found", "text/plain")
@@ -486,11 +796,18 @@ def _handler(studio: Studio):
             lang = body.get("lang") if body.get("lang") in ("en", "ko") else None
             try:
                 if self.path == "/api/run":
-                    return self._json(200, studio.run(body.get("params")))
-                if self.path == "/api/layout":
-                    return self._json(
-                        200, studio.move(body.get("positions"), bool(body.get("save")), lang)
+                    got = studio.run(
+                        body.get("params"),
+                        body.get("exp"),
+                        body.get("series"),
+                        base=body.get("base") is True,
                     )
+                    return self._json(200, got)
+                if self.path == "/api/layout":
+                    moved = studio.move(
+                        body.get("positions"), bool(body.get("save")), lang, body.get("closed")
+                    )
+                    return self._json(200, moved)
             except (MoniacError, ValueError, TypeError) as exc:
                 return self._json(400, {"error": str(exc)})
             except Exception as exc:  # noqa: BLE001

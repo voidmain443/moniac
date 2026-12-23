@@ -42,12 +42,69 @@ export function niceTicks(lo, hi, n) {
   return out;
 }
 
-// ``opt.pick(i)`` is called with the index of the time a click on the chart points at.
+// About how wide ``text`` is at the size of a label at a line end; Hangul and CJK are
+// about one em wide.
+export function textWidth(text) {
+  let w = 0;
+  for (const ch of String(text)) w += /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3\u2e80-\u9fff]/.test(ch) ? 10.5 : 6.1;
+  return w;
+}
+
+// ``text`` cut with an ellipsis to about ``width`` pixels.
+export function shorten(text, width) {
+  let s = String(text);
+  if (textWidth(s) <= width) return s;
+  while (s && textWidth(s + '…') > width) s = Array.from(s).slice(0, -1).join('');
+  return s + '…';
+}
+
+// The labels at the ends of lines that fit: ``items`` have the ``y`` of their line's end, in
+// the order the lines are drawn. From the top, a label moves down a little to clear the one
+// above it; one that would stand farther than ``gap`` from its line, or below ``bottom``, is
+// left out (the legend names it). Of lines that end at one place, the one drawn last, which
+// is the one the reader sees, gets the label.
+export function placeEnds(items, top, bottom, gap = 11) {
+  const out = [];
+  let last = -Infinity;
+  const order = items.map((it, k) => ({ ...it, k })).filter((i) => Number.isFinite(i.y));
+  for (const it of order.sort((a, b) => a.y - b.y || b.k - a.k)) {
+    const ly = Math.max(it.y, last + gap, top + 3);
+    if (ly > bottom || ly - it.y > gap * 0.75) continue;
+    const { k, ...rest } = it;
+    out.push({ ...rest, ly });
+    last = ly;
+  }
+  return out;
+}
+
+function lastValue(times, values) {
+  for (let i = values.length - 1; i >= 0; i--) if (values[i] !== null && Number.isFinite(values[i])) return [times[i], values[i]];
+  return null;
+}
+
+function nearest(times, t) {
+  let lo = 0;
+  let hi = times.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] < t) lo = mid;
+    else hi = mid;
+  }
+  return Math.abs(times[lo] - t) <= Math.abs(times[hi] - t) ? lo : hi;
+}
+
+// A series is ``{label, color, values, width}`` with, optionally, its own ``times``, a
+// ``dash`` pattern, an ``opacity`` and an ``end``: the label at the end of its line.
+// ``opt.pick(i)`` is called with the index of the time a click on the chart points at;
+// ``opt.dots`` are the series that the time of the player marks in a small chart.
 export function chart(el, opt) {
   const { times, series, height = 190, compact = false, cursor = true } = opt;
   const W = Math.max(120, Math.floor(el.clientWidth || 320));
   const H = height;
   const m = compact ? { l: 2, r: 2, t: 3, b: 3 } : { l: 50, r: 12, t: 10, b: 24 };
+  const ends = compact ? [] : series.filter((s) => s.end);
+  const endW = Math.min(84, Math.max(0, ...ends.map((s) => textWidth(s.end))));
+  if (ends.length) m.r = 12 + endW;
   let lo = Infinity;
   let hi = -Infinity;
   for (const s of series)
@@ -87,12 +144,29 @@ export function chart(el, opt) {
   }
   for (const s of series)
     parts.push(
-      `<path d="${pathOf(times, s.values, X, Y, compact ? 120 : 600)}" fill="none" stroke="${s.color}" stroke-width="${
+      `<path d="${pathOf(s.times || times, s.values, X, Y, compact ? 120 : 600)}" fill="none" stroke="${s.color}" stroke-width="${
         compact ? Math.min(1.7, s.width) : s.width
-      }" stroke-linejoin="round" stroke-linecap="round"/>`,
+      }"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}${s.opacity ? ` stroke-opacity="${s.opacity}"` : ''} stroke-linejoin="round" stroke-linecap="${
+        s.dash ? 'butt' : 'round'
+      }"/>`,
     );
+  if (ends.length) {
+    const items = [];
+    for (const s of ends) {
+      const p = lastValue(s.times || times, s.values);
+      if (p) items.push({ y: Y(p[1]), x: X(p[0]), text: s.end });
+    }
+    for (const it of placeEnds(items, m.t, H - m.b))
+      parts.push(
+        (Math.abs(it.ly - it.y) > 0.5
+          ? `<line class="lead" x1="${(it.x + 1).toFixed(1)}" y1="${it.y.toFixed(1)}" x2="${(it.x + 5).toFixed(1)}" y2="${it.ly.toFixed(1)}"/>`
+          : '') +
+          `<text class="end" x="${(it.x + 6).toFixed(1)}" y="${(it.ly + 3.5).toFixed(1)}">${esc(shorten(it.text, endW))}</text>`,
+      );
+  }
   if (cursor) parts.push(`<line class="cursor" x1="-9" x2="-9" y1="${m.t}" y2="${H - m.b}"/>`);
-  if (cursor && compact) parts.push('<circle class="dot" r="2.4" cx="-9" cy="-9"/>');
+  const dots = compact && cursor ? opt.dots || series.slice(-1) : [];
+  for (const s of dots) parts.push(`<circle class="dot" r="2.4" cx="-9" cy="-9" fill="${s.color}"/>`);
   if (!compact)
     parts.push(
       `<g class="hover" visibility="hidden"><line class="hline" y1="${m.t}" y2="${H - m.b}"/></g>` +
@@ -102,22 +176,21 @@ export function chart(el, opt) {
   el.innerHTML = parts.join('');
   const svg = el.firstChild;
   const cur = $('.cursor', svg);
-  const dot = $('.dot', svg);
-  const main = series[series.length - 1];
+  const marks = Array.from(svg.querySelectorAll('.dot'));
   el._time = cursor
     ? (i) => {
         const k = Math.min(i, times.length - 1);
         const x = X(times[k]).toFixed(1);
         cur.setAttribute('x1', x);
         cur.setAttribute('x2', x);
-        if (dot && main) {
-          const v = main.values[k];
-          if (v === null) dot.setAttribute('cx', -9);
+        dots.forEach((s, j) => {
+          const v = s.values[s.times ? nearest(s.times, times[k]) : k];
+          if (v === null || v === undefined || !Number.isFinite(v)) marks[j].setAttribute('cx', -9);
           else {
-            dot.setAttribute('cx', x);
-            dot.setAttribute('cy', Y(v).toFixed(1));
+            marks[j].setAttribute('cx', x);
+            marks[j].setAttribute('cy', Y(v).toFixed(1));
           }
-        }
+        });
       }
     : null;
   if (el._time) el._time(S.ti);
@@ -130,7 +203,7 @@ function hoverChart(svg, times, series, X, Y, m, W, xlabel, pick) {
   const hit = $('.hit', svg);
   const dots = series.map((s) => {
     const c = document.createElementNS(NS, 'circle');
-    c.setAttribute('r', 3.4);
+    c.setAttribute('r', s.dash ? 2.6 : 3.4);
     c.setAttribute('fill', s.color);
     c.setAttribute('stroke', '#fff');
     c.setAttribute('stroke-width', 1.5);
@@ -142,15 +215,7 @@ function hoverChart(svg, times, series, X, Y, m, W, xlabel, pick) {
   const indexAt = (e) => {
     const r = svg.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * W;
-    const t = t0 + ((x - m.l) / (W - m.l - m.r)) * (t1 - t0);
-    let lo = 0;
-    let hi = times.length - 1;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (times[mid] < t) lo = mid;
-      else hi = mid;
-    }
-    return Math.abs(times[lo] - t) <= Math.abs(times[hi] - t) ? lo : hi;
+    return nearest(times, t0 + ((x - m.l) / (W - m.l - m.r)) * (t1 - t0));
   };
   hit.addEventListener('pointermove', (e) => {
     const i = indexAt(e);
@@ -160,14 +225,16 @@ function hoverChart(svg, times, series, X, Y, m, W, xlabel, pick) {
     hl.setAttribute('x2', x);
     const rows = [];
     series.forEach((s, k) => {
-      const v = s.values[i];
-      if (v === null) {
+      const v = s.values[s.times ? nearest(s.times, times[i]) : i];
+      if (v === null || v === undefined) {
         dots[k].setAttribute('cx', -9);
         return;
       }
       dots[k].setAttribute('cx', x);
       dots[k].setAttribute('cy', Y(v));
-      rows.unshift(`<div class="row"><i style="background:${s.color}"></i><span>${esc(s.label)}</span>${fmt(v)}</div>`);
+      rows.unshift(
+        `<div class="row${s.dash ? ' faint' : ''}"><i style="background:${s.color}"></i><span>${esc(s.label)}</span>${fmt(v)}</div>`,
+      );
     });
     const head = xlabel ? `${esc(xlabel)} ${fmt(times[i])}` : `${ui('time')} ${fmt(times[i])} ${esc(S.st.time.unit)}`;
     showTipAt(e.clientX, e.clientY, `<b>${head}</b>${rows.join('')}`);

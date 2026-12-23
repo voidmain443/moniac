@@ -119,6 +119,7 @@ markers = [
   "network: needs internet access (runs when MONIAC_NETWORK_TESTS=1)",
   "notebook: executes a practice notebook (runs when MONIAC_NOTEBOOK_TESTS=1)",
   "lite: runs a practice notebook in the JupyterLite site, in a browser (runs when MONIAC_LITE_TESTS=1)",
+  "browser: opens the studio in headless Chrome (runs when MONIAC_BROWSER_TESTS=1)",
   "spec(*ids): checks the rules of the specification with these ids (docs/en/spec/, scripts/spec_rules.py)",
 ]
 filterwarnings = ["error::DeprecationWarning:moniac.*"]

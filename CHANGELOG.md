@@ -153,6 +153,28 @@ All notable changes are listed here. The format follows
   browser (opt-in with `MONIAC_LITE_TESTS=1`; the `Lite` workflow runs it on `main` and
   weekly). `scripts/check_links.py` checks that an address in the JupyterLite site or in
   Colab names a notebook that exists.
+- The studio shows models with dimensions. A variable with dimensions has one chart with
+  a line for each element, in a colour that the element keeps in every chart of the page,
+  with a legend, labels at the ends of the lines and the value of each element at the
+  time of the player. A chart draws at most eight lines; the reader chooses the elements,
+  and for a variable of several dimensions the dimension its lines run along and where
+  the others stand. A run of more than 200 columns sends the page only the columns it
+  draws. A constant with dimensions has a slider for each element, as rows in the diagram
+  and as a list in the panel (none for more than 10,000 elements), and its key
+  (`capacity[provinces]`) goes to the run as `m.run()` takes it. The address takes an
+  element (`?sel=population[capital]`).
+- The studio runs a thought experiment by its id with everything it changes, as
+  `m.experiment(id)` does: elements of constants, lookups, data variables, the settings of
+  the run and its own baseline, which the page then compares with. The banner lists the
+  changes and marks those without a slider. A request names the experiment, and the
+  server takes its changes from the model: a request still sets only constants and their
+  elements.
+- The studio shows modules. A frame with the module's name surrounds its variables at
+  every depth; its button closes the module to a box with its ports, as
+  `m.diagram(expand=...)` draws it, and opens it again (`?closed=labour` in the address).
+  Dragging the name of a module or a closed box moves all its variables. A model with
+  modules starts with each module laid out as one block. The layout file is unchanged:
+  positions of variables, and a file saved before still loads.
 
 ### Changed
 
@@ -173,7 +195,7 @@ All notable changes are listed here. The format follows
   is its subscripts, so a unit after the name needs a blank in front of it. Models without
   dimensions read as before.
 - The diagram code is the package `moniac.viz.sketch` instead of one module of 1,590
-  lines, and the studio page is nine JavaScript modules instead of one script, still
+  lines, and the studio page is JavaScript modules instead of one script, still
   without a build step. The diagrams and the studio are unchanged: the SVG output is the
   same byte for byte, and `moniac.viz.sketch` exports the same names. The page's pure
   functions are tested with `node --test`, and a test opens the page in headless Chrome;
@@ -282,6 +304,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- In the studio a double click on a slider of the diagram puts back the default value; the
+  page lost the click because the diagram holds the pointer. A constant with dimensions
+  and one value (`const k[r] = 5`) no longer has a single slider that set every element.
+  The server answers `/favicon.ico`, and the page has an icon.
 - Modules and macros, after a security review. The ways in which the review made a small
   file exhaust the process end in an error before the memory is taken: a module cannot
   hold a copy of itself, the `from` lines of a document add at most 100,000 elements and

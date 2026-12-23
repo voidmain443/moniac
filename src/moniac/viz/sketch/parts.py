@@ -4,11 +4,34 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .text import text_width
+
 LINE = 15.0  # label line height
 PORT_LINE = 14.0  # line height of the ports of a module
 SPARK_W, SPARK_H = 68.0, 20.0
 STOCK_SPARK = 30.0
 SLIDER_W = 96.0
+#: A constant with dimensions in the studio: one row for each element that has a slider,
+#: with the element's name, a shorter track and the value.
+ROW_H = 18.0
+ROW_LABEL_W = 72.0  # the most room the name of an element takes
+ROW_TRACK_W = 76.0
+ROW_VALUE_W = 34.0
+
+
+def row_label_width(rows) -> float:
+    """The room for the names of the elements of slider rows: the longest name, with some
+    to spare because the text a browser draws is a little wider than the estimate, and at
+    most :data:`ROW_LABEL_W`."""
+    names = max((text_width(r, 10.5) for r in rows), default=0.0)
+    return min(ROW_LABEL_W, names * 1.12 + 3)
+
+
+def row_width(rows) -> float:
+    """The width of slider rows: the names, the tracks and the values."""
+    return row_label_width(rows) + 12 + ROW_TRACK_W + 8 + ROW_VALUE_W
+
+
 STUB = 16.0
 VALVE_OFF = 88.0  # distance from a stock edge to the valve of a flow to or from a cloud
 CLOUD_OFF = 58.0  # distance from a valve to its cloud
@@ -34,6 +57,10 @@ class Node:
     changed: bool = False  # constants: the value differs from the model's own
     #: a module drawn as one box: its input and its output ports (None for a variable)
     ports: tuple[tuple[str, ...], tuple[str, ...]] | None = None
+    #: constants with dimensions in the studio: the names of the elements that have a
+    #: slider row, and the elements of the other dimensions that the rows stand at
+    rows: list[str] | None = None
+    caption: str | None = None
 
     @property
     def size(self) -> float:

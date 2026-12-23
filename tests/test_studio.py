@@ -181,7 +181,10 @@ def test_the_studio_keeps_only_positions(studio, tmp_path):
     assert all(abs(v) <= MAX_POSITION for xy in saved.values() for v in xy)
     assert set(saved_positions(studio.model, tmp_path / "debt.layout.json")) == set(saved)
     # a place that the diagram gave a variable outside the range is not written
-    studio.layout = lambda lang=None: ("<svg/>", {"debt": [600_000.0, 0.0], "maturity": [1.0, 2.0]})
+    studio.layout = lambda lang=None, closed=(): (
+        "<svg/>",
+        {"debt": [600_000.0, 0.0], "maturity": [1.0, 2.0]},
+    )
     studio.move({}, save=True)
     saved = json.loads((tmp_path / "debt.layout.json").read_text(encoding="utf-8"))
     assert saved == {"positions": {"maturity": [1.0, 2.0]}}
@@ -302,7 +305,8 @@ def test_static_files_ship_with_the_package():
 
 
 def test_page_functions_pass_their_node_tests():
-    """``fmt``, ``pct``, ``niceTicks``, ``snap`` and ``pathOf``, tested by ``node --test``."""
+    """The pure functions of the page (``fmt``, ``snap``, ``lines``, ``isDouble`` and the
+    others), tested by ``node --test``."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -310,7 +314,7 @@ def test_page_functions_pass_their_node_tests():
         [node, "--test", str(JS_TESTS)], capture_output=True, encoding="utf-8", timeout=120
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "pass 8" in done.stdout and "fail 0" in done.stdout
+    assert "pass 15" in done.stdout and "fail 0" in done.stdout
 
 
 def test_chrome_draws_the_diagram(studio, tmp_path):
