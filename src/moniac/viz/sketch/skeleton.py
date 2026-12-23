@@ -86,15 +86,17 @@ class Skeleton:
                 succ[a].append(b)
                 indeg[b] += 1
         seq: list[str] = []
+        done: set[str] = set()
         queue = [s for s in group if indeg[s] == 0] or group[:1]
         while len(seq) < len(group):
             if not queue:
-                queue = [next(s for s in group if s not in seq)]
+                queue = [next(s for s in group if s not in done)]
             s = queue.pop(0)
-            if s in seq:
+            if s in done:
                 continue
             seq.append(s)
-            queue.extend(t for t in succ[s] if t not in seq)
+            done.add(s)
+            queue.extend(t for t in succ[s] if t not in done)
         return seq
 
     def _chain_flows(self, seq, flows) -> tuple:
@@ -160,7 +162,7 @@ class Skeleton:
         x_end = x
         top_ext = max(self.nodes[s].h / 2 for s in seq)
         bottom_ext = top_ext
-        for s in seq:
+        for i, s in enumerate(seq):
             n = self.nodes[s]
             cx = pos[s][0]
             lo, hi = cx - n.w / 2, cx + n.w / 2
@@ -169,10 +171,10 @@ class Skeleton:
             if s in right:
                 pos[right[s]] = (hi + VALVE_OFF, 0.0, "h")
                 x_end = max(x_end, hi + VALVE_OFF + CLOUD_OFF + 20)
-            if seq.index(s) in chain:
-                prev = seq[seq.index(s) - 1]
+            if i in chain:
+                prev = seq[i - 1]
                 pr = pos[prev][0] + self.nodes[prev].w / 2
-                pos[chain[seq.index(s)]] = ((pr + lo) / 2, 0.0, "h")
+                pos[chain[i]] = ((pr + lo) / 2, 0.0, "h")
             for group_, sign in ((top[s], -1), (bottom[s], 1)):
                 k = len(group_)
                 for j, f in enumerate(group_):

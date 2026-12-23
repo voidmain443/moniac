@@ -2,19 +2,42 @@
 
 from __future__ import annotations
 
+import heapq
 import math
 
 import numpy as np
 
 from .geometry import direction as _dir
-from .parts import LINE, PORT_LINE, SLIDER_W, SPARK_H, SPARK_W, STOCK_SPARK, Link, Node, Pipe
+from .geometry import touching as _touching
+from .parts import (
+    LINE,
+    MAX_ROW,
+    PORT_LINE,
+    SLIDER_W,
+    SPARK_H,
+    SPARK_W,
+    STOCK_SPARK,
+    Link,
+    Node,
+    Pipe,
+)
 from .routing import Routing
 from .skeleton import Skeleton
 from .text import display_label, text_width, wrap
 
+#: The most variables and links together for which a diagram searches for free places and
+#: for curves that cross little. The time of the search grows with the square of their
+#: number. A larger diagram has its variables in rows, in the order of the model, and
+#: every link takes the plain curve (documented in ``docs/*/python.md``).
+SEARCH_SIZE = 1_000
+
 
 class Layout(Skeleton, Routing):
-    """Positions for every variable, pipe, cloud, link and loop marker of a diagram."""
+    """Positions for every variable, pipe, cloud, link and loop marker of a diagram.
+
+    ``sliders`` puts a slider under the constants: True for all that have a value, or the
+    names of those that get one.
+    """
 
     def __init__(
         self,
@@ -22,7 +45,7 @@ class Layout(Skeleton, Routing):
         *,
         positions=None,
         sparks: bool = False,
-        sliders: bool = False,
+        sliders=False,
         constants: bool = True,
         links=None,
         loops=None,
@@ -33,7 +56,6 @@ class Layout(Skeleton, Routing):
     ):
         self.model = model
         self.sparks = sparks
-        self.sliders = sliders
         self.lang = lang
         self.nodes: dict[str, Node] = {}
         self.pipes: dict[str, Pipe] = {}
@@ -60,10 +82,14 @@ class Layout(Skeleton, Routing):
                     node.changed = (
                         v is not None and np.ndim(e.value) == 0 and e.value is not None
                     ) and float(v) != float(e.value)
+                node.slider = node.value is not None and (
+                    sliders if isinstance(sliders, bool) else e.name in sliders
+                )
             self._size(node)
             self.nodes[e.name] = node
         self.link_table = list(links or [])
         self.loop_table = list(loops or [])
+        self.search = len(self.nodes) + len(self.link_table) <= SEARCH_SIZE
         positions = {k: v for k, v in (positions or {}).items() if k in self.nodes}
         self.fixed = set(positions)
         self._skeleton()
@@ -71,8 +97,11 @@ class Layout(Skeleton, Routing):
             n = self.nodes[name]
             n.x, n.y, n.placed = float(x), float(y), True
         self._route_all()
-        self._place_rest()
-        self._refine()
+        if self.search:
+            self._place_rest()
+            self._refine()
+        else:
+            self._place_rows()
         self._draw_links()
         self._place_markers()
 
@@ -93,7 +122,7 @@ class Layout(Skeleton, Routing):
             n.w = max(label_w, SPARK_W if self.sparks else 0) + 6
             n.h = lines_h + (SPARK_H + 18 if self.sparks else 2)
         elif n.kind == "const":
-            if self.sliders and n.value is not None:
+            if n.slider:
                 n.w = max(label_w, SLIDER_W) + 6
                 n.h = lines_h + 30
             else:
@@ -147,20 +176,31 @@ class Layout(Skeleton, Routing):
         return out
 
     def _place_rest(self) -> None:
-        todo = [n for n in self.nodes.values() if not n.placed]
-        if not todo:
-            return
+        nodes = list(self.nodes.values())
+        todo = [i for i, n in enumerate(nodes) if not n.placed]
         near = self._neighbours()
         order = {name: i for i, name in enumerate(self.nodes)}
-        rects, owners = self._obstacles()
-        while todo:
-            scored = []
-            for n in todo:
-                placed = [self.nodes[k] for k in near[n.name] if self.nodes[k].placed]
-                scored.append((-len(placed), order[n.name], n, placed))
-            scored.sort(key=lambda t: (t[0], t[1]))
-            _, _, n, placed = scored[0]
-            todo.remove(n)
+        self._index_links(order)
+        if not todo:
+            return
+        found, owned = self._obstacles()
+        used = len(found)
+        rects_ = np.zeros((used + len(todo), 4))
+        owners_ = np.full(used + len(todo), -1)
+        if used:
+            rects_[:used] = found
+            owners_[:used] = [-1 if o is None else order[o] for o in owned]
+        # the variable with the most placed neighbours comes next, the first one of equals
+        count = {i: sum(self.nodes[k].placed for k in near[nodes[i].name]) for i in todo}
+        queue = [(-count[i], i) for i in todo]
+        heapq.heapify(queue)
+        while queue:
+            c, i = heapq.heappop(queue)
+            n = nodes[i]
+            if n.placed or -c != count[i]:
+                continue  # placed already, or in the queue again with more neighbours
+            rects, owners = rects_[:used], owners_[:used]
+            placed = [self.nodes[k] for k in near[n.name] if self.nodes[k].placed]
             r0 = 0.0
             if placed:
                 ax = math.fsum(p.x for p in placed) / len(placed)
@@ -169,71 +209,130 @@ class Layout(Skeleton, Routing):
                     r0 = 64.0  # leave room for the arrow to the one variable it is linked to
                 if n.kind == "const" and len(placed) == 1:
                     ay -= 30.0  # constants sit a little above what they feed
-            elif rects:
-                ax = min(r[0] for r in rects) + 60
-                ay = max(r[3] for r in rects) + 60
+            elif used:
+                ax = float(rects[:, 0].min()) + 60
+                ay = float(rects[:, 3].max()) + 60
             else:
                 ax = ay = 0.0
             x, y, _ = self._best_spot(n, ax, ay, rects, owners, placed, rmin=r0)
-            n.x, n.y, n.placed = x, y, True
+            self._put(n, i, x, y)
             x0, y0, x1, y1 = n.bbox()
-            rects.append((x0 - 16, y0 - 12, x1 + 16, y1 + 12))
-            owners.append(n.name)
+            rects_[used] = (x0 - 16, y0 - 12, x1 + 16, y1 + 12)
+            owners_[used] = i
+            used += 1
+            for k in near[n.name]:
+                j = order[k]
+                if j in count and not nodes[j].placed:
+                    count[j] += 1
+                    heapq.heappush(queue, (-count[j], j))
+
+    def _index_links(self, order: dict[str, int]) -> None:
+        """The places of the variables and the two ends of every link as arrays, which
+        :meth:`_spot_cost` reads for every place it tries."""
+        nodes = self.nodes
+        rows = [(r["source"], r["target"]) for r in self.link_table]
+        rows = [(order[a], order[b]) for a, b in rows if a in nodes and b in nodes and a != b]
+        self._order = order
+        self._ends = np.array(rows, dtype=int).reshape(-1, 2)
+        self._xy = np.array([(n.x, n.y) for n in nodes.values()], dtype=float).reshape(-1, 2)
+        self._set = np.array([n.placed for n in nodes.values()], dtype=bool)
+
+    def _put(self, n: Node, i: int, x: float, y: float) -> None:
+        """Place the variable ``n``, the ``i``-th of the diagram, at ``(x, y)``."""
+        n.x, n.y, n.placed = x, y, True
+        self._xy[i] = (x, y)
+        self._set[i] = True
+
+    def _place_rows(self) -> None:
+        """The variables of a large diagram that have no place yet, in rows below the rest
+        and in the order of the model: no two overlap, and the time grows with their number."""
+        todo = [n for n in self.nodes.values() if not n.placed]
+        rects, _ = self._obstacles()
+        left = min((r[0] for r in rects), default=0.0)
+        y = max((r[3] for r in rects), default=0.0) + 60
+        area = math.fsum((n.w + 40) * (n.h + 36) for n in todo)
+        width = max(MAX_ROW, math.sqrt(1.6 * area))
+        x, row = left, []
+        for n in [*todo, None]:
+            if row and (n is None or x + n.w > left + width):
+                height = max(k.h for k in row)
+                for k in row:
+                    k.y, k.placed = y + height / 2, True
+                x, y, row = left, y + height + 36, []
+            if n is not None:
+                n.x = x + n.w / 2
+                x += n.w + 40
+                row.append(n)
 
     @staticmethod
-    def _ring(ax: float, ay: float, r: float, step: float) -> np.ndarray:
-        if r <= 0:
-            return np.array([[ax, ay]])
-        k = int(round(r / step))
+    def _lattice(n: Node, ax: float, ay: float, k: int, step: float, rects) -> tuple:
+        """The places ``(ax + i * step, ay + j * step)`` with ``i`` and ``j`` from ``-k`` to
+        ``k``: their coordinates, and which of them (row ``j``, column ``i``) leave the box
+        of ``n`` clear of ``rects``."""
         i = np.arange(-k, k + 1) * step
-        j = np.arange(-k + 1, k) * step
+        xs, ys = ax + i, ay + i
+        free = np.ones((i.size, i.size), dtype=bool)
+        if len(rects):
+            hw, hh = n.w / 2, n.h / 2
+            # the columns and the rows where the box overlaps each rectangle
+            x0 = np.searchsorted(xs + hw, rects[:, 0], "right")
+            x1 = np.searchsorted(xs - hw, rects[:, 2], "left")
+            y0 = np.searchsorted(ys + hh, rects[:, 1], "right")
+            y1 = np.searchsorted(ys - hh, rects[:, 3], "left")
+            some = (x0 < x1) & (y0 < y1)
+            for a, b, c, d in np.stack([x0, x1, y0, y1], 1)[some].tolist():
+                free[c:d, a:b] = False
+        return xs, ys, free
+
+    @staticmethod
+    def _first_ring(free: np.ndarray, start: int) -> int:
+        """The first ring from ``start`` on with a free place, or the one after the last."""
+        m = free.shape[0] // 2
+        d = np.abs(np.arange(-m, m + 1))
+        rings = np.maximum(d[:, None], d[None, :])
+        rings = rings[free & (rings >= start)]
+        return int(rings.min()) if rings.size else m + 1
+
+    @staticmethod
+    def _ring(xs, ys, free, k: int) -> np.ndarray:
+        """The free places on the square ring ``k`` steps from the middle of a lattice: its
+        upper and its lower row, then the columns between them."""
+        m = xs.size // 2
+        lo, hi = m - k, m + k
+        rows = [(ys[j], np.flatnonzero(free[j, lo : hi + 1]) + lo) for j in dict.fromkeys((lo, hi))]
+        cols = [(xs[i], np.flatnonzero(free[lo + 1 : hi, i]) + lo + 1) for i in (lo, hi) if k]
         return np.concatenate(
-            [
-                np.stack([ax + i, np.full(i.size, ay - r)], 1),
-                np.stack([ax + i, np.full(i.size, ay + r)], 1),
-                np.stack([np.full(j.size, ax - r), ay + j], 1),
-                np.stack([np.full(j.size, ax + r), ay + j], 1),
-            ]
+            [np.stack([xs[at], np.full(at.size, y)], 1) for y, at in rows]
+            + [np.stack([np.full(at.size, x), ys[at]], 1) for x, at in cols]
         )
 
     def _best_spot(self, n: Node, ax, ay, rects, owners, neighbours, rmin=0.0, step=12.0):
         """A free spot near ``(ax, ay)`` from which the links to ``neighbours`` cross few boxes."""
-        arr = np.array(rects, dtype=float) if rects else np.zeros((0, 4))
-        hw, hh = n.w / 2, n.h / 2
-        found = []
-        r = step * math.floor(rmin / step)
-        first = None
-        while r <= 1400.0:
-            c = self._ring(ax, ay, r, step)
-            if len(arr):
-                hit = (
-                    (c[:, None, 0] - hw < arr[None, :, 2])
-                    & (c[:, None, 0] + hw > arr[None, :, 0])
-                    & (c[:, None, 1] - hh < arr[None, :, 3])
-                    & (c[:, None, 1] + hh > arr[None, :, 1])
-                ).any(1)
-                c = c[~hit]
-            if len(c) and neighbours:
-                # leave room for an arrow between a variable and what it is linked to
-                nb = np.array([q.bbox() for q in neighbours], dtype=float)
-                g = 26.0
-                close = (
-                    (c[:, None, 0] - hw < nb[None, :, 2] + g)
-                    & (c[:, None, 0] + hw > nb[None, :, 0] - g)
-                    & (c[:, None, 1] - hh < nb[None, :, 3] + g)
-                    & (c[:, None, 1] + hh > nb[None, :, 1] - g)
-                ).any(1)
-                c = c[~close]
-            if len(c):
-                found.append(c)
-                first = r if first is None else first
-            if first is not None and (r - first >= 72.0 or sum(len(f) for f in found) >= 160):
+        nb = np.array([q.bbox() for q in neighbours], dtype=float).reshape(-1, 4)
+        # leave room for an arrow between a variable and what it is linked to
+        taken = np.concatenate([rects, nb + (-26.0, -26.0, 26.0, 26.0)])
+        start, last = math.floor(rmin / step), math.floor(1400.0 / step)
+        found: list[np.ndarray] = []
+        for size in (min(40, last), last):  # nearby first: most places are found there
+            xs, ys, free = self._lattice(n, ax, ay, size, step, taken)
+            found, first = [], None
+            k = self._first_ring(free, start)
+            while k <= size:
+                c = self._ring(xs, ys, free, k)
+                if len(c):
+                    found.append(c)
+                    first = k if first is None else first
+                if first is not None and (
+                    (k - first) * step >= 72.0 or sum(len(f) for f in found) >= 160
+                ):
+                    break
+                k += 1
+            if k <= size:
                 break
-            r += step
         if not found:
             return ax, ay, math.inf
         cands = np.concatenate(found)
-        cost = self._spot_cost(n, cands, (ax, ay), neighbours, arr, owners)
+        cost = self._spot_cost(n, cands, (ax, ay), neighbours, rects, owners)
         k = int(np.argmin(cost))
         return float(cands[k, 0]), float(cands[k, 1]), float(cost[k])
 
@@ -243,11 +342,19 @@ class Layout(Skeleton, Routing):
         ax, ay = anchor
         cost = np.hypot(cands[:, 0] - ax, 1.25 * (cands[:, 1] - ay))
         ts = np.linspace(0.12, 0.88, 9)
-        names = {nb.name for nb in neighbours} | {n.name}
-        keep = [i for i, o in enumerate(owners) if o is not None and o not in names]
-        boxes = arr[keep] if keep else np.zeros((0, 4))
-        if len(boxes):
+        me = self._order[n.name]
+        own = np.zeros(len(self._xy) + 1, dtype=bool)  # the last one stands for the pipes (-1)
+        own[[self._order[nb.name] for nb in neighbours] + [me, -1]] = True
+        every = arr[~own[owners]] if len(arr) else arr
+        x0, y0 = cands.min(0)
+        x1, y1 = cands.max(0)
+        if len(every):
             for nb in neighbours:
+                # the boxes between the places and this neighbour, a little wider
+                area = (min(x0, nb.x) - 1, min(y0, nb.y) - 1, max(x1, nb.x) + 1, max(y1, nb.y) + 1)
+                boxes = every[_touching(every, area)]
+                if not len(boxes):
+                    continue
                 px = cands[:, None, 0] + (nb.x - cands[:, None, 0]) * ts[None, :]
                 py = cands[:, None, 1] + (nb.y - cands[:, None, 1]) * ts[None, :]
                 inside = (
@@ -257,23 +364,24 @@ class Layout(Skeleton, Routing):
                     & (py[..., None] < boxes[None, None, :, 3] - 6)
                 )
                 cost = cost + 70.0 * inside.any(1).sum(1)
-        segs = []
-        for row in self.link_table:
-            a, b = row["source"], row["target"]
-            if n.name in (a, b) or a not in self.nodes or b not in self.nodes or a == b:
-                continue
-            A, B = self.nodes[a], self.nodes[b]
-            if A.placed and B.placed:
-                segs.append((A.x, A.y, B.x, B.y))
-        if segs:
-            sg = np.array(segs, dtype=float)
+        a, b = self._ends[:, 0], self._ends[:, 1]
+        there = self._set[a] & self._set[b] & (a != me) & (b != me)
+        sg = np.concatenate([self._xy[a[there]], self._xy[b[there]]], 1)
+        spans = np.concatenate(
+            [np.minimum(sg[:, :2], sg[:, 2:]), np.maximum(sg[:, :2], sg[:, 2:])], 1
+        )
+        w, h = n.w / 2 + 5, n.h / 2 + 5
+        sg = sg[_touching(spans, (x0 - w, y0 - h, x1 + w, y1 + h))]
+        if len(sg):
             sx = sg[:, 0, None] + (sg[:, 2] - sg[:, 0])[:, None] * ts[None, :]
             sy = sg[:, 1, None] + (sg[:, 3] - sg[:, 1])[:, None] * ts[None, :]
             hw, hh = n.w / 2 + 4, n.h / 2 + 4
-            inside = (np.abs(sx[None] - cands[:, 0, None, None]) < hw) & (
-                np.abs(sy[None] - cands[:, 1, None, None]) < hh
-            )
-            cost = cost + 70.0 * inside.any(2).sum(1)
+            for i in range(0, len(cands), 64):  # a few at a time: the arrays stay small
+                c = cands[i : i + 64]
+                inside = (np.abs(sx[None] - c[:, 0, None, None]) < hw) & (
+                    np.abs(sy[None] - c[:, 1, None, None]) < hh
+                )
+                cost[i : i + 64] += 70.0 * inside.any(2).sum(1)
         return cost
 
     def _refine(self, passes: int = 2) -> None:
@@ -284,29 +392,35 @@ class Layout(Skeleton, Routing):
             for n in self.nodes.values()
             if n.kind not in ("stock", "flow") and n.name not in self.fixed
         ]
+        if not movable:
+            return
+        # every variable has a place now: the first rows are the variables, then the pipes
+        found, owned = self._obstacles()
+        every = np.array(found, dtype=float)
+        owner = np.array([-1 if o is None else self._order[o] for o in owned])
         for _ in range(passes):
             moved = False
             for n in movable:
                 nbs = [self.nodes[k] for k in near[n.name] if self.nodes[k].placed and k != n.name]
                 if not nbs:
                     continue
-                rects, owners = self._obstacles()
-                keep = [i for i, o in enumerate(owners) if o != n.name]
-                rects = [rects[i] for i in keep]
-                owners = [owners[i] for i in keep]
+                me = self._order[n.name]
+                keep = owner != me
+                arr, owners = every[keep], owner[keep]
                 ax = math.fsum(p.x for p in nbs) / len(nbs)
                 ay = math.fsum(p.y for p in nbs) / len(nbs) - (
                     30.0 if n.kind == "const" and len(nbs) == 1 else 0.0
                 )
-                arr = np.array(rects, dtype=float) if rects else np.zeros((0, 4))
                 now = float(
                     self._spot_cost(n, np.array([[n.x, n.y]]), (ax, ay), nbs, arr, owners)[0]
                 )
                 x, y, cost = self._best_spot(
-                    n, ax, ay, rects, owners, nbs, rmin=64.0 if len(nbs) == 1 else 0.0
+                    n, ax, ay, arr, owners, nbs, rmin=64.0 if len(nbs) == 1 else 0.0
                 )
                 if cost < now - 12.0:
-                    n.x, n.y = x, y
+                    self._put(n, me, x, y)
+                    x0, y0, x1, y1 = n.bbox()
+                    every[me] = (x0 - 14, y0 - 14, x1 + 14, y1 + 14)  # as _obstacles pads it
                     moved = True
             if not moved:
                 break
