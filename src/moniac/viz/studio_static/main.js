@@ -50,7 +50,7 @@ function chrome() {
     `<option value="">${esc(ui('none'))}</option>` +
     st.experiments
       .map((x) => {
-        const q = x.question || x.id;
+        const q = x.question || x.id || '';
         const short = q.length > 46 ? q.slice(0, 45) + '…' : q;
         return `<option value="${esc(x.id)}" title="${esc(q)}">${esc(short)}</option>`;
       })

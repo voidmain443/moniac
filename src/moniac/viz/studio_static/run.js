@@ -2,7 +2,7 @@
    drawing it into the diagram, the side panel and the time bar. */
 import { api } from './api.js';
 import { pathOf, sparkX } from './chart.js';
-import { fmt } from './format.js';
+import { fmt, table } from './format.js';
 import { $, $$, S, changedParams, toast, ui } from './page.js';
 import { drawPanel } from './panel.js';
 import { drawTime } from './player.js';
@@ -30,8 +30,8 @@ export function scheduleRun() {
 }
 
 function computeScales() {
-  S.scale = {};
-  S.flowMax = {};
+  S.scale = table();
+  S.flowMax = table();
   const base = S.st.baseline.v;
   const cur = S.run.v;
   for (const name of Object.keys(cur)) {
@@ -95,7 +95,7 @@ export function drawSliders() {
   for (const g of $$('g.slider', S.svg)) {
     const name = g.dataset.var;
     const c = S.st.constants[name];
-    if (!c) continue;
+    if (!c || c.step === null) continue;
     const v = S.params[name];
     const x0 = +g.dataset.x0;
     const x1 = +g.dataset.x1;

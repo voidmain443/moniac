@@ -176,7 +176,9 @@ export function drawPanel() {
     const c = st.constants[name];
     html += `<div class="now"><b>${fmt(S.params[name])}</b>${unit}</div><div class="vs">${esc(
       ui('vs_default').replace('{v}', fmt(c.value)),
-    )}</div><p class="range">${esc(ui('range'))}: ${fmt(c.min)} – ${fmt(c.max)}</p></div>`;
+    )}</div>${
+      c.step === null ? '' : `<p class="range">${esc(ui('range'))}: ${fmt(c.min)} – ${fmt(c.max)}</p>`
+    }</div>`;
   } else if (el.kind === 'lookup' && el.points) {
     html += `${unit}</div><div class="card"><h3>${esc(ui('lookup'))}</h3><div class="chart" data-lookup></div></div>`;
   } else {

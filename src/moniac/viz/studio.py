@@ -36,10 +36,20 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from .._runtime import in_browser
-from ..errors import MoniacError
+from ..errors import MoniacError, shown_text
 from ..i18n import MESSAGES, SUPPORTED, get_lang, msg, pick, unit_text
 from .explore import slider_range
-from .sketch import Layout, display_label, model_links, model_loops, render, saved_positions
+from .sketch import (
+    Layout,
+    bad_position,
+    display_label,
+    given_positions,
+    model_links,
+    model_loops,
+    position,
+    render,
+    saved_positions,
+)
 from .sketch import layout_file as default_layout_file
 
 MAX_POINTS = 600
@@ -52,8 +62,8 @@ CSP = (
 PORTS = range(8765, 8776)
 SCRIPTS = (
     "main.js",
-    "api.js",
     "format.js",
+    "api.js",
     "page.js",
     "chart.js",
     "player.js",
@@ -110,6 +120,15 @@ def _series(df, max_points: int = MAX_POINTS) -> dict:
     return {"t": [_num(t) for t in times], "v": values}
 
 
+def _mapping(value, key: str) -> dict:
+    """The part ``key`` of a request, which maps names to values."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise StudioError(f"{key} must be an object that maps names to values")
+    return value
+
+
 class StudioError(MoniacError, ValueError):
     """A request the studio cannot serve (answered with HTTP 400)."""
 
@@ -133,7 +152,7 @@ class Studio:
         self.layout_file = Path(layout_file) if layout_file else default_layout_file(model)
         self.positions: dict[str, tuple[float, float]] = saved_positions(model, self.layout_file)
         self.positions.update(
-            {k: tuple(v) for k, v in (positions or {}).items() if k in model.elements}
+            {k: v for k, v in given_positions(positions).items() if k in model.elements}
         )
         self.defaults = {
             n: float(e.value)
@@ -147,7 +166,8 @@ class Studio:
             for key in ("params", "baseline"):
                 for n, v in (spec.get(key) or {}).items():
                     if n in self.defaults and isinstance(v, (int, float)):
-                        tried.setdefault(n, []).append(float(v))
+                        tried.setdefault(n, []).append(v)
+        # None: a constant without a slider
         self.ranges = {
             n: slider_range(v, model.elements[n].unit, also=tried.get(n, ()))
             for n, v in self.defaults.items()
@@ -160,12 +180,15 @@ class Studio:
     # -- model ------------------------------------------------------------------------
     def run(self, params: dict) -> dict:
         clean = {}
-        for name, value in (params or {}).items():
+        for name, value in _mapping(params, "params").items():
             if name not in self.defaults:
-                raise StudioError(f"not a constant with a number value: {name}")
-            v = float(value)
+                raise StudioError(f"not a constant with a number value: {shown_text(name)}")
+            try:
+                v = float(value)
+            except (TypeError, ValueError, OverflowError):
+                v = math.nan
             if not math.isfinite(v):
-                raise StudioError(f"not a finite number: {name}={value!r}")
+                raise StudioError(f"not a finite number: {name}={shown_text(repr(value))}")
             clean[name] = v
         started = time.perf_counter()
         with self.lock:
@@ -181,7 +204,7 @@ class Studio:
             self.model,
             positions=positions,
             sparks=True,
-            sliders=True,
+            sliders={n for n, r in self.ranges.items() if r is not None},
             links=self.links,
             loops=self.loops,
             lang=lang or self.lang,
@@ -216,10 +239,8 @@ class Studio:
                 elements[name]["points"] = [[float(x), float(y)] for x, y in e.points]
         constants = {
             n: {
-                "value": v,
-                "min": self.ranges[n][0],
-                "max": self.ranges[n][1],
-                "step": self.ranges[n][2],
+                "value": v if math.isfinite(v) else None,  # JSON has no infinity
+                **dict(zip(("min", "max", "step"), self.ranges[n] or (None, None, None))),
             }
             for n, v in self.defaults.items()
         }
@@ -308,13 +329,13 @@ class Studio:
         """Move variables to new places. The first move fixes every variable where it is,
         so the rest of the diagram stays put while one variable moves."""
         moved = {}
-        for name, xy in (positions or {}).items():
+        for name, value in _mapping(positions, "positions").items():
             if name not in self.model.elements:
-                raise StudioError(f"no variable named {name}")
-            x, y = float(xy[0]), float(xy[1])
-            if not (math.isfinite(x) and math.isfinite(y)):
-                raise StudioError(f"bad position for {name}")
-            moved[name] = (x, y)
+                raise StudioError(f"no variable named {shown_text(name)}")
+            xy = position(value)
+            if xy is None:
+                raise StudioError(bad_position(name, value, lang or self.lang))
+            moved[name] = xy
         with self.layout_lock:
             if moved:
                 _, placed = self.layout(lang)
@@ -323,8 +344,11 @@ class Studio:
             svg, placed = self.layout(lang)
             out = {"svg": svg, "positions": placed}
             if save:
-                # positions of the model's own variables as numbers, and nothing else
-                payload = {"positions": {k: list(v) for k, v in placed.items()}}
+                # positions of the model's own variables as numbers, and nothing else; one
+                # that no reader would take (LANG-FM-5) is left out
+                payload = {
+                    "positions": {k: list(v) for k, v in placed.items() if position(v) is not None}
+                }
                 text = json.dumps(payload, ensure_ascii=False, indent=1)
                 write_layout(Path(self.layout_file), text, lang or self.lang)
                 out["saved"] = str(self.layout_file)
@@ -455,16 +479,19 @@ def _handler(studio: Studio):
                 return self._json(413, {"error": "request too large"})
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
+            except (ValueError, RecursionError):
+                body = None
+            if not isinstance(body, dict):
+                return self._json(400, {"error": "the body must be a JSON object"})
+            lang = body.get("lang") if body.get("lang") in ("en", "ko") else None
+            try:
                 if self.path == "/api/run":
-                    return self._json(200, studio.run(body.get("params") or {}))
+                    return self._json(200, studio.run(body.get("params")))
                 if self.path == "/api/layout":
                     return self._json(
-                        200,
-                        studio.move(
-                            body.get("positions") or {}, bool(body.get("save")), body.get("lang")
-                        ),
+                        200, studio.move(body.get("positions"), bool(body.get("save")), lang)
                     )
-            except (StudioError, ValueError, TypeError) as exc:
+            except (MoniacError, ValueError, TypeError) as exc:
                 return self._json(400, {"error": str(exc)})
             except Exception as exc:  # noqa: BLE001
                 return self._json(500, {"error": str(exc)})

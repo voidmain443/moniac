@@ -1,6 +1,6 @@
 /* moniac studio · what every part of the page shares: its state, the words of the
    interface, the toast and the tooltip. Nothing here touches the document while loading. */
-import { fmt } from './format.js';
+import { fmt, table } from './format.js';
 
 export const NS = 'http://www.w3.org/2000/svg';
 export const CUR = '#257de0';
@@ -14,10 +14,10 @@ export const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
 export const S = {
   lang: 'en', // main.js sets the language the server chose
   st: null, // /api/state
-  params: {}, // constant -> value now
+  params: table(), // constant -> value now
   run: null, // {t, v}
-  scale: {}, // variable -> [lo, hi] over this run and the default run
-  flowMax: {}, // flow -> largest |value| in this run
+  scale: table(), // variable -> [lo, hi] over this run and the default run
+  flowMax: table(), // flow -> largest |value| in this run
   pins: [], // kept runs
   ti: 0,
   tf: 0,
@@ -35,7 +35,7 @@ export const S = {
   busy: false,
   pending: false,
   exp: '',
-  dash: {},
+  dash: table(), // flow -> offset of its moving dashes
   svg: null,
   reduceMotion: false, // main.js asks the browser
 };
@@ -43,7 +43,7 @@ export const S = {
 export const ui = (k) => (S.st && S.st.ui[k]) || k;
 
 export function changedParams() {
-  const out = {};
+  const out = table();
   for (const [n, c] of Object.entries(S.st.constants)) if (S.params[n] !== c.value) out[n] = S.params[n];
   return out;
 }
