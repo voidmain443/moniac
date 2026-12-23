@@ -163,7 +163,7 @@ layers = [
   "dsl : io : data : library : patterns",
   "analysis | experiment",
   "core",
-  "ir | terms",
+  "ir | terms | files",
   "i18n",
   "errors | _version | _runtime",
 ]

@@ -5,7 +5,6 @@ The models here were written for these tests, and every number was computed by h
 with PySD 3.15 from the same text.
 """
 
-import itertools
 import time
 
 import pytest
@@ -166,11 +165,11 @@ _REST = ":EXCEPT: [a1, b1]"
 
 #: A way in which the reader writes parts, with a size that it takes and one that it refuses.
 WRITTEN = {
-    "a range as a number": ("x[a, b] = IF THEN ELSE(a = b, 1, v[a]) ~~|\n", 110, 125),
-    "an exception": (f"x[a, b] {_REST} = w[a, b] * 2 + 1 ~~|\nx[a1, b1] = 0 ~~|\n", 115, 130),
-    "a stock": (f"x[a, b] {_REST} = INTEG(w[a, b], v[a]) ~~|\nx[a1, b1] = 0 ~~|\n", 130, 150),
-    "a delay": (f"x[a, b] {_REST} = DELAY3(w[a, b], 2) ~~|\nx[a1, b1] = 0 ~~|\n", 65, 72),
-    "a macro": (_ACC + f"x[a, b] {_REST} = ACC(w[a, b], 0) ~~|\nx[a1, b1] = 0 ~~|\n", 78, 90),
+    "a range as a number": ("x[a, b] = IF THEN ELSE(a = b, 1, v[a]) ~~|\n", 89, 95),
+    "an exception": (f"x[a, b] {_REST} = w[a, b] * 2 + 1 ~~|\nx[a1, b1] = 0 ~~|\n", 109, 115),
+    "a stock": (f"x[a, b] {_REST} = INTEG(w[a, b], v[a]) ~~|\nx[a1, b1] = 0 ~~|\n", 127, 134),
+    "a delay": (f"x[a, b] {_REST} = DELAY3(w[a, b], 2) ~~|\nx[a1, b1] = 0 ~~|\n", 60, 65),
+    "a macro": (_ACC + f"x[a, b] {_REST} = ACC(w[a, b], 0) ~~|\nx[a1, b1] = 0 ~~|\n", 65, 71),
 }
 
 
@@ -185,7 +184,7 @@ def test_parts_at_the_limit_are_read_and_run_in_time(shape):
     m.run()
     assert time.perf_counter() - began < 8 * _pace()
     began = time.perf_counter()
-    with pytest.raises(mn.ParseError, match="125000 names, numbers and operators|at most 25000"):
+    with pytest.raises(mn.ParseError, match="50000 names, numbers and calls|at most 20000"):
         mn.read_vensim(text=macro + _grid(more) + line + END)
     assert time.perf_counter() - began < 2 * _pace()
 
@@ -203,7 +202,7 @@ def test_the_terms_of_a_function_over_a_subrange_are_counted_for_the_first_run()
     began = time.perf_counter()
     assert last(mn.read_vensim(text=text(150)), "y3") == {"": 153}
     assert time.perf_counter() - began < 8 * _pace()
-    with pytest.raises(mn.ParseError, match="more than 125000"):
+    with pytest.raises(mn.ParseError, match="more than 50000"):
         mn.read_vensim(text=text(180))
 
 
@@ -212,7 +211,7 @@ def test_the_order_of_a_delay_counts_for_each_part():
     head = "r: (e1-e200) ~~|\nv[r] = 1 ~~|\nmany = 100 ~~|\n"
     assert len(vensim(head + line.format(3)).elements) == 3
     for order in ("100", "many"):  # 199 parts of 100 stocks each
-        with pytest.raises(mn.ParseError, match="more than 125000"):
+        with pytest.raises(mn.ParseError, match="more than 50000"):
             vensim(head + line.format(order))
 
 
@@ -406,4 +405,303 @@ def test_what_a_macro_cannot_hold_is_an_entry_and_nothing_is_computed(text, entr
         vensim(text + f"x = {call} ~~|\nz = 1 ~~|", strict=True)
 
 
-assert itertools  # used by the tests of the bridge
+# --- B04 and note 2: what to_xmile() writes, read_xmile() reads with the same numbers ------
+SIM = "@sim start=2 stop=6 dt=0.5 saveper=1\n"
+
+
+def there_and_back(m: mn.Model) -> mn.Model:
+    """``m`` through XMILE, with the numbers of ``m`` and nothing left out."""
+    back = mn.read_xmile(text=m.to_xmile(), strict=True)
+    ours, theirs = m.run(method="euler"), back.run(method="euler")
+    for name in ours.columns:
+        same = zip(ours[name], theirs[name], strict=True)
+        assert all(a == b or (a != a and b != b) for a, b in same), name
+    return back
+
+
+@pytest.mark.parametrize(
+    ("name", "equation", "built_in"),
+    [
+        ("dt", "TIME_STEP * 3", "DT"),
+        ("_dt", "TIME_STEP * 3", "DT"),
+        ("dt_", "PULSE(2, 1)", "DT"),  # the writer writes DT for this function
+        ("time_", "time + 1", "TIME"),
+        ("starttime", "initial_time + 1", "STARTTIME"),
+        ("Stop_Time", "final_time + 1", None),  # another name: STOP TIME
+        ("stoptime", "final_time + 1", "STOPTIME"),
+        ("pi", "PI * 2", "PI"),
+        ("Pi", "PI * 2", "PI"),
+        ("inf", "MIN(INF, 5)", "INF"),
+        ("time__step", "1", "TIME STEP"),
+        ("saveper_", "1", "SAVEPER"),
+        ("final__time", "1", "FINAL TIME"),
+        ("_initial_time", "1", "INITIAL TIME"),
+    ],
+)
+def test_a_variable_named_like_a_built_in_of_xmile_is_never_taken_for_it(name, equation, built_in):
+    if name == "dt":  # a name of moniac's language, and a variable in a Vensim file
+        m = vensim("dt = 30 ~~|\nx = TIME STEP * 3 ~~|")
+        name = next(n for n in m.elements if n != "x")
+    else:
+        m = mn.parse(f"{SIM}const {name} = 30\naux x = {equation}\n")
+    if built_in is None:
+        there_and_back(m)
+        return
+    with pytest.raises(mn.ModelError, match="rename") as caught:
+        m.to_xmile()
+    assert f"'{name}'" in str(caught.value) and f"({built_in})" in str(caught.value)
+
+
+@pytest.mark.parametrize("name", ["pi", "inf", "starttime", "stoptime", "time_", "_dt"])
+def test_the_same_variable_is_written_where_no_equation_uses_the_built_in(name):
+    back = there_and_back(mn.parse(f"{SIM}const {name} = 30\naux x = {name} * 2\n"))
+    assert last(back, "x") == {"": 60}
+
+
+def test_names_that_xmile_does_not_tell_apart_are_refused():
+    for one, other in (("a_b", "a__b"), ("ab", "ab_"), ("Rate", "rate")):
+        with pytest.raises(mn.ModelError, match="rename one"):
+            mn.parse(f"{SIM}const {one} = 1\nconst {other} = 2\n").to_xmile()
+
+
+def test_a_deep_equation_is_written_so_that_it_reads_back_or_not_at_all():
+    def nested(n: int) -> mn.Model:
+        text = "time"
+        for i in range(n):
+            text = f"(1 if time > {i} else {text})"
+        return mn.parse(f"{SIM}aux x = {text}\n")
+
+    for n in (39, 40, 79):
+        there_and_back(nested(n))
+    with pytest.raises(mn.ModelError, match="more than 80 levels"):
+        nested(80).to_xmile()
+    # a function that XMILE lacks is written with functions inside functions
+    m = mn.parse(f"{SIM}aux x = {'ABS(' * 40}time{')' * 40}\naux y = MAX({'time, ' * 99}3)\n")
+    there_and_back(m)
+
+
+@pytest.mark.parametrize(
+    "name",
+    "sum mean size prod vmin vmax lookup xidz zidz modulo mod smooth smth1 delay npv initial init"
+    " int integer min max abs safediv step pulse exprnd poisson random forcst trend".split(),
+)
+def test_a_lookup_named_like_a_function_reads_back(name):
+    m = mn.parse(f"{SIM}lookup {name} = (0, 0), (10, 20)\naux x = {name}(time) + 1\n")
+    assert last(there_and_back(m), "x") == {"": 13}
+
+
+def test_functions_over_a_dimension_keep_their_marks():
+    dims = (
+        f"{SIM}dim r: r1, r2, r3\ndim k: k1, k2\nconst v[r] = 1, 2, 4\nconst w[r] = 5, 7, 9\n"
+        "const m[r, k] = 1, 2, 3, 4, 5, 6\n"
+    )
+    for equation, value in {
+        "SUM(v[r!] * w)": 55,  # w has the marked r, and no other
+        "SUM(v[r!] * SUM(w[r!]))": 147,
+        "SUM(v[r!] * VMAX(m[r!, k!]))": 42,
+    }.items():
+        m = mn.parse(f"{dims}aux x = {equation}\naux y[r] = {equation} + v[r]\n")
+        assert last(there_and_back(m), "x") == {"": value}
+    m = mn.parse(f"{dims}aux x = SUM(v[r!] * SUM(m[r, k!]))\n")
+    assert last(m, "x") == {"": 61}
+    with pytest.raises(mn.ModelError, match="a variable of its own"):
+        m.to_xmile()  # XMILE cannot say that the inner r is the outer function's
+
+
+# --- B16 and B17: forms that every reader of XMILE groups alike --------------------------
+@pytest.mark.parametrize(
+    ("equation", "written"),
+    [
+        ("-(-a)", "-(-a)"),
+        ("a - -b", "a - (-b)"),
+        ("(not a > b) * c", "(NOT (a > b)) * c"),
+        ("c * (not a > b)", "c * (NOT (a > b))"),
+        ("(not a > b) == (b > a)", "(NOT (a > b)) = (b > a)"),
+        ("not (not a > b)", "NOT (NOT (a > b))"),
+        ("MIN(a, b, c)", "MIN(a, MIN(b, c))"),
+        ("MAX(a, b, c, time)", "MAX(MAX(a, b), MAX(c, TIME))"),
+    ],
+)
+def test_signs_nots_and_extremes_are_written_in_the_safe_form(equation, written):
+    m = mn.parse(f"{SIM}const a = 1\nconst b = 2\nconst c = 5\naux x = {equation}\n")
+    text = m.to_xmile().replace("&gt;", ">")
+    found = text.split('<aux name="x">')[1].split("<eqn>")[1].split("</eqn>")[0]
+    assert found == written
+    there_and_back(m)
+
+
+# --- B05, B07, B13, note 5: the reader of XMILE ------------------------------------------
+DIMS = (
+    '<dimensions><dim name="A"><elem name="a1"/><elem name="a2"/></dim>'
+    '<dim name="B"><elem name="b1"/><elem name="b2"/><elem name="b3"/></dim></dimensions>'
+)
+X = (
+    '<aux name="x"><dimensions><dim name="A"/></dimensions><element subscript="a1"><eqn>1</eqn>'
+    '</element><element subscript="a2"><eqn>2</eqn></element></aux>'
+    '<aux name="y"><dimensions><dim name="B"/></dimensions><element subscript="b1"><eqn>10</eqn>'
+    '</element><element subscript="b2"><eqn>20</eqn></element><element subscript="b3">'
+    "<eqn>30</eqn></element></aux>"
+)
+
+
+def xmile(variables: str, specs: str = "", inner: str = "", dims: str = DIMS, **kwargs) -> mn.Model:
+    specs = specs or "<start>0</start><stop>4</stop><dt>1</dt>"
+    return mn.read_xmile(
+        text='<xmile version="1.0" xmlns="http://docs.oasis-open.org/xmile/ns/XMILE/v1.0">'
+        f"<sim_specs>{specs}</sim_specs>{dims}<model>{inner}<variables>{variables}</variables>"
+        "</model></xmile>",
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("equation", "value"),
+    [
+        ("MEAN(x[*] * SUM(y[*]))", 90),
+        ("SIZE(x[*] * SUM(y[*]))", 2),
+        ("MEAN(SUM(y[*]) * x[*])", 90),
+        ("MEAN(y[*] * SUM(x[*]))", 60),
+        ("SIZE(y[*] * MEAN(x[*]))", 3),
+        ("MEAN(x[*] * MEAN(y[*]))", 30),
+        ("MEAN(x[*] * SUM(y[*] * MEAN(x[*])))", 135),
+        ("MEAN(x[*] * MAX(y[*]))", 45),
+        ("MEAN(x[*])", 1.5),
+    ],
+)
+def test_a_mean_divides_by_the_elements_that_it_takes_itself(equation, value):
+    m = xmile(f'{X}<aux name="m"><eqn>{equation}</eqn></aux>', strict=True)
+    assert last(m, "m") == {"": value}
+
+
+@pytest.mark.parametrize("tag", ["aux", "stock", "flow"])
+@pytest.mark.parametrize(
+    ("dims", "subscript"),
+    [
+        ("A", "A"),
+        ("A", "1"),
+        ("A", "a9"),
+        ("A", ""),
+        ("A", "a1, b1"),
+        ("AB", "a1, 2"),
+        ("AB", "A, 1"),
+    ],
+)
+def test_an_element_with_a_subscript_that_fits_nowhere_is_named(tag, dims, subscript):
+    own = "".join(f'<dim name="{d}"/>' for d in dims)
+    text = (
+        f'<{tag} name="q"><dimensions>{own}</dimensions><element subscript="{subscript}">'
+        f'<eqn>1</eqn></element></{tag}><aux name="z"><eqn>1</eqn></aux>'
+    )
+    try:
+        m = xmile(text)
+    except mn.ParseError:
+        return
+    assert "z" in m.elements and ("q" in m.elements or found(m))
+
+
+def test_a_flow_with_a_multiplier_is_named_and_the_settings_of_the_model_win():
+    flow = (
+        '<stock name="s"><eqn>0</eqn><inflow>f</inflow></stock>'
+        '<flow name="f"><eqn>1</eqn><multiplier>3</multiplier></flow>'
+    )
+    assert [e[0] for e in found(xmile(flow))] == ["multiplier"]
+    with pytest.raises(mn.ParseError, match="multiplier"):
+        xmile(flow, strict=True)
+    z = '<aux name="z"><eqn>TIME</eqn></aux>'
+    m = xmile(z, inner="<sim_specs><start>10</start><stop>12</stop><dt>0.5</dt></sim_specs>")
+    assert (m.start, m.stop, m.dt) == (10, 12, 0.5)
+    m = xmile(z, inner="<sim_specs><stop>9</stop></sim_specs>")  # setting by setting
+    assert (m.start, m.stop, m.dt) == (0, 9, 1) and found(m) == []
+
+
+def test_a_second_equation_of_a_variable_is_never_lost_in_silence():
+    m = xmile('<aux name="z"><eqn>1</eqn><eqn>2</eqn></aux><aux name="k"><eqn>1</eqn></aux>')
+    assert [e[0] for e in found(m)] == ["twice"]
+
+
+def test_both_readers_take_eighty_levels():
+    for n, taken in ((80, True), (81, False)):
+        call = "ABS(" * n + "1" + ")" * n
+        for read in (
+            lambda call=call: vensim(f"x = {call} ~~|"),
+            lambda call=call: xmile(f'<aux name="x"><eqn>{call}</eqn></aux>'),
+        ):
+            if taken:
+                assert last(read(), "x") == {"": 1}
+            else:
+                with pytest.raises(mn.ParseError, match="80 levels"):
+                    read()
+
+
+# --- B09: a variable named like a setting ------------------------------------------------
+def test_a_variable_named_like_a_setting_repeats_it_only_with_its_value():
+    u = '<aux name="u"><eqn>SAVEPER * 10</eqn></aux>'
+    for equation, same in {
+        "1": True,
+        "TIME_STEP": True,
+        "DT": True,
+        "FINAL_TIME": False,
+        "7": False,
+    }.items():
+        m = xmile(f'<aux name="SAVEPER"><eqn>{equation}</eqn></aux>{u}')
+        assert ("control_value" in [e[0] for e in found(m)]) is not same, equation
+        if not same:
+            with pytest.raises(mn.ParseError):
+                xmile(f'<aux name="SAVEPER"><eqn>{equation}</eqn></aux>{u}', strict=True)
+
+
+# --- B08: the length of a message --------------------------------------------------------
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_no_message_repeats_a_file(lang):
+    long = "n" * 20_000
+    names = "".join(f'<aux name="{long}{i}"><gf><ypts>1</ypts></gf></aux>' for i in range(3))
+    many = "".join(
+        f'<flow name="f{i}"><eqn>1</eqn><multiplier>2</multiplier></flow>' for i in range(500)
+    )
+    mn.set_lang(lang)
+    try:
+        for read in (
+            lambda: xmile(many, strict=True),
+            lambda: xmile(names, strict=True),
+            lambda: xmile(f'<aux name="a"><eqn>1 {long}</eqn></aux>'),
+            lambda: xmile(f'<aux name="a"><eqn>{long}(1)</eqn></aux>'),
+            lambda: xmile(
+                '<flow name="' + long + '"><eqn>1</eqn><multiplier>2</multiplier></flow>',
+                strict=True,
+            ),
+        ):
+            with pytest.raises(mn.ParseError) as caught:
+                read()
+            assert len(str(caught.value)) < 1200
+        with pytest.raises(mn.ParseError, match="497") as caught:
+            xmile(many, strict=True)
+        assert "'f0'" in str(caught.value) and "'f400'" not in str(caught.value)
+        assert len(found(xmile(many))) == 500  # the report itself is whole
+    finally:
+        mn.set_lang("en")
+
+
+# --- B14: a model file in another encoding -----------------------------------------------
+@pytest.mark.parametrize("suffix", [".md", ".markdown", ".sd", ".json"])
+def test_a_file_that_is_not_utf_8_is_an_error_with_its_name(tmp_path, suffix):
+    m = mn.parse(f"{SIM}const prix = 3\naux x = prix * 2 # café\n")
+    path = tmp_path / f"model{suffix}"
+    if suffix == ".json":
+        m.save(path)
+        text = path.read_text(encoding="utf-8").replace("prix", "prié")
+    else:
+        text = f"{SIM}const prié = 3\naux x = prié * 2\n"
+        text = text if suffix == ".sd" else f"```sd\n{text}```\n"
+    for encoding in ("cp1252", "utf-16", "euc-kr"):
+        path.write_bytes(text.replace("é", "é" if encoding != "euc-kr" else "가").encode(encoding))
+        for lang, word in (("en", "UTF-8"), ("ko", "UTF-8로 저장")):
+            mn.set_lang(lang)
+            try:
+                with pytest.raises(mn.ParseError, match=word) as caught:
+                    mn.load(path)
+            finally:
+                mn.set_lang("en")
+            assert path.name in str(caught.value)
+    for encoding in ("utf-8", "utf-8-sig"):
+        path.write_bytes(text.encode(encoding))
+        assert last(mn.load(path), "x") == {"": 6}

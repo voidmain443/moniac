@@ -167,6 +167,8 @@ _READ: dict[str, tuple[int, int | None, Callable[[Args], ir.Expr]]] = {
 MISSING = ("LOGNORMAL", "PREVIOUS", "SELF")
 #: The names that the reader takes for functions of XMILE, in upper case.
 READ_NAMES = frozenset({*_READ, *MISSING})
+#: What else the reader of equations takes for a function in front of a parenthesis.
+OTHER_NAMES = ("SUM", "PROD", "MEAN", "SIZE", "VMIN", "VMAX", "LOOKUP")
 #: The names of the functions of XMILE 1.0, in lower case. XMILE reserves them, so a
 #: variable with such a name is written in double quotes.
 STANDARD_NAMES = frozenset(
@@ -240,6 +242,18 @@ def _draws(expr: ir.Expr) -> bool:
     return False
 
 
+def _in_pairs(name: str, args: list[str]) -> str:
+    """``MIN`` or ``MAX`` of the values ``args``: XMILE gives them two arguments, and other
+    readers take no more, so several are the least of the least of two halves."""
+    if len(args) <= 2:
+        return f"{name}({', '.join(args)})"
+    half = len(args) // 2
+    both = (
+        part[0] if len(part) == 1 else _in_pairs(name, part) for part in (args[:half], args[half:])
+    )
+    return f"{name}({', '.join(both)})"
+
+
 def _group(text: str) -> str:
     """``text`` in brackets, unless it is one name or number."""
     return text if re.fullmatch(r"[\w.]+", text) else f"({text})"
@@ -266,6 +280,8 @@ def write_call(
         raise ModelError(msg("xmile_get_data"))
     joined = ", ".join(args)
     g = [_group(a) for a in args]
+    if name in ("MIN", "MAX"):
+        return _in_pairs(name, args)
     if name in _WRITE_NAMES:
         return f"{_WRITE_NAMES[name]}({joined})"
     if name in _ORDERED:

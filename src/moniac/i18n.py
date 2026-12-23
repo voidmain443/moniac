@@ -1306,6 +1306,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "data_said": {"en": " ({said})", "ko": "({said})"},
     "data_world_bank": {"en": "World Bank", "ko": "세계은행"},
     # --- importing and exporting (XMILE, Vensim) ---------------------------
+    "import_strict_more": {
+        "en": "and {count} more (read the file without strict=True to see them all in the import report)",
+        "ko": "그 밖에 {count}곳이 더 있습니다(strict=True 없이 읽으면 가져오기 보고서에서 모두 볼 수 있습니다)",
+    },
     "import_strict": {
         "en": "the file has {count} part(s) that moniac cannot read (strict=True): {details}",
         "ko": "파일에 moniac이 읽을 수 없는 부분이 {count}곳 있습니다(strict=True): {details}",
@@ -1407,8 +1411,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "{where}: 이 파일을 읽으려면 32자를 넘는 이름을 여러 번 써야 하고, 그렇게 늘어나는 글자가 {limit}자를 넘습니다. 긴 이름을 짧게 바꿔 주십시오",
     },
     "import_too_much_written": {
-        "en": "{where}: the file asks moniac to write out more than {limit} names, numbers and operators for single elements; moniac reads no file that takes more",
-        "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 이름·숫자·연산자가 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
+        "en": "{where}: the file asks moniac to write out more than {limit} names, numbers and calls for single elements; moniac reads no file that takes more",
+        "ko": "{where}: 이 파일을 읽으려면 원소별로 풀어 써야 하는 이름·숫자·호출이 {limit}개를 넘습니다. moniac은 그보다 많이 필요한 파일을 읽지 않습니다",
     },
     "import_element_reserved": {
         "en": "'{name}' uses '{text}', which is an element of the file and a name with a meaning of its own in moniac; in the equation it keeps that meaning and is not the number of the element",
@@ -1651,8 +1655,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": '모듈이나 매크로가 있는 모형은 아직 XMILE로 쓸 수 없습니다. 이 모형에는 {names}이(가) 있습니다. 모듈과 매크로를 그대로 담는 SD-Markdown이나 JSON으로 저장하십시오: m.save("model.md")',
     },
     "xmile_case": {
-        "en": "'{first}' and '{second}' differ only in case, and XMILE names ignore case; rename one before writing XMILE",
-        "ko": "'{first}'와(과) '{second}'은(는) 대소문자만 다른데, XMILE 이름은 대소문자를 구별하지 않습니다. XMILE로 쓰기 전에 한쪽 이름을 바꾸십시오",
+        "en": "'{first}' and '{second}' differ only in case, blanks or underscores, which make no difference in a name of XMILE; rename one before writing XMILE",
+        "ko": "'{first}'와(과) '{second}'은(는) 대소문자나 공백, 밑줄만 다른데, XMILE 이름은 이들을 구별하지 않습니다. XMILE로 쓰기 전에 한쪽 이름을 바꾸십시오",
     },
     "xmile_data": {
         "en": "data variable '{name}' gets its values at run time, which XMILE cannot hold; give it values in the model first",
@@ -1834,6 +1838,34 @@ MESSAGES: dict[str, dict[str, str]] = {
     "import_too_many_file_numbers": {
         "en": "{where}: the lists of numbers of this file give its variables more than {limit} numbers; moniac reads at most that many",
         "ko": "{where}: 이 파일의 숫자 목록이 변수에 주는 숫자가 {limit}개를 넘습니다. moniac은 그만큼까지만 읽습니다",
+    },
+    "xmile_built_in": {
+        "en": "the variable '{name}' has a name that XMILE uses itself ({built_in}), and a reader of the file would take one for the other; rename the variable before writing XMILE",
+        "ko": "변수 '{name}'의 이름을 XMILE도 스스로 씁니다({built_in}). 파일을 읽는 프로그램이 둘을 혼동하므로 XMILE로 쓰기 전에 변수 이름을 바꾸십시오",
+    },
+    "xmile_inner": {
+        "en": "in the equation of '{name}', a function over a dimension stands inside another one that removes '{dim}', and uses '{dim}' itself; XMILE cannot say which one is meant, so give the inner function a variable of its own",
+        "ko": "'{name}'의 방정식에서 '{dim}'을(를) 없애는 함수 안에 있는 다른 차원 함수가 '{dim}'을(를) 다시 씁니다. XMILE로는 어느 쪽인지 나타낼 수 없으므로 안쪽 함수를 별도 변수로 만드십시오",
+    },
+    "xmile_deep": {
+        "en": "written as XMILE, an equation of this model is nested deeper or longer than a reader takes ({error}); give a part of the equation a variable of its own",
+        "ko": "이 모형의 방정식을 XMILE로 쓰면 읽을 수 있는 한도보다 깊게 중첩되거나 길어집니다({error}). 방정식의 일부를 별도 변수로 만드십시오",
+    },
+    "pysd_time": {
+        "en": "the variable '{name}' has the name that PySD gives a setting of the time ({built_in}); rename the variable before giving the model to PySD",
+        "ko": "변수 '{name}'의 이름은 PySD가 시간 설정에 쓰는 이름({built_in})과 같습니다. 모형을 PySD로 넘기기 전에 변수 이름을 바꾸십시오",
+    },
+    "import_twice": {
+        "en": "there are several <{tag}> here where XMILE has one; the first one is read",
+        "ko": "XMILE에서 하나만 쓰는 <{tag}>이(가) 여기에 여러 개 있습니다. 첫 번째 것을 읽습니다",
+    },
+    "import_multiplier": {
+        "en": "the flow '{name}' has a <multiplier> ({text}): the stock that it fills gets that many times what the stock that it drains loses; moniac moves the same amount and leaves the multiplier out",
+        "ko": "흐름 '{name}'에 <multiplier>({text})가 있습니다. 흐름을 받는 저량이 흐름이 나가는 저량이 잃는 양의 그 배수만큼 받는다는 뜻입니다. moniac은 양쪽에 같은 양을 옮기며 배수를 뺐습니다",
+    },
+    "not_utf8": {
+        "en": "the file {path} is not in UTF-8, the encoding that moniac reads; save it as UTF-8",
+        "ko": "파일 {path}의 인코딩이 UTF-8이 아닙니다. moniac은 UTF-8로 된 파일을 읽으므로 UTF-8로 저장하십시오",
     },
     "vensim_brace": {
         "en": "line {line}: the comment that '{{' opens in this equation never closes: {text}",

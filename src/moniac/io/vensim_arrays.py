@@ -32,11 +32,11 @@ from __future__ import annotations
 import itertools
 import math
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from .. import ir
-from ..core.dims import MARKED, MAX_DIMS, REDUCERS, shown_count, shown_text
+from ..core.dims import MAX_DIMS, REDUCERS, shown_count, shown_text
 from ..core.expr import is_number, number_value, reserved_kind
 from ..core.functions import ALONG
 from ..dsl.parser import split_top_level
@@ -56,6 +56,9 @@ from .arrays import (
     element_label,
     name_size,
     numbered,
+    own_subscripts,
+    rebuild,
+    removes,
 )
 from .naming import canonical
 from .report import ImportReport
@@ -187,38 +190,8 @@ def read_numbers(text: str) -> tuple[float, ...] | None:
     return tuple(number_value(c) for c in cells)
 
 
-def _children(node: ir.Expr, fn: Callable[[ir.Expr], ir.Expr]) -> ir.Expr:
-    """``node`` with ``fn`` applied to each of its children."""
-    if isinstance(node, ir.Call):
-        return ir.Call(node.func, tuple(fn(a) for a in node.args), node.site)
-    if isinstance(node, ir.Unary):
-        return ir.Unary(node.op, fn(node.operand))
-    if isinstance(node, ir.Binary):
-        return ir.Binary(node.op, fn(node.left), fn(node.right))
-    if isinstance(node, ir.Compare):
-        return ir.Compare(node.ops, tuple(fn(o) for o in node.operands))
-    if isinstance(node, ir.Conditional):
-        return ir.Conditional(fn(node.test), fn(node.then), fn(node.orelse))
-    return node
-
-
 def _is_reducer(node: ir.Expr) -> bool:
     return isinstance(node, ir.Call) and node.func.upper() in REDUCERS and len(node.args) == 1
-
-
-def _removes(node: ir.Expr) -> bool:
-    """Whether a mark inside ``node`` belongs to it and to nothing around it."""
-    return isinstance(node, ir.Call) and node.func.upper() in MARKED
-
-
-def _own_subscripts(node: ir.Expr) -> Iterator[ir.Subscript]:
-    """The subscripted variables of ``node`` that are not inside a function over
-    dimensions of their own."""
-    if isinstance(node, ir.Subscript):
-        yield node
-    elif not _removes(node):
-        for child in node.children():
-            yield from _own_subscripts(child)
 
 
 # A sum or a product written out has at most this many terms in a row; more of them
@@ -562,7 +535,7 @@ class Arrays:
         for node in ir.walk(tree):
             if isinstance(node, ir.Call) and node.func.upper() == "ELMCOUNT":
                 counted.update(id(arg) for arg in node.args)
-            if _removes(node):
+            if removes(node):
                 bound.update((key, key) for key in self._both(node, line, name) if key in subs)
             if isinstance(node, ir.Name) and node.id in self.by_ident and id(node) not in counted:
                 key = self.by_ident[node.id].key  # a range as a number: the place of the element
@@ -589,7 +562,7 @@ class Arrays:
         ``SUM(v[r!] * w[r])``: the function removes the first ``r``, and the second is
         that of the left side. moniac has one name for both, so the second one has to be
         an element."""
-        own = [sub for child in call.children() for sub in _own_subscripts(child)]
+        own = [sub for child in call.children() for sub in own_subscripts(child)]
         marked = {k for sub in own for k, _, mark, _ in self._items(sub, line, name) if mark}
         if not marked:
             return set()
@@ -711,7 +684,7 @@ class Arrays:
         if _is_reducer(node):
             assert isinstance(node, ir.Call)
             loose: list[str] = []
-            for sub in _own_subscripts(node.args[0]):
+            for sub in own_subscripts(node.args[0]):
                 for key, _, marked, own in self._items(sub, line, name):
                     if marked and key in self.ranges and key != own.key:
                         loose += [key] if key not in loose else []
@@ -728,11 +701,11 @@ class Arrays:
                 for combo in itertools.product(*lists)
             ]
             joined = _combine(node.func, terms)
-            marks = any(s.reduce for s in _own_subscripts(joined))
+            marks = any(s.reduce for s in own_subscripts(joined))
             return ir.Call(node.func, (joined,)) if marks else joined
-        if _removes(node):
+        if removes(node):
             over = NOTHING
-        return _children(node, lambda child: self.write(child, binding, line, name, over))
+        return rebuild(node, lambda child: self.write(child, binding, line, name, over))
 
     def written(self, node: ir.Expr, binding: dict[str, str], line: int, name: str) -> ir.Expr:
         """:meth:`write`, with the depth of what was written checked: a function over

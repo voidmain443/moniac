@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..core.dims import shown_text
 from ..errors import ParseError
 from ..i18n import MESSAGES, msg, pick
 
@@ -75,8 +76,12 @@ class ImportReport:
             return
         lost = [e for e in self.entries if e["action"] == "skipped"]
         if lost:
-            lines = "; ".join(f"{e['where']}: {msg_text(e)}" for e in lost)
-            raise ParseError(msg("import_strict", count=len(lost), details=lines))
+            # an entry holds a name as long as the file has it; the error shows the first
+            # entries, each shortened, and says how many more there are
+            shown = [f"{shown_text(e['where'])}: {shown_text(msg_text(e), 250)}" for e in lost[:3]]
+            if len(lost) > len(shown):
+                shown.append(msg("import_strict_more", count=len(lost) - len(shown)))
+            raise ParseError(msg("import_strict", count=len(lost), details="; ".join(shown)))
 
     def as_meta(self) -> dict[str, Any]:
         """The report as the value of ``model.meta["import"]``."""

@@ -93,10 +93,10 @@ def _tokens(text: str) -> list[tuple[str, str]]:
     return out
 
 
-#: The most levels that an XMILE equation may be nested: parentheses, the operators in
-#: front of a value, IF inside IF. The parser counts them, so the depth of the text is
-#: never the depth of Python's own stack.
-MAX_NESTING = 80
+#: The most levels that the text of an XMILE equation may be nested, parentheses that mean
+#: nothing included. The parser calls itself for each, so it counts them; the levels of
+#: the equation itself have the limit of both readers (:data:`moniac.io.arrays.MAX_NESTED`).
+MAX_NESTING = 200
 #: The most digits of a whole number in an equation.
 MAX_DIGITS = 300
 
@@ -312,6 +312,7 @@ _PRECEDENCE.update({"+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "unary": 7, "**": 8}
 _COMPARE_TEXT = {"==": "=", "!=": "<>"}
 _BINARY_TEXT = {"%": "MOD", "**": "^", "and": "AND", "or": "OR"}
 _ATOM = 9
+_LOWEST = 0
 #: The most characters that :func:`~moniac.io.xmile_write.to_xmile` writes a second time
 #: for one document, where XMILE has no function that names an argument once: a chain of
 #: comparisons, ``INTEGER``, ``XIDZ``, ``ZIDZ`` and ``PULSE``.
@@ -373,9 +374,13 @@ class Writer:
         if isinstance(expr, ir.Call):
             return self.call(expr, self.text), _ATOM
         if isinstance(expr, ir.Unary):
+            # two signs in a row and a NOT beside an operator mean the same to every reader
+            # only in parentheses of their own (PySD 3.15 reads --a as -a, and NOT a + b
+            # as NOT (a + b))
             level = _PRECEDENCE["unary"]
-            symbol = "NOT " if expr.op == "not" else expr.op
-            return symbol + self._wrap(expr.operand, level), level
+            if expr.op == "not":
+                return "NOT " + self._wrap(expr.operand, level, strict=True), _LOWEST
+            return expr.op + self._wrap(expr.operand, level, strict=True), level
         if isinstance(expr, ir.Binary):
             if expr.op == "//" and expr.right == ir.Number(1):
                 return f"INT({self.text(expr.left)})", _ATOM  # XMILE's INT rounds down
@@ -388,13 +393,19 @@ class Writer:
                 left = self._wrap(expr.left, level, strict=True)
                 return f"{left} ^ {self._wrap(expr.right, level)}", level
             left = self._wrap(expr.left, level)
+            if level > _PRECEDENCE["<"]:  # a - (-b): no sign behind an operator
+                right, own = self._write(expr.right)
+                if own <= level or own == _PRECEDENCE["unary"]:
+                    right = f"({right})"
+                return f"{left} {symbol} {right}", level
             return f"{left} {symbol} {self._wrap(expr.right, level, strict=True)}", level
         if isinstance(expr, ir.Compare):
             written = [self._write(operand) for operand in expr.operands]  # each once
             self.repeat(sum(len(text) for text, _ in written[1:-1]))  # a < b < c has b twice
             parts = []
             for op, left, right in zip(expr.ops, written, written[1:]):
-                level = _PRECEDENCE[op]
+                # a comparison of a comparison in parentheses, whichever binds tighter
+                level = _PRECEDENCE["<"]
                 a, b = (f"({text})" if own <= level else text for text, own in (left, right))
                 parts.append(f"{a} {_COMPARE_TEXT.get(op, op)} {b}")
             if len(parts) == 1:
