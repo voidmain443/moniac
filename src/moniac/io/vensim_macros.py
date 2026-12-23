@@ -51,7 +51,7 @@ from ..core.macros import MAX_DEPTH, check_macros
 from ..errors import MoniacError, ParseError
 from ..i18n import msg
 from . import arrays
-from .naming import Used, canonical, dotted, identifier
+from .naming import Local, Used, canonical, dotted, plain_identifier
 from .vensim_arrays import Skip, is_vensim_number, split_name
 from .vensim_text import (
     MAX_MACRO_PARAMS,
@@ -99,17 +99,6 @@ _RANDOM = {n for n, b in F.BUILTINS.items() if b.kind == "random"} | {"PINK_NOIS
 _OVER_DIMENSIONS = {*REDUCERS, *F.ALONG, "ELMCOUNT", "VECTOR_SELECT"}
 
 
-class _Local(Used):
-    """The identifiers given in one macro, apart from those of all macros of the file."""
-
-    def __init__(self, macros: set[str]):
-        super().__init__()
-        self.macros = macros
-
-    def __contains__(self, ident: object) -> bool:
-        return ident in self.macros or super().__contains__(ident)
-
-
 @dataclass
 class Macro:
     """One macro of the file."""
@@ -142,15 +131,9 @@ def _bare(name: str) -> str:
 
 
 def _identifier(name: str, used: Used, table: bool = False) -> str:
-    """An identifier as :func:`moniac.io.naming.identifier` gives it, without the two
-    underscores in a row that no name of a macro may have (LANG-MACRO-1)."""
-    text = unicodedata.normalize("NFKC", name)
-    text = "".join(c if ("a" + c).isidentifier() else "_" for c in text)
-    translated = READER_FUNCTIONS if table else None
-    ident = identifier(re.sub(r"_+", "_", text), used, translated)
-    while "__" in ident:  # a second "class_" would be "class__2"
-        ident = identifier(ident.replace("__", "_"), used, translated)
-    return ident
+    """An identifier without the two underscores in a row that no name of a macro may
+    have (LANG-MACRO-1); with ``table``, never the name of a function either."""
+    return plain_identifier(name, used, READER_FUNCTIONS if table else None)
 
 
 def _long(name: str) -> int:
@@ -376,7 +359,7 @@ class Macros:
                 self.by_ident[ident] = macro
         taken = {ident.lower() for ident in self.by_ident}
         for macro in self.by_key.values():
-            macro.used = _Local(taken)
+            macro.used = Local(taken)
 
     def target(self, name: str, line: int, caller: Macro | None = None) -> str | None:
         """The macro of the model that ``name``, followed by a parenthesis in an equation

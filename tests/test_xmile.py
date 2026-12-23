@@ -383,7 +383,8 @@ def test_drafts_of_xmile_without_a_variables_element():
 SKIPS = {
     "array": '<aux name="x"><dimensions><dim name="d"/></dimensions><eqn>1</eqn></aux>',
     "array ": '<aux name="x"><eqn>y[d] + 1</eqn></aux>',
-    "module": '<module name="x"><connect to="a" from="b"/></module>',
+    "module_missing": '<module name="x"><connect to="a" from="b"/></module>',
+    "module_resource": '<module name="x" resource="other.stmx"/>',
     "module_reference": '<aux name="x"><eqn>hares.density * 2</eqn></aux>',
     "conveyor": '<stock name="x"><eqn>1</eqn><conveyor><len>3</len></conveyor></stock>',
     "non_negative_inflow": '<stock name="x"><eqn>1</eqn><inflow>f</inflow><non_negative/></stock>'
@@ -419,10 +420,8 @@ def test_other_models_and_macros_are_skipped_and_calling_a_macro_is_an_error():
         '<model name="sub"><variables/></model><model>',
     )
     m = mn.read_xmile(text)
-    assert [(e["what"], e["name"]) for e in entries(m, "skipped")] == [
-        ("module", "sub"),
-        ("macro", "double"),
-    ]
+    assert [(e["what"], e["name"]) for e in entries(m, "skipped")] == [("macro", "double")]
+    assert ("model_unused", "sub") in [(e["what"], e["name"]) for e in entries(m, "ignored")]
     with pytest.raises(mn.ParseError, match="calls the macro 'double'"):
         mn.read_xmile(text.replace("<eqn>2</eqn>", "<eqn>double(2)</eqn>"))
 
@@ -646,6 +645,240 @@ def test_the_limits_of_a_stock_with_many_outflows_are_counted_before_they_are_wr
     }  # fmt: skip
     with pytest.raises(mn.ParseError, match="50000"):
         read(stock(300))  # 300 * 299 names of earlier outflows
+
+
+# --------------------------------------------------------------------------
+# modules: <module>, <connect> and the <model> that a module names (XMILE 3.7.4, 4.7)
+# --------------------------------------------------------------------------
+
+
+def with_models(root: str, *models: tuple[str, str], extra: str = "", specs: str = "") -> str:
+    """A document with the root model ``root`` and a named model for each pair."""
+    text = document(root, specs, extra)
+    named = "".join(f'<model name="{n}"><variables>{v}</variables></model>' for n, v in models)
+    return text.replace("</xmile>", named + "</xmile>")
+
+
+SUPPLY = (
+    "Sub Model",
+    """
+      <aux name="supply" access="input"><eqn>1</eqn></aux>
+      <stock name="level"><eqn>0</eqn><inflow>fill</inflow></stock>
+      <flow name="fill"><eqn>supply</eqn></flow>
+      <aux name="output" access="output"><eqn>level * 10</eqn></aux>
+    """,
+)
+
+
+def test_a_module_and_its_model_become_a_module_of_moniac():
+    """The example of XMILE 4.7.1: a connection into the module and one out of it."""
+    text = with_models(
+        """
+      <module name="Sub Model">
+        <connect to="supply" from=".rate"/>
+        <connect to=".back" from="Sub_Model.output"/>
+      </module>
+      <aux name="rate" access="output"><eqn>2</eqn></aux>
+      <aux name="back" access="input"><eqn>{nothing yet}</eqn></aux>
+      <aux name="total"><eqn>back + Sub_Model.level</eqn></aux>
+    """,
+        SUPPLY,
+    )
+    m = mn.read_xmile(text, strict=True)
+    assert m.to_ir().modules == (ir.Module("Sub_Model", ("supply",), ("output",)),)
+    df = m.run()
+    assert df["Sub_Model.level"].tolist() == [0, 2, 4, 6, 8]  # its supply is the rate
+    assert df["total"].tolist() == [0, 22, 44, 66, 88]  # back is the output of the module
+    elements = {e.name: e for e in m.to_ir()}
+    assert elements["Sub_Model.supply"].equation == ir.Name("rate")
+    assert elements["back"].equation == ir.Name("Sub_Model.output")
+    renamed = [(e["what"], e["name"]) for e in entries(m, "changed")]
+    assert ("name", "Sub Model") in renamed
+    # the model reads and runs the same as text
+    assert mn.parse(m.to_markdown()).run().equals(df)
+
+
+def test_a_module_inside_a_module_and_a_connection_at_their_common_ancestor():
+    text = with_models(
+        '<module name="outer"><connect to="inner.x" from=".base"/></module>'
+        '<aux name="base"><eqn>3</eqn></aux>',
+        ("outer", '<module name="inner"/><aux name="y"><eqn>inner.z * 2</eqn></aux>'),
+        (
+            "inner",
+            '<aux name="x" access="input"><eqn>0</eqn></aux>'
+            '<aux name="z" access="output"><eqn>x + 1</eqn></aux>',
+        ),
+    )
+    m = mn.read_xmile(text, strict=True)
+    assert [mod.name for mod in m.to_ir().modules] == ["outer", "outer.inner"]
+    assert m.run(include_constants=True)["outer.y"].tolist() == [8] * 5
+
+
+def test_inputs_that_nothing_connects_and_a_stock_that_stands_for_an_input():
+    text = with_models(
+        '<module name="m"><connect to="other" from=".source"/></module>'
+        '<stock name="source"><eqn>5</eqn></stock>',
+        (
+            "m",
+            '<aux name="own" access="input"><eqn>4</eqn></aux>'
+            '<aux name="empty" access="input"><eqn>{Enter equation for use when not hooked up}</eqn></aux>'
+            '<stock name="other" access="input"><eqn>{nothing}</eqn><non_negative/></stock>'
+            '<aux name="y"><eqn>own + other</eqn></aux>',
+        ),
+    )
+    m = mn.read_xmile(text)
+    assert m.run(include_constants=True)["m.y"].tolist() == [9] * 5
+    assert [(e["what"], e["name"]) for e in entries(m, "skipped")] == [("no_equation", "empty")]
+    changed = {(e["what"], e["name"]) for e in entries(m, "changed")}
+    assert ("input_stock", "other") in changed
+    assert not any(e["what"].startswith("non_negative") for e in entries(m))
+    assert m.to_ir().modules[0].inputs == ("own", "other")  # inputs are auxiliaries
+    assert m.elements["m.own"].kind == "aux"
+
+
+def test_inputs_without_access_are_inputs_where_a_connection_gives_them_a_value():
+    """Drafts of XMILE write no access="input"; the hares and lynxes of Stella 10."""
+    text = with_models(
+        '<module name="m"><connect to="x" from=".a"/></module><aux name="a"><eqn>7</eqn></aux>',
+        ("m", '<aux name="x"><eqn>1</eqn></aux><aux name="y"><eqn>x * 2</eqn></aux>'),
+    )
+    m = mn.read_xmile(text, strict=True)
+    assert m.to_ir().modules == (ir.Module("m", ("x",), ()),)
+    assert m.run(include_constants=True)["m.y"].tolist() == [14] * 5
+
+
+@pytest.mark.parametrize(
+    ("root", "models", "match"),
+    [
+        (
+            '<module name="a"/>',
+            [("a", '<module name="a"/>')],
+            r"model\[@name='a'\].*inside its own",
+        ),
+        (
+            '<module name="a"/><module name="b"/>',
+            [("a", ""), ("b", '<module name="a"/>')],
+            r"model\[@name='b'\]/variables/module\[@name='a'\].*second module",
+        ),
+        (
+            '<module name="a"><connect to="x" from=".k"/><connect to="x" from=".k"/></module>'
+            '<aux name="k"><eqn>1</eqn></aux>',
+            [("a", '<aux name="x"><eqn>0</eqn></aux>')],
+            r"connect\[@to='x'\].*connected a second time",
+        ),
+        ('<module name="a"/>', [("a", ""), ("A", "")], r"/xmile/model\[3\].*defined twice"),
+    ],
+)
+def test_modules_that_no_file_can_mean_are_errors_that_name_the_place(root, models, match):
+    with pytest.raises(mn.ParseError, match=match):
+        mn.read_xmile(with_models(root, *models))
+
+
+def test_modules_nest_at_most_as_deep_as_the_modules_of_moniac():
+    def chain(depth: int) -> str:
+        models = [(f"m{i}", f'<module name="m{i + 1}"/>') for i in range(1, depth)]
+        models.append((f"m{depth}", '<aux name="x"><eqn>1</eqn></aux>'))
+        return with_models('<module name="m1"/>', *models)
+
+    m = mn.read_xmile(chain(20), strict=True)
+    assert "m1." + ".".join(f"m{i}" for i in range(2, 21)) + ".x" in m.elements
+    with pytest.raises(mn.ParseError, match=r"module\[@name='m21'\].*20"):
+        mn.read_xmile(chain(21))
+
+
+def test_a_module_of_another_file_is_never_opened_and_the_report_says_what_to_do(tmp_path):
+    other = tmp_path / "other.stmx"
+    other.write_text(document('<aux name="x"><eqn>1</eqn></aux>'), encoding="utf-8")
+    text = with_models(
+        f'<module name="m" resource="{other}"/><aux name="y"><eqn>m.x + 1</eqn></aux>'
+        '<module name="nowhere"/><aux name="kept"><eqn>2</eqn></aux>'
+    )
+    m = mn.read_xmile(text)
+    skipped = [(e["what"], e["name"]) for e in entries(m, "skipped")]
+    assert skipped == [
+        ("module_resource", "m"),
+        ("module_missing", "nowhere"),
+        ("module_reference", "y"),
+    ]
+    entry = entries(m, "skipped")[0]
+    assert "<model>" in entry["message"]["en"] and "<model>" in entry["message"]["ko"]
+    assert "other.stmx" in entry["message"]["en"] and not m.to_ir().modules
+    assert list(m.elements) == ["kept"]
+
+
+def test_a_connection_that_names_nothing_or_cannot_be_held_is_left_out():
+    text = with_models(
+        '<module name="m"><connect to="x" from=".missing"/><connect to="t" from=".k"/>'
+        '<connect to="s" from=".k"/></module><aux name="k"><eqn>3</eqn></aux>',
+        (
+            "m",
+            '<aux name="x"><eqn>1</eqn></aux><gf name="t"><xpts>0,1</xpts><ypts>0,1</ypts></gf>'
+            '<stock name="s"><eqn>2</eqn><inflow>f</inflow></stock><flow name="f"><eqn>1</eqn></flow>',
+        ),
+    )
+    m = mn.read_xmile(text)
+    assert [e["what"] for e in entries(m, "skipped")] == [
+        "connect_missing",
+        "connect_kind",
+        "connect_kind",
+    ]
+    assert m.run()["m.s"].tolist() == [2, 3, 4, 5, 6]  # the stock keeps its flows
+    with pytest.raises(mn.ParseError, match="strict=True"):
+        mn.read_xmile(text, strict=True)
+
+
+def test_a_model_with_settings_of_its_own_is_run_with_those_of_the_whole_model():
+    same = '<sim_specs method="Euler"><start>0</start><stop>4</stop><dt>1</dt></sim_specs>'
+    other = "<sim_specs><dt>0.5</dt></sim_specs>"
+    for specs, skipped in ((same, []), (other, ["module_sim_specs"])):
+        text = with_models('<module name="m"/>', ("m", '<aux name="x"><eqn>1</eqn></aux>'))
+        text = text.replace('<model name="m">', f'<model name="m">{specs}')
+        assert [e["what"] for e in entries(mn.read_xmile(text), "skipped")] == skipped
+
+
+def test_names_of_a_file_with_modules_never_read_as_the_path_of_a_module():
+    """In moniac ``a__b`` and the element ``b`` of the module ``a`` are one name
+    (LANG-MOD-5), so no name of a file with modules gets two underscores in a row."""
+    text = with_models(
+        '<module name="a"/><aux name="a__b"><eqn>1</eqn></aux><aux name="A"><eqn>2</eqn></aux>'
+        '<aux name="y"><eqn>a__b + a.b + "A"</eqn></aux>',
+        ("a", '<aux name="b"><eqn>10</eqn></aux><aux name="c__d"><eqn>b</eqn></aux>'),
+    )
+    m = mn.read_xmile(text, strict=True)
+    assert all("__" not in name for name in m.elements)
+    assert m.run(include_constants=True)["y"].tolist() == [13] * 5
+    assert [mod.name for mod in m.to_ir().modules] == ["a"]  # the variable "A" is a_2
+    renamed = {e["name"]: e["message"]["en"] for e in entries(m, "changed") if e["what"] == "name"}
+    assert "a_b" in renamed["a__b"] and "A_2" in renamed["A"] and "c_d" in renamed["c__d"]
+
+
+def test_each_model_has_its_own_behavior():
+    model = (
+        '<stock name="s"><eqn>1</eqn><outflow>f</outflow></stock><flow name="f"><eqn>2</eqn></flow>'
+    )
+    text = with_models('<module name="m"/>' + model, ("m", model))
+    text = text.replace(
+        '<model name="m">', '<model name="m"><behavior><stock><non_negative/></stock></behavior>'
+    )
+    df = mn.read_xmile(text, strict=True).run()
+    assert df["m.s"].tolist() == [1, 0, 0, 0, 0] and df["s"].tolist() == [1, -1, -3, -5, -7]
+
+
+def test_arrays_and_graphical_functions_of_a_module_are_read_from_outside():
+    text = with_models(
+        '<module name="m"><connect to="base" from=".start"/></module>'
+        '<aux name="start"><dimensions><dim name="r"/></dimensions><eqn>2</eqn></aux>'
+        '<aux name="total"><eqn>SUM(m.s[*]) + m.s[a] + m.tab(TIME)</eqn></aux>',
+        (
+            "m",
+            '<aux name="base" access="input"><dimensions><dim name="r"/></dimensions><eqn>0</eqn></aux>'
+            '<stock name="s"><dimensions><dim name="r"/></dimensions><eqn>base</eqn></stock>'
+            '<gf name="tab"><xpts>0,4</xpts><ypts>0,40</ypts></gf>',
+        ),
+        extra='<dimensions><dim name="r"><elem name="a"/><elem name="b"/></dim></dimensions>',
+    )
+    m = mn.read_xmile(text, strict=True)
+    assert m.run()["total"].tolist() == [6, 16, 26, 36, 46]
 
 
 def test_the_diagram_is_ignored_and_the_report_is_plain_data():

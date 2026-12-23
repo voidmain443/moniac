@@ -1418,9 +1418,33 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "the stock '{name}' is defined part by part; its rates are the flow '{flow}'",
         "ko": "저량 '{name}'은(는) 부분별로 정의되어 있습니다. 변화율은 유량 '{flow}'(으)로 옮겼습니다",
     },
-    "import_module": {
-        "en": "the module '{name}' was left out; modules are not read yet",
-        "ko": "모듈 '{name}'을(를) 뺐습니다. 모듈은 아직 읽지 못합니다",
+    "import_module_resource": {
+        "en": "the module '{name}' takes its model from another file, '{resource}', which moniac does not open, so the module was left out. Copy the <model> of that file into this one, with the name of the module, and read the file again",
+        "ko": "모듈 '{name}'은(는) 다른 파일 '{resource}'에서 모형을 가져오는데, moniac은 그 파일을 열지 않으므로 이 모듈을 뺐습니다. 그 파일의 <model>을 모듈 이름으로 이 파일에 옮겨 넣은 뒤 다시 읽으십시오",
+    },
+    "import_module_missing": {
+        "en": "the module '{name}' names a model that the file does not have, so it was left out",
+        "ko": "모듈 '{name}'이(가) 가리키는 모형이 파일에 없어 이 모듈을 뺐습니다",
+    },
+    "import_model_unused": {
+        "en": "the model '{name}' is the model of no module, so it has no part in the simulation and was not read",
+        "ko": "모형 '{name}'은(는) 어느 모듈의 모형도 아니어서 시뮬레이션에 쓰이지 않으므로 읽지 않았습니다",
+    },
+    "import_module_sim_specs": {
+        "en": "the model of the module '{name}' has simulation settings of its own. moniac runs every module with the settings of the whole model, so the module may compute something else here",
+        "ko": "모듈 '{name}'의 모형에 자체 시뮬레이션 설정이 있습니다. moniac은 모든 모듈을 전체 모형의 설정으로 실행하므로, 여기서는 이 모듈이 다른 값을 계산할 수 있습니다",
+    },
+    "import_connect_missing": {
+        "en": "the module '{name}' connects '{source}' to '{to}', and the file has no such variable there, or it belongs to a module that was left out; the input keeps its own equation",
+        "ko": "모듈 '{name}'이(가) '{source}'을(를) '{to}'에 연결하는데, 그 자리에 그런 변수가 없거나 빠진 모듈의 변수입니다. 입력은 자기 식을 그대로 씁니다",
+    },
+    "import_connect_kind": {
+        "en": "the module '{name}' connects '{source}' to '{to}': a graphical function, a stock with flows, or two variables with other dimensions, which moniac does not connect; the input keeps its own equation",
+        "ko": "모듈 '{name}'이(가) '{source}'을(를) '{to}'에 연결하는데, 표 함수나 유량이 달린 저량, 또는 차원이 서로 다른 두 변수여서 moniac은 연결하지 않습니다. 입력은 자기 식을 그대로 씁니다",
+    },
+    "import_input_stock": {
+        "en": "the stock '{name}' is an input of its module and takes the value of '{source}'; it was read as an auxiliary",
+        "ko": "저량 '{name}'은(는) 모듈의 입력이고 '{source}'의 값을 받습니다. 보조변수로 읽었습니다",
     },
     "import_function_other": {
         "en": "'{name}' calls {text}. Vensim's function of this name belongs to its conveyor and queue variables and takes other arguments than moniac's, so the variable was left out",
@@ -1479,12 +1503,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ko": "{line}번째 줄: '{name}'의 예외 [{text}]이(가) 첨자와 맞지 않습니다. 예외에는 좌변의 첨자마다 하나씩, 그 첨자 안에 드는 첨자를 씁니다",
     },
     "import_dotted_name": {
-        "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and a file of another tool has none, so the variable was left out",
-        "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 다른 도구의 파일에는 모듈이 없으므로 이 변수를 뺐습니다",
+        "en": "'{name}' uses the name '{text}', which has a dot; in moniac a dot names a variable of a module, and this name is none of the file, so the variable was left out",
+        "ko": "'{name}'이(가) 점이 든 이름 '{text}'을(를) 씁니다. moniac에서 점은 모듈의 변수를 가리키는데 이 이름은 파일의 어떤 변수도 아니므로 이 변수를 뺐습니다",
     },
     "import_module_reference": {
-        "en": "'{name}' uses '{ref}', a variable of a module; the variable was left out",
-        "ko": "'{name}'이(가) 모듈의 변수 '{ref}'을(를) 씁니다. 이 변수를 뺐습니다",
+        "en": "'{name}' uses '{ref}', a variable of a module that the file does not have or that was left out; the variable was left out",
+        "ko": "'{name}'이(가) 파일에 없거나 빠진 모듈의 변수 '{ref}'을(를) 씁니다. 이 변수를 뺐습니다",
     },
     "import_macro": {
         "en": "the macro '{name}' was left out; macros are not read yet",
@@ -1685,6 +1709,22 @@ MESSAGES: dict[str, dict[str, str]] = {
     "xmile_function": {
         "en": "{where}: moniac has no function '{name}' (in: {text})",
         "ko": "{where}: moniac에 '{name}' 함수가 없습니다(방정식: {text})",
+    },
+    "xmile_connect_twice": {
+        "en": "{where}: the input '{name}' is connected a second time",
+        "ko": "{where}: 입력 '{name}'이(가) 두 번 연결되어 있습니다",
+    },
+    "xmile_module_twice": {
+        "en": "{where}: the model '{name}' is the model of a second module; in one file each model belongs to one module, whose name it has",
+        "ko": "{where}: 모형 '{name}'이(가) 두 번째 모듈의 모형으로 쓰였습니다. 한 파일에서 모형 하나는 이름이 같은 모듈 하나에만 속합니다",
+    },
+    "xmile_module_cycle": {
+        "en": "{where}: the module '{name}' stands inside its own model",
+        "ko": "{where}: 모듈 '{name}'이(가) 자기 모형 안에 들어 있습니다",
+    },
+    "xmile_module_path": {
+        "en": "{where}: {error}",
+        "ko": "{where}: {error}",
     },
     "xmile_macro_call": {
         "en": "{where}: the equation calls the macro '{name}'; macros are not read yet",

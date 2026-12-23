@@ -37,7 +37,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from os import PathLike
 from typing import Any
 
@@ -46,8 +46,9 @@ from ..core.dims import MAX_DIMS, REDUCERS, not_too_deep, shown_count, shown_tex
 from ..core.integrator import METHODS as MONIAC_METHODS
 from ..core.lowering import from_ir
 from ..core.model import Model
-from ..errors import ParseError
+from ..errors import ModelError, ParseError
 from ..i18n import msg
+from ..ir.model import check_module_path
 from .arrays import (
     MAX_CELLS,
     MAX_LISTED,
@@ -58,7 +59,7 @@ from .arrays import (
     check_depth,
     element_label,
 )
-from .naming import Used, canonical, dotted, identifier, is_function
+from .naming import Local, Used, canonical, identifier, is_function, plain_identifier
 from .report import ImportReport
 from .source import NOT_GIVEN, read_source
 from .xmile_expr import ArrayError, ModuleError, XmileSyntaxError, map_references, parse
@@ -90,6 +91,8 @@ _CONTROL = {
     "saveper": "saveper",
 }
 _PREFIX = re.compile(r"[<\s]([A-Za-z_][\w.-]*):[A-Za-z_]")
+# an equation of blanks and comments in braces only; each character is looked at once
+_COMMENTS = re.compile(r"(?:\s|\{[^{}]*\})*")
 # a number as XMILE writes one: the digits 0 to 9, with a point and an exponent
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
@@ -253,18 +256,43 @@ ARRAY_FUNCTIONS.update({"VMIN": "VMIN", "VMAX": "VMAX", "MEAN": "MEAN", "SIZE": 
 
 
 @dataclass
+class _Scope:
+    """A model of the file, the root or a submodel: the variables that its equations name
+    (XMILE 3.7.4: the names of a model are its own), and the module of moniac that it
+    becomes."""
+
+    node: ET.Element  # the <model>
+    path: str  # the path of its module in moniac, "" for the root
+    base: str  # the XML path of its variables, for the report and errors
+    used: Used
+    variables: dict[str, _Variable] = field(default_factory=dict)  # by canonical name
+    taken: list[_Variable] = field(default_factory=list)
+    module: ET.Element | None = None  # the <module> that holds it
+    where: str = ""  # the XML path of that <module>
+    name: str = ""  # the name of the <module> as the file writes it
+    parent: _Scope | None = None
+
+    def full(self, local: str) -> str:
+        """The name in moniac of the element ``local`` of this model."""
+        return f"{self.path}.{local}" if self.path else local
+
+
+@dataclass
 class _Variable:
     """One child of ``<variables>`` that the reader takes."""
 
     node: ET.Element
     tag: str
     key: str  # canonical name
-    ident: str
+    ident: str  # the name in moniac, with the path of its module
     where: str
+    scope: _Scope
+    local: str = ""  # the name inside its module
     points: tuple[tuple[float, float], ...] | None = None
     table: str | None = None  # the lookup made of the points, when an equation calls them
     gf_type: str = "continuous"
     dims: tuple[_Dim, ...] = ()
+    connected: _Variable | None = None  # what a <connect> gives this input
 
 
 class _Reader:
@@ -272,9 +300,12 @@ class _Reader:
         self.root = root
         self.ns = _namespace(root.tag)
         self.report = report
-        self.variables: dict[str, _Variable] = {}
         self.dims: dict[str, _Dim] = {}
         self.used = Used()
+        self.scope = _Scope(root, "", "/xmile/model/variables", self.used)
+        self.scopes: list[_Scope] = []
+        self.models: dict[str, ET.Element] = {}  # the named <model> by canonical name
+        self.by_model: dict[str, _Scope] = {}  # the scope of each model that a module uses
         self.budget = Budget()
         # the references of an equation that name every dimension of an array, x[region];
         # with the node, whose id is then its own as long as the equation is read
@@ -286,11 +317,19 @@ class _Reader:
         self.current = ""  # the element being read, for error messages
         self.where = ""
         self._by_ident: dict[str, _Variable] | None = None
+        self.has_modules = False  # the file has a <module>: see ident()
+        self.tables: list[str] = []  # the tables made of the points of variables
+
+    @property
+    def variables(self) -> dict[str, _Variable]:
+        """The variables of the model whose equations are being read, by canonical name."""
+        return self.scope.variables
 
     def by_ident(self) -> dict[str, _Variable]:
-        """The variables by their identifier, made once when the equations are read."""
+        """The variables of every model by their names in moniac, made once when the
+        equations are read."""
         if self._by_ident is None:
-            self._by_ident = {v.ident: v for v in self.variables.values()}
+            self._by_ident = {v.ident: v for s in self.scopes for v in s.variables.values()}
         return self._by_ident
 
     @functools.cached_property
@@ -300,6 +339,11 @@ class _Reader:
     @functools.cached_property
     def dim_idents(self) -> set[str]:
         return {d.ident for d in self.dims.values()}
+
+    @functools.cached_property
+    def dim_keys(self) -> set[str]:
+        """The identifiers of the dimensions in lower case, as :class:`Used` holds them."""
+        return {d.ident.lower() for d in self.dims.values()}
 
     # ---- XML helpers ----------------------------------------------------
     def children(self, node: ET.Element, tag: str | None = None) -> list[ET.Element]:
@@ -393,9 +437,10 @@ class _Reader:
             time_unit=first(lambda specs, where: specs.get("time_units") or None),
         )
 
-    def default_non_negative(self, kind: str) -> bool:
-        """Whether ``<behavior>`` makes every stock or every flow non-negative."""
-        for parent in (self.model, self.root):  # the model's own setting comes first
+    def default_non_negative(self, kind: str, scope: _Scope) -> bool:
+        """Whether ``<behavior>`` makes every stock or every flow of the model of
+        ``scope`` non-negative (XMILE 2.6)."""
+        for parent in (scope.node, self.root):  # the model's own setting comes first
             behavior = self.child(parent, "behavior")
             if behavior is None:
                 continue
@@ -408,83 +453,267 @@ class _Reader:
 
     # ---- the model ------------------------------------------------------
     def root_model(self) -> ET.Element:
+        """The root model: the one without a name, or else the first that no module of
+        the file names. Every named model is kept for the modules that name it."""
         models = self.children(self.root, "model")
         if not models:
             raise ParseError(msg("xmile_no_model"))
-        main = next((m for m in models if not m.get("name")), models[0])
-        for i, other in enumerate(models, start=1):
-            if other is not main:
-                name = other.get("name")
-                self.report.skipped("module", f"/xmile/model[{i}]", name)
+        for i, model in enumerate(models, start=1):
+            name = model.get("name", "")
+            if name.strip():
+                if canonical(name) in self.models:
+                    where = f"/xmile/model[{i}]"
+                    raise ParseError(msg("xmile_duplicate", where=where, name=shown_text(name)))
+                self.models[canonical(name)] = model
+        named = {
+            canonical(node.get("name", ""))
+            for model in models
+            for box in (self.child(model, "variables"), model)
+            if box is not None
+            for node in self.children(box, "module")
+        }
+        self.has_modules = bool(named)
+        main = next((m for m in models if not m.get("name", "").strip()), None)
+        if main is None:
+            main = next((m for m in models if canonical(m.get("name", "")) not in named), models[0])
         for macro in self.children(self.root, "macro"):
             name = macro.get("name", "")
             self.macros.add(canonical(name))
             self.report.skipped("macro", f"/xmile/macro[@name='{name}']", name)
         return main
 
-    def collect(self, model: ET.Element) -> list[_Variable]:
-        """The variables the reader takes, in file order; the rest go to the report."""
-        box = self.child(model, "variables")
-        base = "/xmile/model/variables"
-        legacy = box is None  # drafts of XMILE put the variables directly into <model>
+    def ident(self, name: str, used: Used, translated: frozenset[str] | None = None) -> str:
+        """An identifier for a name of the file. In a file with modules none has two
+        underscores in a row: moniac writes a path with them (LANG-MOD-5), and a name
+        ``a__b`` of the root would be the element ``b`` of the module ``a``."""
+        if not self.has_modules:
+            return identifier(name, used, translated)
+        return plain_identifier(name.strip().strip('"').replace("\\n", " "), used, translated)
+
+    def members(self, scope: _Scope) -> list[ET.Element]:
+        """The children of the model's ``<variables>`` that the reader looks at, in file
+        order; drafts of XMILE put the variables directly into ``<model>``."""
+        box = self.child(scope.node, "variables")
+        legacy = box is None
         if box is None:
-            box, base = model, "/xmile/model"
-        if self.child(model, "views") is not None:
-            self.report.ignored("layout", "/xmile/model/views")
-        used = self.used
-        taken: list[_Variable] = []
-        for node in self.children(box):
-            tag = _local(node.tag)
-            name = node.get("name", "")
-            where = f"{base}/{tag}[@name='{name}']"
-            if tag == "group" or (legacy and tag not in ("stock", "flow", "aux", "gf", "module")):
+            box = scope.node
+        if self.child(scope.node, "views") is not None:
+            self.report.ignored("layout", scope.base.removesuffix("/variables") + "/views")
+        return [
+            node
+            for node in self.children(box)
+            if _local(node.tag) != "group"
+            and (not legacy or _local(node.tag) in ("stock", "flow", "aux", "gf", "module"))
+        ]
+
+    def collect(self, root: _Scope) -> None:
+        """The variables of the root model and of every model that a module uses, in file
+        order, the variables of a module's model in the place of the module; the rest go
+        to the report. A module nests at most :data:`moniac.ir.model.MAX_NESTING` deep,
+        which :meth:`submodel` asks before it goes one level further."""
+        self.scopes.append(root)
+        stack = [(root, iter(self.members(root)))]
+        while stack:
+            scope, members = stack[-1]
+            node = next(members, None)
+            if node is None:
+                stack.pop()
                 continue
-            if tag == "module":
-                self.report.skipped("module", where, name)
-            elif tag not in ("stock", "flow", "aux", "gf"):
-                self.report.skipped("element", where, name, tag=tag)
-            elif (dims := self.variable_dims(node)) is None or (
-                dims and (tag == "gf" or self.child(node, "gf") is not None)
-            ):  # a dimension the file does not define, or a table function with dimensions
-                self.report.skipped("array", where, name)
-            elif self.child(node, "conveyor") is not None or self.child(node, "queue") is not None:
-                self.report.skipped("conveyor", where, name)
-            elif canonical(name) in _CONTROL and tag == "aux":
-                self.control(node, canonical(name), where, name)
-            elif canonical(name) in self.variables:
-                raise ParseError(msg("xmile_duplicate", where=where, name=name))
+            self.scope = scope
+            if _local(node.tag) == "module":
+                sub = self.submodel(scope, node)
+                if sub is not None:
+                    self.scopes.append(sub)
+                    stack.append((sub, iter(self.members(sub))))
             else:
-                key = canonical(name)
-                # a table of moniac is called before a function of its name (FN-CALL-1),
-                # so no table gets the name of a function; another variable may have it
-                ident = identifier(name, used, FUNCTION_NAMES if tag == "gf" else None)
-                if len(dims) > MAX_DIMS:  # asked before the sizes are multiplied (SEM-DIM-9)
-                    raise ParseError(
-                        msg(
-                            "import_too_many_dims",
-                            where=where,
-                            name=shown_text(name),
-                            count=len(dims),
-                            limit=MAX_DIMS,
-                        )
+                self.take(scope, node)
+        self.scope = root
+
+    def take(self, scope: _Scope, node: ET.Element) -> None:
+        """One child of the ``<variables>`` of ``scope``: a variable of the model, or an
+        entry of the report."""
+        tag = _local(node.tag)
+        name = node.get("name", "")
+        where = f"{scope.base}/{tag}[@name='{name}']"
+        if tag not in ("stock", "flow", "aux", "gf"):
+            self.report.skipped("element", where, name, tag=tag)
+        elif (dims := self.variable_dims(node)) is None or (
+            dims and (tag == "gf" or self.child(node, "gf") is not None)
+        ):  # a dimension the file does not define, or a table function with dimensions
+            self.report.skipped("array", where, name)
+        elif self.child(node, "conveyor") is not None or self.child(node, "queue") is not None:
+            self.report.skipped("conveyor", where, name)
+        elif canonical(name) in _CONTROL and tag == "aux" and not scope.path:
+            self.control(node, canonical(name), where, name)
+        elif canonical(name) in scope.variables:
+            raise ParseError(msg("xmile_duplicate", where=where, name=shown_text(name)))
+        else:
+            key = canonical(name)
+            # a table of moniac is called before a function of its name (FN-CALL-1),
+            # so no table gets the name of a function; another variable may have it
+            local = self.ident(name, scope.used, FUNCTION_NAMES if tag == "gf" else None)
+            if len(dims) > MAX_DIMS:  # asked before the sizes are multiplied (SEM-DIM-9)
+                raise ParseError(
+                    msg(
+                        "import_too_many_dims",
+                        where=where,
+                        name=shown_text(name),
+                        count=len(dims),
+                        limit=MAX_DIMS,
                     )
-                cells = math.prod(len(d.elements) for d in dims)
-                if cells > MAX_CELLS:
-                    raise ParseError(
-                        msg(
-                            "import_too_many_cells",
-                            where=where,
-                            name=shown_text(name),
-                            count=shown_count(cells),
-                            limit=MAX_CELLS,
-                        )
+                )
+            cells = math.prod(len(d.elements) for d in dims)
+            if cells > MAX_CELLS:
+                raise ParseError(
+                    msg(
+                        "import_too_many_cells",
+                        where=where,
+                        name=shown_text(name),
+                        count=shown_count(cells),
+                        limit=MAX_CELLS,
                     )
-                var = _Variable(node, tag, key, ident, where, dims=dims)
-                if ident != name.strip():
-                    self.report.changed("name", where, name, ident=ident)
-                self.variables[key] = var
-                taken.append(var)
-        return taken
+                )
+            var = _Variable(node, tag, key, scope.full(local), where, scope, local, dims=dims)
+            if local != name.strip():
+                self.report.changed("name", where, name, ident=local)
+            scope.variables[key] = var
+            scope.taken.append(var)
+
+    def submodel(self, parent: _Scope, node: ET.Element) -> _Scope | None:
+        """The model that the ``<module>`` ``node`` of ``parent`` holds, as a module of
+        moniac; None when the module is left out (XMILE 4.7). The model is one of the
+        same file: a module that names another file is never opened."""
+        name = node.get("name", "")
+        where = f"{parent.base}/module[@name='{name}']"
+        resource = node.get("resource", "").strip()
+        if resource:  # the end of a long path names the file
+            shown = (
+                shown_text(resource) if len(resource) <= 60 else "..." + shown_text(resource[-57:])
+            )
+            self.report.skipped("module_resource", where, name, resource=shown)
+            return None
+        model = self.models.get(canonical(name)) if name.strip() else None
+        if model is None:
+            self.report.skipped("module_missing", where, name)
+            return None
+        outer: _Scope | None = parent
+        while outer is not None:
+            if outer.node is model:
+                raise ParseError(msg("xmile_module_cycle", where=where, name=shown_text(name)))
+            outer = outer.parent
+        if canonical(name) in self.by_model:
+            raise ParseError(msg("xmile_module_twice", where=where, name=shown_text(name)))
+        local = self.ident(name, parent.used)
+        try:  # asked before the module is made, and before the variables of its model
+            check_module_path(parent.path, local)
+        except ModelError as exc:
+            raise ParseError(msg("xmile_module_path", where=where, error=str(exc))) from None
+        if local != name.strip():
+            self.report.changed("name", where, name, ident=local)
+        head = f"/xmile/model[@name='{name}']"
+        base = f"{head}/variables" if self.child(model, "variables") is not None else head
+        # the dimensions stand in every module: no element there has the name of one
+        scope = _Scope(model, parent.full(local), base, Local(self.dim_keys), module=node)
+        scope.where = where
+        scope.name, scope.parent = name, parent
+        self.by_model[canonical(name)] = scope
+        self.own_settings(scope, head)
+        return scope
+
+    def own_settings(self, scope: _Scope, head: str) -> None:
+        """An entry when the model of a module has simulation settings of its own that
+        differ from those of the whole model (XMILE 3.7.4): moniac runs every module
+        with the settings of the model."""
+        specs = self.child(scope.node, "sim_specs")
+        if specs is None:
+            return
+        where = f"{head}/sim_specs"
+        dt = self.number(specs, "dt", where)
+        node = self.child(specs, "dt")
+        if dt and node is not None and node.get("reciprocal", "").lower() == "true":
+            dt = 1.0 / dt
+        given = {
+            "start": self.number(specs, "start", where),
+            "stop": self.number(specs, "stop", where),
+            "dt": dt,
+        }
+        differ = any(v is not None and v != getattr(self.sim, k) for k, v in given.items())
+        written = specs.get("method")
+        if written is not None:
+            ours = (METHODS.get(m.strip().lower()) for m in written.split(","))
+            differ = differ or next((m for m in ours if m is not None), None) != self.sim.method
+        if differ:
+            self.report.skipped("module_sim_specs", scope.where, scope.name)
+
+    def find(self, text: str, scope: _Scope) -> _Variable | None:
+        """The variable that a qualified name names (XMILE 3.7.4): ``.x`` the variable
+        ``x`` of the root model, ``m.x`` the one of the model of the module ``m``, and a
+        name without a dot the one of ``scope``; None for no such variable."""
+        text = text.strip()
+        if text.startswith("."):
+            return self.scopes[0].variables.get(canonical(text[1:]))
+        head, dot, rest = text.partition(".")
+        if not dot:
+            return scope.variables.get(canonical(text))
+        owner = self.by_model.get(canonical(head))
+        return None if owner is None else owner.variables.get(canonical(rest))
+
+    def connect(self) -> None:
+        """The ``<connect>`` of every module (XMILE 4.7.1): the input that ``to`` names,
+        in the model of the module, takes the value of the variable that ``from`` names
+        as a qualified name, and its own equation is not used."""
+        for scope in self.scopes[1:]:
+            assert scope.module is not None and scope.parent is not None
+            for node in self.children(scope.module, "connect"):
+                to, source = node.get("to", ""), node.get("from", "")
+                where = f"{scope.where}/connect[@to='{to}']"
+                shown = {"to": shown_text(to), "source": shown_text(source)}
+                target, given = self.find(to, scope), self.find(source, scope.parent)
+                if target is None or given is None:
+                    self.report.skipped("connect_missing", where, scope.name, **shown)
+                    continue
+                if target.connected is not None:
+                    raise ParseError(msg("xmile_connect_twice", where=where, name=shown_text(to)))
+                flows = self.children(target.node, "inflow") + self.children(target.node, "outflow")
+                tables = "gf" in (target.tag, given.tag)
+                if tables or (target.tag == "stock" and flows) or target.dims != given.dims:
+                    self.report.skipped("connect_kind", where, scope.name, **shown)
+                    continue
+                target.connected = given
+
+    def unused_models(self) -> None:
+        """An entry for each named model that no module holds: it has no part in the
+        simulation (XMILE 4.7)."""
+        held = {id(s.node) for s in self.scopes}
+        for model in self.models.values():
+            if id(model) not in held:
+                name = model.get("name", "")
+                self.report.ignored("model_unused", f"/xmile/model[@name='{name}']", name)
+
+    def ports(self, elements: dict[str, ir.Element]) -> tuple[ir.Module, ...]:
+        """The modules of moniac, one for each model that a module holds, with its inputs
+        (``access="input"`` or connected, auxiliaries) and its outputs
+        (``access="output"``)."""
+        modules: list[ir.Module] = []
+        for scope in self.scopes[1:]:
+            inputs: list[str] = []
+            outputs: list[str] = []
+            for var in scope.taken:
+                e = elements.get(var.ident)
+                if e is None:
+                    continue
+                access = var.node.get("access", "").strip().lower()
+                if access == "input" or var.connected is not None:
+                    if e.kind == "const" and e.value is not None and not e.dims:
+                        # an input is an auxiliary, which the connection may replace
+                        e = replace(e, kind="aux", equation=ir.Number(e.value), value=None)
+                        elements[var.ident] = e
+                    if e.kind == "aux":
+                        inputs.append(var.local)
+                elif access == "output":
+                    outputs.append(var.local)
+            modules.append(ir.Module(scope.path, tuple(inputs), tuple(outputs)))
+        return tuple(modules)
 
     def control(self, node: ET.Element, key: str, where: str, name: str) -> None:
         """A variable that repeats a setting of the run (``TIME STEP`` and the like).
@@ -523,8 +752,11 @@ class _Reader:
                 return ir.Name(_BUILTIN_NAMES[text.lower()])
             if text.lower() == "moniac.saveper":
                 return ir.Name("saveper")
-            if "." in text:
-                raise ModuleError(text)
+            if "." in text:  # a qualified name: a variable of another model of the file
+                found = self.find(text, self.scope)
+                if found is None:
+                    raise ModuleError(text)
+                return ir.Name(found.ident)
         if key in _CONTROL:
             return ir.Name(_CONTROL[key])
         raise _UnknownName(text)  # no made-up identifier: it could be another variable's
@@ -551,7 +783,10 @@ class _Reader:
         if key in self.macros:
             raise ParseError(msg("xmile_macro_call", where=self.where, name=text))
         if "." in text and not text.lower().startswith(("std.", "moniac.")):
-            raise ModuleError(text)
+            found = self.find(text, self.scope)  # the table of another model of the file
+            if found is None or (found.tag != "gf" and found.points is None):
+                raise ModuleError(text)
+            return self.lookup(found, args)
         upper = text.upper().removeprefix("STD.")
         if upper in ARRAY_FUNCTIONS and len(args) == 1 and self.dims:
             return self.array_call(upper, args[0])
@@ -611,6 +846,8 @@ class _Reader:
     def subscript(self, text: str, items: list[tuple[str, str]]) -> ir.Expr:
         """``text[...]``: the subscripts stand in the order of the variable's dimensions."""
         var = self.variables.get(canonical(text))
+        if var is None and "." in text:
+            var = self.find(text, self.scope)
         if var is None or not var.dims or len(items) != len(var.dims):
             raise ArrayError(text)
         subs: list[str] = []
@@ -691,7 +928,8 @@ class _Reader:
         # the table of a variable is one lookup of the model, which every call names: the
         # points are written once, however many equations call the variable
         if var.table is None:
-            var.table = identifier(f"{var.ident}_table", self.used)
+            var.table = var.scope.full(self.ident(f"{var.local}_table", var.scope.used))
+            self.tables.append(var.table)
             self.report.changed("gf_called", var.where, var.node.get("name"), ident=var.table)
         return ir.Call(var.table, args)
 
@@ -702,8 +940,10 @@ class _Reader:
             self.report.changed("comparison_row", self.where, self.owner)
 
     def equation(self, var: _Variable, text: str | None) -> ir.Expr | None:
-        """The IR of an equation of ``var``; None when the variable has to be skipped."""
-        if text is None:
+        """The IR of an equation of ``var``; None when the variable has to be skipped.
+        An equation of nothing but comments, as Stella writes for an input of a module,
+        is no equation."""
+        if text is None or _COMMENTS.fullmatch(text):
             self.report.skipped("no_equation", var.where, var.node.get("name"))
             return None
         self.where = var.where
@@ -776,24 +1016,39 @@ class _Reader:
             self.report.skipped("data", "/xmile/data")
         self.sim = self.settings()
         dims = self.dimensions()
-        taken = self.collect(self.model)
+        box = self.child(self.model, "variables")
+        base = "/xmile/model/variables" if box is not None else "/xmile/model"
+        root = self.scope = _Scope(self.model, "", base, self.used)
+        self.collect(root)
+        self.unused_models()
+        self.connect()
+        taken = [var for scope in self.scopes for var in scope.taken]
         for var in taken:
             gf = var.node if var.tag == "gf" else self.child(var.node, "gf")
             if gf is not None:
                 self.graphical(var, gf)
+        names = {*self.by_ident(), *(d.ident for d in self.dims.values())}
         elements: dict[str, ir.Element] = {}
+        added = 0  # the tables that the equations called so far are names as well
         for var in taken:
+            self.scope = var.scope
             element = self.element(var)
-            path = dotted(element) if element is not None else None
+            names.update(self.tables[added:])
+            added = len(self.tables)
+            path = _strange_path(element, names) if element is not None else None
             if path is not None:  # a dot is the path of a member of a module, never a name
                 self.report.skipped("dotted_name", var.where, var.node.get("name"), text=path)
             elif element is not None:
                 elements[var.ident] = element
-        for var in self.variables.values():
+        self.scope = root
+        for var in taken:
             if var.table is not None and var.points is not None:
                 elements[var.table] = ir.Element(var.table, "lookup", points=var.points)
         self.attach(taken, elements)
-        return ir.Model("xmile_model", self.sim, tuple(elements.values()), dims=dims)
+        modules = self.ports(elements)
+        return ir.Model(
+            "xmile_model", self.sim, tuple(elements.values()), dims=dims, modules=modules
+        )
 
     def common(self, var: _Variable) -> dict:
         doc = self.text(var.node, "doc")
@@ -802,6 +1057,15 @@ class _Reader:
     def element(self, var: _Variable) -> ir.Element | None:
         name = var.node.get("name")
         common = self.common(var)
+        if var.connected is not None:  # an input that a <connect> gives its value
+            source = var.connected
+            if var.tag == "stock":
+                text = shown_text(source.node.get("name", ""))
+                self.report.changed("input_stock", var.where, name, source=text)
+            kind = "flow" if var.tag == "flow" else "aux"
+            if var.dims:
+                common["dims"] = tuple(d.ident for d in var.dims)
+            return ir.Element(var.ident, kind, equation=ir.Name(source.ident), **common)
         if var.tag == "flow" and (factor := self.child(var.node, "multiplier")) is not None:
             # the stock behind the flow gets this many times what the one in front of it
             # loses (XMILE 1.0, section 4.3); a flow of moniac is one number for both
@@ -1033,7 +1297,7 @@ class _Reader:
         writes it, or None: a flow in both directions or an auxiliary that the stock uses
         as a flow, unless its value is a number that is not negative."""
         for node in self.children(stock.node, "inflow"):
-            flow = self.variables.get(canonical(node.text or ""))
+            flow = stock.scope.variables.get(canonical(node.text or ""))
             if flow is None or flow.ident not in elements:
                 continue  # the entry flow_missing says so
             if flow.tag == "flow" and self.flag(flow, "flow"):
@@ -1064,12 +1328,12 @@ class _Reader:
         idents = self.by_ident()
         limits: dict[str, list[tuple[_Variable, list[str], int]]] = {}
         for var in taken:
-            if var.tag != "stock" or var.ident not in elements or not self.flag(var, "stock"):
+            if elements.get(var.ident, _NONE).kind != "stock" or not self.flag(var, "stock"):
                 continue
             name = var.node.get("name", "")
             outs: list[str] = []
             for node in self.children(var.node, "outflow"):
-                flow = self.variables.get(canonical(node.text or ""))
+                flow = var.scope.variables.get(canonical(node.text or ""))
                 if flow is not None and flow.ident in elements and flow.ident not in outs:
                     outs.append(flow.ident)
             negative = self.negative_inflow(var, elements)
@@ -1120,18 +1384,18 @@ class _Reader:
 
     def flag(self, var: _Variable, kind: str) -> bool:
         own = _flag(self.child(var.node, "non_negative"))
-        return self.default_non_negative(kind) if own is None else own
+        return self.default_non_negative(kind, var.scope) if own is None else own
 
     def attach(self, taken: list[_Variable], elements: dict[str, ir.Element]) -> None:
         """Connect the flows to the stocks that name them as ``<inflow>``/``<outflow>``."""
         ends: dict[str, dict[str, list[str]]] = {}  # flow -> {"in": stocks, "out": stocks}
         for var in taken:
-            if var.tag != "stock" or var.ident not in elements:
+            if var.tag != "stock" or elements.get(var.ident, _NONE).kind != "stock":
                 continue
             for tag, side in (("inflow", "in"), ("outflow", "out")):
                 for node in self.children(var.node, tag):
                     key = canonical(node.text or "")
-                    flow = self.variables.get(key)
+                    flow = var.scope.variables.get(key)
                     if flow is None or flow.ident not in elements:
                         self.report.skipped(
                             "flow_missing", f"{var.where}/{tag}", var.node.get("name"),
@@ -1143,8 +1407,7 @@ class _Reader:
             element = elements[flow]
             if element.kind != "flow":  # an auxiliary or a constant used as a flow
                 element = self.as_flow(element)
-                where = next(v.where for v in taken if v.ident == flow)
-                self.report.changed("aux_as_flow", where, flow)
+                self.report.changed("aux_as_flow", self.by_ident()[flow].where, flow)
             if len(sides["in"]) <= 1 and len(sides["out"]) <= 1:
                 element = replace(
                     element,
@@ -1177,6 +1440,25 @@ def _bind(
         return ir.Subscript(node.value, subs, node.reduce)
 
     return map_references(expr, one)
+
+
+# an element that is none, for a variable whose element was left out
+_NONE = ir.Element("", "aux")
+
+
+def _strange_path(element: ir.Element, names: set[str]) -> str | None:
+    """A name with a dot in the equations of ``element`` that is no variable and no table
+    of the file (``names``), or None. In moniac a dot is the path of a member of a
+    module: a qualified name of the file becomes the path of the variable that it names,
+    and nothing else may have a dot."""
+    trees = [element.equation, element.rate, *(case.equation for case in element.cases)]
+    for tree in trees:
+        for node in ir.walk(tree) if tree is not None else ():
+            if isinstance(node, ir.Name) and "." in node.id and node.id not in names:
+                return node.id
+            if isinstance(node, ir.Call) and "." in node.func and node.func not in names:
+                return node.func
+    return None
 
 
 def _limited(

@@ -35,6 +35,20 @@ class Used(set):
         self.next: dict[str, int] = {}
 
 
+class Local(Used):
+    """The identifiers given in one scope, a macro or a module, apart from ``shared``:
+    the names, in lower case, that every scope of a file sees, such as the identifiers
+    of all macros or the dimensions. No identifier of the scope is one of them, and the
+    set is shared, not copied, however many scopes there are."""
+
+    def __init__(self, shared: set[str]):
+        super().__init__()
+        self.shared = shared
+
+    def __contains__(self, ident: object) -> bool:
+        return ident in self.shared or super().__contains__(ident)
+
+
 def canonical(name: str) -> str:
     """The form in which two names of a file are the same name.
 
@@ -78,6 +92,22 @@ def identifier(name: str, used: set[str], translated: frozenset[str] | None = No
         ident, i = f"{base}_{i}", i + 1
     counts[base.lower()] = i
     used.add(ident.lower())
+    return ident
+
+
+def plain_identifier(name: str, used: set[str], translated: frozenset[str] | None = None) -> str:
+    """An identifier as :func:`identifier` gives it, without two underscores in a row.
+
+    No name of a macro has them (LANG-MACRO-1), and in a model with modules a path is
+    written with them (LANG-MOD-5): ``a__b`` would be the element ``b`` of the module
+    ``a``. Every character that an identifier cannot hold becomes one underscore, and a
+    row of underscores one.
+    """
+    text = unicodedata.normalize("NFKC", name)
+    text = "".join(c if ("a" + c).isidentifier() else "_" for c in text)
+    ident = identifier(re.sub(r"_+", "_", text), used, translated)
+    while "__" in ident:  # a second "class_" would be "class__2"
+        ident = identifier(ident.replace("__", "_"), used, translated)
     return ident
 
 

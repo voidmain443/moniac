@@ -6346,3 +6346,28 @@ def test_the_text_of_a_setting_is_written_as_itself_or_not_at_all(tmp_path):
                     assert got == text.lower() if key == "method" else same_unit(got, text), text
                     assert (back.start, back.stop, back.dt, list(back.elements)) == (0, 2, 1, ["c"])
         assert written > 40
+
+
+def test_the_modules_of_an_xmile_file_are_read_in_time_proportional_to_their_number():
+    """Each module of a file is a module of moniac, each with the names of its model
+    and beside the dimensions of the file, which every module sees: as many modules as
+    dimensions take twice the time for twice as many of both."""
+
+    def make(n: int):
+        modules = "".join(
+            f'<module name="m{i}"><connect to="x" from=".k"/></module>' for i in range(n)
+        )
+        models = "".join(
+            f'<model name="m{i}"><variables><aux name="x" access="input"><eqn>0</eqn></aux>'
+            f'<aux name="y"><eqn>x + m{(i + 1) % n}.x</eqn></aux></variables></model>'
+            for i in range(n)
+        )
+        dims = "".join(f'<dim name="d{i}" size="1"/>' for i in range(n))
+        text = _xmile(modules + '<aux name="k"><eqn>1</eqn></aux>', dims)
+        text = text.replace("</xmile>", models + "</xmile>")
+        return lambda: mn.read_xmile(text=text)
+
+    m = make(3)()
+    assert [mod.name for mod in m.to_ir().modules] == ["m0", "m1", "m2"]
+    assert m.run(include_constants=True)["m2.y"].iloc[-1] == 2
+    _twice(make, 1000, 2)
